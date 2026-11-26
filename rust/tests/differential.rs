@@ -1,0 +1,732 @@
+//! Differential test: random valid programs against a reference evaluator.
+//!
+//! A seeded generator writes small Cairn programs that mix register and frame slots,
+//! arrays, unary and binary operators, calls, branches and counted loops. A tree-walking
+//! evaluator in this file computes what SPEC Ã‚Â§7 says each program prints; the compiled
+//! executable must print exactly that, optimised and with `--no-optimize`. Seeds are
+//! fixed so a failure reproduces, and the failing source is kept on disk for triage.
+use std::fmt::Write as _;
+use std::path::Path;
+
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+    fn chance(&mut self, percent: u64) -> bool {
+        self.below(100) < percent
+    }
+}
+
+#[derive(Clone)]
+enum Expr {
+    Lit(i64),
+    Var(usize),
+    Elem(Box<Expr>),
+    Unary(&'static str, Box<Expr>),
+    Binary(&'static str, Box<Expr>, Box<Expr>),
+    Builtin(&'static str, Vec<Expr>),
+    Helper(Vec<Expr>),
+}
+
+#[derive(Clone)]
+enum Stmt {
+    Assign(usize, Expr),
+    Store(Expr, Expr),
+    If(Expr, Vec<Stmt>, Vec<Stmt>),
+    /// `counter = start; while counter < start + trips { body; counter = counter + 1; }`
+    Counted(usize, i64, i64, Vec<Stmt>),
+    Print(Expr),
+    /// Only inside a helper branch: an early return.
+    Return(Expr),
+}
+
+const BINARY: &[&str] = &["+", "-", "*", "&", "|", "^", "<<", ">>", "/", "%",
+                          "==", "!=", "<", "<=", ">", ">=", "&&", "||"];
+const UNARY: &[&str] = &["-", "~", "!"];
+const BUILTIN: &[&str] = &["popcount", "clz", "ctz", "bswap", "rotl"];
+
+/// The scope a generated body may read and write.
+struct Scope {
+    names: Vec<String>,
+    /// Slots that are loop counters while their loop runs; never assigned in a body.
+    counters: Vec<usize>,
+    free_counters: Vec<usize>,
+    has_array: bool,
+    has_helper: bool,
+    helper_params: usize,
+    /// Inside a helper branch, where an early `return` is legal and reachable-safe.
+    allow_return: bool,
+    in_branch: bool,
+}
+
+fn literal(rng: &mut Rng) -> i64 {
+    match rng.below(6) {
+        0 => rng.below(4) as i64,
+        1 => rng.below(64) as i64,
+        2 => rng.below(1 << 20) as i64,
+        3 => (rng.next() >> 1) as i64,
+        4 => 0x7FFF_FFFF + rng.below(4) as i64,
+        _ => rng.below(9) as i64 + 1,
+    }
+}
+
+fn expression(rng: &mut Rng, scope: &Scope, depth: u32) -> Expr {
+    if depth == 0 || rng.chance(25) {
+        return if rng.chance(35) {
+            Expr::Lit(literal(rng))
+        } else {
+            Expr::Var(rng.below(scope.names.len() as u64) as usize)
+        };
+    }
+    fn child(rng: &mut Rng, scope: &Scope, depth: u32) -> Box<Expr> {
+        Box::new(expression(rng, scope, depth - 1))
+    }
+    match rng.below(20) {
+        0..=1 if scope.has_array => Expr::Elem(child(rng, scope, depth)),
+        2..=3 => {
+            let op = UNARY[rng.below(UNARY.len() as u64) as usize];
+            Expr::Unary(op, child(rng, scope, depth))
+        }
+        4 => {
+            let name = BUILTIN[rng.below(BUILTIN.len() as u64) as usize];
+            let mut arguments = vec![expression(rng, scope, depth - 1)];
+            if name == "rotl" {
+                arguments.push(expression(rng, scope, depth - 1));
+            }
+            Expr::Builtin(name, arguments)
+        }
+        5 if scope.has_helper => Expr::Helper((0..scope.helper_params).map(|_| expression(rng, scope, depth - 1))
+                                              .collect()),
+        _ => {
+            let op = BINARY[rng.below(BINARY.len() as u64) as usize];
+            let left = child(rng, scope, depth);
+            Expr::Binary(op, left, child(rng, scope, depth))
+        }
+    }
+}
+
+fn block(rng: &mut Rng, scope: &mut Scope, length: u64, depth: u32) -> Vec<Stmt> {
+    let mut statements = Vec::new();
+    for _ in 0..length {
+        let writable: Vec<usize> = (0..scope.names.len())
+            .filter(|slot| !scope.counters.contains(slot) && !scope.free_counters.contains(slot))
+            .collect();
+        let roll = rng.below(10);
+        let statement = if roll < 5 || depth == 0 {
+            let target = writable[rng.below(writable.len() as u64) as usize];
+            // Self-updates exercise the fold-into-home paths.
+            let value = if rng.chance(40) {
+                let op = BINARY[rng.below(6) as usize];
+                Expr::Binary(op, Box::new(Expr::Var(target)), Box::new(expression(rng, scope, 2)))
+            } else {
+                expression(rng, scope, 3)
+            };
+            Stmt::Assign(target, value)
+        } else if roll == 5 && scope.has_array {
+            Stmt::Store(expression(rng, scope, 2), expression(rng, scope, 3))
+        } else if roll == 6 {
+            Stmt::Print(expression(rng, scope, 3))
+        } else if roll == 7 && scope.allow_return && scope.in_branch && rng.chance(50) {
+            Stmt::Return(expression(rng, scope, 3))
+        } else if roll < 9 || scope.free_counters.is_empty() {
+            let condition = expression(rng, scope, 2);
+            let length = 1 + rng.below(3);
+            let outer = std::mem::replace(&mut scope.in_branch, true);
+            let then_block = block(rng, scope, length, depth - 1);
+            let length = 1 + rng.below(2);
+            let else_block = if rng.chance(50) { block(rng, scope, length, depth - 1) }
+                             else { Vec::new() };
+            scope.in_branch = outer;
+            Stmt::If(condition, then_block, else_block)
+        } else {
+            let counter = scope.free_counters.pop().unwrap();
+            scope.counters.push(counter);
+            let start = rng.below(5) as i64 - 1;
+            let trips = rng.below(6) as i64;
+            let length = 1 + rng.below(4);
+            let body = block(rng, scope, length, depth - 1);
+            scope.counters.pop();
+            scope.free_counters.push(counter);
+            Stmt::Counted(counter, start, trips, body)
+        };
+        statements.push(statement);
+    }
+    statements
+}
+
+#[derive(Clone)]
+struct Program {
+    helper: Option<(Vec<Stmt>, Expr, usize)>,
+    params: usize,
+    main_names: Vec<String>,
+    main_inits: Vec<i64>,
+    main_body: Vec<Stmt>,
+    array: bool,
+}
+
+fn generate(seed: u64) -> Program {
+    let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    let has_helper = rng.chance(70);
+    // One to eight parameters: five and up use the stack-argument contract.
+    let params = 1 + rng.below(8) as usize;
+    let helper = if has_helper {
+        // Parameters, then locals: more than six slots forces frame homes.
+        let locals = 1 + rng.below(6) as usize;
+        let mut names: Vec<String> = (0..params).map(|i| format!("p{i}")).collect();
+        names.extend((0..locals).map(|i| format!("l{i}")));
+        let mut scope = Scope { names, counters: vec![], free_counters: vec![],
+                                has_array: false, has_helper: false, helper_params: params,
+                                allow_return: true, in_branch: false };
+        let length = 2 + rng.below(4);
+        let body = block(&mut rng, &mut scope, length, 2);
+        let result = expression(&mut rng, &scope, 3);
+        Some((body, result, locals))
+    } else {
+        None
+    };
+    let variables = 2 + rng.below(9) as usize;
+    let counters = 2usize;
+    let mut names: Vec<String> = (0..variables).map(|i| format!("v{i}")).collect();
+    names.extend((0..counters).map(|i| format!("k{i}")));
+    let main_inits = (0..variables + counters).map(|_| literal(&mut rng)).collect();
+    let array = rng.chance(70);
+    let mut scope = Scope {
+        free_counters: (variables..variables + counters).collect(),
+        names: names.clone(), counters: vec![], has_array: array, has_helper,
+        helper_params: params, allow_return: false, in_branch: false,
+    };
+    let length = 4 + rng.below(6);
+    let main_body = block(&mut rng, &mut scope, length, 3);
+    Program { helper, params, main_names: names, main_inits, main_body, array }
+}
+
+// ---- rendering --------------------------------------------------------------------------
+
+fn render_expr(expr: &Expr, names: &[String], out: &mut String) {
+    match expr {
+        Expr::Lit(value) => write!(out, "{value}").unwrap(),
+        Expr::Var(slot) => out.push_str(&names[*slot]),
+        Expr::Elem(index) => {
+            out.push_str("arr[(");
+            render_expr(index, names, out);
+            out.push_str(") & 7]");
+        }
+        Expr::Unary(op, operand) => {
+            write!(out, "{op}(").unwrap();
+            render_expr(operand, names, out);
+            out.push(')');
+        }
+        Expr::Binary(op, left, right) => {
+            out.push('(');
+            render_expr(left, names, out);
+            write!(out, " {op} ").unwrap();
+            if matches!(*op, "/" | "%") {
+                // A divisor in 1..=16 never traps and never meets i64::MIN / -1.
+                out.push_str("(((");
+                render_expr(right, names, out);
+                out.push_str(") & 15) + 1)");
+            } else {
+                render_expr(right, names, out);
+            }
+            out.push(')');
+        }
+        Expr::Builtin(_, arguments) | Expr::Helper(arguments) => {
+            let name = if let Expr::Builtin(name, _) = expr { name } else { "helper" };
+            write!(out, "{name}(").unwrap();
+            for (index, argument) in arguments.iter().enumerate() {
+                if index > 0 {
+                    out.push_str(", ");
+                }
+                render_expr(argument, names, out);
+            }
+            out.push(')');
+        }
+    }
+}
+
+fn render_block(statements: &[Stmt], names: &[String], indent: usize, out: &mut String) {
+    let pad = " ".repeat(indent);
+    for statement in statements {
+        match statement {
+            Stmt::Assign(slot, value) => {
+                write!(out, "{pad}{} = ", names[*slot]).unwrap();
+                render_expr(value, names, out);
+                out.push_str(";\n");
+            }
+            Stmt::Store(index, value) => {
+                write!(out, "{pad}arr[(").unwrap();
+                render_expr(index, names, out);
+                out.push_str(") & 7] = ");
+                render_expr(value, names, out);
+                out.push_str(";\n");
+            }
+            Stmt::Print(value) => {
+                write!(out, "{pad}print(").unwrap();
+                render_expr(value, names, out);
+                out.push_str(");\n");
+            }
+            Stmt::Return(value) => {
+                write!(out, "{pad}return ").unwrap();
+                render_expr(value, names, out);
+                out.push_str(";\n");
+            }
+            Stmt::If(condition, then_block, else_block) => {
+                write!(out, "{pad}if ").unwrap();
+                render_expr(condition, names, out);
+                out.push_str(" {\n");
+                render_block(then_block, names, indent + 4, out);
+                if else_block.is_empty() {
+                    writeln!(out, "{pad}}}").unwrap();
+                } else {
+                    writeln!(out, "{pad}}} else {{").unwrap();
+                    render_block(else_block, names, indent + 4, out);
+                    writeln!(out, "{pad}}}").unwrap();
+                }
+            }
+            Stmt::Counted(counter, start, trips, body) => {
+                let name = &names[*counter];
+                writeln!(out, "{pad}{name} = {start};").unwrap();
+                writeln!(out, "{pad}while {name} < {} {{", start + trips).unwrap();
+                render_block(body, names, indent + 4, out);
+                writeln!(out, "{pad}    {name} = {name} + 1;").unwrap();
+                writeln!(out, "{pad}}}").unwrap();
+            }
+        }
+    }
+}
+
+fn render(program: &Program) -> String {
+    let mut out = String::new();
+    if let Some((body, result, locals)) = &program.helper {
+        let params = program.params;
+        let mut names: Vec<String> = (0..params).map(|i| format!("p{i}")).collect();
+        names.extend((0..*locals).map(|i| format!("l{i}")));
+        let signature: Vec<String> = (0..params).map(|i| format!("p{i}: i64")).collect();
+        writeln!(out, "fn helper({}) -> i64 {{", signature.join(", ")).unwrap();
+        for (index, name) in names.iter().enumerate().skip(params) {
+            writeln!(out, "    var {name}: i64 = p{};", (index - params) % params).unwrap();
+        }
+        render_block(body, &names, 4, &mut out);
+        out.push_str("    return ");
+        render_expr(result, &names, &mut out);
+        out.push_str(";\n}\n");
+    }
+    out.push_str("fn main() -> i64 {\n");
+    for (name, value) in program.main_names.iter().zip(&program.main_inits) {
+        writeln!(out, "    var {name}: i64 = {value};").unwrap();
+    }
+    if program.array {
+        out.push_str("    var arr: [8]i64 = [0; 8];\n");
+    }
+    render_block(&program.main_body, &program.main_names, 4, &mut out);
+    for name in &program.main_names {
+        writeln!(out, "    print({name});").unwrap();
+    }
+    if program.array {
+        for index in 0..8 {
+            writeln!(out, "    print(arr[{index}]);").unwrap();
+        }
+    }
+    out.push_str("    return 0;\n}\n");
+    out
+}
+
+// ---- reference evaluation (SPEC Ã‚Â§7) -----------------------------------------------------
+
+struct Machine<'a> {
+    program: &'a Program,
+    output: Vec<i64>,
+}
+
+impl Machine<'_> {
+    fn eval(&mut self, expr: &Expr, vars: &[i64], arr: &[i64; 8]) -> i64 {
+        match expr {
+            Expr::Lit(value) => *value,
+            Expr::Var(slot) => vars[*slot],
+            Expr::Elem(index) => arr[(self.eval(index, vars, arr) & 7) as usize],
+            Expr::Unary(op, operand) => {
+                let value = self.eval(operand, vars, arr);
+                match *op {
+                    "-" => value.wrapping_neg(),
+                    "~" => !value,
+                    _ => (value == 0) as i64,
+                }
+            }
+            Expr::Binary(op, left, right) => {
+                let a = self.eval(left, vars, arr);
+                if *op == "&&" {
+                    return (a != 0 && self.eval(right, vars, arr) != 0) as i64;
+                }
+                if *op == "||" {
+                    return (a != 0 || self.eval(right, vars, arr) != 0) as i64;
+                }
+                let b = self.eval(right, vars, arr);
+                match *op {
+                    "+" => a.wrapping_add(b),
+                    "-" => a.wrapping_sub(b),
+                    "*" => a.wrapping_mul(b),
+                    "&" => a & b,
+                    "|" => a | b,
+                    "^" => a ^ b,
+                    "<<" => a.wrapping_shl((b & 63) as u32),
+                    ">>" => a.wrapping_shr((b & 63) as u32),
+                    "/" => a / ((b & 15) + 1),
+                    "%" => a % ((b & 15) + 1),
+                    "==" => (a == b) as i64,
+                    "!=" => (a != b) as i64,
+                    "<" => (a < b) as i64,
+                    "<=" => (a <= b) as i64,
+                    ">" => (a > b) as i64,
+                    _ => (a >= b) as i64,
+                }
+            }
+            Expr::Builtin(name, arguments) => {
+                let x = self.eval(&arguments[0], vars, arr) as u64;
+                match *name {
+                    "popcount" => x.count_ones() as i64,
+                    "clz" => x.leading_zeros() as i64,
+                    "ctz" => x.trailing_zeros() as i64,
+                    "bswap" => x.swap_bytes() as i64,
+                    _ => {
+                        let n = self.eval(&arguments[1], vars, arr);
+                        x.rotate_left((n & 63) as u32) as i64
+                    }
+                }
+            }
+            Expr::Helper(arguments) => {
+                let values: Vec<i64> =
+                    arguments.iter().map(|argument| self.eval(argument, vars, arr)).collect();
+                let (body, result, locals) = self.program.helper.as_ref().unwrap();
+                let mut frame = values.clone();
+                frame.extend((0..*locals).map(|index| values[index % values.len()]));
+                let mut scratch = [0i64; 8];
+                match self.run(body, &mut frame, &mut scratch) {
+                    Some(early) => early,
+                    None => self.eval(result, &frame, &scratch),
+                }
+            }
+        }
+    }
+
+    /// Runs statements; `Some(value)` when a `return` ended the function early.
+    fn run(&mut self, statements: &[Stmt], vars: &mut Vec<i64>, arr: &mut [i64; 8])
+        -> Option<i64> {
+        for statement in statements {
+            match statement {
+                Stmt::Assign(slot, value) => vars[*slot] = self.eval(value, vars, arr),
+                Stmt::Store(index, value) => {
+                    let at = (self.eval(index, vars, arr) & 7) as usize;
+                    arr[at] = self.eval(value, vars, arr);
+                }
+                Stmt::Print(value) => {
+                    let value = self.eval(value, vars, arr);
+                    self.output.push(value);
+                }
+                Stmt::Return(value) => return Some(self.eval(value, vars, arr)),
+                Stmt::If(condition, then_block, else_block) => {
+                    let taken = if self.eval(condition, vars, arr) != 0 {
+                        then_block
+                    } else {
+                        else_block
+                    };
+                    if let Some(early) = self.run(taken, vars, arr) {
+                        return Some(early);
+                    }
+                }
+                Stmt::Counted(counter, start, trips, body) => {
+                    vars[*counter] = *start;
+                    while vars[*counter] < start + trips {
+                        if let Some(early) = self.run(body, vars, arr) {
+                            return Some(early);
+                        }
+                        vars[*counter] += 1;
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+
+fn expected(program: &Program) -> String {
+    let mut machine = Machine { program, output: Vec::new() };
+    let mut vars = program.main_inits.clone();
+    let mut arr = [0i64; 8];
+    machine.run(&program.main_body, &mut vars, &mut arr);
+    let mut output = machine.output;
+    output.extend(&vars);
+    if program.array {
+        output.extend(arr);
+    }
+    output.iter().map(i64::to_string).collect::<Vec<_>>().join(" ")
+}
+
+// ---- driver -----------------------------------------------------------------------------
+
+fn compiled(source: &Path, optimise: bool) -> String {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let binary = root.join("rust/target/debug/cairn-rs").with_extension("exe");
+    let mut command = std::process::Command::new(binary);
+    command.arg("run").arg(source);
+    if !optimise {
+        command.arg("--no-optimize");
+    }
+    let output = command.output().expect("build the Rust binary before running this test");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut words: Vec<&str> = text.split_whitespace().collect();
+    if !output.status.success() {
+        words.push("<exit>");
+        words.push(Box::leak(output.status.to_string().into_boxed_str()));
+    }
+    words.join(" ")
+}
+
+/// The first build mode whose output differs from the reference, with both outputs.
+fn mismatch(program: &Program, path: &Path) -> Option<(bool, String, String)> {
+    std::fs::write(path, render(program)).unwrap();
+    let want = expected(program);
+    for optimise in [false, true] {
+        let got = compiled(path, optimise);
+        if got != want {
+            return Some((optimise, want, got));
+        }
+    }
+    None
+}
+
+// ---- reduction: shrink a failing program while it still fails ----------------------------
+
+/// Remove the `n`-th statement in pre-order, or inline the `n`-th compound statement.
+fn shrink_statement(statements: &mut Vec<Stmt>, n: &mut usize, inline: bool) -> bool {
+    for index in 0..statements.len() {
+        if *n == 0 {
+            if !inline {
+                statements.remove(index);
+                return true;
+            }
+            let replacement = match &statements[index] {
+                Stmt::If(_, then_block, _) => then_block.clone(),
+                Stmt::Counted(_, _, _, body) => body.clone(),
+                _ => return false,
+            };
+            statements.splice(index..=index, replacement);
+            return true;
+        }
+        *n -= 1;
+        let children: Vec<&mut Vec<Stmt>> = match &mut statements[index] {
+            Stmt::If(_, then_block, else_block) => vec![then_block, else_block],
+            Stmt::Counted(_, _, _, body) => vec![body],
+            _ => vec![],
+        };
+        for child in children {
+            if shrink_statement(child, n, inline) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Replace the `n`-th expression node with a child (`variant` > 0) or the literal 0.
+fn shrink_expr(expr: &mut Expr, n: &mut usize, variant: usize) -> bool {
+    if *n == 0 {
+        let children: Vec<Expr> = match expr {
+            Expr::Elem(inner) | Expr::Unary(_, inner) => vec![(**inner).clone()],
+            Expr::Binary(_, left, right) => vec![(**left).clone(), (**right).clone()],
+            Expr::Builtin(_, arguments) | Expr::Helper(arguments) => arguments.clone(),
+            Expr::Lit(0) => return false,
+            _ => vec![],
+        };
+        *expr = if variant == 0 {
+            Expr::Lit(0)
+        } else if let Some(child) = children.into_iter().nth(variant - 1) {
+            child
+        } else {
+            return false;
+        };
+        return true;
+    }
+    *n -= 1;
+    match expr {
+        Expr::Elem(inner) | Expr::Unary(_, inner) => shrink_expr(inner, n, variant),
+        Expr::Binary(_, left, right) => {
+            shrink_expr(left, n, variant) || shrink_expr(right, n, variant)
+        }
+        Expr::Builtin(_, arguments) | Expr::Helper(arguments) => {
+            arguments.iter_mut().any(|argument| shrink_expr(argument, n, variant))
+        }
+        _ => false,
+    }
+}
+
+fn shrink_block_exprs(statements: &mut [Stmt], n: &mut usize, variant: usize) -> bool {
+    for statement in statements {
+        let done = match statement {
+            Stmt::Assign(_, value) | Stmt::Print(value) | Stmt::Return(value) => {
+                shrink_expr(value, n, variant)
+            }
+            Stmt::Store(index, value) => {
+                shrink_expr(index, n, variant) || shrink_expr(value, n, variant)
+            }
+            Stmt::If(condition, then_block, else_block) => {
+                shrink_expr(condition, n, variant)
+                    || shrink_block_exprs(then_block, n, variant)
+                    || shrink_block_exprs(else_block, n, variant)
+            }
+            Stmt::Counted(_, _, _, body) => shrink_block_exprs(body, n, variant),
+        };
+        if done {
+            return true;
+        }
+    }
+    false
+}
+
+/// One candidate edit, numbered `n` within edit kind `kind`; `None` once `n` runs out.
+fn candidate(program: &Program, kind: usize, n: usize) -> Option<Program> {
+    let mut next = program.clone();
+    let mut left = n;
+    let done = match kind {
+        0 | 1 => shrink_statement(&mut next.main_body, &mut left, kind == 1)
+            || next.helper.as_mut().is_some_and(|(body, _, _)| {
+                shrink_statement(body, &mut left, kind == 1)
+            }),
+        _ => {
+            let variant = kind - 2;
+            shrink_block_exprs(&mut next.main_body, &mut left, variant)
+                || next.helper.as_mut().is_some_and(|(body, result, _)| {
+                    shrink_block_exprs(body, &mut left, variant)
+                        || shrink_expr(result, &mut left, variant)
+                })
+        }
+    };
+    done.then_some(next)
+}
+
+fn count_statements(statements: &[Stmt]) -> usize {
+    statements.iter().map(|statement| 1 + match statement {
+        Stmt::If(_, then_block, else_block) => {
+            count_statements(then_block) + count_statements(else_block)
+        }
+        Stmt::Counted(_, _, _, body) => count_statements(body),
+        _ => 0,
+    }).sum()
+}
+
+fn count_expr(expr: &Expr) -> usize {
+    1 + match expr {
+        Expr::Elem(inner) | Expr::Unary(_, inner) => count_expr(inner),
+        Expr::Binary(_, left, right) => count_expr(left) + count_expr(right),
+        Expr::Builtin(_, arguments) | Expr::Helper(arguments) => arguments.iter().map(count_expr).sum(),
+        _ => 0,
+    }
+}
+
+fn count_block_exprs(statements: &[Stmt]) -> usize {
+    statements.iter().map(|statement| match statement {
+        Stmt::Assign(_, value) | Stmt::Print(value) | Stmt::Return(value) => count_expr(value),
+        Stmt::Store(index, value) => count_expr(index) + count_expr(value),
+        Stmt::If(condition, then_block, else_block) => {
+            count_expr(condition) + count_block_exprs(then_block) + count_block_exprs(else_block)
+        }
+        Stmt::Counted(_, _, _, body) => count_block_exprs(body),
+    }).sum()
+}
+
+/// How many positions edit kind `kind` can address in `program`.
+fn positions(program: &Program, kind: usize) -> usize {
+    let helper = program.helper.as_ref();
+    if kind < 2 {
+        count_statements(&program.main_body)
+            + helper.map_or(0, |(body, _, _)| count_statements(body))
+    } else {
+        count_block_exprs(&program.main_body)
+            + helper.map_or(0, |(body, result, _)| count_block_exprs(body) + count_expr(result))
+    }
+}
+
+/// Greedy delta reduction with a bounded number of compile-and-run trials.
+fn reduce(mut program: Program, path: &Path) -> Program {
+    const BUDGET: usize = 250;
+    let mut trials = 0;
+    let mut progress = true;
+    while progress && trials < BUDGET {
+        progress = false;
+        for kind in 0..6 {
+            let mut n = 0;
+            while n < positions(&program, kind) && trials < BUDGET {
+                match candidate(&program, kind, n) {
+                    Some(next) => {
+                        trials += 1;
+                        if mismatch(&next, path).is_some() {
+                            program = next;
+                            progress = true;
+                            continue;
+                        }
+                    }
+                    None => {}
+                }
+                n += 1;
+            }
+        }
+    }
+    program
+}
+
+fn check_seeds(seeds: std::ops::Range<u64>) {
+    let folder = std::env::temp_dir().join(format!("cairn-differential-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut failures = Vec::new();
+    for seed in seeds {
+        let program = generate(seed);
+        let path = folder.join(format!("seed{seed}.crn"));
+        match mismatch(&program, &path) {
+            None => {
+                let _ = std::fs::remove_file(&path);
+            }
+            Some((optimise, want, got)) => {
+                std::fs::write(&path, render(&program)).unwrap();
+                let reduced_path = folder.join(format!("seed{seed}.reduced.crn"));
+                let reduced = reduce(program, &reduced_path);
+                let detail = mismatch(&reduced, &reduced_path)
+                    .map(|(mode, want, got)| format!("optimise={mode} want {want} got {got}"))
+                    .unwrap_or_default();
+                failures.push(format!(
+                    "seed {seed} optimise={optimise}: kept {}\n  want {want}\n  got  {got}\n  \
+                     reduced ({detail}):\n{}",
+                    path.display(), render(&reduced)));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{} mismatches:\n{}", failures.len(), failures.join("\n"));
+}
+
+#[test]
+fn random_programs_seeds_0_to_7() {
+    check_seeds(0..8);
+}
+
+#[test]
+fn random_programs_seeds_8_to_15() {
+    check_seeds(8..16);
+}
+
+#[test]
+fn random_programs_seeds_16_to_23() {
+    check_seeds(16..24);
+}
+
+/// A longer sweep for triage: `cargo test --test differential -- --ignored`.
+#[test]
+#[ignore]
+fn random_programs_wide_sweep() {
+    check_seeds(100..1100);
+}

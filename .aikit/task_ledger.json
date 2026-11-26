@@ -1,66 +1,16 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1795622932.98147,
-    "completed_head": "99c2af7936ae47b38a8f46f160de3b6a3ba8b418",
-    "completed_tree": "40df166adcdddd39d0afbf25fce28773a9db98d4",
+    "active_phase": 4,
     "continuations": [],
-    "last_phase": "in_progress",
-    "lease_until": 1795630131.72928,
-    "owner": "kilo:goal",
-    "started_by": "kilo:goal",
-    "status": "completed",
-    "task_id": "cairn-prov-222",
-    "updated_at": 1795622931.72928
+    "last_phase": "verification",
+    "lease_until": 1795712942.76338,
+    "owner": "kiro",
+    "started_by": "kiro",
+    "status": "in_progress",
+    "task_id": "cairn-store-index",
+    "updated_at": 1795705742.76338
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "checklists": "passed",
-      "description": "[2/2] landed: three end-to-end value tests for rotl aliasing, popcount homes and break guard; ADR-216; full suite and 5/5 gates; checklists: passed",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-edge-tests",
-      "timestamp": 1795602665.4671452,
-      "timestamp_str": "2026-11-25 13:31:05"
-    },
-    {
-      "agent": "kilo:goal",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          "."
-        ]
-      },
-      "description": "Task 'cairn-edge-tests' completed successfully.",
-      "head": "300543f88982cf1bff2f86db9f4050c55abecf43",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-edge-tests",
-      "timestamp": 1795602667.294758,
-      "timestamp_str": "2026-11-25 13:31:07"
-    },
-    {
-      "agent": "kilo:goal",
-      "description": "[1/2] docs-only: rebuild the table from the pinned core-10 record and state the banded standings",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "the table matches the shipped compiler, with zero banded losses",
-        "mitigation": "record is pinned with probe 13.97 ms; sizes measured from the current compiler",
-        "risks": "contract: none; dependency: none; concurrency: none; state: one new history record",
-        "why": "the table predated ADR-212/213/215"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "e3d793279a305d4290087b2237503bf0e4d28ad3b6670f70ec4d912e1d6a5363",
-      "status": "in_progress",
-      "task_id": "cairn-table-refresh",
-      "timestamp": 1795609353.87405,
-      "timestamp_str": "2026-11-25 15:22:33"
-    },
     {
       "agent": "kilo:goal",
       "checklists": "passed",
@@ -324,6 +274,47 @@
       "task_id": "cairn-prov-222",
       "timestamp": 1795622932.98147,
       "timestamp_str": "2026-11-25 19:08:52"
+    },
+    {
+      "agent": "kiro",
+      "description": "[1/3] fix element stores that drop a dynamic index; fix induction init assuming a zero counter; then profile-driven codegen speedups",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "correct output for common array and counted loops; a sound base for speed work",
+        "mitigation": "failing-first end-to-end value tests for each shape; full suite and golden parity",
+        "risks": "contract: none; dependency: none; concurrency: none; state: none",
+        "why": "c[i]=x with x a home register and i!=x stores to the base slot; induction vars start at offset even when i starts nonzero: wrong answers"
+      },
+      "phase": "planning",
+      "phase_num": 2,
+      "plan_digest": "b22245fd87dfec705f2a5c1bbc0b25b4728866947dfb5daa684b820f8a026b26",
+      "status": "in_progress",
+      "task_id": "cairn-store-index",
+      "timestamp": 1795671686.09917,
+      "timestamp_str": "2026-11-26 08:41:26"
+    },
+    {
+      "agent": "kiro",
+      "description": "[2/3] fixed generator holes (unary, computed index, stores, conditions, rcx parking, r10/r11 temporaries, stash nesting, rotl into rcx, inline scratch params and result routing, >4-arg calls, argument order) and induction start; added differential reference-evaluator fuzz; ADR-223",
+      "files_affected": [],
+      "phase": "implementation",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-store-index",
+      "timestamp": 1795705222.73881,
+      "timestamp_str": "2026-11-26 18:00:22"
+    },
+    {
+      "agent": "kiro",
+      "checklists": "passed",
+      "description": "[2/3] verified: full cargo suite, golden parity (11 refreshed hashes), 1000-seed differential sweep, benchmarks match C twins in both modes, cycle A/B within 2 percent; checklists: passed",
+      "files_affected": [],
+      "phase": "verification",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-store-index",
+      "timestamp": 1795705742.76338,
+      "timestamp_str": "2026-11-26 18:09:02"
     }
   ],
   "version": 1

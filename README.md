@@ -299,6 +299,10 @@ Three rewrites then remove the copies those homes would otherwise need:
 
 These are backend rewrites, not language changes. `--no-optimize` still skips only the folding
 pass; the differential end-to-end test runs both build modes against the same expected output.
+`rust/tests/differential.rs` goes further: it generates seeded random programs, computes what
+SPEC §7 says they print with an evaluator inside the test, and reduces any mismatch to a small
+failing program; `cargo test --manifest-path rust/Cargo.toml --test differential -- --ignored`
+runs a 1,000-program sweep (ADR-223).
 
 ## Performance, measured and honestly bounded
 
@@ -611,10 +615,12 @@ cairn/
 │   │   ├── verify.rs
 │   │   └── version.rs
 │   ├── tests/
+│   │   ├── array_store.rs
 │   │   ├── backend.rs
 │   │   ├── cli_surface.rs
 │   │   ├── common/
 │   │   │   └── mod.rs
+│   │   ├── differential.rs
 │   │   ├── front_end.rs
 │   │   ├── golden_parity.rs
 │   │   ├── hoist_direct.rs

@@ -468,14 +468,10 @@ fn expr_has_call(expr: &Expr) -> bool {
 /// A value that leaves rcx alone can be evaluated after rotl's count is set there.
 fn expression_uses_rcx(expression: &Expr) -> bool {
     match expression {
-        Expr::Call { .. } => true,
-        Expr::Binary { op, left, right, .. } => {
-            let variable_shift = matches!(op.as_str(), "<<" | ">>")
-                && !matches!(crate::optimize::peel_parens(Some(right)).unwrap(),
-                    Expr::IntLiteral { .. });
-            matches!(op.as_str(), "/" | "%") || variable_shift
-                || expression_uses_rcx(left) || expression_uses_rcx(right)
-        }
+        // Every binary lowering may park its own left operand in rcx (the generic path,
+        // division, variable shifts, relations), so only leaves are known to spare it
+        // (ADR-223).
+        Expr::Call { .. } | Expr::Binary { .. } => true,
         Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
             expression_uses_rcx(inner)
         }
@@ -598,6 +594,119 @@ fn home_for<'a>(slot: i64, homes: &'a [(i64, &'a str)]) -> Option<&'a str> {
     homes.iter().find(|(found, _)| *found == slot).map(|(_, register)| *register)
 }
 
+/// Builtins that neither write output, consume input, stop the program nor trap.
+const PURE_BUILTINS: &[&str] = &[
+    "argc", "arg_byte", "str_len", "str_byte", "popcount", "clz", "ctz", "bswap", "rotl",
+];
+
+/// Whether evaluating an expression can be observed: it calls a builtin or function that
+/// prints, reads or exits, or it divides and so may trap. Calls to `pure` functions are
+/// unobservable, so their relative order is free.
+fn argument_observable(expression: &Expr, pure: &std::collections::BTreeSet<String>) -> bool {
+    match expression {
+        Expr::Call { name, arguments, .. } => {
+            !(PURE_BUILTINS.contains(&name.as_str()) || pure.contains(name))
+                || arguments.iter().any(|argument| argument_observable(argument, pure))
+        }
+        Expr::Binary { op, left, right, .. } => {
+            matches!(op.as_str(), "/" | "%")
+                || argument_observable(left, pure) || argument_observable(right, pure)
+        }
+        Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
+            argument_observable(inner, pure)
+        }
+        Expr::Index { operand, index, .. } => {
+            argument_observable(operand, pure) || argument_observable(index, pure)
+        }
+        Expr::ArrayLiteral { elements, .. } => {
+            elements.iter().any(|element| argument_observable(element, pure))
+        }
+        _ => false,
+    }
+}
+
+fn block_observable(block: &crate::syntax::Block, pure: &std::collections::BTreeSet<String>) -> bool {
+    block.statements.iter().any(|statement| match statement {
+        Stmt::Let { value, .. } | Stmt::Return { value, .. }
+        | Stmt::ExprStmt { expression: value, .. } => argument_observable(value, pure),
+        Stmt::Assign { value, index, .. } => {
+            argument_observable(value, pure)
+                || index.as_ref().is_some_and(|index| argument_observable(index, pure))
+        }
+        Stmt::If { condition, then_block, else_block, .. } => {
+            argument_observable(condition, pure) || block_observable(then_block, pure)
+                || else_block.as_ref().is_some_and(|other| block_observable(other, pure))
+        }
+        Stmt::While { condition, body, .. } => {
+            argument_observable(condition, pure) || block_observable(body, pure)
+        }
+        Stmt::For { start, end, body, .. } => {
+            argument_observable(start, pure) || argument_observable(end, pure)
+                || block_observable(body, pure)
+        }
+        Stmt::Block(inner) => block_observable(inner, pure),
+        _ => false,
+    })
+}
+
+/// The greatest set of functions whose bodies are unobservable given each other: start
+/// from every function and drop any whose body observes, until nothing changes.
+fn pure_functions(functions: &[crate::syntax::Function]) -> std::collections::BTreeSet<String> {
+    let mut pure: std::collections::BTreeSet<String> = functions.iter().map(|function| function.name.clone())
+        .collect();
+    loop {
+        let impure: Vec<String> = functions.iter()
+            .filter(|function| pure.contains(&function.name)
+                && block_observable(&function.body, &pure))
+            .map(|function| function.name.clone())
+            .collect();
+        if impure.is_empty() {
+            return pure;
+        }
+        for name in impure {
+            pure.remove(&name);
+        }
+    }
+}
+
+/// True unless the operand is a literal outside the sign-extended imm32 range.
+fn compare_literal_fits(operand: &Expr) -> bool {
+    match crate::optimize::peel_parens(Some(operand)).unwrap() {
+        Expr::IntLiteral { value, .. } => (-0x8000_0000..=0x7FFF_FFFF).contains(value),
+        _ => true,
+    }
+}
+
+/// The jcc code for a relation, inverted when the branch is taken on false.
+fn condition_code(base: &'static str, when_true: bool) -> &'static str {
+    if when_true {
+        return base;
+    }
+    match base {
+        "e" => "ne", "ne" => "e", "l" => "ge", "ge" => "l", "le" => "g", "g" => "le",
+        other => other,
+    }
+}
+
+/// `a[i] = v` with both `i` and `v` in register homes: one indexed `mov` store.
+fn register_store<'a>(index: &Expr, value: &Expr, homes: &'a [(i64, &'a str)])
+    -> Option<(&'a str, &'a str)> {
+    let (Expr::Name { slot: index_slot, .. }, Expr::Name { slot: value_slot, .. }) =
+        (index, value) else { return None };
+    Some((home_for(*index_slot, homes)?, home_for(*value_slot, homes)?))
+}
+
+/// `a[i] = k` with `i` in a register home and `k` a sign-extended 32-bit immediate.
+fn immediate_store<'a>(index: &Expr, value: &Expr, homes: &'a [(i64, &'a str)])
+    -> Option<(&'a str, i64)> {
+    let (Expr::Name { slot: index_slot, .. }, Expr::IntLiteral { value: number, .. }) =
+        (index, value) else { return None };
+    if *number < -0x8000_0000 || *number > 0x7FFF_FFFF {
+        return None;
+    }
+    Some((home_for(*index_slot, homes)?, *number as i64))
+}
+
 /// The constant shift a self-call's argument adds to the inlined parameter.
 fn delta_argument(expression: &Expr, slot: i64) -> Option<i64> {
     match crate::optimize::peel_parens(Some(expression)).unwrap() {
@@ -695,6 +804,8 @@ pub struct CodeGenerator {
     continue_targets: Vec<String>,
     /// All functions in the program, for code-generation-time foreign inlining.
     functions: Vec<crate::syntax::Function>,
+    /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
+    pure_functions: std::collections::BTreeSet<String>,
     /// Slots provably non-negative by literal seeding and non-negative increments.
     nonnegative_slots: std::collections::BTreeSet<i64>,
     /// The second parameter of a pair-mode function, rebound across inline copies.
@@ -709,6 +820,8 @@ pub struct CodeGenerator {
     copy_home: Option<String>,
     /// Whether the last foreign-inline copy honored `copy_home`.
     copy_home_used: bool,
+    /// Whether the one-slot operand stash currently holds a parked value.
+    stash_busy: bool,
     /// Destination home for a tail return inside the current inline copy.
     copy_return: Option<String>,
     /// Whether the current frame reserved a pad slot usable as a call left-hold.
@@ -746,6 +859,7 @@ impl CodeGenerator {
             break_targets: Vec::new(),
             continue_targets: Vec::new(),
             functions: Vec::new(),
+            pure_functions: std::collections::BTreeSet::new(),
             nonnegative_slots: std::collections::BTreeSet::new(),
             value_slot: -1,
             chain_loop_depth: 0,
@@ -753,6 +867,7 @@ impl CodeGenerator {
             shift_through: std::collections::BTreeMap::new(),
             copy_home: None,
             copy_home_used: false,
+            stash_busy: false,
             copy_return: None,
             pad_slot_active: false,
             extra_homes: Vec::new(),
@@ -1910,15 +2025,18 @@ impl CodeGenerator {
                         return;
                     }
                 }
+                // The flag belongs to this assignment alone: inside an inlined copy the
+                // enclosing call's flag is already set, and reading it here dropped the
+                // store of every inner assignment (ADR-223).
                 let saved_copy_home = self.copy_home.take();
+                let saved_used = std::mem::replace(&mut self.copy_home_used, false);
                 if matches!(other, Expr::Call { .. }) {
                     self.copy_home = home_for(slot, homes).map(str::to_string);
-                    self.copy_home_used = false;
                 }
                 self.emit_expression(other, homes);
                 let used = self.copy_home_used;
                 self.copy_home = saved_copy_home;
-                self.copy_home_used = false;
+                self.copy_home_used = saved_used;
                 if !used {
                     self.store_slot(slot, "rax", homes);
                 }
@@ -1929,12 +2047,10 @@ impl CodeGenerator {
     fn emit_statement(&mut self, statement: &Stmt, tail: bool, homes: &[(i64, &str)]) {
         match statement {
             Stmt::Return { value, .. } => {
-                if tail {
-                    if let Some(destination) = self.copy_return.clone() {
-                        self.emit_into(value, &destination, homes);
-                    } else {
-                        self.emit_expression(value, homes);
-                    }
+                // Inside a copy whose result goes to a destination home, an early return
+                // must write that home too, not only rax.
+                if let Some(destination) = self.copy_return.clone() {
+                    self.emit_into(value, &destination, homes);
                 } else {
                     self.emit_expression(value, homes);
                 }
@@ -1944,35 +2060,22 @@ impl CodeGenerator {
                 }
             }
             Stmt::ExprStmt { expression, .. } => self.emit_expression(expression, homes),
+            // Both register-home shortcuts below fall through to the general element
+            // store when their operands are not in homes; storing through the array's
+            // base slot instead would drop the index (ADR-223).
             Stmt::Assign { slot, value, index: Some(index), array_size: Some(size), .. }
-                if matches!(value, Expr::Name { .. })
-                    && matches!(index, Expr::Name { .. }) =>
+                if register_store(index, value, homes).is_some() =>
             {
-                let Expr::Name { slot: index_slot, .. } = index else { unreachable!() };
-                let Expr::Name { slot: value_slot, .. } = value else { unreachable!() };
-                match (home_for(*index_slot, homes), home_for(*value_slot, homes)) {
-                    (Some(index_home), Some(value_home)) if index_home == value_home => {
-                        let displacement = crate::codegen::array_element_base(*slot, *size as i64);
-                        self.assembler.mov_store_indexed(
-                            "rbp", index_home, 3, displacement, value_home);
-                    }
-                    _ => self.emit_value(*slot, value, homes),
-                }
+                let (index_home, value_home) = register_store(index, value, homes).unwrap();
+                let displacement = crate::codegen::array_element_base(*slot, *size as i64);
+                self.assembler.mov_store_indexed("rbp", index_home, 3, displacement, value_home);
             }
             Stmt::Assign { slot, value, index: Some(index), array_size: Some(size), .. }
-                if matches!(value, Expr::IntLiteral { .. })
-                    && matches!(index, Expr::Name { .. }) =>
+                if immediate_store(index, value, homes).is_some() =>
             {
-                let Expr::IntLiteral { value: number, .. } = value else { unreachable!() };
-                let Expr::Name { slot: index_slot, .. } = index else { unreachable!() };
-                match home_for(*index_slot, homes) {
-                    Some(index_home) if *number >= -0x80000000 && *number <= 0x7FFFFFFF => {
-                        let displacement = crate::codegen::array_element_base(*slot, *size as i64);
-                        self.assembler.mov_store_indexed_imm(
-                            "rbp", index_home, 3, displacement, *number as i64);
-                    }
-                    _ => self.emit_value(*slot, value, homes),
-                }
+                let (index_home, number) = immediate_store(index, value, homes).unwrap();
+                let displacement = crate::codegen::array_element_base(*slot, *size as i64);
+                self.assembler.mov_store_indexed_imm("rbp", index_home, 3, displacement, number);
             }
             Stmt::Assign { slot, value, index: Some(index), array_size: Some(size), .. } => {
                 // Any other element store: `a[e] = value`. The index is settled first so
@@ -2456,12 +2559,14 @@ impl CodeGenerator {
                                when_true: bool) {
         let peeled = crate::optimize::peel_parens(Some(expression)).unwrap();
         if let Expr::IntLiteral { value, .. } = peeled {
-            if (*value == 0 || *value == 1) && (*value != 0) == when_true {
+            // Any non-zero literal is true (SPEC Â§6.3), not only 1.
+            if (*value != 0) == when_true {
                 self.assembler.jmp(target);
             }
             return;
         }
         let Expr::Binary { op, left, right, .. } = peeled else {
+            self.emit_truth_test(peeled, target, homes, when_true);
             return;
         };
         if op == "&&" || op == "||" {
@@ -2476,10 +2581,15 @@ impl CodeGenerator {
                     self.emit_condition_polarity(left, target, homes, false);
                     self.emit_condition_polarity(right, target, homes, false);
                 }
+            } else if when_true {
+                // Either side true takes the branch (ADR-223: a true left side used to
+                // jump past the right side into the false path).
+                self.emit_condition_polarity(left, target, homes, true);
+                self.emit_condition_polarity(right, target, homes, true);
             } else {
                 let skipped = self.fresh("or.short");
                 self.emit_condition_polarity(left, &skipped, homes, true);
-                self.emit_condition_polarity(right, target, homes, when_true);
+                self.emit_condition_polarity(right, target, homes, false);
                 let s = skipped.clone();
                 self.assembler.label(&s);
             }
@@ -2487,8 +2597,17 @@ impl CodeGenerator {
         }
         let base_condition = match op.as_str() {
             "==" => "e", "!=" => "ne", "<" => "l", "<=" => "le", ">" => "g", ">=" => "ge",
-            _ => return,
+            _ => {
+                self.emit_truth_test(peeled, target, homes, when_true);
+                return;
+            }
         };
+        // A literal wider than a sign-extended imm32 cannot be a `cmp` operand.
+        if !compare_literal_fits(left) || !compare_literal_fits(right) {
+            self.emit_register_compare(left, right, condition_code(base_condition, when_true),
+                                       target, homes);
+            return;
+        }
         let condition = if when_true {
             base_condition
         } else {
@@ -2636,6 +2755,92 @@ impl CodeGenerator {
                 }
             }
         }
+        self.assembler.jcc(condition, target);
+    }
+
+    /// Whether lowering `expression` may write rcx. Leaves never do; a binary does unless
+    /// it is one of the shapes `emit_binary` lowers as a single `lea`, an immediate-form
+    /// op, an op against a home register or an immediate shift. Everything else is
+    /// assumed to park an operand in rcx (`expression_uses_rcx`).
+    fn uses_rcx(&self, expression: &Expr, homes: &[(i64, &str)]) -> bool {
+        let expression = crate::optimize::peel_parens(Some(expression)).unwrap();
+        let Expr::Binary { op, left, right, .. } = expression else {
+            return expression_uses_rcx(expression);
+        };
+        let left = crate::optimize::peel_parens(Some(left)).unwrap();
+        let right = crate::optimize::peel_parens(Some(right)).unwrap();
+        let home = |e: &Expr| expr_slot(e).is_some_and(|slot| home_for(slot, homes).is_some());
+        let imm32 = |e: &Expr| matches!(e, Expr::IntLiteral { value, .. }
+            if (-0x8000_0000..=0x7FFF_FFFF).contains(value));
+        // Each accepted shape evaluates only one operand and then applies one
+        // instruction that names no scratch register, so it is as clean as that operand.
+        match op.as_str() {
+            "+" | "-" | "&" | "|" | "^" if imm32(right) => self.uses_rcx(left, homes),
+            "*" if home(left) && imm32(right) => false,
+            "+" | "-" | "&" | "|" | "^" | "*" if home(right) => self.uses_rcx(left, homes),
+            "+" | "&" | "|" | "^" if home(left) => self.uses_rcx(right, homes),
+            "*" if home(left) && !expr_has_call(right) => self.uses_rcx(right, homes),
+            "<<" | ">>" if matches!(right, Expr::IntLiteral { value, .. }
+                if (0..=63).contains(value)) => self.uses_rcx(left, homes),
+            _ => true,
+        }
+    }
+
+    /// Leave `left` in rcx and `right` in rax when `right` may write rcx itself: the
+    /// left value waits in memory while the right operand is evaluated.
+    /// Only a call operand may use the fixed stash slot of the delta and pad modes; any
+    /// other operand may park again inside itself, so it always pushes.
+    fn emit_parked_left(&mut self, left: &Expr, right: &Expr, homes: &[(i64, &str)]) {
+        self.emit_expression(left, homes);
+        // The stash is one slot: a park nested inside another's right operand pushes.
+        let stash = expr_has_call(right) && !self.stash_busy;
+        if stash && self.delta_slot >= 0 {
+            let offset = 8 * self.inline_depth as i64 + self.depth;
+            self.assembler.mov_store_rsp_disp(offset, "rax");
+            self.stash_busy = true;
+            self.emit_expression(right, homes);
+            self.stash_busy = false;
+            self.assembler.mov_load_rsp_disp(offset, "rcx");
+        } else if stash && self.pad_slot_active && self.depth == 0 {
+            // `[rsp]` is the pad slot only while nothing has been pushed over it.
+            self.assembler.mov_store_rsp("rax");
+            self.stash_busy = true;
+            self.emit_expression(right, homes);
+            self.stash_busy = false;
+            self.assembler.mov_load_rsp("rcx");
+        } else {
+            self.assembler.push("rax");
+            self.depth += 8;
+            self.emit_expression(right, homes);
+            self.assembler.pop("rcx");
+            self.depth -= 8;
+        }
+    }
+
+    /// Branch on an arbitrary value's truth: `test rax, rax` after evaluating it.
+    fn emit_truth_test(&mut self, value: &Expr, target: &str, homes: &[(i64, &str)],
+                       when_true: bool) {
+        let jump = if when_true { "ne" } else { "e" };
+        if let Some(home) = expr_slot(value).and_then(|slot| home_for(slot, homes)) {
+            self.assembler.test(home);
+        } else {
+            self.emit_expression(value, homes);
+            self.assembler.test("rax");
+        }
+        self.assembler.jcc(jump, target);
+    }
+
+    /// Evaluate both operands into registers and `cmp` them: the shape-free compare.
+    fn emit_register_compare(&mut self, left: &Expr, right: &Expr, condition: &str,
+                             target: &str, homes: &[(i64, &str)]) {
+        self.emit_expression(left, homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.emit_expression(right, homes);
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.assembler.pop("rax");
+        self.depth -= 8;
+        self.assembler.cmp_reg_reg("rax", "rcx");
         self.assembler.jcc(condition, target);
     }
 
@@ -2821,7 +3026,9 @@ impl CodeGenerator {
                     (Some(base), Some(index)) => {
                         self.assembler.lea_scale("rax", base, index, 0, 0);
                     }
-                    _ => {}
+                    // A frame operand takes the general path; emitting nothing here
+                    // left rax holding the previous statement's value (ADR-223).
+                    _ => self.emit_binary("+", left, right, homes),
                 }
             }
             Expr::Index { operand, index, slot: base, .. }
@@ -2840,10 +3047,34 @@ impl CodeGenerator {
                 if matches!(index.as_ref(), Expr::Name { .. }) =>
             {
                 let Expr::Name { slot: index_slot, .. } = index.as_ref() else { unreachable!() };
-                if let Some(index_home) = home_for(*index_slot, homes) {
-                    self.assembler.mov_load_indexed(
-                        "rax", "rbp", index_home, 3,
-                        crate::codegen::array_element_base(*slot, *size as i64));
+                let index_home = match home_for(*index_slot, homes) {
+                    Some(home) => home,
+                    None => {
+                        self.load_slot(*index_slot, "rax", homes);
+                        "rax"
+                    }
+                };
+                self.assembler.mov_load_indexed(
+                    "rax", "rbp", index_home, 3,
+                    crate::codegen::array_element_base(*slot, *size as i64));
+            }
+            Expr::Index { index, slot, size, .. } => {
+                // Any computed index: evaluate it into rax, then load through it.
+                self.emit_expression(index, homes);
+                self.assembler.mov_load_indexed(
+                    "rax", "rbp", "rax", 3,
+                    crate::codegen::array_element_base(*slot, *size as i64));
+            }
+            Expr::Unary { op, operand, .. } => {
+                self.emit_expression(operand, homes);
+                match op.as_str() {
+                    "-" => self.assembler.unary(3, "rax"),
+                    "~" => self.assembler.unary(2, "rax"),
+                    "!" => {
+                        self.assembler.test("rax");
+                        self.assembler.setcc("e");
+                    }
+                    other => panic!("unary operator {other} reached code generation"),
                 }
             }
             Expr::Binary { op, left, right, .. } if op == "&&" || op == "||" => {
@@ -2885,7 +3116,8 @@ impl CodeGenerator {
                 }
                 self.emit_binary(op, left, right, homes);
             }
-            Expr::Unary { .. } | Expr::Index { .. } | Expr::ArrayLiteral { .. } => {}
+            // An array literal only ever initialises a binding; it is never a value.
+            Expr::ArrayLiteral { .. } => {}
         }
     }
 
@@ -3138,17 +3370,23 @@ impl CodeGenerator {
         if op == "/" || op == "%" {
             let nonnegative = expr_slot(right)
                 .is_some_and(|slot| self.nonnegative_slots.contains(&slot));
-            self.emit_into(left, "rcx", homes);
-            self.emit_expression(right, homes);
+            if self.uses_rcx(right, homes) {
+                self.emit_parked_left(left, right, homes);
+            } else {
+                self.emit_into(left, "rcx", homes);
+                self.emit_expression(right, homes);
+            }
             self.emit_variable_division(op == "%", nonnegative);
             return;
         }
         if op == "<<" || op == ">>" {
-            if !expr_has_call(right) && self.emit_left_into(left, "rcx", homes) {
-                self.emit_expression(right, homes);
-            } else {
+            if self.uses_rcx(right, homes) {
+                self.emit_parked_left(left, right, homes);
+            } else if !self.emit_left_into(left, "rcx", homes) {
                 self.emit_expression(left, homes);
                 self.assembler.mov_reg_reg("rcx", "rax");
+                self.emit_expression(right, homes);
+            } else {
                 self.emit_expression(right, homes);
             }
             self.assembler.mov_reg_reg("rsi", "rax");
@@ -3159,25 +3397,11 @@ impl CodeGenerator {
         }
         let mut hold = "rcx".to_string();
         if expr_has_call(right) {
-            self.emit_expression(left, homes);
-            if self.delta_slot >= 0 {
-                let offset = 8 * self.inline_depth as i64 + self.depth;
-                self.assembler.mov_store_rsp_disp(offset, "rax");
-                self.emit_expression(right, homes);
-                self.assembler.mov_load_rsp_disp(offset, "rcx");
-            } else if self.pad_slot_active {
-                self.assembler.mov_store_rsp("rax");
-                self.emit_expression(right, homes);
-                self.assembler.mov_load_rsp("rcx");
-            } else {
-                self.assembler.push("rax");
-                self.depth += 8;
-                self.emit_expression(right, homes);
-                self.assembler.pop("rcx");
-                self.depth -= 8;
-            }
+            self.emit_parked_left(left, right, homes);
         } else if !matches!(crate::optimize::peel_parens(Some(right)).unwrap(),
-            Expr::Name { .. } | Expr::IntLiteral { .. }) && self.temporaries < 2 {
+            Expr::Name { .. } | Expr::IntLiteral { .. })
+            // r10 and r11 double as extra homes; a home register is never a temporary.
+            && self.temporaries + self.extra_homes.len() < 2 {
             hold = ["r11", "r10"][self.temporaries].to_string();
             self.emit_into(left, &hold, homes);
             self.temporaries += 1;
@@ -3187,7 +3411,7 @@ impl CodeGenerator {
             self.emit_expression(left, homes);
             // rcx parks the left operand, so an operand whose own lowering writes rcx
             // (a division, a variable shift or a call) must not be evaluated over it.
-            if expression_uses_rcx(right) {
+            if self.uses_rcx(right, homes) {
                 self.assembler.push("rax");
                 self.depth += 8;
                 self.emit_expression(right, homes);
@@ -3407,6 +3631,8 @@ impl CodeGenerator {
             .collect();
         let mut guest: Vec<&str>;
         let mut spill: Vec<&str> = Vec::new();
+        // Parameters moved out of a scratch argument register into a spare home.
+        let mut relocated: Vec<(usize, &str)> = Vec::new();
         if rebinds {
             let free: Vec<&str> = crate::codegen::HOME_REGISTERS.iter()
                 .filter(|register| !reserved.contains(**register)).copied().collect();
@@ -3417,11 +3643,23 @@ impl CodeGenerator {
         } else {
             let entry: Vec<&str> = crate::codegen::ARGUMENT_REGISTERS
                 .iter().take(parameters).copied().collect();
-            let spare: Vec<&str> = crate::codegen::HOME_REGISTERS.iter()
+            let mut spare: Vec<&str> = crate::codegen::HOME_REGISTERS.iter()
                 .filter(|register| !reserved.contains(**register) && !entry.contains(register))
-                .take(callee.slots - parameters).copied().collect();
+                .copied().collect();
+            let locals = callee.slots - parameters;
+            if spare.len() < locals {
+                return false;
+            }
+            let after_locals = spare.split_off(locals);
             guest = entry;
             guest.extend(spare);
+            // rcx and rdx are lowering scratch (a parked operand, a shift count, an array
+            // fill), so a parameter must not live in them across the copy (ADR-223).
+            let mut relocations = after_locals.into_iter();
+            for index in 0..parameters.min(2) {
+                let Some(register) = relocations.next() else { return false };
+                relocated.push((index, register));
+            }
         }
         if guest.len() < callee.slots {
             return false;
@@ -3440,8 +3678,19 @@ impl CodeGenerator {
                 if let Expr::Name { slot, .. } =
                     crate::optimize::peel_parens(Some(value)).unwrap() {
                     let slot = *slot;
+                    // An argument living in the destination home may be aliased as a
+                    // parameter; writing the return slot there would clobber it.
+                    let argument_in_destination = arguments.iter().any(|argument| {
+                        expr_slot(argument).and_then(|found| home_for(found, homes))
+                            == Some(copy_home.as_str())
+                    });
+                    // A spilled destination is popped back over the result, and a
+                    // destination already in the guest map would serve two slots.
+                    let destination_borrowed = spill.iter().any(|home| home == copy_home)
+                        || guest.contains(&copy_home.as_str());
                     if slot >= parameters as i64 && slot >= 0 && (slot as usize) < guest.len()
-                        && guest[slot as usize] != copy_home
+                        && !destination_borrowed
+                        && !argument_in_destination
                         && assigned_slots(&callee.body).contains(&slot) {
                         return_slot = Some(slot);
                     }
@@ -3450,6 +3699,11 @@ impl CodeGenerator {
         }
         if let (Some(slot), Some(copy_home)) = (return_slot, &copy_home) {
             guest[slot as usize] = copy_home.as_str();
+        }
+        // Whenever the result is routed to the destination home, every return of the
+        // copy writes that home and the caller must not store rax over it (ADR-223).
+        let copy_return = if return_slot.is_some() { copy_home.clone() } else { copy_return };
+        if copy_return.is_some() {
             self.copy_home_used = true;
         }
         let mut shift_plan: std::collections::BTreeMap<i64, (String, u32)> =
@@ -3496,6 +3750,13 @@ impl CodeGenerator {
         for (index, home) in &aliases {
             guest[*index as usize] = home.as_str();
         }
+        // An aliased or shift-fused parameter never occupies its argument register.
+        relocated.retain(|(index, _)| {
+            !aliases.contains_key(&(*index as i64)) && !shift_plan.contains_key(&(*index as i64))
+        });
+        for (index, register) in &relocated {
+            guest[*index] = register;
+        }
         let saved = (
             self.current_name.clone(), self.current_body.clone(), self.epilogue.clone(),
             self.inline_depth, self.delta_slot, self.delta_value,
@@ -3523,6 +3784,9 @@ impl CodeGenerator {
         self.copy_return = copy_return;
         for home in &spill {
             self.assembler.push(home);
+        }
+        for (index, register) in &relocated {
+            self.assembler.mov_reg_reg(register, crate::codegen::ARGUMENT_REGISTERS[*index]);
         }
         let guest_homes: Vec<(i64, &str)> = guest.iter().enumerate()
             .map(|(slot, register)| (slot as i64, *register)).collect();
@@ -3681,7 +3945,7 @@ impl CodeGenerator {
                       homes: &[(i64, &str)]) {
         if Self::rotate_count_is_simple(count)
             && destination != "rcx"
-            && !expression_uses_rcx(value)
+            && !self.uses_rcx(value, homes)
         {
             self.rotate_count_into_rcx(count, homes);
             self.emit_value_into(value, destination, homes);
@@ -3719,7 +3983,8 @@ impl CodeGenerator {
                 }
                 true
             }
-            "rotl" if arguments.len() == 2 => {
+            // The rotate count travels in cl, so rcx cannot also receive the result.
+            "rotl" if arguments.len() == 2 && destination != "rcx" => {
                 self.emit_rotl_into(&arguments[0], &arguments[1], destination, homes);
                 true
             }
@@ -3882,6 +4147,16 @@ impl CodeGenerator {
                         }
                     }
                 }
+                // Two observable arguments (a call, or a division that may trap) must run
+                // left to right (SPEC Â§6.1), and more than four arguments need the stack
+                // contract; both take the ordered path (ADR-223).
+                let observable = arguments.iter()
+                    .filter(|argument| argument_observable(argument, &self.pure_functions))
+                    .count();
+                if arguments.len() > 4 || observable >= 2 {
+                    self.emit_ordered_call(name, arguments, homes);
+                    return;
+                }
                 let skips = self.shift_through_skips(name, arguments, homes);
                 // Arguments bind in reverse order so a later evaluation cannot disturb an
                 // earlier binding. An argument whose lowering writes rcx/rdx/r8/r9 (a call, a
@@ -3895,7 +4170,7 @@ impl CodeGenerator {
                         && delta_argument(&arguments[*index], self.delta_slot).is_none()
                         && !matches!(crate::optimize::peel_parens(Some(&arguments[*index])).unwrap(),
                             Expr::IntLiteral { .. } | Expr::Name { .. })
-                        && expression_uses_rcx(&arguments[*index]))
+                        && self.uses_rcx(&arguments[*index], homes))
                     .collect();
                 for index in (0..parkable.len()).rev() {
                     self.emit_expression(&arguments[parkable[index]], homes);
@@ -3949,9 +4224,67 @@ impl CodeGenerator {
         }
     }
 
+    /// A user call whose arguments are evaluated strictly left to right. Register
+    /// arguments wait on the stack until all are known; stack arguments 4.. are stored
+    /// into an outgoing area at `[rsp + 8(k-4)]`, where the callee reads them at
+    /// `[rbp + 16 + 8(k-4)]` (SPEC Â§12).
+    fn emit_ordered_call(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)]) {
+        let registers = crate::codegen::ARGUMENT_REGISTERS;
+        let stack_count = arguments.len().saturating_sub(4) as i64;
+        let extras = self.extra_homes.clone();
+        if stack_count > 0 {
+            // Caller-saved homes are saved above the outgoing area, not between it and
+            // the call as `call_site` would place them.
+            for home in &extras {
+                self.assembler.push(home);
+                self.depth += 8;
+            }
+        }
+        let mut area = 8 * stack_count;
+        if stack_count > 0 && (self.depth + area) % 16 != 0 {
+            area += 8;
+        }
+        if area > 0 {
+            self.assembler.sub_rsp(area);
+            self.depth += area;
+        }
+        let mut parked = 0i64;
+        for (index, argument) in arguments.iter().enumerate() {
+            self.emit_expression(argument, homes);
+            if index < 4 {
+                self.assembler.push("rax");
+                self.depth += 8;
+                parked += 1;
+            } else {
+                let offset = 8 * parked + 8 * (index as i64 - 4);
+                self.assembler.mov_store_rsp_disp(offset, "rax");
+            }
+        }
+        for index in (0..arguments.len().min(4)).rev() {
+            self.assembler.pop(registers[index]);
+            self.depth -= 8;
+        }
+        if stack_count == 0 {
+            if self.try_emit_foreign_inline(name, arguments, homes) {
+                return;
+            }
+            let label = function_label(name);
+            self.call_site(&label);
+            return;
+        }
+        self.assembler.call(&function_label(name));
+        self.assembler.add_rsp(area);
+        self.depth -= area;
+        for home in extras.iter().rev() {
+            self.assembler.pop(home);
+            self.depth -= 8;
+        }
+    }
+
     /// Emit the entry stub, every function, then the runtime helpers.
     pub fn generate(mut self, program: &Program) -> Artifact {
         self.functions = program.functions.clone();
+        self.pure_functions = pure_functions(&program.functions);
         self.emit_entry();
         for function in &program.functions {
             self.emit_function(function);

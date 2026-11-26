@@ -2845,6 +2845,10 @@ fn strength_reduction_plan(statement: &Stmt) -> Option<(i64, Vec<(i128, i128)>)>
     if !matches!(peel_parens(Some(right)).unwrap(), Expr::IntLiteral { value, .. } if *value == 1) {
         return None;
     }
+    // A second write to the counter would desynchronise every running product.
+    if writes_slot(&body.statements[..body.statements.len() - 1], *index_slot) {
+        return None;
+    }
     let mut terms = BTreeSet::new();
     for inner in &body.statements[..body.statements.len() - 1] {
         if matches!(inner, Stmt::If { .. }) {
@@ -2860,6 +2864,23 @@ fn strength_reduction_plan(statement: &Stmt) -> Option<(i64, Vec<(i128, i128)>)>
     Some((*index_slot, terms.into_iter().collect()))
 }
 
+/// The literal a counter holds after `preceding` runs, when its last write there is a
+/// scalar literal assignment; statements that never write the slot are skipped.
+fn entry_constant(preceding: &[Stmt], slot: i64) -> Option<i128> {
+    for statement in preceding.iter().rev() {
+        match statement {
+            Stmt::Let { slot: found, value, .. }
+            | Stmt::Assign { slot: found, value, index: None, .. } if *found == slot => {
+                return constant(Some(value));
+            }
+            Stmt::Block(_) => return None,
+            other if writes_slot(std::slice::from_ref(other), slot) => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
 fn induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
     let mut changed = 0;
     let mut output = Vec::new();
@@ -2870,6 +2891,13 @@ fn induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
             None
         };
         if let Some((index_slot, terms)) = plan {
+            // The running product starts at `multiplier * i + offset` for the counter's
+            // value at loop entry: a literal when the statement just before sets it,
+            // else the expression itself, evaluated once before the loop (ADR-223).
+            let start = entry_constant(&output, index_slot);
+            let counter = |span| Expr::Name {
+                span, name: "__induction_counter".to_string(), slot: index_slot,
+            };
             let mut initializers = Vec::new();
             let mut increments = Vec::new();
             let mut replacements = LinearReplacements::new();
@@ -2881,7 +2909,24 @@ fn induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
                 initializers.push(Stmt::Let {
                     span: statement.span(), name: name.clone(), mutable: true,
                     type_name: "i64".to_string(),
-                    value: Expr::IntLiteral { span: statement.span(), value: offset },
+                    value: match start {
+                        Some(first) => Expr::IntLiteral {
+                            span: statement.span(), value: wrap(multiplier * first + offset),
+                        },
+                        None => Expr::Binary {
+                            span: statement.span(), op: "+".to_string(),
+                            left: Box::new(Expr::Binary {
+                                span: statement.span(), op: "*".to_string(),
+                                left: Box::new(counter(statement.span())),
+                                right: Box::new(Expr::IntLiteral {
+                                    span: statement.span(), value: multiplier,
+                                }),
+                            }),
+                            right: Box::new(Expr::IntLiteral {
+                                span: statement.span(), value: offset,
+                            }),
+                        },
+                    },
                     slot, array_size: None,
                 });
                 increments.push(Stmt::Assign {
