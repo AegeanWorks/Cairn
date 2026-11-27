@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1795760935.55567,
-    "completed_head": "97fb9b7ed977a9f904e836b7556a9773c4f21ee5",
-    "completed_tree": "c7f226245e8e11becd4d4e023c3cd38af76b0a96",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1795768102.45655,
+    "lease_until": 1795775469.15945,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "completed",
-    "task_id": "cairn-oct-unroll",
-    "updated_at": 1795760902.45655,
+    "status": "in_progress",
+    "task_id": "cairn-licm",
+    "updated_at": 1795768269.15945,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,36 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "description": "[1/2] docs-only: drop the spawn-noisy record and state the A/B evidence plus the spawn-noise limit",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "the table stays honest without publishing spawn noise",
-        "mitigation": "A/B evidence per affected case",
-        "risks": "contract: none; dependency: none; concurrency: none; state: one record deleted",
-        "why": "the reference table predates four correctness commits and a save attempt showed spurious losses"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "16828a414a2025b68205b5ee4e7f3a336fd85f5f09a550387608a2c1f32f260d",
-      "status": "in_progress",
-      "task_id": "cairn-prov-222",
-      "timestamp": 1795622825.06616,
-      "timestamp_str": "2026-11-25 19:07:05"
-    },
-    {
-      "agent": "kilo:goal",
-      "checklists": "passed",
-      "description": "[2/2] landed: noisy record dropped, provenance names the 15 changed cases, the within-1pct A/B and the spawn-noise limit; ADR-222; 5/5 gates; checklists: passed",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-prov-222",
-      "timestamp": 1795622931.72928,
-      "timestamp_str": "2026-11-25 19:08:51"
-    },
     {
       "agent": "kilo:goal",
       "delivery": {
@@ -488,6 +455,68 @@
       "task_id": "cairn-oct-unroll",
       "timestamp": 1795760935.55567,
       "timestamp_str": "2026-11-27 09:28:55"
+    },
+    {
+      "agent": "kilo:goal",
+      "description": "[1/2] plan: add a hoist stage after induction that moves pure loop-invariant multiplications out of a loop body, so repeated 2-D index arithmetic like y*n is computed once",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "5 to 13 percent fewer cycles on 2-D array walks, one general optimization for real user programs, no change to 23 of 24 benchmarks and a small win on mandelbrot",
+        "mitigation": "restrict candidates to products of invariant names/literals and constant shifts, never descend into calls or indexes, place after induction to avoid duplicating its locals, add three optimizer tests including a refused counter product, and run the differential sweep and twin gate",
+        "risks": "contract: hoisting changes evaluation order, so only pure non-trapping arithmetic may move and candidates must not mention written slots; dependency: a new pipeline stage changes stage-count assertions; concurrency: none; state: mandelbrot and all slotted programs can change images",
+        "why": "a two-dimensional walk recomputes invariant products every iteration; the induction pass only rewrites literal-multiplier terms in the owning loop, so nested-loop address arithmetic like a[y*n + k] paid an extra multiply and move per step (27 percent behind GCC on a matrix-multiply probe)"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "9933c84c21b4862d765881b591c60dd304dbc2c48a308342da9edcc0d057d78d",
+      "status": "in_progress",
+      "task_id": "cairn-licm",
+      "timestamp": 1795768238.39501,
+      "timestamp_str": "2026-11-27 11:30:38",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:goal",
+      "checklists": "passed",
+      "description": "[2/2] landed: a hoist stage after induction moves pure loop-invariant products out of a loop body (matrix-multiply probe k loop 16 to 14 instructions per iteration and 5.5 to 13 pct fewer cycles; mandelbrot 0.3-0.4 pct); only mandelbrot changes in the 24-case corpus and 4 golden hashes were refreshed; full suite, 1000-seed differential, twin parity and stage tests pass; G-004 run refused by the harness stall rule and recorded in ADR-228; checklists: passed",
+      "files_affected": [
+        "rust/src/optimize.rs",
+        "rust/src/pipeline.rs",
+        "rust/src/main.rs",
+        "rust/tests/optimize.rs",
+        "parity/golden.sha256",
+        "README.md",
+        ".aikit/decisions.md"
+      ],
+      "measurements": [
+        {
+          "artifact": "ADR-228",
+          "baseline": 21966047.0,
+          "candidate": 20448479.0,
+          "command": "cycles_ab.py 10 40 matmul.licm2.exe matmul.cairn.exe",
+          "drift": "loaded window, core 10, 40 interleaved rounds, in-window C twin 18596697",
+          "metric": "matrix-multiply probe process cycles p10",
+          "qualified": "no",
+          "unit": "cycles"
+        }
+      ],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-licm",
+      "timestamp": 1795768269.15945,
+      "timestamp_str": "2026-11-27 11:31:09",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
     }
   ],
   "version": 1

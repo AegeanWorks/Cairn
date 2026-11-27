@@ -3094,6 +3094,208 @@ fn induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
     changed
 }
 
+/// Slots written anywhere in a block, including nested loops and branches.
+fn written_slots(block: &Block, found: &mut BTreeSet<i64>) {
+    for statement in &block.statements {
+        match statement {
+            Stmt::Let { slot, .. } | Stmt::Assign { slot, .. } => {
+                found.insert(*slot);
+            }
+            Stmt::If { then_block, else_block, .. } => {
+                written_slots(then_block, found);
+                if let Some(otherwise) = else_block {
+                    written_slots(otherwise, found);
+                }
+            }
+            Stmt::While { body, .. } | Stmt::Block(body) => written_slots(body, found),
+            Stmt::For { body, .. } => written_slots(body, found),
+            _ => {}
+        }
+    }
+}
+
+/// True when an expression is pure arithmetic over values the loop cannot change.
+///
+/// `*`, `+`, `-`, `&`, `|`, `^` and unary negation wrap on overflow and never trap,
+/// and a shift with a literal count in range is safe too; calls, indexes (the memory
+/// they read can change) and variable shifts are refused.
+fn loop_invariant(expression: &Expr, written: &BTreeSet<i64>) -> bool {
+    match peel_parens(Some(expression)).unwrap() {
+        Expr::IntLiteral { .. } => true,
+        Expr::Name { slot, .. } => !written.contains(slot),
+        Expr::Unary { operand, .. } => loop_invariant(operand, written),
+        Expr::Binary { op, left, right, .. } => {
+            if matches!(op.as_str(), "+" | "-" | "*" | "&" | "|" | "^") {
+                loop_invariant(left, written) && loop_invariant(right, written)
+            } else if matches!(op.as_str(), "<<" | ">>") {
+                loop_invariant(left, written)
+                    && matches!(peel_parens(Some(right)).unwrap(),
+                                Expr::IntLiteral { value, .. } if (0..=63).contains(value))
+            } else {
+                false
+            }
+        }
+        _ => false,
+    }
+}
+
+fn mentions_name(expression: &Expr) -> bool {
+    match peel_parens(Some(expression)).unwrap() {
+        Expr::Name { .. } => true,
+        Expr::Unary { operand, .. } => mentions_name(operand),
+        Expr::Binary { left, right, .. } => mentions_name(left) || mentions_name(right),
+        _ => false,
+    }
+}
+
+fn same_expression(left: &Expr, right: &Expr) -> bool {
+    match (peel_parens(Some(left)).unwrap(), peel_parens(Some(right)).unwrap()) {
+        (Expr::IntLiteral { value: a, .. }, Expr::IntLiteral { value: b, .. }) => a == b,
+        (Expr::StrLiteral { text: a, .. }, Expr::StrLiteral { text: b, .. }) => a == b,
+        (Expr::Name { slot: a, .. }, Expr::Name { slot: b, .. }) => a == b,
+        (Expr::Unary { op: a, operand: x, .. }, Expr::Unary { op: b, operand: y, .. }) => {
+            a == b && same_expression(x, y)
+        }
+        (Expr::Binary { op: a, left: x, right: p, .. },
+         Expr::Binary { op: b, left: y, right: q, .. }) => {
+            a == b && same_expression(x, y) && same_expression(p, q)
+        }
+        (Expr::Index { operand: x, index: p, .. }, Expr::Index { operand: y, index: q, .. }) => {
+            same_expression(x, y) && same_expression(p, q)
+        }
+        (Expr::Call { name: a, arguments: x, .. }, Expr::Call { name: b, arguments: y, .. }) => {
+            a == b && x.len() == y.len()
+                && x.iter().zip(y).all(|(p, q)| same_expression(p, q))
+        }
+        (Expr::ArrayLiteral { elements: x, .. }, Expr::ArrayLiteral { elements: y, .. }) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_expression(p, q))
+        }
+        _ => false,
+    }
+}
+
+/// Collect invariant multiplications, preferring the largest subtree, never descending
+/// into a call, a branch or a nested loop.
+fn collect_invariant_products(expression: &Expr, written: &BTreeSet<i64>, found: &mut Vec<Expr>) {
+    let peeled = peel_parens(Some(expression)).unwrap();
+    if let Expr::Binary { op, .. } = peeled {
+        if op == "*" && loop_invariant(peeled, written) && mentions_name(peeled) {
+            if !found.iter().any(|existing| same_expression(existing, peeled)) {
+                found.push(peeled.clone());
+            }
+            return;
+        }
+    }
+    match peeled {
+        Expr::Binary { left, right, .. } => {
+            collect_invariant_products(left, written, found);
+            collect_invariant_products(right, written, found);
+        }
+        Expr::Unary { operand, .. } => collect_invariant_products(operand, written, found),
+        Expr::Index { index, .. } => collect_invariant_products(index, written, found),
+        _ => {}
+    }
+}
+
+fn replace_matching(expression: &mut Expr, target: &Expr, name: &str, slot: i64) -> usize {
+    if same_expression(expression, target) {
+        *expression = Expr::Name { span: expression.span(), name: name.to_string(), slot };
+        return 1;
+    }
+    match expression {
+        Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
+            replace_matching(inner, target, name, slot)
+        }
+        Expr::Binary { left, right, .. } => {
+            replace_matching(left, target, name, slot)
+                + replace_matching(right, target, name, slot)
+        }
+        Expr::Call { arguments, .. } | Expr::ArrayLiteral { elements: arguments, .. } => {
+            arguments.iter_mut()
+                .map(|argument| replace_matching(argument, target, name, slot))
+                .sum()
+        }
+        Expr::Index { index, .. } => replace_matching(index, target, name, slot),
+        _ => 0,
+    }
+}
+fn hoist_loop(body: &mut Block, condition: &mut Expr, span: Span, slots: &mut usize)
+    -> Vec<Stmt> {
+    let mut written = BTreeSet::new();
+    written_slots(body, &mut written);
+    let mut candidates = Vec::new();
+    collect_invariant_products(condition, &written, &mut candidates);
+    for statement in &body.statements {
+        if let Stmt::Let { value, .. } | Stmt::Assign { value, index: None, .. } = statement {
+            collect_invariant_products(value, &written, &mut candidates);
+        }
+    }
+    let mut lets = Vec::with_capacity(candidates.len());
+    for candidate in candidates {
+        let slot = *slots as i64;
+        *slots += 1;
+        let name = format!("__invariant_{}", slot);
+        replace_matching(condition, &candidate, &name, slot);
+        for statement in &mut body.statements {
+            if let Stmt::Let { value, .. } | Stmt::Assign { value, index: None, .. } = statement {
+                replace_matching(value, &candidate, &name, slot);
+            }
+        }
+        lets.push(Stmt::Let {
+            span,
+            name,
+            mutable: false,
+            type_name: "i64".to_string(),
+            value: candidate,
+            slot,
+            array_size: None,
+        });
+    }
+    lets
+}
+
+/// Hoist pure, loop-invariant multiplications out of a counted or unbounded loop body.
+///
+/// An index expression such as `a[y * n + k]` recomputes `y * n` on every iteration even
+/// though `y` and `n` cannot change inside the loop. Each distinct invariant product is
+/// computed once into a fresh local placed before the loop and every occurrence reads it.
+/// Products that mention a written slot (including the loop counter), calls, indexes and
+/// divisions are refused, so the rewrite only removes recomputation of pure wrapping
+/// arithmetic and can never move a trap or a side effect.
+pub fn apply_loop_invariant_hoisting(program: &mut Program) -> usize {
+    let mut hoisted = 0;
+    for function in &mut program.functions {
+        hoisted += hoist_block(&mut function.body, &mut function.slots);
+    }
+    hoisted
+}
+
+fn hoist_block(block: &mut Block, slots: &mut usize) -> usize {
+    let mut hoisted = 0;
+    let mut rebuilt = Vec::with_capacity(block.statements.len());
+    for mut statement in std::mem::take(&mut block.statements) {
+        match &mut statement {
+            Stmt::While { condition, body, span, .. } => {
+                let lets = hoist_loop(body, condition, *span, slots);
+                hoisted += lets.len();
+                rebuilt.extend(lets);
+                hoisted += hoist_block(body, slots);
+            }
+            Stmt::If { then_block, else_block, .. } => {
+                hoisted += hoist_block(then_block, slots);
+                if let Some(otherwise) = else_block {
+                    hoisted += hoist_block(otherwise, slots);
+                }
+            }
+            Stmt::Block(inner) => hoisted += hoist_block(inner, slots),
+            _ => {}
+        }
+        rebuilt.push(statement);
+    }
+    block.statements = rebuilt;
+    hoisted
+}
+
 /// Keep linear functions of a counted index in one incremented local each.
 pub fn apply_induction_strength_reduction(program: &mut Program) -> usize {
     let mut changed = 0;

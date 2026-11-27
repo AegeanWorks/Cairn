@@ -415,3 +415,42 @@ fn only_the_inner_loop_is_duplicated_when_loops_nest() {
     assert_eq!(outer.matches("value: 3").count(), 1,
                "just the inner loop is widened");
 }
+#[test]
+fn an_invariant_product_is_hoisted_before_the_loop() {
+    let mut program = analysed(
+        "fn main() -> i64 { var a: [64]i64 = [0; 64]; var y: i64 = 3; var n: i64 = 8; \
+         var k: i64 = 0; var sum: i64 = 0; \
+         while k < 16 { sum = sum + a[(y * n) + k]; k = k + 1; } return sum; }",
+    );
+    assert_eq!(optimize::apply_loop_invariant_hoisting(&mut program), 1);
+    let statements = &program.functions[0].body.statements;
+    let hoisted = statements.iter().position(|statement| {
+        matches!(statement, cairn_rs::syntax::Stmt::Let { name, .. }
+                 if name.starts_with("__invariant_"))
+    }).expect("the hoisted local must be inserted");
+    let cairn_rs::syntax::Stmt::Let { value, .. } = &statements[hoisted] else {
+        unreachable!();
+    };
+    let text = format!("{:?}", value);
+    assert!(text.contains("op: \"*\""), "the hoisted value must be the product: {}", text);
+    assert!(matches!(&statements[hoisted + 1], cairn_rs::syntax::Stmt::While { .. }),
+            "the loop must follow the hoisted local");
+}
+
+#[test]
+fn a_product_with_the_counter_is_not_hoisted() {
+    let mut program = analysed(
+        "fn main() -> i64 { var n: i64 = 8; var k: i64 = 0; var sum: i64 = 0; \
+         while k < 16 { sum = sum + k * n; k = k + 1; } return sum; }",
+    );
+    assert_eq!(optimize::apply_loop_invariant_hoisting(&mut program), 0);
+}
+
+#[test]
+fn a_guarded_invariant_product_is_not_hoisted() {
+    let mut program = analysed(
+        "fn main() -> i64 { var y: i64 = 3; var n: i64 = 8; var k: i64 = 0; var sum: i64 = 0; \
+         while k < 16 { if k == 1 { sum = sum + y * n; } k = k + 1; } return sum; }",
+    );
+    assert_eq!(optimize::apply_loop_invariant_hoisting(&mut program), 0);
+}

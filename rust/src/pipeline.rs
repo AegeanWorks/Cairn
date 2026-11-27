@@ -24,6 +24,7 @@ pub enum Stage {
     CopyPropAgain,
     ShiftUnroll,
     Induction,
+    Hoist,
     LoopDuplicate,
     Rotate,
     Generate,
@@ -47,7 +48,8 @@ impl Stage {
             Self::OddPair => Self::CopyPropAgain,
             Self::CopyPropAgain => Self::ShiftUnroll,
             Self::ShiftUnroll => Self::Induction,
-            Self::Induction => Self::LoopDuplicate,
+            Self::Induction => Self::Hoist,
+            Self::Hoist => Self::LoopDuplicate,
             Self::LoopDuplicate => Self::Rotate,
             Self::Rotate => Self::Generate,
             Self::Generate | Self::Done => Self::Done,
@@ -72,6 +74,7 @@ impl Stage {
             Self::Countdown => "countdown",
             Self::OddPair => "odd-pair",
             Self::CopyPropAgain => "copy-prop-again",
+            Self::Hoist => "hoist",
             Self::ShiftUnroll => "shift-unroll",
             Self::Induction => "induction",
             Self::LoopDuplicate => "loop-duplicate",
@@ -110,6 +113,9 @@ impl Stage {
                     *program = Optimizer::new().fold_program(program);
                     optimize::apply_odd_pair_fusion(program);
                 }
+            }
+            Self::Hoist => {
+                optimize::apply_loop_invariant_hoisting(program);
             }
             Self::ShiftUnroll => {
                 optimize::apply_shift_loop_unrolling(program);
@@ -172,7 +178,7 @@ mod tests {
         while !stage.is_terminal() {
             stage = stage.next();
             count += 1;
-            assert!(count <= 17);
+            assert!(count <= 18);
         }
         assert_eq!(stage, Stage::Done);
         assert_eq!(Stage::Done.next(), Stage::Done);

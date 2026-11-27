@@ -324,14 +324,16 @@ kept). Independent runs drift by about 10 percent, so a gap smaller than that ba
 a tie, not a standing. Later commits changed instruction selection for several of these
 cases: ADR-218 to ADR-221 changed fifteen while fixing four correctness bugs, ADR-223
 changed three while closing generator holes, ADR-224 and ADR-225 changed a few more
-while making masked accumulators update in place and mask once per duplicated pair, and
-ADR-226 and ADR-227 changed five by copying short counted bodies more times.
+while making masked accumulators update in place and mask once per duplicated pair,
+ADR-226 and ADR-227 changed five by copying short counted bodies more times, and ADR-228
+changed mandelbrot by hoisting a loop-invariant product.
 Pinned-core cycle A/Bs put every affected case inside the stated band, every image kept
 the same size, ADR-224's rotl loop measured 4.2 to 5.1 percent fewer cycles, ADR-225
-took bswap 5.8 percent lower while staying neutral on rotl, and ADR-226 plus ADR-227
+took bswap 5.8 percent lower while staying neutral on rotl, ADR-226 plus ADR-227
 cut 3.8 to 6.8 percent of the cycles from rotl, bswap, clz and ctz while leaving
-array_sum neutral. A
-10 ms case spends most of its time in process spawn, shared by all four languages, and
+array_sum neutral, and ADR-228 hoisted an invariant product out of mandelbrot's py loop
+for 0.3 to 0.4 percent there and 5.5 to 13 percent on a matrix-multiply probe. A 10 ms
+case spends most of its time in process spawn, shared by all four languages, and
 that cost moves by over 10 percent between windows, so the short rows carry more noise
 than the band implies:
 
