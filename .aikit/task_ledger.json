@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1795771127.68187,
-    "completed_head": "a504ee5b9f1ec2242805fbfa806630c85a2a0f38",
-    "completed_tree": "7b259e83f69a48182311bbfb7ad5eb9227ab30c5",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1795777954.68727,
+    "lease_until": 1795786903.03813,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "completed",
-    "task_id": "cairn-scale-induction",
-    "updated_at": 1795770754.68727,
+    "status": "in_progress",
+    "task_id": "cairn-linear-countdown",
+    "updated_at": 1795779703.03813,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,71 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "continued_from": "kiro",
-      "description": "[3/3] taking over the verified correctness task to continue its planned profile-driven speedups: profiling rotl's hot loop against the C twin found one redundant copy in the masked accumulator update",
-      "files_affected": [],
-      "handoff": {
-        "next": "implement in-place masked accumulation in generator.rs and measure against the C twin"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-store-index",
-      "timestamp": 1795741050.87169,
-      "timestamp_str": "2026-11-27 03:57:30",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:goal",
-      "checklists": "passed",
-      "description": "[3/3] landed: in-place masked accumulator updates (rotl loop 64 to 58 bytes, 4.2-5.1 pct fewer process cycles); 12 golden hashes refreshed; full suite, 1000-seed differential sweep and twin parity pass; G-004 save refused on a loaded window (probe 121.25 ms) and justified in ADR-224; checklists: passed",
-      "files_affected": [
-        "rust/src/generator.rs",
-        "rust/tests/hoist_direct.rs",
-        "parity/golden.sha256",
-        "README.md",
-        ".aikit/decisions.md"
-      ],
-      "measurements": [
-        {
-          "artifact": "ADR-224",
-          "baseline": 35889235.0,
-          "candidate": 34378407.0,
-          "command": "interleaved runcpu A/B, 60 rounds, core 10",
-          "metric": "rotl process cycles at p10",
-          "qualified": "no",
-          "unit": "cycles"
-        },
-        {
-          "artifact": "rust/tests/hoist_direct.rs",
-          "baseline": 64.0,
-          "candidate": 58.0,
-          "command": "cairn-rs listjson benchmarks/rotl.crn",
-          "metric": "rotl loop body bytes",
-          "qualified": "no",
-          "unit": "bytes"
-        }
-      ],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-store-index",
-      "timestamp": 1795744669.72491,
-      "timestamp_str": "2026-11-27 04:57:49",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:goal",
       "delivery": {
@@ -555,6 +487,64 @@
       "task_id": "cairn-scale-induction",
       "timestamp": 1795771127.68187,
       "timestamp_str": "2026-11-27 12:18:47"
+    },
+    {
+      "agent": "kilo:goal",
+      "description": "[1/2] plan: make the countdown-latch pass linear by borrowing the trailing statements instead of cloning them per statement, so compile time stops growing quadratically with body size",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "30x faster compiles on large bodies, restoring the sub-second claim; no generated code changes because the pass only answers the same question about the same statements",
+        "mitigation": "split_at_mut per iteration so the current statement, its later siblings and the enclosing slice stack are borrowed disjointly, add no clones, verify every benchmark image hash and the golden parity, and run the differential sweep and twin gate",
+        "risks": "contract: the trailing context must keep exactly the same membership (later siblings plus every enclosing suffix); dependency: none; concurrency: none; state: none, images must stay byte-identical",
+        "why": "a 4,000-statement function took 4.4 s to build while --no-optimize took 50 ms; stage timings put 4.34 s of that in countdown_block, which deep-cloned the remaining block for every statement just to answer whether a loop counter is used later"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "5ea866b99a4d4ed35c88622509d5373ddfe98f5e1465dac50b8794416ea96cd5",
+      "status": "in_progress",
+      "task_id": "cairn-linear-countdown",
+      "timestamp": 1795779407.93873,
+      "timestamp_str": "2026-11-27 14:36:47",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:goal",
+      "checklists": "passed",
+      "description": "[2/2] landed: the countdown pass borrows trailing statements through split_at_mut instead of deep-cloning the suffix per statement; a 4,000-statement function builds in 139-155 ms instead of about 4,400 ms and scaling is now linear; every benchmark image is byte-identical (golden parity passes), big-program output unchanged; full suite, 1000-seed differential and twin parity pass; G-004 refused by the drift rule and recorded in ADR-230; checklists: passed",
+      "files_affected": [
+        "rust/src/optimize.rs",
+        "README.md",
+        ".aikit/decisions.md"
+      ],
+      "measurements": [
+        {
+          "artifact": "ADR-230",
+          "baseline": 4400.0,
+          "candidate": 146.0,
+          "command": "build big4000.crn with cargo release binary",
+          "drift": "warm cache, 3 runs 139/155/146 ms after a 50 ms no-optimize baseline",
+          "metric": "4000-statement build wall time",
+          "qualified": "no",
+          "unit": "ms"
+        }
+      ],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-linear-countdown",
+      "timestamp": 1795779703.03813,
+      "timestamp_str": "2026-11-27 14:41:43",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
     }
   ],
   "version": 1

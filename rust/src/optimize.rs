@@ -1218,8 +1218,18 @@ fn remove_increment(statements: &mut Vec<Stmt>, slot: i64) -> bool {
 }
 
 /// Rewrite one `while v < C` as a countdown latch, or refuse.
-fn try_countdown_latch(statement: &Stmt, init: &Stmt, count: i128, trailing: &[Stmt])
-    -> Option<(Stmt, Stmt)> {
+/// True when any statement after the loop in this block, or in any enclosing block,
+/// mentions `slot`. The enclosing slices are passed outermost first.
+fn mentions_in_trailing(later: &[Stmt], outer: &[&[Stmt]], slot: i64) -> bool {
+    later.iter().any(|statement| mentions_slot_stmt(statement, slot))
+        || outer.iter().any(|slice| {
+            slice.iter().any(|statement| mentions_slot_stmt(statement, slot))
+        })
+}
+
+/// Rewrite one `while v < C` as a countdown latch, or refuse.
+fn try_countdown_latch(statement: &Stmt, init: &Stmt, count: i128,
+                       later: &[Stmt], outer: &[&[Stmt]]) -> Option<(Stmt, Stmt)> {
     let Stmt::While { span, condition, body, countdown } = statement else {
         return None;
     };
@@ -1238,7 +1248,7 @@ fn try_countdown_latch(statement: &Stmt, init: &Stmt, count: i128, trailing: &[S
     };
     if body.statements.is_empty() || *countdown || contains_break_or_continue(body)
         || count_reads_block(body, slot) != 1
-        || trailing.iter().any(|statement| mentions_slot_stmt(statement, slot))
+        || mentions_in_trailing(later, outer, slot)
     {
         return None;
     }
@@ -1269,13 +1279,30 @@ fn try_countdown_latch(statement: &Stmt, init: &Stmt, count: i128, trailing: &[S
     Some((new_while, new_init))
 }
 
-fn countdown_block(block: &mut Block, trailing: &[Stmt], parameters: &BTreeSet<i64>,
+/// Recurse into a nested block with the enclosing statements as its trailing context.
+fn countdown_nested(block: &mut Block, later: &[Stmt], outer: &[&[Stmt]],
+                    parameters: &BTreeSet<i64>, changed: &mut usize) {
+    let mut nested: Vec<&[Stmt]> = Vec::with_capacity(outer.len() + 1);
+    nested.extend_from_slice(outer);
+    nested.push(later);
+    countdown_block(block, &nested, parameters, changed);
+}
+
+/// Convert `while v < C` loops with a dead counter into countdown latches.
+///
+/// The scan keeps a map of literal writes so `while i < 10` can be recognized, and it
+/// needs to know whether the counter is mentioned after the loop. That question is asked
+/// only of candidate loops, so the suffix is read in place through `split_at_mut`
+/// instead of being cloned for every statement; on a 4,000-statement body that removes
+/// the quadratic copy that once dominated compile time.
+fn countdown_block(block: &mut Block, outer: &[&[Stmt]], parameters: &BTreeSet<i64>,
                    changed: &mut usize) {
     let mut literal_writes: BTreeMap<i64, (usize, i128)> = BTreeMap::new();
     for index in 0..block.statements.len() {
-        let mut rest: Vec<Stmt> = block.statements[index + 1..].to_vec();
-        rest.extend_from_slice(trailing);
-        match &mut block.statements[index] {
+        let (head, tail) = block.statements.split_at_mut(index);
+        let (current, later) = tail.split_first_mut().expect("index is in range");
+        let later: &[Stmt] = later;
+        match current {
             Stmt::Let { value, slot, .. } | Stmt::Assign { value, slot, .. } => {
                 match constant(Some(value)) {
                     None => {
@@ -1287,9 +1314,9 @@ fn countdown_block(block: &mut Block, trailing: &[Stmt], parameters: &BTreeSet<i
                 }
             }
             Stmt::If { then_block, else_block, .. } => {
-                countdown_block(then_block, &rest, parameters, changed);
+                countdown_nested(then_block, later, outer, parameters, changed);
                 if let Some(otherwise) = else_block {
-                    countdown_block(otherwise, &rest, parameters, changed);
+                    countdown_nested(otherwise, later, outer, parameters, changed);
                 }
                 for slot in literal_writes.keys().copied().collect::<Vec<_>>() {
                     if mentions_slot_block(then_block, slot)
@@ -1300,46 +1327,38 @@ fn countdown_block(block: &mut Block, trailing: &[Stmt], parameters: &BTreeSet<i
                 }
             }
             Stmt::Block(inner) => {
-                countdown_block(inner, &rest, parameters, changed);
+                countdown_nested(inner, later, outer, parameters, changed);
                 for slot in literal_writes.keys().copied().collect::<Vec<_>>() {
                     if mentions_slot_block(inner, slot) {
                         literal_writes.remove(&slot);
                     }
                 }
             }
-            Stmt::While { .. } => {
-                {
-                    let Stmt::While { body, .. } = &mut block.statements[index] else {
-                        unreachable!()
-                    };
-                    countdown_block(body, &rest, parameters, changed);
-                }
-                let current = block.statements[index].clone();
-                let body_slots: Vec<i64> = match &current {
-                    Stmt::While { body, .. } => literal_writes
+            Stmt::While { body, .. } => {
+                countdown_nested(body, later, outer, parameters, changed);
+                let mut body_slots = Vec::new();
+                if let Stmt::While { body, condition, .. } = &*current {
+                    body_slots = literal_writes
                         .keys()
                         .copied()
                         .filter(|slot| mentions_slot_block(body, *slot))
-                        .collect(),
-                    _ => Vec::new(),
-                };
-                if let Stmt::While { condition, .. } = &current {
-                    let binary = peel_parens(Some(condition)).unwrap();
-                    if let Expr::Binary { op, left, right, .. } = binary {
+                        .collect();
+                    if let Expr::Binary { op, left, .. } = peel_parens(Some(condition)).unwrap() {
                         if op == "<" {
                             if let Expr::Name { slot, .. } = peel_parens(Some(left)).unwrap() {
                                 if !parameters.contains(slot) {
                                     if let Some((init_index, initial)) = literal_writes.get(slot).copied() {
-                                        if let Some(bound) = constant(Some(right)) {
+                                        if let Some(bound) = constant(Some(
+                                            match peel_parens(Some(condition)).unwrap() {
+                                                Expr::Binary { right, .. } => right,
+                                                _ => unreachable!(),
+                                            })) {
                                             let count = wrap(bound - initial);
                                             if let Some((new_while, new_init)) = try_countdown_latch(
-                                                &current,
-                                                &block.statements[init_index],
-                                                count,
-                                                &rest,
+                                                current, &head[init_index], count, later, outer,
                                             ) {
-                                                block.statements[index] = new_while;
-                                                block.statements[init_index] = new_init;
+                                                *current = new_while;
+                                                head[init_index] = new_init;
                                                 *changed += 1;
                                             }
                                         }

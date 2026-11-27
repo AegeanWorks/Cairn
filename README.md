@@ -422,8 +422,9 @@ suite and compare; every new language feature ships its own tests in the same ch
 feature ships a C/C++/Rust benchmark twin in the same change.
 
 What is *not* claimed: that Cairn beats optimising compilers in general. It claims a zero-cost
-execution model on its subset, sub-second compiles, deterministic output, and a Rust
-compiler with no dependency outside the standard library.
+execution model on its subset, sub-second compiles (a generated 4,000-statement function
+optimizes and links in about 150 ms, ADR-230), deterministic output, and a Rust compiler
+with no dependency outside the standard library.
 
 ### Goal: faster than C, C++ and Rust, measured per case
 
