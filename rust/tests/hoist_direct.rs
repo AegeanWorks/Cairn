@@ -19,6 +19,25 @@ fn splitmix_uses_hoisted_constant_directly() {
             "hoisted-literal copy was not eliminated");
 }
 
+/// A masked accumulator must update its home in place. `total = (total + rotl(...)) & mask`
+/// used to compute the sum in rax, mask it there and copy it back into the home, one
+/// instruction more than the C twin's `add`/`and` pair on the accumulator.
+#[test]
+fn a_masked_accumulator_updates_its_home_in_place() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let binary = root.join("rust/target/debug/cairn-rs").with_extension("exe");
+    let output = std::process::Command::new(binary)
+        .arg("listjson")
+        .arg(root.join("benchmarks/rotl.crn"))
+        .output()
+        .expect("build the Rust binary before running this test");
+    let listing = String::from_utf8_lossy(&output.stdout);
+    assert!(listing.contains("<while.start.1>  (58 bytes)"),
+            "masked accumulator did not lower in place: {}", listing);
+    assert!(!listing.contains("4c 21 f8 48 89 c3"),
+            "the masked accumulator still round-trips through rax: {}", listing);
+}
+
 /// A bit builtin assigned straight to a home register must land there without a
 /// rax round trip: one instruction per call, no `mov` afterwards.
 #[test]

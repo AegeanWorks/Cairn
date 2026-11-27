@@ -321,12 +321,14 @@ compiler, against MinGW GCC 16.2.0 (WinLibs UCRT), MinGW G++ 16.2.0 (same WinLib
 `.aikit/benchmark_history.jsonl`, captured at commit `18331c7` with the harness and every
 program pinned to one CPU (quiet-window probe 14.0 ms, seven rounds per case, best time
 kept). Independent runs drift by about 10 percent, so a gap smaller than that band reads as
-a tie, not a standing. Later commits changed instruction selection for fifteen of these
-cases while fixing four correctness bugs (ADR-218 to ADR-221); a pinned-core cycle A/B put
-every affected case within 1 percent of this table's compiler, and every image kept the same
-size. A 10 ms case spends most of its time in process spawn, shared by all four languages,
-and that cost moves by over 10 percent between windows, so the short rows carry more noise
-than the band implies:
+a tie, not a standing. Later commits changed instruction selection for several of these
+cases: ADR-218 to ADR-221 changed fifteen while fixing four correctness bugs, ADR-223
+changed three while closing generator holes, and ADR-224 changed four while removing a copy
+from masked accumulator updates. Pinned-core cycle A/Bs put every affected case inside the
+stated band, every image kept the same size, and ADR-224's rotl loop measured 4.2 to 5.1
+percent fewer cycles. A 10 ms case spends most of its time in process spawn, shared by all
+four languages, and that cost moves by over 10 percent between windows, so the short rows
+carry more noise than the band implies:
 
 | Case | Work | Cairn | C | C++ | Rust | Cairn image |
 |---|---|---|---|---|---|---|
@@ -365,11 +367,13 @@ ADR-111, ADR-213): each lowers to one x86-64 instruction, with popcount emitted 
 rather than called. In this run each beats C by 25 to 91 percent and each is inside the
 band of C++ and Rust except `popcount`, which beats them by 49 and 32 percent. `rotl`
 lowers to one ROL (ADR-114), its hot loop shrank from 18 to 13 instructions (ADR-115,
-ADR-116) and to 10 after single-read substitution (ADR-204), and counted-loop duplication
-(ADR-209) took it 6.6 percent lower; in this run it is 4 percent behind C and 6 percent
-behind Rust, both inside the band. `binary_gcd` shifts two bits per test after ADR-207 and
-here beats C, C++ and Rust by 22, 22 and 11 percent. `mandelbrot`'s inner loop runs 19
-instructions per iteration after the cqo division change (ADR-212), the same count GCC emits.
+ADR-116) and to 10 after single-read substitution (ADR-204), counted-loop duplication
+(ADR-209) took it 6.6 percent lower, and ADR-224 made the masked accumulator update in its
+own register, 4.2 to 5.1 percent fewer cycles; in this run it is 4 percent behind C and 6
+percent behind Rust, both inside the band. `binary_gcd` shifts two bits per test after
+ADR-207 and here beats C, C++ and Rust by 22, 22 and 11 percent. `mandelbrot`'s inner loop
+runs 19 instructions per iteration after the cqo division change (ADR-212), the same count
+GCC emits.
 
 This is the first record with no loss outside the 10 percent band against any baseline:
 12 wins, 12 ties and no losses against C; 10 wins, 14 ties and no losses against C++; 15

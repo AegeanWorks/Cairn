@@ -1770,11 +1770,22 @@ impl CodeGenerator {
             let peeled_left = crate::optimize::peel_parens(Some(left)).unwrap();
             let parked_noop = matches!(peeled_left, Expr::Name { slot, .. }
                 if home_for(*slot, homes) == Some(destination));
-            if self.combines_in_rax_only(right, destination, parked_noop, homes)
-                && self.emit_left_into(left, destination, homes) {
+            // Evaluating the right operand after the destination is written is safe
+            // whenever it does not read the destination's home. `combines_in_rax_only`
+            // stays as the narrower allow-list for a right operand that reads the
+            // destination but is exactly its own value, as in `d = d + d`.
+            let safe_right = self.combines_in_rax_only(right, destination, parked_noop, homes)
+                || !Self::reads_slot_in_home(right, destination, homes);
+            if safe_right && self.emit_left_into(left, destination, homes) {
                 if let Expr::Name { slot, .. } = right {
                     if let Some(home) = home_for(*slot, homes) {
                         self.assembler.binary(opcode, destination, home);
+                        return true;
+                    }
+                }
+                if let Expr::IntLiteral { value, .. } = right {
+                    if let Some(home) = self.hoist_imm.get(value).cloned() {
+                        self.assembler.binary(opcode, destination, &home);
                         return true;
                     }
                 }

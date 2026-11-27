@@ -1,45 +1,28 @@
 {
   "active_task": {
     "active_phase": 4,
-    "continuations": [],
-    "last_phase": "verification",
-    "lease_until": 1795712942.76338,
-    "owner": "kiro",
+    "continuations": [
+      {
+        "agent": "kilo:goal",
+        "at": 1795741050.87169,
+        "from": "kiro"
+      }
+    ],
+    "last_phase": "phase 4",
+    "lease_until": 1795751869.72491,
+    "owner": "kilo:goal",
     "started_by": "kiro",
     "status": "in_progress",
     "task_id": "cairn-store-index",
-    "updated_at": 1795705742.76338
+    "updated_at": 1795744669.72491,
+    "workspaces": [
+      {
+        "name": "cairn",
+        "path": "projects/cairn"
+      }
+    ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "checklists": "passed",
-      "description": "[2/2] landed: table rebuilt from the core-10 pinned record (probe 13.97 ms); zero banded losses vs all three baselines; ADR-217; 5/5 gates; checklists: passed",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-table-refresh",
-      "timestamp": 1795609605.46603,
-      "timestamp_str": "2026-11-25 15:26:45"
-    },
-    {
-      "agent": "kilo:goal",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-table-refresh' completed successfully.",
-      "head": "3098abdf49f21bba6d38888f41c3fcd20cd34fa9",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-table-refresh",
-      "timestamp": 1795609641.01384,
-      "timestamp_str": "2026-11-25 15:27:21"
-    },
     {
       "agent": "kilo:goal",
       "description": "[1/2] plan: mirror literal-first relations, general compare fallback, fused element-literal compare",
@@ -315,6 +298,71 @@
       "task_id": "cairn-store-index",
       "timestamp": 1795705742.76338,
       "timestamp_str": "2026-11-26 18:09:02"
+    },
+    {
+      "agent": "kilo:goal",
+      "continued_from": "kiro",
+      "description": "[3/3] taking over the verified correctness task to continue its planned profile-driven speedups: profiling rotl's hot loop against the C twin found one redundant copy in the masked accumulator update",
+      "files_affected": [],
+      "handoff": {
+        "next": "implement in-place masked accumulation in generator.rs and measure against the C twin"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-store-index",
+      "timestamp": 1795741050.87169,
+      "timestamp_str": "2026-11-27 03:57:30",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:goal",
+      "checklists": "passed",
+      "description": "[3/3] landed: in-place masked accumulator updates (rotl loop 64 to 58 bytes, 4.2-5.1 pct fewer process cycles); 12 golden hashes refreshed; full suite, 1000-seed differential sweep and twin parity pass; G-004 save refused on a loaded window (probe 121.25 ms) and justified in ADR-224; checklists: passed",
+      "files_affected": [
+        "rust/src/generator.rs",
+        "rust/tests/hoist_direct.rs",
+        "parity/golden.sha256",
+        "README.md",
+        ".aikit/decisions.md"
+      ],
+      "measurements": [
+        {
+          "artifact": "ADR-224",
+          "baseline": 35889235.0,
+          "candidate": 34378407.0,
+          "command": "interleaved runcpu A/B, 60 rounds, core 10",
+          "metric": "rotl process cycles at p10",
+          "qualified": "no",
+          "unit": "cycles"
+        },
+        {
+          "artifact": "rust/tests/hoist_direct.rs",
+          "baseline": 64.0,
+          "candidate": 58.0,
+          "command": "cairn-rs listjson benchmarks/rotl.crn",
+          "metric": "rotl loop body bytes",
+          "qualified": "no",
+          "unit": "bytes"
+        }
+      ],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-store-index",
+      "timestamp": 1795744669.72491,
+      "timestamp_str": "2026-11-27 04:57:49",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
     }
   ],
   "version": 1
