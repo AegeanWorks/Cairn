@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1795768362.81125,
+    "completed_head": "0e389f610dfbafaf9d67816d90e8c6fabb85773e",
+    "completed_tree": "ca2f3099fb6a66f7faec67bffa42d730ddbd5fe5",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1795775469.15945,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-licm",
     "updated_at": 1795768269.15945,
     "workspaces": [
@@ -17,23 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-prov-222' completed successfully.",
-      "head": "99c2af7936ae47b38a8f46f160de3b6a3ba8b418",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-prov-222",
-      "timestamp": 1795622932.98147,
-      "timestamp_str": "2026-11-25 19:08:52"
-    },
     {
       "agent": "kiro",
       "description": "[1/3] fix element stores that drop a dynamic index; fix induction init assuming a zero counter; then profile-driven codegen speedups",
@@ -517,6 +503,23 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "kilo:goal",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-licm' completed successfully.",
+      "head": "0e389f610dfbafaf9d67816d90e8c6fabb85773e",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-licm",
+      "timestamp": 1795768362.81125,
+      "timestamp_str": "2026-11-27 11:32:42"
     }
   ],
   "version": 1
