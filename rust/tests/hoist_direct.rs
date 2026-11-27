@@ -32,7 +32,7 @@ fn a_masked_accumulator_updates_its_home_in_place() {
         .output()
         .expect("build the Rust binary before running this test");
     let listing = String::from_utf8_lossy(&output.stdout);
-    assert!(listing.contains("<while.start.1>  (55 bytes)"),
+    assert!(listing.contains("<while.start.1>  (107 bytes)"),
             "masked accumulator did not lower in place: {}", listing);
     assert!(!listing.contains("4c 21 f8 48 89 c3"),
             "the masked accumulator still round-trips through rax: {}", listing);
@@ -73,7 +73,7 @@ fn main() -> i64 {
     // lzcnt rax,rax followed by a copy into the home was the shape before: three
     // instructions per builtin assignment. The direct form targets the home
     // register, so each assignment is a load into the home plus the operation.
-    assert!(listing.contains("<while.start.1>  (92 bytes)"),
+    assert!(listing.contains("<while.start.1>  (184 bytes)"),
             "the loop body is not the direct form: {}", listing);
     assert!(!listing.contains("f3 48 0f bd c0"),
             "the leading-zero count still round-trips through rax");

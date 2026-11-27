@@ -277,14 +277,44 @@ fn a_counted_loop_body_is_duplicated_behind_a_shrunk_bound() {
     let cairn_rs::syntax::Stmt::While { condition, body, .. } = &statements[2] else {
         panic!("expected the widened loop at index 2");
     };
-    assert_eq!(format!("{}", condition.span().start) != "", true);
     let text = format!("{:?}", condition);
-    assert!(text.contains("value: 9"), "the wide bound should be one less");
-    assert_eq!(body.statements.len(), 4, "two copies of a two-statement body");
+    assert!(text.contains("value: 7"), "the wide bound should be three short");
+    assert_eq!(body.statements.len(), 8, "four copies of a two-statement body");
     assert!(matches!(&statements[3], cairn_rs::syntax::Stmt::While { .. }),
-            "the original loop must follow as the one-shot tail");
+            "the original loop must follow as the three-shot tail");
     let tail = format!("{:?}", statements[3]);
     assert!(tail.contains("value: 10"), "the tail keeps the original bound");
+}
+
+#[test]
+fn a_longer_body_is_only_doubled() {
+    let mut program = analysed(
+        "fn main() -> i64 { var t: i64 = 0; var s: i64 = 0; var i: i64 = 0; \
+         while i < 20 { t = t + i; s = s ^ t; t = t + s; s = s + 1; t = t ^ 3; \
+         i = i + 1; } return t; }",
+    );
+    assert_eq!(optimize::apply_counted_loop_duplication(&mut program), 1);
+    let statements = &program.functions[0].body.statements;
+    let cairn_rs::syntax::Stmt::While { body, .. } = &statements[3] else {
+        panic!("expected the widened loop at index 3");
+    };
+    assert_eq!(body.statements.len(), 12,
+               "a six-statement body stays at two copies");
+}
+
+#[test]
+fn a_short_bound_is_only_doubled() {
+    let mut program = analysed(
+        "fn main() -> i64 { var t: i64 = 0; var i: i64 = 0; \
+         while i < 3 { t = t + i; i = i + 1; } return t; }",
+    );
+    assert_eq!(optimize::apply_counted_loop_duplication(&mut program), 1);
+    let statements = &program.functions[0].body.statements;
+    let cairn_rs::syntax::Stmt::While { body, .. } = &statements[2] else {
+        panic!("expected the widened loop at index 2");
+    };
+    assert_eq!(body.statements.len(), 4,
+               "a bound below the quadruple threshold keeps two copies");
 }
 
 #[test]
@@ -296,7 +326,7 @@ fn an_inclusive_bound_duplicates_with_the_same_literal() {
     assert_eq!(optimize::apply_counted_loop_duplication(&mut program), 1);
     let statements = &program.functions[0].body.statements;
     let wide = format!("{:?}", statements[2]);
-    assert!(wide.contains("value: 10"), "i <= 10 widens to i < 10");
+    assert!(wide.contains("value: 8"), "i <= 10 widens to i < 8");
 }
 
 #[test]
@@ -320,11 +350,14 @@ fn a_duplicated_pair_masks_a_low_bits_accumulator_once() {
         panic!("expected the widened loop at index 2");
     };
     let first = format!("{:?}", body.statements[0]);
-    let second = format!("{:?}", body.statements[2]);
+    let middle = format!("{:?}", body.statements[2]);
+    let last = format!("{:?}", body.statements[6]);
     assert!(first.contains("op: \"+\"") && !first.contains("op: \"&\""),
             "the first update still masks the pair: {}", first);
-    assert!(second.contains("op: \"&\""),
-            "the second update must keep the mask: {}", second);
+    assert!(!middle.contains("op: \"&\""),
+            "the middle update still masks its pair: {}", middle);
+    assert!(last.contains("op: \"&\""),
+            "the last update must keep the mask: {}", last);
 }
 
 #[test]

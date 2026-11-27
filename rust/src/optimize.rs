@@ -1370,18 +1370,24 @@ pub fn apply_countdown_latches(program: &mut Program) -> usize {
 }
 
 const DUPLICATED_BODY_STATEMENTS: usize = 10;
+// A body short enough to copy four times without making the loop unwieldy.
+const QUAD_BODY_STATEMENTS: usize = 5;
+// Below this bound the quadrupled tail would do most of the work anyway.
+const QUAD_MIN_BOUND: i128 = 8;
 // Builtins the generator lowers inline; duplicating them costs only the instructions.
 const DUPLICATED_BODY_BUILTINS: &[&str] = &["clz", "ctz", "bswap", "rotl"];
 
-/// Duplicate a counted loop body so two iterations share one test.
+/// Duplicate a counted loop body so several iterations share one test.
 ///
 /// `while i < N { BODY }`, where BODY ends in `i = i + 1` and nothing else writes i,
-/// becomes `while i < N-1 { BODY BODY }` followed by the original loop. The wide loop
-/// only runs when two full iterations are still owed, so its two bodies are exactly the
-/// next two iterations; the tail can then run at most once. Both loops test a live value,
-/// so a bound that is never reached still spins exactly as before. Negated and inclusive
-/// bounds are rewritten to the same `i < N'` form, and nothing about the body's order or
-/// effects changes, which the twin gate checks byte for byte.
+/// becomes `while i < N-F+1 { BODY x F }` followed by the original loop. The wide loop
+/// only runs when F full iterations are still owed, so its F copies are exactly the
+/// next F iterations; the tail can then run at most F-1 times. Both loops test a live
+/// value, so a bound that is never reached still spins exactly as before. Negated and
+/// inclusive bounds are rewritten to the same `i < N'` form, and nothing about the
+/// body's order or effects changes, which the twin gate checks byte for byte. Short
+/// bodies are copied four times so a throughput-bound loop pays one test per four
+/// iterations; longer bodies stay at two, where the copies still fit comfortably.
 pub fn apply_counted_loop_duplication(program: &mut Program) -> usize {
     let mut duplicated = 0;
     for function in &mut program.functions {
@@ -1430,7 +1436,14 @@ fn duplicate_counted_once(block: &mut Block) -> usize {
         if !is_duplicable_body(body, counter) {
             continue;
         }
-        let wide_bound = if inclusive { bound } else { bound - 1 };
+        let factor: i128 = if body.statements.len() <= QUAD_BODY_STATEMENTS
+            && bound >= QUAD_MIN_BOUND
+        {
+            4
+        } else {
+            2
+        };
+        let wide_bound = bound - factor + 1 + i128::from(inclusive);
         let wide_condition = Expr::Binary {
             span: condition.span(),
             op: "<".to_string(),
@@ -1441,13 +1454,15 @@ fn duplicate_counted_once(block: &mut Block) -> usize {
             }),
             right: Box::new(Expr::IntLiteral { span: condition.span(), value: wide_bound }),
         };
-        let mut doubled = body.statements.clone();
-        doubled.extend(body.statements.iter().cloned());
-        elide_pair_masks(&mut doubled);
+        let mut widened = Vec::with_capacity(body.statements.len() * factor as usize);
+        for _ in 0..factor {
+            widened.extend(body.statements.iter().cloned());
+        }
+        elide_pair_masks(&mut widened);
         let wide = Stmt::While {
             span: *span,
             condition: wide_condition,
-            body: Block { span: body.span, statements: doubled },
+            body: Block { span: body.span, statements: widened },
             countdown: *countdown,
         };
         let tail = block.statements[index].clone();
