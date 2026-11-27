@@ -309,6 +309,41 @@ fn a_loop_whose_counter_moves_elsewhere_is_left_alone() {
 }
 
 #[test]
+fn a_duplicated_pair_masks_a_low_bits_accumulator_once() {
+    let mut program = analysed(
+        "fn main() -> i64 { var t: i64 = 0; var i: i64 = 0; \
+         while i < 10 { t = (t + i) & 255; i = i + 1; } return t; }",
+    );
+    assert_eq!(optimize::apply_counted_loop_duplication(&mut program), 1);
+    let statements = &program.functions[0].body.statements;
+    let cairn_rs::syntax::Stmt::While { body, .. } = &statements[2] else {
+        panic!("expected the widened loop at index 2");
+    };
+    let first = format!("{:?}", body.statements[0]);
+    let second = format!("{:?}", body.statements[2]);
+    assert!(first.contains("op: \"+\"") && !first.contains("op: \"&\""),
+            "the first update still masks the pair: {}", first);
+    assert!(second.contains("op: \"&\""),
+            "the second update must keep the mask: {}", second);
+}
+
+#[test]
+fn a_pair_mask_is_kept_when_the_next_update_reads_high_bits() {
+    let mut program = analysed(
+        "fn main() -> i64 { var t: i64 = 0; var i: i64 = 0; \
+         while i < 10 { t = (t + (t >> 63)) & 255; i = i + 1; } return t; }",
+    );
+    assert_eq!(optimize::apply_counted_loop_duplication(&mut program), 1);
+    let statements = &program.functions[0].body.statements;
+    let cairn_rs::syntax::Stmt::While { body, .. } = &statements[2] else {
+        panic!("expected the widened loop at index 2");
+    };
+    let first = format!("{:?}", body.statements[0]);
+    assert!(first.contains("op: \"&\""),
+            "the first mask must stay when the second update reads high bits: {}", first);
+}
+
+#[test]
 fn only_the_inner_loop_is_duplicated_when_loops_nest() {
     let mut program = analysed(
         "fn main() -> i64 { var t: i64 = 0; var i: i64 = 0; var j: i64 = 0; \

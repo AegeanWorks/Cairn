@@ -1443,6 +1443,7 @@ fn duplicate_counted_once(block: &mut Block) -> usize {
         };
         let mut doubled = body.statements.clone();
         doubled.extend(body.statements.iter().cloned());
+        elide_pair_masks(&mut doubled);
         let wide = Stmt::While {
             span: *span,
             condition: wide_condition,
@@ -1455,6 +1456,76 @@ fn duplicate_counted_once(block: &mut Block) -> usize {
         return 1;
     }
     0
+}
+
+/// The slot, mask and other addend of `s = (s + other) & mask`.
+fn masked_accumulator_update(statement: &Stmt) -> Option<(i64, i128, &Expr)> {
+    let Stmt::Assign { slot, value, index: None, .. } = statement else { return None };
+    let Expr::Binary { op, left, right, .. } = peel_parens(Some(value))? else { return None };
+    if op != "&" {
+        return None;
+    }
+    let Expr::IntLiteral { value: mask, .. } = peel_parens(Some(right))? else { return None };
+    let Expr::Binary { op: add, left: accumulator, right: other, .. } =
+        peel_parens(Some(left))? else { return None };
+    if add != "+" {
+        return None;
+    }
+    let Expr::Name { slot: accumulator_slot, .. } = peel_parens(Some(accumulator))? else {
+        return None;
+    };
+    if accumulator_slot != slot {
+        return None;
+    }
+    Some((*slot, *mask, other))
+}
+
+/// True for `2^k - 1`, the masks whose low bits survive an unmasked add.
+fn is_low_bits_mask(mask: i128) -> bool {
+    0 <= mask && mask <= i128::from(i64::MAX) && (mask & (mask + 1)) == 0
+}
+
+/// Drop the first of two consecutive `s = (s + x) & M` updates in a doubled loop body.
+///
+/// When M is `2^k - 1`, `((s + a) & M + b) & M` and `(s + a + b) & M` agree in every
+/// bit the second mask keeps, because nothing above bit k can carry down. The first
+/// mask therefore disappears once no statement between the two updates reads `s` and
+/// the second update's `b` does not itself read `s`; a `b` that reads `s` would observe
+/// the unmasked high bits. `a` may read `s`, since both forms read the value before the
+/// first update. Only the duplicated wide body is rewritten; its one-shot tail keeps
+/// its single mask.
+fn elide_pair_masks(statements: &mut [Stmt]) -> usize {
+    let mut elided = 0;
+    for index in 0..statements.len() {
+        let Some((slot, mask, _)) = masked_accumulator_update(&statements[index]) else {
+            continue;
+        };
+        if !is_low_bits_mask(mask) {
+            continue;
+        }
+        for cursor in index + 1..statements.len() {
+            if writes_slot(std::slice::from_ref(&statements[cursor]), slot) {
+                if let Some((next_slot, next_mask, other)) =
+                    masked_accumulator_update(&statements[cursor])
+                {
+                    if next_slot == slot && next_mask == mask
+                        && count_reads_expr(other, slot) == 0
+                    {
+                        if let Stmt::Assign { value, .. } = &mut statements[index] {
+                            let Expr::Binary { left, .. } = value else { unreachable!() };
+                            *value = (**left).clone();
+                            elided += 1;
+                        }
+                    }
+                }
+                break;
+            }
+            if count_reads_stmt(&statements[cursor], slot) > 0 {
+                break;
+            }
+        }
+    }
+    elided
 }
 
 /// `while i < N` or `while i <= N` with a literal bound, as the counter and its bound.

@@ -32,7 +32,7 @@ fn a_masked_accumulator_updates_its_home_in_place() {
         .output()
         .expect("build the Rust binary before running this test");
     let listing = String::from_utf8_lossy(&output.stdout);
-    assert!(listing.contains("<while.start.1>  (58 bytes)"),
+    assert!(listing.contains("<while.start.1>  (55 bytes)"),
             "masked accumulator did not lower in place: {}", listing);
     assert!(!listing.contains("4c 21 f8 48 89 c3"),
             "the masked accumulator still round-trips through rax: {}", listing);
