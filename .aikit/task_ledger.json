@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1795779777.61902,
+    "completed_head": "bb3246f02c893366cf5e1279fb3dba603864ec02",
+    "completed_tree": "35f1e4c0fb1dc3530b1df6b8872d0c5632f1061d",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1795786903.03813,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-linear-countdown",
     "updated_at": 1795779703.03813,
     "workspaces": [
@@ -17,23 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-store-index' completed successfully.",
-      "head": "40c9e6bba5b88fd3996e447daaf3ebb65d76752f",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-store-index",
-      "timestamp": 1795744737.96485,
-      "timestamp_str": "2026-11-27 04:58:57"
-    },
     {
       "agent": "kilo:goal",
       "description": "[1/2] plan: move the runtime's zero-initialized writable tail to loader zero-fill so every image drops from 136 KB to a few hundred bytes of raw data; measure spawn/load cycles on short cases before keeping it",
@@ -545,6 +531,23 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "kilo:goal",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-linear-countdown' completed successfully.",
+      "head": "bb3246f02c893366cf5e1279fb3dba603864ec02",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-linear-countdown",
+      "timestamp": 1795779777.61902,
+      "timestamp_str": "2026-11-27 14:42:57"
     }
   ],
   "version": 1
