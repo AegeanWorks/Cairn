@@ -454,3 +454,54 @@ fn a_guarded_invariant_product_is_not_hoisted() {
     );
     assert_eq!(optimize::apply_loop_invariant_hoisting(&mut program), 0);
 }
+#[test]
+fn a_variable_scale_product_becomes_a_running_local() {
+    let mut program = analysed(
+        "fn main() -> i64 { var n: i64 = 8; var k: i64 = 0; var sum: i64 = 0; \
+         while k < 1000 { sum = sum + k * n; k = k + 1; } return sum; }",
+    );
+    assert_eq!(optimize::apply_induction_strength_reduction(&mut program), 1);
+    let statements = &program.functions[0].body.statements;
+    let hoisted = statements.iter().position(|statement| {
+        matches!(statement, cairn_rs::syntax::Stmt::Let { name, .. }
+                 if name.starts_with("__induction_"))
+    }).expect("a running product must be created");
+    let cairn_rs::syntax::Stmt::While { body, .. } = &statements[hoisted + 1] else {
+        panic!("expected the loop after the running product");
+    };
+    let text = format!("{:?}", body);
+    assert!(!text.contains("op: \"*\""),
+            "the dynamic multiply must leave the body: {}", text);
+    assert!(matches!(body.statements.last().unwrap(),
+                     cairn_rs::syntax::Stmt::Assign { .. }),
+            "the body must still end with the counter step");
+}
+
+#[test]
+fn a_variable_scale_offset_is_folded_into_the_running_local() {
+    let mut program = analysed(
+        "fn main() -> i64 { var n: i64 = 8; var x: i64 = 2; var k: i64 = 0; var sum: i64 = 0; \
+         while k < 1000 { sum = sum + (k * n + x); k = k + 1; } return sum; }",
+    );
+    assert_eq!(optimize::apply_induction_strength_reduction(&mut program), 1);
+    let statements = &program.functions[0].body.statements;
+    let hoisted = statements.iter().position(|statement| {
+        matches!(statement, cairn_rs::syntax::Stmt::Let { name, .. }
+                 if name.starts_with("__induction_"))
+    }).expect("a running product must be created");
+    let cairn_rs::syntax::Stmt::Let { value, .. } = &statements[hoisted] else {
+        unreachable!();
+    };
+    let text = format!("{:?}", value);
+    assert!(text.contains("op: \"*\""), "the initializer keeps the product: {}", text);
+    assert!(text.contains("op: \"+\""), "the offset is folded in: {}", text);
+}
+
+#[test]
+fn a_variable_scale_written_in_the_loop_is_refused() {
+    let mut program = analysed(
+        "fn main() -> i64 { var n: i64 = 8; var k: i64 = 0; var sum: i64 = 0; \
+         while k < 1000 { n = n + 1; sum = sum + k * n; k = k + 1; } return sum; }",
+    );
+    assert_eq!(optimize::apply_induction_strength_reduction(&mut program), 0);
+}

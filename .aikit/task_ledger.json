@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1795768362.81125,
-    "completed_head": "0e389f610dfbafaf9d67816d90e8c6fabb85773e",
-    "completed_tree": "ca2f3099fb6a66f7faec67bffa42d730ddbd5fe5",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1795775469.15945,
+    "lease_until": 1795777954.68727,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "completed",
-    "task_id": "cairn-licm",
-    "updated_at": 1795768269.15945,
+    "status": "in_progress",
+    "task_id": "cairn-scale-induction",
+    "updated_at": 1795770754.68727,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,35 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kiro",
-      "description": "[1/3] fix element stores that drop a dynamic index; fix induction init assuming a zero counter; then profile-driven codegen speedups",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "correct output for common array and counted loops; a sound base for speed work",
-        "mitigation": "failing-first end-to-end value tests for each shape; full suite and golden parity",
-        "risks": "contract: none; dependency: none; concurrency: none; state: none",
-        "why": "c[i]=x with x a home register and i!=x stores to the base slot; induction vars start at offset even when i starts nonzero: wrong answers"
-      },
-      "phase": "planning",
-      "phase_num": 2,
-      "plan_digest": "b22245fd87dfec705f2a5c1bbc0b25b4728866947dfb5daa684b820f8a026b26",
-      "status": "in_progress",
-      "task_id": "cairn-store-index",
-      "timestamp": 1795671686.09917,
-      "timestamp_str": "2026-11-26 08:41:26"
-    },
-    {
-      "agent": "kiro",
-      "description": "[2/3] fixed generator holes (unary, computed index, stores, conditions, rcx parking, r10/r11 temporaries, stash nesting, rotl into rcx, inline scratch params and result routing, >4-arg calls, argument order) and induction start; added differential reference-evaluator fuzz; ADR-223",
-      "files_affected": [],
-      "phase": "implementation",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-store-index",
-      "timestamp": 1795705222.73881,
-      "timestamp_str": "2026-11-26 18:00:22"
-    },
     {
       "agent": "kiro",
       "checklists": "passed",
@@ -520,6 +488,65 @@
       "task_id": "cairn-licm",
       "timestamp": 1795768362.81125,
       "timestamp_str": "2026-11-27 11:32:42"
+    },
+    {
+      "agent": "kilo:goal",
+      "description": "[1/2] plan: extend induction strength reduction with a variable-scale tier that keeps k*m and k*m+A in a running local, so dynamic 2-D index multiplies leave the loop",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "matrix-multiply probe body 13 to 10 instructions per iteration and 1.4 to 8.4 percent fewer cycles; no change to the 24 benchmark images",
+        "mitigation": "match only k*m, k*m+A and A+k*m with loop-invariant pure scale and offset, refuse break/continue or any other counter write, place the increment before the counter step, and add three optimizer tests plus the differential sweep",
+        "risks": "contract: modular equivalence must hold for any start value and overflow; dependency: the later duplication stage needs the body to end with the counter step; concurrency: none; state: slot count and frames can change",
+        "why": "the induction pass only rewrites literal-multiplier terms, so b[k*n + x] still pays an imul and an add per step after LICM; a running product makes the index a plain local read"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "cdfcb3255de495df80146e1e498e9d4a01568b76a9f175e419bead964eae6418",
+      "status": "in_progress",
+      "task_id": "cairn-scale-induction",
+      "timestamp": 1795770113.73018,
+      "timestamp_str": "2026-11-27 12:01:53",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:goal",
+      "checklists": "passed",
+      "description": "[2/2] landed: a variable-scale induction tier keeps k*m, k*m+A and A+k*m in a running local before the counter step (matrix-multiply probe body 13 to 10 instructions per iteration and 1.4 to 8.4 pct fewer cycles; no benchmark image changed so no golden moved); three optimizer tests, full suite, 1000-seed differential and twin parity pass; G-004 refused by the harness stall rule and recorded in ADR-229; checklists: passed",
+      "files_affected": [
+        "rust/src/optimize.rs",
+        "rust/tests/optimize.rs",
+        "README.md",
+        ".aikit/decisions.md"
+      ],
+      "measurements": [
+        {
+          "artifact": "ADR-229",
+          "baseline": 16432666.0,
+          "candidate": 15762490.0,
+          "command": "cycles_ab.py 10 50 matmul.scale.exe matmul.licm2.exe",
+          "drift": "loaded window, core 10, 50 interleaved rounds, in-window C twin 15015687",
+          "metric": "matrix-multiply probe p10 process cycles",
+          "qualified": "no",
+          "unit": "cycles"
+        }
+      ],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-scale-induction",
+      "timestamp": 1795770754.68727,
+      "timestamp_str": "2026-11-27 12:12:34",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
     }
   ],
   "version": 1

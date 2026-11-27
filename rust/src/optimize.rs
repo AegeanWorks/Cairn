@@ -3296,11 +3296,202 @@ fn hoist_block(block: &mut Block, slots: &mut usize) -> usize {
     hoisted
 }
 
+/// Match `k * m`, `k * m + A` or `A + k * m` where k is the loop counter and both m
+/// and A are loop-invariant, as the scale and offset of a running product.
+fn scale_term(expression: &Expr, counter: i64, written: &BTreeSet<i64>)
+    -> Option<(Expr, Expr)> {
+    let peeled = peel_parens(Some(expression)).unwrap();
+    let Expr::Binary { op, left, right, .. } = peeled else { return None };
+    let is_counter = |expr: &Expr| {
+        matches!(peel_parens(Some(expr)).unwrap(), Expr::Name { slot, .. } if *slot == counter)
+    };
+    let usable_scale = |expr: &Expr| {
+        loop_invariant(expr, written) && mentions_name(expr)
+    };
+    if op == "*" {
+        if is_counter(left) && usable_scale(right) {
+            return Some((peel_parens(Some(right)).unwrap().clone(),
+                         Expr::IntLiteral { span: peeled.span(), value: 0 }));
+        }
+        if is_counter(right) && usable_scale(left) {
+            return Some((peel_parens(Some(left)).unwrap().clone(),
+                         Expr::IntLiteral { span: peeled.span(), value: 0 }));
+        }
+        return None;
+    }
+    if op != "+" {
+        return None;
+    }
+    for (product, other) in [(left, right), (right, left)] {
+        if let Some((scale, offset)) = scale_term(product, counter, written) {
+            let offset_is_zero = matches!(&offset, Expr::IntLiteral { value, .. } if *value == 0);
+            if offset_is_zero && loop_invariant(other, written) && mentions_name(other) {
+                return Some((scale, peel_parens(Some(other)).unwrap().clone()));
+            }
+        }
+    }
+    None
+}
+
+fn collect_scale_terms(expression: &Expr, counter: i64, written: &BTreeSet<i64>,
+                       found: &mut Vec<Expr>) {
+    let peeled = peel_parens(Some(expression)).unwrap();
+    if scale_term(peeled, counter, written).is_some() {
+        if !found.iter().any(|existing| same_expression(existing, peeled)) {
+            found.push(peeled.clone());
+        }
+        return;
+    }
+    match peeled {
+        Expr::Binary { left, right, .. } => {
+            collect_scale_terms(left, counter, written, found);
+            collect_scale_terms(right, counter, written, found);
+        }
+        Expr::Unary { operand, .. } => collect_scale_terms(operand, counter, written, found),
+        Expr::Index { index, .. } => collect_scale_terms(index, counter, written, found),
+        _ => {}
+    }
+}
+
+/// Replace `k * m`-shaped index terms with a running local incremented by m each step.
+///
+/// A loop whose body ends in `k = k + 1`, with no other write to `k` and no break or
+/// continue, keeps `k * m + A` and its additive mirror in a fresh local that starts at
+/// the term's value on entry and gains `m` per iteration, so a dynamic index multiply
+/// and its offset add leave the loop while both values stay exact modulo 2^64. Only
+/// products whose scale mentions a loop-invariant name are taken, so the literal-scale
+/// case stays with `apply_induction_strength_reduction`, and an offset or scale that the
+/// body writes, or that touches memory through an index, refuses the term.
+fn scale_induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
+    let mut changed = 0;
+    let mut rebuilt = Vec::with_capacity(block.statements.len());
+    for mut statement in std::mem::take(&mut block.statements) {
+        let plan = if matches!(statement, Stmt::While { .. }) {
+            scale_induction_plan(&statement)
+        } else {
+            None
+        };
+        let Some((counter, terms)) = plan else {
+            rebuilt.push(statement);
+            continue;
+        };
+        let mut written = BTreeSet::new();
+        let Stmt::While { body, span, .. } = &statement else { unreachable!() };
+        written_slots(body, &mut written);
+        let mut initializers = Vec::new();
+        let mut increments = Vec::new();
+        let mut rewritten_body = body.clone();
+        for term in terms {
+            let Some((scale, _)) = scale_term(&term, counter, &written) else { continue };
+            let slot = *next_slot as i64;
+            *next_slot += 1;
+            let name = format!("__induction_{}", slot);
+            for inner in &mut rewritten_body.statements {
+                if let Stmt::Let { value, .. } | Stmt::Assign { value, index: None, .. } = inner {
+                    replace_matching(value, &term, &name, slot);
+                }
+            }
+            let value_span = term.span();
+            initializers.push(Stmt::Let {
+                span: *span,
+                name: name.clone(),
+                mutable: true,
+                type_name: "i64".to_string(),
+                value: term,
+                slot,
+                array_size: None,
+            });
+            increments.push(Stmt::Assign {
+                span: *span,
+                name: name.clone(),
+                slot,
+                value: Expr::Binary {
+                    span: value_span,
+                    op: "+".to_string(),
+                    left: Box::new(Expr::Name { span: value_span, name, slot }),
+                    right: Box::new(scale),
+                },
+                index: None,
+                temp_slot: None,
+                array_size: None,
+            });
+        }
+        if initializers.is_empty() {
+            rebuilt.push(statement);
+            continue;
+        }
+        if let Stmt::While { body: target, .. } = &mut statement {
+            *target = rewritten_body;
+            let last = target.statements.pop().unwrap();
+            target.statements.extend(increments);
+            target.statements.push(last);
+        }
+        rebuilt.extend(initializers);
+        rebuilt.push(statement);
+        changed += 1;
+    }
+    block.statements = rebuilt;
+    for statement in &mut block.statements {
+        match statement {
+            Stmt::If { then_block, else_block, .. } => {
+                changed += scale_induction_block(then_block, next_slot);
+                if let Some(otherwise) = else_block {
+                    changed += scale_induction_block(otherwise, next_slot);
+                }
+            }
+            Stmt::While { body, .. } | Stmt::Block(body) => {
+                changed += scale_induction_block(body, next_slot);
+            }
+            _ => {}
+        }
+    }
+    changed
+}
+
+/// The counter and the scale terms a loop can keep in running locals, if any.
+fn scale_induction_plan(statement: &Stmt) -> Option<(i64, Vec<Expr>)> {
+    let Stmt::While { condition, body, .. } = statement else { return None };
+    let Expr::Binary { op, left, .. } = peel_parens(Some(condition)).unwrap() else {
+        return None;
+    };
+    if op != "<" {
+        return None;
+    }
+    let Expr::Name { slot: counter, .. } = peel_parens(Some(left)).unwrap() else {
+        return None;
+    };
+    let counter = *counter;
+    if body.statements.is_empty() || contains_break_or_continue(body) {
+        return None;
+    }
+    let last = body.statements.last().unwrap();
+    if !matches!(counter_step(last, counter), Some(Step::Add(1))) {
+        return None;
+    }
+    if writes_slot(&body.statements[..body.statements.len() - 1], counter) {
+        return None;
+    }
+    let mut written = BTreeSet::new();
+    written_slots(body, &mut written);
+    let mut found = Vec::new();
+    for inner in &body.statements[..body.statements.len() - 1] {
+        if let Stmt::Let { value, .. } | Stmt::Assign { value, index: None, .. } = inner {
+            collect_scale_terms(value, counter, &written, &mut found);
+        }
+    }
+    if found.is_empty() {
+        None
+    } else {
+        Some((counter, found))
+    }
+}
+
 /// Keep linear functions of a counted index in one incremented local each.
 pub fn apply_induction_strength_reduction(program: &mut Program) -> usize {
     let mut changed = 0;
     for function in &mut program.functions {
         changed += induction_block(&mut function.body, &mut function.slots);
+        changed += scale_induction_block(&mut function.body, &mut function.slots);
     }
     changed
 }

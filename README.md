@@ -332,7 +332,9 @@ the same size, ADR-224's rotl loop measured 4.2 to 5.1 percent fewer cycles, ADR
 took bswap 5.8 percent lower while staying neutral on rotl, ADR-226 plus ADR-227
 cut 3.8 to 6.8 percent of the cycles from rotl, bswap, clz and ctz while leaving
 array_sum neutral, and ADR-228 hoisted an invariant product out of mandelbrot's py loop
-for 0.3 to 0.4 percent there and 5.5 to 13 percent on a matrix-multiply probe. A 10 ms
+for 0.3 to 0.4 percent there and 5.5 to 13 percent on a matrix-multiply probe, where
+ADR-229 then turned the remaining dynamic index multiply into a running local, another
+1.4 to 8.4 percent while the 24 benchmark images stayed byte-identical. A 10 ms
 case spends most of its time in process spawn, shared by all four languages, and
 that cost moves by over 10 percent between windows, so the short rows carry more noise
 than the band implies:
