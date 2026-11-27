@@ -638,18 +638,89 @@ fn count_reads_stmt(statement: &Stmt, slot: i64) -> usize {
     }
 }
 
+/// Tally every name read in a block in one walk, so a pass that asks "is this slot
+/// read exactly once" does not rescan the whole function once per statement.
+fn add_read_counts_expr(expression: &Expr, counts: &mut BTreeMap<i64, usize>) {
+    match expression {
+        Expr::Name { slot, .. } => *counts.entry(*slot).or_insert(0) += 1,
+        Expr::Unary { operand, .. } | Expr::Parens { inner: operand, .. } => {
+            add_read_counts_expr(operand, counts)
+        }
+        Expr::Binary { left, right, .. } => {
+            add_read_counts_expr(left, counts);
+            add_read_counts_expr(right, counts);
+        }
+        Expr::Call { arguments, .. } | Expr::ArrayLiteral { elements: arguments, .. } => {
+            for argument in arguments {
+                add_read_counts_expr(argument, counts);
+            }
+        }
+        Expr::Index { operand, index, .. } => {
+            add_read_counts_expr(operand, counts);
+            add_read_counts_expr(index, counts);
+        }
+        Expr::IntLiteral { .. } | Expr::StrLiteral { .. } => {}
+    }
+}
+
+fn add_read_counts_stmt(statement: &Stmt, counts: &mut BTreeMap<i64, usize>) {
+    match statement {
+        Stmt::Let { value, .. } | Stmt::Return { value, .. }
+        | Stmt::ExprStmt { expression: value, .. } => add_read_counts_expr(value, counts),
+        Stmt::Assign { value, index, .. } => {
+            add_read_counts_expr(value, counts);
+            if let Some(index) = index {
+                add_read_counts_expr(index, counts);
+            }
+        }
+        Stmt::If { condition, then_block, else_block, .. } => {
+            add_read_counts_expr(condition, counts);
+            add_read_counts_block(then_block, counts);
+            if let Some(otherwise) = else_block {
+                add_read_counts_block(otherwise, counts);
+            }
+        }
+        Stmt::While { condition, body, .. } => {
+            add_read_counts_expr(condition, counts);
+            add_read_counts_block(body, counts);
+        }
+        Stmt::Block(block) => add_read_counts_block(block, counts),
+        Stmt::For { start, end, body, .. } => {
+            add_read_counts_expr(start, counts);
+            add_read_counts_expr(end, counts);
+            add_read_counts_block(body, counts);
+        }
+        Stmt::Break { .. } | Stmt::Continue { .. } => {}
+    }
+}
+
+fn add_read_counts_block(block: &Block, counts: &mut BTreeMap<i64, usize>) {
+    for statement in &block.statements {
+        add_read_counts_stmt(statement, counts);
+    }
+}
+
+/// How many times each slot is read in the block, exactly as `count_reads_block` totals.
+fn read_counts_block(block: &Block) -> BTreeMap<i64, usize> {
+    let mut counts = BTreeMap::new();
+    add_read_counts_block(block, &mut counts);
+    counts
+}
+
 /// Apply copy propagation: replace `x = t` with t's definition when the copy is t's only read,
 /// and forward-substitute a pure definition into its single later use.
 pub fn apply_copy_propagation(program: &mut Program) -> usize {
     let mut propagated = 0;
     for _ in 0..64 {
-        let roots: Vec<Block> = program.functions.iter().map(|f| f.body.clone()).collect();
+        let counts: Vec<BTreeMap<i64, usize>> = program.functions.iter()
+            .map(|f| read_counts_block(&f.body))
+            .collect();
         let mut changed = false;
-        for (function, root) in program.functions.iter_mut().zip(roots.iter()) {
-            if propagate_once(root, &mut function.body) {
+        for (function, reads) in program.functions.iter_mut().zip(counts.iter()) {
+            if propagate_once(reads, &mut function.body) {
                 changed = true;
                 propagated += 1;
-            } else if substitute_once(root, &mut function.body) {
+            } else if substitute_once(reads, &mut function.body) {
                 changed = true;
                 propagated += 1;
             }
@@ -661,7 +732,7 @@ pub fn apply_copy_propagation(program: &mut Program) -> usize {
     propagated
 }
 
-fn propagate_once(root: &Block, block: &mut Block) -> bool {
+fn propagate_once(reads: &BTreeMap<i64, usize>, block: &mut Block) -> bool {
     for index in 0..block.statements.len() {
         match &block.statements[index] {
             Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Return { .. }
@@ -669,8 +740,8 @@ fn propagate_once(root: &Block, block: &mut Block) -> bool {
             Stmt::If { then_block, else_block, condition, span } => {
                 let mut then = then_block.clone();
                 let mut otherwise = else_block.clone();
-                if propagate_once(root, &mut then)
-                    || otherwise.as_mut().map_or(false, |block| propagate_once(root, block))
+                if propagate_once(reads, &mut then)
+                    || otherwise.as_mut().map_or(false, |block| propagate_once(reads, block))
                 {
                     block.statements[index] = Stmt::If {
                         span: *span, condition: condition.clone(), then_block: then,
@@ -682,7 +753,7 @@ fn propagate_once(root: &Block, block: &mut Block) -> bool {
             }
             Stmt::While { body, condition, span, countdown } => {
                 let mut inner = body.clone();
-                if propagate_once(root, &mut inner) {
+                if propagate_once(reads, &mut inner) {
                     block.statements[index] = Stmt::While {
                         span: *span, condition: condition.clone(), body: inner, countdown: *countdown,
                     };
@@ -692,7 +763,7 @@ fn propagate_once(root: &Block, block: &mut Block) -> bool {
             }
             Stmt::Block(inner) => {
                 let mut nested = inner.clone();
-                if propagate_once(root, &mut nested) {
+                if propagate_once(reads, &mut nested) {
                     block.statements[index] = Stmt::Block(nested);
                     return true;
                 }
@@ -700,7 +771,7 @@ fn propagate_once(root: &Block, block: &mut Block) -> bool {
             }
             Stmt::Let { value, slot, .. } => {
                 if has_call(Some(value), &[]) || may_trap(Some(value))
-                    || mentions_slot_expr(value, *slot) || count_reads_block(root, *slot) != 1
+                    || mentions_slot_expr(value, *slot) || reads.get(slot).copied().unwrap_or(0) != 1
                 {
                     continue;
                 }
@@ -767,7 +838,7 @@ fn propagate_once(root: &Block, block: &mut Block) -> bool {
 /// made when the value has no call, no trap, no array read and no self-reference, the slot
 /// is read exactly once in the whole function, that read is a plain statement of this same
 /// block, and nothing between writes any slot the value reads.
-fn substitute_once(root: &Block, block: &mut Block) -> bool {
+fn substitute_once(reads: &BTreeMap<i64, usize>, block: &mut Block) -> bool {
     for index in 0..block.statements.len() {
         match &block.statements[index] {
             Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Return { .. }
@@ -775,8 +846,8 @@ fn substitute_once(root: &Block, block: &mut Block) -> bool {
             Stmt::If { then_block, else_block, condition, span } => {
                 let mut then = then_block.clone();
                 let mut otherwise = else_block.clone();
-                if substitute_once(root, &mut then)
-                    || otherwise.as_mut().map_or(false, |block| substitute_once(root, block))
+                if substitute_once(reads, &mut then)
+                    || otherwise.as_mut().map_or(false, |block| substitute_once(reads, block))
                 {
                     block.statements[index] = Stmt::If {
                         span: *span, condition: condition.clone(), then_block: then,
@@ -788,7 +859,7 @@ fn substitute_once(root: &Block, block: &mut Block) -> bool {
             }
             Stmt::While { body, condition, span, countdown } => {
                 let mut inner = body.clone();
-                if substitute_once(root, &mut inner) {
+                if substitute_once(reads, &mut inner) {
                     block.statements[index] = Stmt::While {
                         span: *span, condition: condition.clone(), body: inner, countdown: *countdown,
                     };
@@ -798,7 +869,7 @@ fn substitute_once(root: &Block, block: &mut Block) -> bool {
             }
             Stmt::Block(inner) => {
                 let mut nested = inner.clone();
-                if substitute_once(root, &mut nested) {
+                if substitute_once(reads, &mut nested) {
                     block.statements[index] = Stmt::Block(nested);
                     return true;
                 }
@@ -811,7 +882,7 @@ fn substitute_once(root: &Block, block: &mut Block) -> bool {
                     && !may_trap(Some(value))
                     && !contains_index(value)
                     && !mentions_slot_expr(value, *slot);
-                if !substitutable || count_reads_block(root, *slot) != 1 {
+                if !substitutable || reads.get(slot).copied().unwrap_or(0) != 1 {
                     continue;
                 }
                 let definition = value.clone();
