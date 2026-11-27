@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1795760935.55567,
+    "completed_head": "97fb9b7ed977a9f904e836b7556a9773c4f21ee5",
+    "completed_tree": "c7f226245e8e11becd4d4e023c3cd38af76b0a96",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1795768102.45655,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-oct-unroll",
     "updated_at": 1795760902.45655,
     "workspaces": [
@@ -17,23 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-alias-fixes' completed successfully.",
-      "head": "7d116456bdf66a5b73fd1e500a854eed08405613",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-alias-fixes",
-      "timestamp": 1795621545.68694,
-      "timestamp_str": "2026-11-25 18:45:45"
-    },
     {
       "agent": "kilo:goal",
       "description": "[1/2] docs-only: drop the spawn-noisy record and state the A/B evidence plus the spawn-noise limit",
@@ -485,6 +471,23 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "kilo:goal",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-oct-unroll' completed successfully.",
+      "head": "97fb9b7ed977a9f904e836b7556a9773c4f21ee5",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-oct-unroll",
+      "timestamp": 1795760935.55567,
+      "timestamp_str": "2026-11-27 09:28:55"
     }
   ],
   "version": 1
