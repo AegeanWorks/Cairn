@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1795782865.36168,
+    "completed_head": "7d59599014b8f9800ecac5ce2b7b0fbb14c023e6",
+    "completed_tree": "1d92c7dacee3306e02c3eddcf7a79f77fac01b5e",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1795789910.00635,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-linear-copyprop",
     "updated_at": 1795782710.00635,
     "workspaces": [
@@ -17,30 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "description": "[1/2] plan: drop the redundant first mask when a duplicated counted loop ends two accumulator updates in a row, so rotl masks once per pair like the Rust twin",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "rotl's pair body loses one AND, reaching nine instructions per iteration; single-read test pins the shape and the full corpus must stay byte-identical except rotl's three dumps",
-        "mitigation": "match only Assign pairs with the same low-bits mask and no read of the accumulator between them, require the second update's other operand not to read it, add optimizer and end-to-end tests, run 1000 differential seeds, and compare every twin output",
-        "risks": "contract: a wrong elision changes totals for any matched program; dependency: none; concurrency: none; state: 3 golden hashes if only rotl changes",
-        "why": "ADR-224 left rotl's duplicated body masking total after each of its two updates; for a low-bits mask M=2^k-1 the first mask cannot affect the second update's low k bits when nothing reads total between them, so it is one wasted instruction per pair and the last measured gap to Rust"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "6c60b68ae363442dd9a1977baef45e07e3982cdc775a7036876f3fb6a64f4e08",
-      "status": "in_progress",
-      "task_id": "cairn-pair-mask",
-      "timestamp": 1795745918.87175,
-      "timestamp_str": "2026-11-27 05:18:38",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:goal",
       "checklists": "passed",
@@ -568,6 +547,23 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "kilo:goal",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-linear-copyprop' completed successfully.",
+      "head": "7d59599014b8f9800ecac5ce2b7b0fbb14c023e6",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-linear-copyprop",
+      "timestamp": 1795782865.36168,
+      "timestamp_str": "2026-11-27 15:34:25"
     }
   ],
   "version": 1
