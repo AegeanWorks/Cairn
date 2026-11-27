@@ -1370,9 +1370,13 @@ pub fn apply_countdown_latches(program: &mut Program) -> usize {
 }
 
 const DUPLICATED_BODY_STATEMENTS: usize = 10;
+// The shortest bodies are copied eight times; they are the decoder-bound loops whose
+// per-iteration test is the largest single instruction the body pays.
+const OCT_BODY_STATEMENTS: usize = 3;
+const OCT_MIN_BOUND: i128 = 16;
 // A body short enough to copy four times without making the loop unwieldy.
 const QUAD_BODY_STATEMENTS: usize = 5;
-// Below this bound the quadrupled tail would do most of the work anyway.
+// Below this bound the extra copies' tail would do most of the work anyway.
 const QUAD_MIN_BOUND: i128 = 8;
 // Builtins the generator lowers inline; duplicating them costs only the instructions.
 const DUPLICATED_BODY_BUILTINS: &[&str] = &["clz", "ctz", "bswap", "rotl"];
@@ -1385,9 +1389,9 @@ const DUPLICATED_BODY_BUILTINS: &[&str] = &["clz", "ctz", "bswap", "rotl"];
 /// next F iterations; the tail can then run at most F-1 times. Both loops test a live
 /// value, so a bound that is never reached still spins exactly as before. Negated and
 /// inclusive bounds are rewritten to the same `i < N'` form, and nothing about the
-/// body's order or effects changes, which the twin gate checks byte for byte. Short
-/// bodies are copied four times so a throughput-bound loop pays one test per four
-/// iterations; longer bodies stay at two, where the copies still fit comfortably.
+/// body's order or effects changes, which the twin gate checks byte for byte. F is
+/// eight for the shortest bodies, four for the next longest, and two otherwise, so a
+/// throughput-bound loop pays one test per eight, four or two iterations.
 pub fn apply_counted_loop_duplication(program: &mut Program) -> usize {
     let mut duplicated = 0;
     for function in &mut program.functions {
@@ -1436,7 +1440,11 @@ fn duplicate_counted_once(block: &mut Block) -> usize {
         if !is_duplicable_body(body, counter) {
             continue;
         }
-        let factor: i128 = if body.statements.len() <= QUAD_BODY_STATEMENTS
+        let factor: i128 = if body.statements.len() <= OCT_BODY_STATEMENTS
+            && bound >= OCT_MIN_BOUND
+        {
+            8
+        } else if body.statements.len() <= QUAD_BODY_STATEMENTS
             && bound >= QUAD_MIN_BOUND
         {
             4

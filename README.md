@@ -325,11 +325,12 @@ a tie, not a standing. Later commits changed instruction selection for several o
 cases: ADR-218 to ADR-221 changed fifteen while fixing four correctness bugs, ADR-223
 changed three while closing generator holes, ADR-224 and ADR-225 changed a few more
 while making masked accumulators update in place and mask once per duplicated pair, and
-ADR-226 changed five by copying short counted bodies four times.
+ADR-226 and ADR-227 changed five by copying short counted bodies more times.
 Pinned-core cycle A/Bs put every affected case inside the stated band, every image kept
 the same size, ADR-224's rotl loop measured 4.2 to 5.1 percent fewer cycles, ADR-225
-took bswap 5.8 percent lower while staying neutral on rotl, and ADR-226 cut 1.6 to 4.4
-percent of the cycles from rotl, bswap, clz and ctz while leaving array_sum neutral. A
+took bswap 5.8 percent lower while staying neutral on rotl, and ADR-226 plus ADR-227
+cut 3.8 to 6.8 percent of the cycles from rotl, bswap, clz and ctz while leaving
+array_sum neutral. A
 10 ms case spends most of its time in process spawn, shared by all four languages, and
 that cost moves by over 10 percent between windows, so the short rows carry more noise
 than the band implies:
@@ -375,9 +376,9 @@ ADR-116) and to 10 after single-read substitution (ADR-204), counted-loop duplic
 (ADR-209) took it 6.6 percent lower, ADR-224 made the masked accumulator update in its
 own register (4.2 to 5.1 percent fewer cycles), ADR-225 masks once per pair (neutral on
 rotl because the variable rotate is the bottleneck but 5.8 percent fewer cycles on
-bswap), and ADR-226 copies the short body four times so the loop pays one test per four
-iterations, 8.25 instructions per iteration instead of 9.5 and 3.3 to 3.7 percent fewer
-cycles. In this run rotl is 4 percent behind C and 6 percent behind Rust, both inside
+bswap), and ADR-226 and ADR-227 copy the short body eight times so the loop pays one test
+per eight iterations, 8.375 instructions per iteration instead of 9.5 and about 5
+percent fewer cycles between the two steps. In this run rotl is 4 percent behind C and 6 percent behind Rust, both inside
 the band. `binary_gcd` shifts two bits per test after
 ADR-207 and here beats C, C++ and Rust by 22, 22 and 11 percent. `mandelbrot`'s inner loop
 runs 19 instructions per iteration after the cqo division change (ADR-212), the same count
@@ -391,10 +392,10 @@ fast on every case) still name `mandelbrot`, `many_params` and `array_sum` again
 but every one of those gaps is inside the band. `xorshift` sits at the ISA latency floor
 (ADR-023) and `mandelbrot` at its recurrence (ADR-106); both need a different algorithm,
 not another lowering tweak, and every remaining gap is argued from disassembly and paired
-A/B runs rather than a single measurement. Two interleaved paired runs on the ADR-226 tree
-(16 rounds per case, identical-binary control band) returned no `slower` verdict at all;
-as the control band widened between windows the faster verdicts ranged from 6 to 10
-against C, 5 to 8 against C++ and 7 to 9 against Rust, with every other case a tie.
+A/B runs rather than a single measurement. Every interleaved paired run so far (four,
+16 rounds per case, at b8bb7a6 and on the ADR-226 and ADR-227 trees) returned `ALL WON`:
+no case was slower than any baseline outside its identical-binary control band, and the
+number of `faster` verdicts moves with the band width that each window produces.
 The twin-parity check (`cargo test --manifest-path rust/Cargo.toml --test twin_parity`)
 rebuilds every benchmark with the Rust compiler and compares its stdout digest with
 `parity/twin_expected.sha256`, which holds each C twin's total frozen once after all four

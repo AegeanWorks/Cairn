@@ -287,6 +287,28 @@ fn a_counted_loop_body_is_duplicated_behind_a_shrunk_bound() {
 }
 
 #[test]
+fn the_shortest_bodies_are_copied_eight_times() {
+    let mut program = analysed(
+        "fn main() -> i64 { var t: i64 = 0; var i: i64 = 0; \
+         while i < 1000000 { t = (t + i) & 255; i = i + 1; } return t; }",
+    );
+    assert_eq!(optimize::apply_counted_loop_duplication(&mut program), 1);
+    let statements = &program.functions[0].body.statements;
+    let cairn_rs::syntax::Stmt::While { condition, body, .. } = &statements[2] else {
+        panic!("expected the widened loop at index 2");
+    };
+    let text = format!("{:?}", condition);
+    assert!(text.contains("value: 999993"), "the wide bound should be seven short: {}", text);
+    assert_eq!(body.statements.len(), 16, "eight copies of a two-statement body");
+    let tail = format!("{:?}", statements[3]);
+    assert!(tail.contains("value: 1000000"), "the tail keeps the original bound");
+    let masks = body.statements.iter()
+        .filter(|statement| format!("{:?}", statement).contains("op: \"&\""))
+        .count();
+    assert_eq!(masks, 1, "the eight copies keep exactly one mask");
+}
+
+#[test]
 fn a_longer_body_is_only_doubled() {
     let mut program = analysed(
         "fn main() -> i64 { var t: i64 = 0; var s: i64 = 0; var i: i64 = 0; \
