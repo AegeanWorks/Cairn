@@ -1,6 +1,9 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1795744737.96485,
+    "completed_head": "40c9e6bba5b88fd3996e447daaf3ebb65d76752f",
+    "completed_tree": "740b89d4499841d4d609a076535f10fa0f383bde",
     "continuations": [
       {
         "agent": "kilo:goal",
@@ -12,7 +15,7 @@
     "lease_until": 1795751869.72491,
     "owner": "kilo:goal",
     "started_by": "kiro",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-store-index",
     "updated_at": 1795744669.72491,
     "workspaces": [
@@ -23,24 +26,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "description": "[1/2] plan: mirror literal-first relations, general compare fallback, fused element-literal compare",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "correct a[i] < x and 3 < x; sieve 2.8pct fewer cycles",
-        "mitigation": "three end-to-end tests, encoder byte test, twin parity, full suite",
-        "risks": "contract: sieve dumps change; dependency: group1_store_indexed_imm already existed; concurrency: none; state: golden refreshed for 3 keys",
-        "why": "two silent condition bugs produced wrong answers; sieve can compare memory directly"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "2dbd3e316cfff3729ccd885138393eb5252f29a83463eb395afeb2bd3dc285a2",
-      "status": "in_progress",
-      "task_id": "cairn-compare-fixes",
-      "timestamp": 1795611222.74321,
-      "timestamp_str": "2026-11-25 15:53:42"
-    },
     {
       "agent": "kilo:goal",
       "checklists": "passed",
@@ -363,6 +348,23 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "kilo:goal",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-store-index' completed successfully.",
+      "head": "40c9e6bba5b88fd3996e447daaf3ebb65d76752f",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-store-index",
+      "timestamp": 1795744737.96485,
+      "timestamp_str": "2026-11-27 04:58:57"
     }
   ],
   "version": 1
