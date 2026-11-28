@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1795851633.24045,
+    "completed_head": "0de804b4febf9e03e5622a15cb5d02b0f8496f5f",
+    "completed_tree": "002bfdbd1fecc44cfd186f100728b10617296912",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1795858720.72519,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-skip-pipeline-fold2",
     "updated_at": 1795851520.72519,
     "workspaces": [
@@ -17,30 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "description": "[1/2] plan: add a hoist stage after induction that moves pure loop-invariant multiplications out of a loop body, so repeated 2-D index arithmetic like y*n is computed once",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "5 to 13 percent fewer cycles on 2-D array walks, one general optimization for real user programs, no change to 23 of 24 benchmarks and a small win on mandelbrot",
-        "mitigation": "restrict candidates to products of invariant names/literals and constant shifts, never descend into calls or indexes, place after induction to avoid duplicating its locals, add three optimizer tests including a refused counter product, and run the differential sweep and twin gate",
-        "risks": "contract: hoisting changes evaluation order, so only pure non-trapping arithmetic may move and candidates must not mention written slots; dependency: a new pipeline stage changes stage-count assertions; concurrency: none; state: mandelbrot and all slotted programs can change images",
-        "why": "a two-dimensional walk recomputes invariant products every iteration; the induction pass only rewrites literal-multiplier terms in the owning loop, so nested-loop address arithmetic like a[y*n + k] paid an extra multiply and move per step (27 percent behind GCC on a matrix-multiply probe)"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "9933c84c21b4862d765881b591c60dd304dbc2c48a308342da9edcc0d057d78d",
-      "status": "in_progress",
-      "task_id": "cairn-licm",
-      "timestamp": 1795768238.39501,
-      "timestamp_str": "2026-11-27 11:30:38",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:goal",
       "checklists": "passed",
@@ -543,6 +522,23 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "kilo:goal",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-skip-pipeline-fold2' completed successfully.",
+      "head": "0de804b4febf9e03e5622a15cb5d02b0f8496f5f",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-skip-pipeline-fold2",
+      "timestamp": 1795851633.24045,
+      "timestamp_str": "2026-11-28 10:40:33"
     }
   ],
   "version": 1
