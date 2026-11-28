@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::diagnostics::DiagnosticError;
 use crate::generator::CodeGenerator;
 use crate::image::Artifact;
-use crate::optimize::{self, Optimizer};
+use crate::optimize;
 use crate::parser::parse;
 use crate::pe::link;
 use crate::pipeline::Pipeline;
@@ -29,20 +29,10 @@ pub fn compile_source(source: &str, path: &str, optimise: bool) -> Result<Build,
     analyze(&mut program, path)?;
     program = optimize::lower_for_loops(&program);
     let folded = if optimise {
-        let mut optimiser = Optimizer::new();
-        let mut folded_program = program.clone();
-        folded_program = optimiser.fold_program(&folded_program);
-        let inlined = optimize::apply_pure_inlining(&mut folded_program);
-        if inlined > 0 {
-            let _ = optimiser.fold_program(&folded_program);
-        }
-        optimiser.folded
+        Pipeline::new().run(&mut program, path).folded
     } else {
         0
     };
-    if optimise {
-        let _ = Pipeline::new().run(&mut program, path);
-    }
     let artifact = CodeGenerator::new().generate(&program);
     let image = link(&artifact).map_err(|message| DiagnosticError {
         diagnostics: vec![crate::diagnostics::Diagnostic::new(

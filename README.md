@@ -265,7 +265,7 @@ design: a rewrite happens only when the result is byte-for-byte what the machine
 `--no-optimize` skips the pass on `build` and `run`; the benchmark harness accepts the
 same flag, so both code paths are compared against the same C twins with
 `python benchmarks/run_benchmarks.py --no-optimize`. `check --json` reports
-how many rewrites fired in the `folded` field.
+how many rewrites the pipeline's own folding performed in the `folded` field.
 
 Measured effect on the constant-heavy benchmark, same source, nine runs each:
 
@@ -430,9 +430,9 @@ feature ships a C/C++/Rust benchmark twin in the same change.
 
 What is *not* claimed: that Cairn beats optimising compilers in general. It claims a zero-cost
 execution model on its subset, sub-second compiles (a generated 4,000-statement function
-optimizes and links in about 65 ms after ADR-230, ADR-233 and ADR-234, and the largest
-benchmark sources build in about 10 ms), deterministic output, and a Rust compiler
-with no dependency outside the standard library.
+optimizes and links in about 50 ms of CPU after ADR-230, ADR-233, ADR-234 and ADR-235,
+and the largest benchmark sources build in about 10 ms), deterministic output, and a Rust
+compiler with no dependency outside the standard library.
 
 ### Goal: faster than C, C++ and Rust, measured per case
 

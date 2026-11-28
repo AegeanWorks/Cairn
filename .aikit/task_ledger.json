@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1795851633.24045,
-    "completed_head": "0de804b4febf9e03e5622a15cb5d02b0f8496f5f",
-    "completed_tree": "002bfdbd1fecc44cfd186f100728b10617296912",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1795858720.72519,
+    "lease_until": 1795864311.20965,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "completed",
-    "task_id": "cairn-skip-pipeline-fold2",
-    "updated_at": 1795851520.72519,
+    "status": "in_progress",
+    "task_id": "cairn-pipeline-fold-count",
+    "updated_at": 1795857111.20965,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,61 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "checklists": "passed",
-      "description": "[2/2] landed: a hoist stage after induction moves pure loop-invariant products out of a loop body (matrix-multiply probe k loop 16 to 14 instructions per iteration and 5.5 to 13 pct fewer cycles; mandelbrot 0.3-0.4 pct); only mandelbrot changes in the 24-case corpus and 4 golden hashes were refreshed; full suite, 1000-seed differential, twin parity and stage tests pass; G-004 run refused by the harness stall rule and recorded in ADR-228; checklists: passed",
-      "files_affected": [
-        "rust/src/optimize.rs",
-        "rust/src/pipeline.rs",
-        "rust/src/main.rs",
-        "rust/tests/optimize.rs",
-        "parity/golden.sha256",
-        "README.md",
-        ".aikit/decisions.md"
-      ],
-      "measurements": [
-        {
-          "artifact": "ADR-228",
-          "baseline": 21966047.0,
-          "candidate": 20448479.0,
-          "command": "cycles_ab.py 10 40 matmul.licm2.exe matmul.cairn.exe",
-          "drift": "loaded window, core 10, 40 interleaved rounds, in-window C twin 18596697",
-          "metric": "matrix-multiply probe process cycles p10",
-          "qualified": "no",
-          "unit": "cycles"
-        }
-      ],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-licm",
-      "timestamp": 1795768269.15945,
-      "timestamp_str": "2026-11-27 11:31:09",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:goal",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-licm' completed successfully.",
-      "head": "0e389f610dfbafaf9d67816d90e8c6fabb85773e",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-licm",
-      "timestamp": 1795768362.81125,
-      "timestamp_str": "2026-11-27 11:32:42"
-    },
     {
       "agent": "kilo:goal",
       "description": "[1/2] plan: extend induction strength reduction with a variable-scale tier that keeps k*m and k*m+A in a running local, so dynamic 2-D index multiplies leave the loop",
@@ -539,6 +481,66 @@
       "task_id": "cairn-skip-pipeline-fold2",
       "timestamp": 1795851633.24045,
       "timestamp_str": "2026-11-28 10:40:33"
+    },
+    {
+      "agent": "kilo:goal",
+      "description": "[1/2] plan: let the pipeline own and report its folding so builder.rs and cli.rs stop folding a discarded clone just to produce the folded statistic",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "one definition and one execution of folding per build; 10-14 percent less CPU on generated programs; the reported counter describes the code that was emitted",
+        "mitigation": "count the pipeline's real folds, drop the rehearsal block, and require all 591 golden hashes plus old-vs-new check envelopes across the corpus, examples and constant probes to match exactly",
+        "risks": "contract: the folded number is user-visible in check --json and build --json, so it must be re-verified against the old compiler; dependency: Stage::apply gains a StageOutcome return; concurrency: none; state: none expected if the numbers coincide",
+        "why": "the folded statistic came from folding and inlining a full clone that was thrown away, about 15 ms of CPU per 4,000-statement build plus an extra clone, while the real pipeline folded the actual program and counted nothing"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "eed17965322c345ee1dd053e8a8c5f9946d5b1226d9def9f0de99d7b00f726dd",
+      "status": "in_progress",
+      "task_id": "cairn-pipeline-fold-count",
+      "timestamp": 1795857059.38929,
+      "timestamp_str": "2026-11-28 12:10:59",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:goal",
+      "checklists": "passed",
+      "description": "[2/2] landed: Pipeline owns folding and reports StageOutcome{changed,folded}, builder.rs and cli.rs dropped their discarded clone rehearsal and read Pipeline::folded (4000 statements 109 to 94 ms CPU, 4000 loops 375 to 328); all 591 golden hashes and every old-vs-new check envelope match byte for byte including the folded values; full suite, 1000-seed differential and twin parity pass; checklists: passed",
+      "files_affected": [
+        "rust/src/pipeline.rs",
+        "rust/src/builder.rs",
+        "rust/src/cli.rs",
+        "README.md",
+        ".aikit/decisions.md"
+      ],
+      "measurements": [
+        {
+          "artifact": "ADR-235",
+          "baseline": 109.0,
+          "candidate": 94.0,
+          "command": "runcpu.exe old vs new cairn-rs build big4000.crn",
+          "metric": "big4000 build CPU time",
+          "qualified": "no",
+          "unit": "ms",
+          "workload": "process CPU time, median of 5, host at 97 pct load so wall time unusable"
+        }
+      ],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-pipeline-fold-count",
+      "timestamp": 1795857111.20965,
+      "timestamp_str": "2026-11-28 12:11:51",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
     }
   ],
   "version": 1

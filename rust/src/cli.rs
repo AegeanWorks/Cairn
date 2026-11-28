@@ -5,7 +5,6 @@
 
 use crate::diagnostics::json_string;
 use crate::generator::CodeGenerator;
-use crate::optimize::Optimizer;
 use crate::parser::parse;
 use crate::pe::link;
 use crate::pipeline::Pipeline;
@@ -21,15 +20,7 @@ pub fn check_json(source: &str, path: &str) -> String {
         return compile_error(path, &error.diagnostics);
     }
     let functions = program.functions.len();
-    let mut optimiser = Optimizer::new();
-    let mut folded_program = program.clone();
-    folded_program = optimiser.fold_program(&folded_program);
-    let inlined = crate::optimize::apply_pure_inlining(&mut folded_program);
-    if inlined > 0 {
-        let _ = optimiser.fold_program(&folded_program);
-    }
-    let folded = optimiser.folded;
-    let _ = Pipeline::new().run(&mut program, path);
+    let folded = Pipeline::new().run(&mut program, path).folded;
     let image_bytes = match link(&CodeGenerator::new().generate(&program)) {
         Ok(image) => image.len(),
         Err(_) => 0,

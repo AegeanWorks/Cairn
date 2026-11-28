@@ -85,61 +85,88 @@ impl Stage {
     }
 
     /// Apply this stage to the AST. Pure with respect to I/O; mutates only the program.
-    /// The returned flag says whether the stage changed the program (or may have), so the
-    /// driver can skip a follow-up stage that would provably fold nothing new.
-    pub fn apply(&self, program: &mut Program, path: &str) -> bool {
+    /// Apply this stage to the AST. Pure with respect to I/O; mutates only the program.
+    /// `changed` says whether the stage changed the program (or may have), so the driver
+    /// can skip a follow-up stage that would provably fold nothing new; `folded` carries
+    /// the rewrites the stage's own folding performed, so the reported counter measures
+    /// the real pipeline instead of a separately simulated pre-pass.
+    pub fn apply(&self, program: &mut Program, path: &str) -> StageOutcome {
         match self {
             Self::Parse | Self::Analyze | Self::Done | Self::Generate => {
                 let _ = path;
-                false
+                StageOutcome::unchanged()
             }
             Self::LowerFor => {
                 *program = optimize::lower_for_loops(program);
-                true
+                StageOutcome::changed()
             }
-            Self::Inline => {
-                optimize::apply_pure_inlining(program) > 0
-            }
+            Self::Inline => StageOutcome::from_change(optimize::apply_pure_inlining(program) > 0),
             Self::Fold | Self::FoldAgain => {
-                *program = Optimizer::new().fold_program(program);
-                true
+                let mut optimiser = Optimizer::new();
+                *program = optimiser.fold_program(program);
+                StageOutcome { changed: true, folded: optimiser.folded }
             }
             Self::Algebraic => {
-                optimize::apply_algebraic_simplification(program) > 0
+                StageOutcome::from_change(optimize::apply_algebraic_simplification(program) > 0)
             }
             Self::CopyProp | Self::CopyPropAgain => {
-                optimize::apply_copy_propagation(program) > 0
+                StageOutcome::from_change(optimize::apply_copy_propagation(program) > 0)
             }
             Self::Unroll => {
-                optimize::apply_constant_loop_unrolling(program) > 0
+                StageOutcome::from_change(optimize::apply_constant_loop_unrolling(program) > 0)
             }
             Self::Countdown => {
-                optimize::apply_countdown_latches(program) > 0
+                StageOutcome::from_change(optimize::apply_countdown_latches(program) > 0)
             }
             Self::OddPair => {
                 let first = optimize::apply_odd_pair_fusion(program);
+                let mut folded = 0;
                 if first > 0 {
-                    *program = Optimizer::new().fold_program(program);
+                    let mut optimiser = Optimizer::new();
+                    *program = optimiser.fold_program(program);
+                    folded = optimiser.folded;
                     optimize::apply_odd_pair_fusion(program);
                 }
-                first > 0
+                StageOutcome { changed: first > 0, folded }
             }
             Self::Hoist => {
-                optimize::apply_loop_invariant_hoisting(program) > 0
+                StageOutcome::from_change(optimize::apply_loop_invariant_hoisting(program) > 0)
             }
             Self::ShiftUnroll => {
-                optimize::apply_shift_loop_unrolling(program) > 0
+                StageOutcome::from_change(optimize::apply_shift_loop_unrolling(program) > 0)
             }
             Self::Induction => {
-                optimize::apply_induction_strength_reduction(program) > 0
+                StageOutcome::from_change(optimize::apply_induction_strength_reduction(program) > 0)
             }
             Self::LoopDuplicate => {
-                optimize::apply_counted_loop_duplication(program) > 0
+                StageOutcome::from_change(optimize::apply_counted_loop_duplication(program) > 0)
             }
             Self::Rotate => {
-                optimize::apply_bottom_test_rotation(program) > 0
+                StageOutcome::from_change(optimize::apply_bottom_test_rotation(program) > 0)
             }
         }
+    }
+}
+
+/// What one stage did: whether the program may have changed, and how many rewrites its
+/// folding counted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StageOutcome {
+    pub changed: bool,
+    pub folded: usize,
+}
+
+impl StageOutcome {
+    fn unchanged() -> Self {
+        Self { changed: false, folded: 0 }
+    }
+
+    fn changed() -> Self {
+        Self { changed: true, folded: 0 }
+    }
+
+    fn from_change(changed: bool) -> Self {
+        Self { changed, folded: 0 }
     }
 }
 
@@ -147,24 +174,26 @@ impl Stage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pipeline {
     pub stage: Stage,
+    pub folded: usize,
 }
 
 impl Pipeline {
     pub fn new() -> Self {
-        Self { stage: Stage::Parse }
+        Self { stage: Stage::Parse, folded: 0 }
     }
 
     /// Pure transition, leaving the current state unchanged.
     pub fn advance(self) -> Self {
-        Self { stage: self.stage.next() }
+        Self { stage: self.stage.next(), folded: self.folded }
     }
 
     /// Drive every stage in order.
     ///
     /// `FoldAgain` exists only to catch constants that algebraic simplification exposed.
     /// Folding is idempotent, so when the algebraic stage changed nothing there is no new
-    /// material and the second full fold would rewrite the identical tree; the flag from
-    /// `apply` skips that pass instead.
+    /// material and the second full fold would rewrite the identical tree; the `changed`
+    /// flag from `apply` skips that pass instead. `folded` totals the rewrites every
+    /// folding stage performed on the real program.
     pub fn run(mut self, program: &mut Program, path: &str) -> Self {
         let mut fold_again_needed = true;
         while !self.stage.is_terminal() {
@@ -172,10 +201,11 @@ impl Pipeline {
                 self = self.advance();
                 continue;
             }
-            let changed = self.stage.apply(program, path);
+            let outcome = self.stage.apply(program, path);
             if self.stage == Stage::Algebraic {
-                fold_again_needed = changed;
+                fold_again_needed = outcome.changed;
             }
+            self.folded += outcome.folded;
             self = self.advance();
         }
         self
