@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1795858254.78351,
+    "completed_head": "1e5ca55b5c45f17744e2c745a70566926276a5ac",
+    "completed_tree": "ee8199ca5e3375d161127d947331c5b2e15e2162",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1795865334.17069,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-single-lowering",
     "updated_at": 1795858134.17069,
     "workspaces": [
@@ -17,30 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "description": "[1/2] plan: make the countdown-latch pass linear by borrowing the trailing statements instead of cloning them per statement, so compile time stops growing quadratically with body size",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "30x faster compiles on large bodies, restoring the sub-second claim; no generated code changes because the pass only answers the same question about the same statements",
-        "mitigation": "split_at_mut per iteration so the current statement, its later siblings and the enclosing slice stack are borrowed disjointly, add no clones, verify every benchmark image hash and the golden parity, and run the differential sweep and twin gate",
-        "risks": "contract: the trailing context must keep exactly the same membership (later siblings plus every enclosing suffix); dependency: none; concurrency: none; state: none, images must stay byte-identical",
-        "why": "a 4,000-statement function took 4.4 s to build while --no-optimize took 50 ms; stage timings put 4.34 s of that in countdown_block, which deep-cloned the remaining block for every statement just to answer whether a loop counter is used later"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "5ea866b99a4d4ed35c88622509d5373ddfe98f5e1465dac50b8794416ea96cd5",
-      "status": "in_progress",
-      "task_id": "cairn-linear-countdown",
-      "timestamp": 1795779407.93873,
-      "timestamp_str": "2026-11-27 14:36:47",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:goal",
       "checklists": "passed",
@@ -539,6 +518,23 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "kilo:goal",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-single-lowering' completed successfully.",
+      "head": "1e5ca55b5c45f17744e2c745a70566926276a5ac",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-single-lowering",
+      "timestamp": 1795858254.78351,
+      "timestamp_str": "2026-11-28 12:30:54"
     }
   ],
   "version": 1
