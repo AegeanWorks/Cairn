@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1795847578.03486,
-    "completed_head": "e778ee920b5558b29de7137d0d7d871d5b6e5174",
-    "completed_tree": "1d9b777f18ea925837c228d59290c4cedc2e1027",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1795854758.32002,
+    "lease_until": 1795858720.72519,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "completed",
-    "task_id": "cairn-skip-fold2",
-    "updated_at": 1795847558.32002,
+    "status": "in_progress",
+    "task_id": "cairn-skip-pipeline-fold2",
+    "updated_at": 1795851520.72519,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,70 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "checklists": "passed",
-      "description": "[2/2] landed: an eight-copy tier for bodies of at most three statements with a bound of at least sixteen (rotl 8.75 to 8.375 instructions per iteration and 2.0-2.1 pct fewer cycles, bswap 2.8-3.0 pct, clz 2.3, ctz 1.7, array_sum neutral); five images and 28 golden hashes refreshed; full suite, 1000-seed differential, twin parity and a paired run with no slower verdict pass; checklists: passed",
-      "files_affected": [
-        "rust/src/optimize.rs",
-        "rust/tests/optimize.rs",
-        "rust/tests/hoist_direct.rs",
-        "parity/golden.sha256",
-        "README.md",
-        ".aikit/decisions.md"
-      ],
-      "measurements": [
-        {
-          "artifact": "ADR-227",
-          "baseline": 22604899.0,
-          "candidate": 22139521.0,
-          "command": "cycles_ab.py 10 120 rotl.oct.exe rotl.new.exe",
-          "drift": "quiet window, core 10, 120 interleaved rounds, control median 0.6 pct better",
-          "metric": "rotl median process cycles",
-          "qualified": "no",
-          "unit": "cycles"
-        },
-        {
-          "artifact": "ADR-227",
-          "baseline": 18582970.0,
-          "candidate": 18062179.0,
-          "command": "cycles_ab.py 10 120 bswap.oct.exe bswap.new.exe",
-          "drift": "quiet window, core 10, 120 interleaved rounds",
-          "metric": "bswap median process cycles",
-          "qualified": "no",
-          "unit": "cycles"
-        }
-      ],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-oct-unroll",
-      "timestamp": 1795760902.45655,
-      "timestamp_str": "2026-11-27 09:28:22",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:goal",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-oct-unroll' completed successfully.",
-      "head": "97fb9b7ed977a9f904e836b7556a9773c4f21ee5",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-oct-unroll",
-      "timestamp": 1795760935.55567,
-      "timestamp_str": "2026-11-27 09:28:55"
-    },
     {
       "agent": "kilo:goal",
       "description": "[1/2] plan: add a hoist stage after induction that moves pure loop-invariant multiplications out of a loop body, so repeated 2-D index arithmetic like y*n is computed once",
@@ -551,6 +484,65 @@
       "task_id": "cairn-skip-fold2",
       "timestamp": 1795847578.03486,
       "timestamp_str": "2026-11-28 09:32:58"
+    },
+    {
+      "agent": "kilo:goal",
+      "description": "[1/2] plan: skip the pipeline's fold-again stage when algebraic simplification changed nothing, since folding is idempotent and the pass rewrites an identical tree",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "another 10-15 percent off large builds and the last redundant full-program walk in the pipeline; images and every reported counter must stay byte-identical",
+        "mitigation": "return the change flag from apply, skip only the exact Algebraic to FoldAgain transition, and require all 591 golden hashes to re-derive unchanged plus the full suite, differential sweep and twin gate",
+        "risks": "contract: the skip relies on fold idempotence and must not fire when algebraic changed something; dependency: Stage::apply gains a bool return, used only for this decision; concurrency: none; state: none expected",
+        "why": "algebraic reports zero changes on 23 of 24 benchmark sources and every generated program tried, yet each build still paid a second full fold (17-20 ms on large programs) that provably cannot fold anything new"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "c0a7e9b66250615d75b7afb57450269cf8e97f8d10452f7ca745e1da7b938374",
+      "status": "in_progress",
+      "task_id": "cairn-skip-pipeline-fold2",
+      "timestamp": 1795851497.58703,
+      "timestamp_str": "2026-11-28 10:38:17",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:goal",
+      "checklists": "passed",
+      "description": "[2/2] landed: Stage::apply reports whether it changed the program and Pipeline::run skips fold-again after an algebraic pass that reported zero (big4000 62 ms vs 71-78, loops4000 192-203 vs 214-217, big16000 232-256 vs 262-297, corpus builds 8-17 ms); all 591 golden hashes re-derive unchanged so images and counters are byte-identical; full suite, 1000-seed differential and twin parity pass; checklists: passed",
+      "files_affected": [
+        "rust/src/pipeline.rs",
+        "rust/src/optimize.rs",
+        "README.md",
+        ".aikit/decisions.md"
+      ],
+      "measurements": [
+        {
+          "artifact": "ADR-234",
+          "baseline": 76.0,
+          "candidate": 62.0,
+          "command": "build big4000.crn after vs before the skip",
+          "metric": "big4000 build wall time",
+          "qualified": "no",
+          "unit": "ms",
+          "workload": "4 warm builds of a generated 4000-statement function"
+        }
+      ],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-skip-pipeline-fold2",
+      "timestamp": 1795851520.72519,
+      "timestamp_str": "2026-11-28 10:38:40",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
     }
   ],
   "version": 1

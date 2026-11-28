@@ -186,13 +186,14 @@ pub fn flatten(statements: Vec<Stmt>) -> Vec<Stmt> {
 }
 
 /// Drop statements after one that cannot fall through: `return`, `break`, `continue`.
-pub fn reachable(statements: Vec<Stmt>) -> Vec<Stmt> {
+pub fn reachable(mut statements: Vec<Stmt>) -> Vec<Stmt> {
     let end = statements
         .iter()
         .position(|statement| matches!(statement, Stmt::Return { .. } | Stmt::Break { .. } | Stmt::Continue { .. }))
         .map(|index| index + 1)
         .unwrap_or(statements.len());
-    statements[..end].to_vec()
+    statements.truncate(end);
+    statements
 }
 
 /// Where each operator has a neutral right operand, and (separately) a neutral left operand.
@@ -235,8 +236,9 @@ impl Optimizer {
     fn block(&mut self, block: &Block) -> Block {
         let statements = block.statements.iter().map(|statement| self.statement(statement)).collect();
         let flattened = flatten(statements);
-        let kept = reachable(flattened.clone());
-        self.folded += flattened.len() - kept.len();
+        let total = flattened.len();
+        let kept = reachable(flattened);
+        self.folded += total - kept.len();
         Block { span: block.span, statements: kept }
     }
 
