@@ -430,7 +430,7 @@ feature ships a C/C++/Rust benchmark twin in the same change.
 
 What is *not* claimed: that Cairn beats optimising compilers in general. It claims a zero-cost
 execution model on its subset, sub-second compiles (a generated 4,000-statement function
-optimizes and links in about 50 ms of CPU after ADR-230, ADR-233, ADR-234 and ADR-235,
+optimizes and links in about 50 ms of CPU after the ADR-230 to ADR-236 compile work,
 and the largest benchmark sources build in about 10 ms), deterministic output, and a Rust
 compiler with no dependency outside the standard library.
 
