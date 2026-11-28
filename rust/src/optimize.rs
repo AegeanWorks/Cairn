@@ -1031,14 +1031,14 @@ fn signature(expression: &Expr) -> Signature {
 }
 
 #[derive(Debug, Clone)]
-struct Term {
+struct Term<'a> {
     sign: i128,
     constant: Option<i128>,
-    expression: Option<Expr>,
+    expression: Option<&'a Expr>,
     span: Span,
 }
 
-fn product_term(expression: &Expr, sign: i128) -> Vec<Term> {
+fn product_term<'a>(expression: &'a Expr, sign: i128) -> Vec<Term<'a>> {
     let span = expression.span();
     let peeled = peel_parens(Some(expression)).unwrap();
     if let Expr::Unary { op, operand, .. } = peeled {
@@ -1068,10 +1068,10 @@ fn product_term(expression: &Expr, sign: i128) -> Vec<Term> {
             }
         }
     }
-    vec![Term { sign, constant: None, expression: Some(peeled.clone()), span }]
+    vec![Term { sign, constant: None, expression: Some(peeled), span }]
 }
 
-fn chain_terms(expression: &Expr, sign: i128) -> Vec<Term> {
+fn chain_terms<'a>(expression: &'a Expr, sign: i128) -> Vec<Term<'a>> {
     let peeled = peel_parens(Some(expression)).unwrap();
     if let Expr::Binary { op, left, right, .. } = peeled {
         if op == "+" || op == "-" {
@@ -1092,29 +1092,28 @@ enum ChainKey {
 }
 
 fn collect_chain(expression: &Expr) -> Option<Expr> {
-    let (op, _, _) = match expression {
-        Expr::Binary { op, left, right, .. } if op == "+" || op == "-" => (op, left, right),
+    match expression {
+        Expr::Binary { op, .. } if op == "+" || op == "-" => {}
         _ => return None,
-    };
-    let _ = op;
+    }
     let mut order: Vec<ChainKey> = Vec::new();
-    let mut table: Vec<(ChainKey, i128, Option<Expr>, Span, usize)> = Vec::new();
+    let mut table: Vec<(ChainKey, i128, Option<&Expr>, Span, usize)> = Vec::new();
     for term in chain_terms(expression, 1) {
         let key = if let Some(value) = term.constant {
             if value == 0 {
                 continue;
             }
             ChainKey::Const
-        } else if has_call(term.expression.as_ref(), &[]) {
-            ChainKey::Effect(term.expression.as_ref().unwrap().span())
+        } else if has_call(term.expression, &[]) {
+            ChainKey::Effect(term.expression.unwrap().span())
         } else {
-            ChainKey::Shape(signature(term.expression.as_ref().unwrap()))
+            ChainKey::Shape(signature(term.expression.unwrap()))
         };
         let position = match table.iter().position(|entry| entry.0 == key) {
             Some(position) => position,
             None => {
                 order.push(key.clone());
-                table.push((key, 0, term.expression.clone(), term.span, 0));
+                table.push((key, 0, term.expression, term.span, 0));
                 table.len() - 1
             }
         };
@@ -1129,7 +1128,7 @@ fn collect_chain(expression: &Expr) -> Option<Expr> {
     let mut rebuilt: Option<Expr> = None;
     for key in order {
         let (_, sign_total, base, term_span, _) =
-            table.iter().find(|entry| entry.0 == key).unwrap().clone();
+            *table.iter().find(|entry| entry.0 == key).unwrap();
         let node = if key == ChainKey::Const {
             if sign_total == 0 {
                 continue;
@@ -1137,23 +1136,23 @@ fn collect_chain(expression: &Expr) -> Option<Expr> {
             Expr::IntLiteral { span: term_span, value: sign_total }
         } else if sign_total == 0 {
             let base = base.unwrap();
-            if has_call(Some(&base), &[]) || may_trap(Some(&base)) {
+            if has_call(Some(base), &[]) || may_trap(Some(base)) {
                 Expr::Binary {
                     span: term_span,
                     op: "*".to_string(),
                     left: Box::new(Expr::IntLiteral { span: term_span, value: 0 }),
-                    right: Box::new(base),
+                    right: Box::new(base.clone()),
                 }
             } else {
                 continue;
             }
         } else if sign_total == 1 {
-            base.unwrap()
+            base.unwrap().clone()
         } else {
             Expr::Binary {
                 span: term_span,
                 op: "*".to_string(),
-                left: Box::new(base.unwrap()),
+                left: Box::new(base.unwrap().clone()),
                 right: Box::new(Expr::IntLiteral { span: term_span, value: sign_total }),
             }
         };
@@ -1170,56 +1169,31 @@ fn collect_chain(expression: &Expr) -> Option<Expr> {
     Some(rebuilt.unwrap_or(Expr::IntLiteral { span, value: 0 }))
 }
 
-fn algebraic_expression(expression: &Expr) -> Option<Expr> {
+/// Expand constant coefficients over add-chains and collect like terms, in place.
+fn algebraic_expression_in_place(expression: &mut Expr) -> bool {
     match expression {
-        Expr::IntLiteral { .. } | Expr::Name { .. } | Expr::StrLiteral { .. } => None,
-        Expr::Parens { span, inner } => algebraic_expression(inner).map(|new| Expr::Parens {
-            span: *span, inner: Box::new(new),
-        }),
-        Expr::Unary { span, op, operand } => algebraic_expression(operand).map(|new| Expr::Unary {
-            span: *span, op: op.clone(), operand: Box::new(new),
-        }),
-        Expr::Call { span, name, arguments } => {
+        Expr::IntLiteral { .. } | Expr::Name { .. } | Expr::StrLiteral { .. }
+        | Expr::ArrayLiteral { .. } | Expr::Index { .. } => false,
+        Expr::Parens { inner, .. } => algebraic_expression_in_place(inner),
+        Expr::Unary { operand, .. } => algebraic_expression_in_place(operand),
+        Expr::Call { arguments, .. } => {
             let mut changed = false;
-            let mut new_arguments = Vec::new();
             for argument in arguments {
-                match algebraic_expression(argument) {
-                    Some(new) => {
-                        new_arguments.push(new);
-                        changed = true;
-                    }
-                    None => new_arguments.push(argument.clone()),
-                }
+                changed |= algebraic_expression_in_place(argument);
             }
-            changed.then(|| Expr::Call { span: *span, name: name.clone(), arguments: new_arguments })
+            changed
         }
-        Expr::Binary { span, op, left, right } => {
-            let new_left = algebraic_expression(left);
-            let new_right = algebraic_expression(right);
-            let mut node = Expr::Binary {
-                span: *span,
-                op: op.clone(),
-                left: Box::new(new_left.clone().unwrap_or_else(|| (**left).clone())),
-                right: Box::new(new_right.clone().unwrap_or_else(|| (**right).clone())),
-            };
+        Expr::Binary { op, left, right, .. } => {
+            let mut changed = algebraic_expression_in_place(left);
+            changed |= algebraic_expression_in_place(right);
             if op == "+" || op == "-" {
-                if let Some(collected) = collect_chain(&node) {
-                    return Some(collected);
+                if let Some(collected) = collect_chain(expression) {
+                    *expression = collected;
+                    return true;
                 }
             }
-            if new_left.is_some() || new_right.is_some() {
-                node = Expr::Binary {
-                    span: *span,
-                    op: op.clone(),
-                    left: Box::new(new_left.unwrap_or_else(|| (**left).clone())),
-                    right: Box::new(new_right.unwrap_or_else(|| (**right).clone())),
-                };
-                Some(node)
-            } else {
-                None
-            }
+            changed
         }
-        Expr::ArrayLiteral { .. } | Expr::Index { .. } => None,
     }
 }
 
@@ -1238,14 +1212,12 @@ fn algebraic_block(block: &mut Block) -> usize {
         match statement {
             Stmt::Let { value, .. } | Stmt::Assign { value, .. } | Stmt::Return { value, .. }
             | Stmt::ExprStmt { expression: value, .. } => {
-                if let Some(new) = algebraic_expression(value) {
-                    *value = new;
+                if algebraic_expression_in_place(value) {
                     changed += 1;
                 }
             }
             Stmt::If { condition, then_block, else_block, .. } => {
-                if let Some(new) = algebraic_expression(condition) {
-                    *condition = new;
+                if algebraic_expression_in_place(condition) {
                     changed += 1;
                 }
                 changed += algebraic_block(then_block);
@@ -1254,20 +1226,17 @@ fn algebraic_block(block: &mut Block) -> usize {
                 }
             }
             Stmt::While { condition, body, .. } => {
-                if let Some(new) = algebraic_expression(condition) {
-                    *condition = new;
+                if algebraic_expression_in_place(condition) {
                     changed += 1;
                 }
                 changed += algebraic_block(body);
             }
             Stmt::Block(inner) => changed += algebraic_block(inner),
             Stmt::For { start, end, body, .. } => {
-                if let Some(new) = algebraic_expression(start) {
-                    *start = new;
+                if algebraic_expression_in_place(start) {
                     changed += 1;
                 }
-                if let Some(new) = algebraic_expression(end) {
-                    *end = new;
+                if algebraic_expression_in_place(end) {
                     changed += 1;
                 }
                 changed += algebraic_block(body);
