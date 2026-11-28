@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1795857193.71965,
+    "completed_head": "aa03e5721b2cec26afbb71c7fd9c27322bdbc604",
+    "completed_tree": "895c68fc5a4274ddfdab2e3f1cb317ab4d32ba81",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1795864311.20965,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-pipeline-fold-count",
     "updated_at": 1795857111.20965,
     "workspaces": [
@@ -17,30 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "description": "[1/2] plan: extend induction strength reduction with a variable-scale tier that keeps k*m and k*m+A in a running local, so dynamic 2-D index multiplies leave the loop",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "matrix-multiply probe body 13 to 10 instructions per iteration and 1.4 to 8.4 percent fewer cycles; no change to the 24 benchmark images",
-        "mitigation": "match only k*m, k*m+A and A+k*m with loop-invariant pure scale and offset, refuse break/continue or any other counter write, place the increment before the counter step, and add three optimizer tests plus the differential sweep",
-        "risks": "contract: modular equivalence must hold for any start value and overflow; dependency: the later duplication stage needs the body to end with the counter step; concurrency: none; state: slot count and frames can change",
-        "why": "the induction pass only rewrites literal-multiplier terms, so b[k*n + x] still pays an imul and an add per step after LICM; a running product makes the index a plain local read"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "cdfcb3255de495df80146e1e498e9d4a01568b76a9f175e419bead964eae6418",
-      "status": "in_progress",
-      "task_id": "cairn-scale-induction",
-      "timestamp": 1795770113.73018,
-      "timestamp_str": "2026-11-27 12:01:53",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:goal",
       "checklists": "passed",
@@ -541,6 +520,23 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "kilo:goal",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-pipeline-fold-count' completed successfully.",
+      "head": "aa03e5721b2cec26afbb71c7fd9c27322bdbc604",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-pipeline-fold-count",
+      "timestamp": 1795857193.71965,
+      "timestamp_str": "2026-11-28 12:13:13"
     }
   ],
   "version": 1
