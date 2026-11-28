@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1795860533.13476,
-    "completed_head": "31ef1a5ac12c10a4862bbb2e69393c274fa6eb00",
-    "completed_tree": "9f51888d00aa77ac84288d4d9d500f4060ae3350",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1795867620.15063,
+    "lease_until": 1795868812.079,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "completed",
-    "task_id": "cairn-inplace-fold",
-    "updated_at": 1795860420.15063,
+    "status": "in_progress",
+    "task_id": "cairn-inplace-lowering",
+    "updated_at": 1795861612.079,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,56 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "checklists": "passed",
-      "description": "[2/2] landed: copy propagation tallies every slot read once per function per round instead of rescanning the body for each let; a 4,000-loop function builds in 336-620 ms instead of about 2,100 ms and the first round fell from 789 to 13 ms; machine code is byte-identical (golden parity passes); full suite, 1000-seed differential and twin parity pass; G-004 refused by the stall rule and recorded in ADR-231; checklists: passed",
-      "files_affected": [
-        "rust/src/optimize.rs",
-        ".aikit/decisions.md"
-      ],
-      "measurements": [
-        {
-          "artifact": "ADR-231",
-          "baseline": 2100.0,
-          "candidate": 360.0,
-          "command": "build loops4000.crn with cargo release binary",
-          "drift": "quiet host, 5 runs 336/339/362/582/620 ms",
-          "metric": "4000-loop build wall time",
-          "qualified": "no",
-          "unit": "ms"
-        }
-      ],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-linear-copyprop",
-      "timestamp": 1795782710.00635,
-      "timestamp_str": "2026-11-27 15:31:50",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:goal",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-linear-copyprop' completed successfully.",
-      "head": "7d59599014b8f9800ecac5ce2b7b0fbb14c023e6",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-linear-copyprop",
-      "timestamp": 1795782865.36168,
-      "timestamp_str": "2026-11-27 15:34:25"
-    },
     {
       "agent": "kilo:goal",
       "description": "[1/2] plan: share one counter shift per duplicated group when the group cannot cross a 2^k boundary, so rotl/bswap/clz/ctz stop recomputing i >> 3 in every copy",
@@ -535,6 +482,64 @@
       "task_id": "cairn-inplace-fold",
       "timestamp": 1795860533.13476,
       "timestamp_str": "2026-11-28 13:08:53"
+    },
+    {
+      "agent": "kilo:goal",
+      "description": "[1/2] plan: lower for-loops in place and skip blocks that hold no for, removing the last full-program clone the pipeline paid per build",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "5 to 9 percent fewer build cycles on generated programs, measured with the process cycle counter because the CPU-time timer hides the difference",
+        "mitigation": "add lower_for_loops_mut plus a read-only contains_for pre-scan, route the pipeline through it, and require all 591 golden hashes, the full suite, the differential sweep and the twin gate to pass",
+        "risks": "contract: lowering semantics must not change, so every golden hash must re-derive; dependency: lower_for_loops keeps its signature for tests and the --no-optimize path; concurrency: none; state: none expected",
+        "why": "lower_for_loops cloned the whole program because of its &Program signature and rebuilt every block even when no for loop existed, which the pipeline dropped immediately"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "4c11f5e3a2c0a130668d57a7e0771eccac86235719025c42283bb10f3b096af9",
+      "status": "in_progress",
+      "task_id": "cairn-inplace-lowering",
+      "timestamp": 1795861577.77903,
+      "timestamp_str": "2026-11-28 13:26:17",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:goal",
+      "checklists": "passed",
+      "description": "[2/2] landed: lower_for_loops_mut plus a contains_for pre-scan; the pipeline lowers in place and for-free programs are scanned once, never rebuilt (big16000 416M to 380M cycles at the median, big4000 108M to 102M, loops4000 375M to 344M); all 591 golden hashes re-derive unchanged; full suite, 1000-seed differential and twin parity pass; checklists: passed",
+      "files_affected": [
+        "rust/src/optimize.rs",
+        "rust/src/pipeline.rs",
+        ".aikit/decisions.md"
+      ],
+      "measurements": [
+        {
+          "artifact": "ADR-238",
+          "baseline": 415670114.0,
+          "candidate": 380109111.0,
+          "command": "runcpu.exe ADR-237 vs in-place build big16000.crn",
+          "drift": "11 interleaved rounds, medians, host loaded",
+          "metric": "big16000 build process cycles",
+          "qualified": "no",
+          "unit": "cycles"
+        }
+      ],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-inplace-lowering",
+      "timestamp": 1795861612.079,
+      "timestamp_str": "2026-11-28 13:26:52",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
     }
   ],
   "version": 1

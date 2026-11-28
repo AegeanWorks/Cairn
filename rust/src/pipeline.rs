@@ -97,7 +97,7 @@ impl Stage {
                 StageOutcome::unchanged()
             }
             Self::LowerFor => {
-                *program = optimize::lower_for_loops(program);
+                optimize::lower_for_loops_mut(program);
                 StageOutcome::changed()
             }
             Self::Inline => StageOutcome::from_change(optimize::apply_pure_inlining(program) > 0),

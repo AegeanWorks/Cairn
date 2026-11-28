@@ -448,13 +448,33 @@ pub fn fold(program: &Program) -> Program {
 /// increment before the outer rewrite looks at the block.
 pub fn lower_for_loops(program: &Program) -> Program {
     let mut result = program.clone();
-    for function in &mut result.functions {
-        lower_block(&mut function.body);
-    }
+    lower_for_loops_mut(&mut result);
     result
 }
 
+/// Lower `for` loops to `while` in place, without the clone `lower_for_loops` needs.
+pub fn lower_for_loops_mut(program: &mut Program) {
+    for function in &mut program.functions {
+        lower_block(&mut function.body);
+    }
+}
+
+/// True when a block or anything nested in it holds a `for` loop.
+fn contains_for(block: &Block) -> bool {
+    block.statements.iter().any(|statement| match statement {
+        Stmt::For { .. } => true,
+        Stmt::If { then_block, else_block, .. } => {
+            contains_for(then_block) || else_block.as_ref().map_or(false, contains_for)
+        }
+        Stmt::While { body, .. } | Stmt::Block(body) => contains_for(body),
+        _ => false,
+    })
+}
+
 fn lower_block(block: &mut Block) {
+    if !contains_for(block) {
+        return;
+    }
     let mut lowered = Vec::new();
     for statement in std::mem::take(&mut block.statements) {
         match statement {
