@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1795846468.59457,
+    "completed_head": "9bf7e8bd90a2fff28572e9ba563c729b78b33273",
+    "completed_tree": "5e27e694a4f9fa064a677018dc79cfa33b7a4eff",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1795853516.76279,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-group-shift",
     "updated_at": 1795846316.76279,
     "workspaces": [
@@ -17,30 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "description": "[1/2] plan: copy short counted-loop bodies four times so throughput-bound loops pay one test per four iterations, with a doubled fallback for longer bodies and short bounds",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "rotl 9.5 to 8.75 instructions per iteration, measurable cycle cuts on decoder-bound cases, neutral on latency-bound ones",
-        "mitigation": "derive i < N-F+1 (+1 inclusive), keep the original loop as a tail of at most F-1 iterations, pin the shape with three new tests, run 1000 differential seeds and the twin gate, and require a consistent cycle win before keeping",
-        "risks": "contract: wrong factor arithmetic changes trip counts; dependency: none; concurrency: none; state: five images and 20 golden hashes change",
-        "why": "ADR-209's doubled body still pays a compare and branch per two iterations; rotl and bswap are decoder-bound, so amortising the test over four iterations removes one instruction per iteration without changing any body effect"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "4994ef9c45018d8033f7d7904a00ed80bb091dfa294c9467678cc6a883d69a32",
-      "status": "in_progress",
-      "task_id": "cairn-quad-unroll",
-      "timestamp": 1795757870.87093,
-      "timestamp_str": "2026-11-27 08:37:50",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:goal",
       "checklists": "passed",
@@ -567,6 +546,23 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "kilo:goal",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-group-shift' completed successfully.",
+      "head": "9bf7e8bd90a2fff28572e9ba563c729b78b33273",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-group-shift",
+      "timestamp": 1795846468.59457,
+      "timestamp_str": "2026-11-28 09:14:28"
     }
   ],
   "version": 1
