@@ -1255,21 +1255,30 @@ impl CodeGenerator {
         self.delta_value = 0;
         self.inline_depth = 0;
         self.current_name = function.name.clone();
-        self.current_body = function.body.clone();
+        // The body is replayed only by the pair and delta shapes; every other function
+        // emits straight from the borrowed AST, so the deep clone is skipped.
+        if pair_mode || delta_eligible {
+            self.current_body = function.body.clone();
+        } else {
+            self.current_body = crate::syntax::Block {
+                span: crate::diagnostics::Span::point(0, 1, 1),
+                statements: Vec::new(),
+            };
+        }
         self.arrays = array_spans.clone();
         let callee_registers: Vec<&str> = homes[..callee_count]
             .iter()
             .map(|(_, register)| *register)
             .collect();
-        let body = function.body.clone();
+        let body: &crate::syntax::Block = &function.body;
         let mut str_lens = std::collections::BTreeMap::new();
-        collect_str_lens(&body, &mut str_lens);
+        collect_str_lens(body, &mut str_lens);
         self.string_bounds.clear();
-        collect_string_bounds(&body, &str_lens, &mut self.string_bounds);
+        collect_string_bounds(body, &str_lens, &mut self.string_bounds);
         self.nonnegative_slots.clear();
-        collect_nonnegative_slots(&body, &mut self.nonnegative_slots);
+        collect_nonnegative_slots(body, &mut self.nonnegative_slots);
         if !frame_function && !delta_eligible && self.inline_depth == 0 {
-            self.plan_constant_hoists(&body, callee_count);
+            self.plan_constant_hoists(body, callee_count);
         } else {
             self.hoist_plans.clear();
             self.hoist_imm.clear();
@@ -1279,7 +1288,7 @@ impl CodeGenerator {
         self.stdin_cursor = None;
         self.stdin_count = None;
         let mut pushed: Vec<String> = callee_registers.iter().map(|name| name.to_string()).collect();
-        if !frame_function && !delta_eligible && promotes_stdin_cursor(&body) {
+        if !frame_function && !delta_eligible && promotes_stdin_cursor(body) {
             let spare: Vec<String> = crate::codegen::HOME_REGISTERS
                 .iter().skip(callee_count).take(3)
                 .filter(|name| !self.hoist_homes.iter().any(|home| home == **name))
@@ -1294,7 +1303,7 @@ impl CodeGenerator {
             }
         }
         let saved_units = pushed.len() + self.hoist_homes.len();
-        let merging = !frame_function && !delta_eligible && body_may_hold(&body);
+        let merging = !frame_function && !delta_eligible && body_may_hold(body);
         // Only a function that issues a call needs the stack 16-byte aligned.
         // A leaf can skip the pad even when it has an even number of saved units.
         let leaf = !frame_function && !function_makes_calls(function);
@@ -1357,7 +1366,7 @@ impl CodeGenerator {
                     self.assembler.sub_rsp(8);
                 }
             }
-            let assigned = assigned_slots(&body);
+            let assigned = assigned_slots(body);
             for (slot, register) in &homes {
                 if *slot as usize >= function.parameters.len() && !assigned.contains(slot) {
                     self.assembler.xor_zero(register);
