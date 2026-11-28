@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1795861795.90089,
+    "completed_head": "ff0c8ca20be04ac36be3adafb10ba9b22e5412f8",
+    "completed_tree": "c32ced5a93734c0cd28dd79a631d269e39fe3972",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1795868812.079,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-inplace-lowering",
     "updated_at": 1795861612.079,
     "workspaces": [
@@ -17,30 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "description": "[1/2] plan: share one counter shift per duplicated group when the group cannot cross a 2^k boundary, so rotl/bswap/clz/ctz stop recomputing i >> 3 in every copy",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "rotl about 19 percent fewer cycles and 7.75 instead of 8.375 instructions per iteration; clz 12 and ctz 11 percent; rotl pulls ahead of every twin in a same-window run",
-        "mitigation": "derive the exact condition (entry literal multiple of F and 2^k >= F), refuse otherwise, add three optimizer tests including two refusals, and run the full suite, differential sweep, twin gate and interleaved A/Bs",
-        "risks": "contract: the alignment condition must guarantee no 2^k boundary is crossed inside any group, including negative counters and arithmetic shift; dependency: shifts must stay pure so hoisting cannot trap; concurrency: none; state: four images and 16 golden hashes change",
-        "why": "four benchmarks derive their input with (i >> 3); after eight-fold duplication each copy recomputed it as mov+sar, two uops per iteration for a value constant across the group, while the Rust twin shares one shift per pair"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "d2f210688278eb086e61c1e0cc5e0e999ec631c3606e79102b43045e6da4c3a3",
-      "status": "in_progress",
-      "task_id": "cairn-group-shift",
-      "timestamp": 1795846290.37918,
-      "timestamp_str": "2026-11-28 09:11:30",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:goal",
       "checklists": "passed",
@@ -540,6 +519,23 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "kilo:goal",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-inplace-lowering' completed successfully.",
+      "head": "ff0c8ca20be04ac36be3adafb10ba9b22e5412f8",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-inplace-lowering",
+      "timestamp": 1795861795.90089,
+      "timestamp_str": "2026-11-28 13:29:55"
     }
   ],
   "version": 1
