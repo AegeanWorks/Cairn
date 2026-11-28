@@ -406,7 +406,13 @@ not another lowering tweak, and every remaining gap is argued from disassembly a
 A/B runs rather than a single measurement. Every interleaved paired run so far (four,
 16 rounds per case, at b8bb7a6 and on the ADR-226 and ADR-227 trees) returned `ALL WON`:
 no case was slower than any baseline outside its identical-binary control band, and the
-number of `faster` verdicts moves with the band width that each window produces.
+number of `faster` verdicts moves with the band width that each window produces. A
+pinned-core process-cycle sweep of all 24 cases against their C twins on the ADR-238
+tree (21 interleaved rounds, `QueryProcessCycleTime`, the finest instrument available)
+put the median of every case at or below C except two ties, `xorshift` (1.001) and
+`argv_walk` (1.004), inside the counter's run-to-run noise; the median margins run from
+4 percent (`mandelbrot`) to 95 percent (`popcount`), and the only minimum above 1.0 is
+`fib30`'s 1.024 on a 12-millisecond case whose median is 0.846.
 The twin-parity check (`cargo test --manifest-path rust/Cargo.toml --test twin_parity`)
 rebuilds every benchmark with the Rust compiler and compares its stdout digest with
 `parity/twin_expected.sha256`, which holds each C twin's total frozen once after all four
