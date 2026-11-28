@@ -241,6 +241,9 @@ impl Optimizer {
     /// Fold in place, without the clone `fold_program` keeps to preserve its input.
     pub fn fold_program_mut(&mut self, program: &mut Program) {
         for function in &mut program.functions {
+            if !block_needs_fold(&function.body) {
+                continue;
+            }
             function.body = self.block(&function.body);
         }
     }
@@ -440,6 +443,92 @@ impl Optimizer {
 /// Fold a program with a fresh optimizer.
 pub fn fold(program: &Program) -> Program {
     Optimizer::new().fold_program(program)
+}
+
+/// True when this expression holds anything the fold's rules could rewrite.
+///
+/// The scan allocates nothing and is deliberately an over-approximation: an
+/// occasional needless rebuild costs time but changes nothing, while a `false`
+/// answer must guarantee that folding would reproduce the tree unchanged, which
+/// lets `fold_program_mut` skip the rebuild altogether.
+fn expression_needs_fold(expression: &Expr) -> bool {
+    match expression {
+        Expr::Parens { inner, .. } => {
+            matches!(peel_parens(Some(inner)).unwrap(), Expr::IntLiteral { .. })
+                || expression_needs_fold(inner)
+        }
+        Expr::Unary { operand, .. } => {
+            matches!(peel_parens(Some(operand)).unwrap(), Expr::IntLiteral { .. })
+                || expression_needs_fold(operand)
+        }
+        Expr::Binary { op, left, right, .. } => {
+            let left_value = constant(peel_parens(Some(left)));
+            let right_value = constant(peel_parens(Some(right)));
+            let neutral = right_value.map_or(false, |value| right_neutral(op) == Some(value))
+                || left_value.map_or(false, |value| left_neutral(op) == Some(value));
+            let annihilated = (op == "*" || op == "&")
+                && (left_value == Some(0) || right_value == Some(0));
+            if (left_value.is_some() && right_value.is_some()) || neutral || annihilated {
+                return true;
+            }
+            expression_needs_fold(left) || expression_needs_fold(right)
+        }
+        Expr::Call { name, arguments, .. } => {
+            let literal_string = arguments.first()
+                .is_some_and(|first| matches!(first, Expr::StrLiteral { .. }));
+            ((name == "str_len" || name == "str_byte") && literal_string)
+                || arguments.iter().any(expression_needs_fold)
+        }
+        _ => false,
+    }
+}
+
+/// True when a block holds anything the fold could rewrite, including the
+/// flattening of a nested block and the statements a `return`, `break` or
+/// `continue` makes unreachable.
+fn block_needs_fold(block: &Block) -> bool {
+    let mut terminated = false;
+    for statement in &block.statements {
+        if terminated {
+            return true;
+        }
+        match statement {
+            Stmt::Let { value, .. } | Stmt::Return { value, .. }
+            | Stmt::ExprStmt { expression: value, .. } => {
+                if expression_needs_fold(value) {
+                    return true;
+                }
+            }
+            Stmt::Assign { value, index, .. } => {
+                if expression_needs_fold(value)
+                    || index.as_ref().is_some_and(expression_needs_fold)
+                {
+                    return true;
+                }
+            }
+            Stmt::If { condition, then_block, else_block, .. } => {
+                if constant(peel_parens(Some(condition))).is_some()
+                    || expression_needs_fold(condition)
+                    || block_needs_fold(then_block)
+                    || else_block.as_ref().is_some_and(block_needs_fold)
+                {
+                    return true;
+                }
+            }
+            Stmt::While { condition, body, .. } => {
+                if constant(peel_parens(Some(condition))).is_some()
+                    || expression_needs_fold(condition)
+                    || block_needs_fold(body)
+                {
+                    return true;
+                }
+            }
+            Stmt::Block(_) => return true,
+            Stmt::Break { .. } | Stmt::Continue { .. } => terminated = true,
+            Stmt::For { .. } => {}
+        }
+    }
+    false
 }
 
 /// Lower every `for` into a mutable `let` plus a `while`; runs before any folding.

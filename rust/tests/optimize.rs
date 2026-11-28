@@ -549,3 +549,43 @@ fn a_group_shift_needs_a_power_at_least_the_factor() {
     assert!(!text.contains("__group_shift_"),
             "a shift smaller than the group cannot be shared: {}", text);
 }
+
+#[test]
+fn a_fold_free_body_is_left_untouched() {
+    let program = analysed(
+        "fn main() -> i64 { var t: i64 = 1; var i: i64 = 0; \
+         while i < 40 { t = t * 3 + i; i = i + 1; } return t; }",
+    );
+    let mut optimizer = Optimizer::new();
+    let before = format!("{:?}", program.functions[0].body);
+    let folded = optimizer.fold_program(&program);
+    assert_eq!(optimizer.folded, 0, "nothing foldable was in the body");
+    assert_eq!(format!("{:?}", folded.functions[0].body), before,
+               "a fold-free body must pass through unchanged");
+}
+
+#[test]
+fn a_foldable_body_still_folds_and_counts() {
+    let program = analysed(
+        "fn main() -> i64 { var t: i64 = 1 + 2; var i: i64 = 0; \
+         while i < 40 { t = t * 1 + i; i = i + 1; } return t + 0; }",
+    );
+    let mut optimizer = Optimizer::new();
+    let folded = optimizer.fold_program(&program);
+    assert!(optimizer.folded >= 3, "the literal sum, the * 1 and the + 0 must fold");
+    let statements = &folded.functions[0].body.statements;
+    let cairn_rs::syntax::Stmt::Let { value, .. } = &statements[0] else {
+        panic!("expected the first binding");
+    };
+    assert_eq!(*value, Expr::IntLiteral { span: value.span(), value: 3 },
+               "the literal sum must fold to 3");
+    let cairn_rs::syntax::Stmt::While { body, .. } = &statements[2] else {
+        panic!("expected the loop at index 2");
+    };
+    let text = format!("{:?}", body);
+    assert!(!text.contains("op: \"*\""),
+            "the multiplication by one must fold away: {}", text);
+    let text = format!("{:?}", statements[3]);
+    assert!(!text.contains("op: \"+\""),
+            "adding zero must fold away: {}", text);
+}
