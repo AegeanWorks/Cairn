@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1795857193.71965,
-    "completed_head": "aa03e5721b2cec26afbb71c7fd9c27322bdbc604",
-    "completed_tree": "895c68fc5a4274ddfdab2e3f1cb317ab4d32ba81",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1795864311.20965,
+    "lease_until": 1795865334.17069,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "completed",
-    "task_id": "cairn-pipeline-fold-count",
-    "updated_at": 1795857111.20965,
+    "status": "in_progress",
+    "task_id": "cairn-single-lowering",
+    "updated_at": 1795858134.17069,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,58 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "checklists": "passed",
-      "description": "[2/2] landed: a variable-scale induction tier keeps k*m, k*m+A and A+k*m in a running local before the counter step (matrix-multiply probe body 13 to 10 instructions per iteration and 1.4 to 8.4 pct fewer cycles; no benchmark image changed so no golden moved); three optimizer tests, full suite, 1000-seed differential and twin parity pass; G-004 refused by the harness stall rule and recorded in ADR-229; checklists: passed",
-      "files_affected": [
-        "rust/src/optimize.rs",
-        "rust/tests/optimize.rs",
-        "README.md",
-        ".aikit/decisions.md"
-      ],
-      "measurements": [
-        {
-          "artifact": "ADR-229",
-          "baseline": 16432666.0,
-          "candidate": 15762490.0,
-          "command": "cycles_ab.py 10 50 matmul.scale.exe matmul.licm2.exe",
-          "drift": "loaded window, core 10, 50 interleaved rounds, in-window C twin 15015687",
-          "metric": "matrix-multiply probe p10 process cycles",
-          "qualified": "no",
-          "unit": "cycles"
-        }
-      ],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-scale-induction",
-      "timestamp": 1795770754.68727,
-      "timestamp_str": "2026-11-27 12:12:34",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:goal",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-scale-induction' completed successfully.",
-      "head": "a504ee5b9f1ec2242805fbfa806630c85a2a0f38",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-scale-induction",
-      "timestamp": 1795771127.68187,
-      "timestamp_str": "2026-11-27 12:18:47"
-    },
     {
       "agent": "kilo:goal",
       "description": "[1/2] plan: make the countdown-latch pass linear by borrowing the trailing statements instead of cloning them per statement, so compile time stops growing quadratically with body size",
@@ -537,6 +482,63 @@
       "task_id": "cairn-pipeline-fold-count",
       "timestamp": 1795857193.71965,
       "timestamp_str": "2026-11-28 12:13:13"
+    },
+    {
+      "agent": "kilo:goal",
+      "description": "[1/2] plan: stop pre-lowering in compile_source so the pipeline's lower-for stage performs the single lowering pass, keeping an explicit lowering only for --no-optimize builds",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "about 10 percent less CPU on loop-heavy builds and one lowering path for every entry point",
+        "mitigation": "lower only in the else branch, require all 591 golden hashes to re-derive unchanged, and run the full suite, differential sweep and twin gate",
+        "risks": "contract: --no-optimize must still lower; lower_for_loops must be idempotent for images to stay identical; dependency: none; concurrency: none; state: none expected",
+        "why": "the optimized build lowered for-loops twice, once before the pipeline and once inside it, paying a redundant full-tree walk on every build and making build diverge from check and codegen, which already lower only inside the pipeline"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "fe0e0a9b66751dee1781a99262594e7b5cf838dcf8aa852924d1692ca865189d",
+      "status": "in_progress",
+      "task_id": "cairn-single-lowering",
+      "timestamp": 1795858115.33428,
+      "timestamp_str": "2026-11-28 12:28:35",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:goal",
+      "checklists": "passed",
+      "description": "[2/2] landed: compile_source lowers for-loops only when optimizing is off; the pipeline's lower-for is the single pass otherwise (loops4000 203-234 to 188-219 ms CPU, big4000 62-78 to 47-62); all 591 golden hashes re-derive unchanged so images and counters are identical; full suite, 1000-seed differential and twin parity pass; checklists: passed",
+      "files_affected": [
+        "rust/src/builder.rs",
+        ".aikit/decisions.md"
+      ],
+      "measurements": [
+        {
+          "artifact": "ADR-236",
+          "baseline": 219.0,
+          "candidate": 203.0,
+          "command": "runcpu.exe ADR-235 vs current cairn-rs build loops4000.crn",
+          "metric": "loops4000 build CPU time",
+          "qualified": "no",
+          "unit": "ms",
+          "workload": "process CPU time, 5 interleaved builds, medians 219 vs 203"
+        }
+      ],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-single-lowering",
+      "timestamp": 1795858134.17069,
+      "timestamp_str": "2026-11-28 12:28:54",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
     }
   ],
   "version": 1

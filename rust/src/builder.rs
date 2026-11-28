@@ -27,10 +27,10 @@ pub struct Build {
 pub fn compile_source(source: &str, path: &str, optimise: bool) -> Result<Build, DiagnosticError> {
     let mut program = parse(source, path)?;
     analyze(&mut program, path)?;
-    program = optimize::lower_for_loops(&program);
     let folded = if optimise {
         Pipeline::new().run(&mut program, path).folded
     } else {
+        program = optimize::lower_for_loops(&program);
         0
     };
     let artifact = CodeGenerator::new().generate(&program);
