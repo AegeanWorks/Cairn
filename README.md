@@ -406,13 +406,15 @@ not another lowering tweak, and every remaining gap is argued from disassembly a
 A/B runs rather than a single measurement. Every interleaved paired run so far (four,
 16 rounds per case, at b8bb7a6 and on the ADR-226 and ADR-227 trees) returned `ALL WON`:
 no case was slower than any baseline outside its identical-binary control band, and the
-number of `faster` verdicts moves with the band width that each window produces. A
-pinned-core process-cycle sweep of all 24 cases against their C twins on the ADR-238
-tree (21 interleaved rounds, `QueryProcessCycleTime`, the finest instrument available)
-put the median of every case at or below C except two ties, `xorshift` (1.001) and
-`argv_walk` (1.004), inside the counter's run-to-run noise; the median margins run from
-4 percent (`mandelbrot`) to 95 percent (`popcount`), and the only minimum above 1.0 is
-`fib30`'s 1.024 on a 12-millisecond case whose median is 0.846.
+number of `faster` verdicts moves with the band width that each window produces.
+`benchmarks/cycles.py` removes the window from the question entirely: it interleaves
+each Cairn binary, a byte-identical copy of it and the C twin in one session and takes
+each child's process cycle time (`QueryProcessCycleTime`), so host load cancels in the
+ratios instead of distorting them. Its sweep of all 24 cases (21 interleaved rounds per
+case, `--pin 9`) put 21 cases faster than C at the median and 3 ties inside the control
+band (`xorshift` 0.999, `mandelbrot` 0.987, `argv_walk` 0.959), none slower. The largest
+margins are `hex_io` at about 140x, `popcount` and `char_stream` at about 20x, and the
+closest wins are `call_chain` at 0.938 and `fib30` at 0.898.
 The twin-parity check (`cargo test --manifest-path rust/Cargo.toml --test twin_parity`)
 rebuilds every benchmark with the Rust compiler and compares its stdout digest with
 `parity/twin_expected.sha256`, which holds each C twin's total frozen once after all four
@@ -452,9 +454,11 @@ python benchmarks/run_benchmarks.py --strict  # 0 won, 1 slower/errored, 2 no ba
 ```
 
 A verdict is `faster`, `tie`, `slower`, `unavailable` or `error`; `--strict` exits `2` only when no
-baseline can be measured. `benchmarks/paired.py` is the authoritative verdict: it measures all
-languages in one interleaved window with an identical-binary control band, so a gap counts only
-outside that band.
+baseline can be measured. `benchmarks/paired.py` is the authoritative wall-clock verdict: it
+measures all languages in one interleaved window with an identical-binary control band, so a gap
+counts only outside that band. `benchmarks/cycles.py` is the authoritative load-independent one:
+it replaces the clock with each child's process cycle count, the same interleaving and the same
+control band, and needs no quiet window at all on Windows.
 
 ## What's Inside
 
@@ -547,6 +551,7 @@ cairn/
 │   ├── nqueens.cpp
 │   ├── nqueens.crn
 │   ├── nqueens.rs
+│   ├── cycles.py
 │   ├── paired.py
 │   ├── popcount.c
 │   ├── popcount.cpp
