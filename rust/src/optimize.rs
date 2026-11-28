@@ -2286,6 +2286,16 @@ fn unroll_block(block: &mut Block, function_name: &str) -> usize {
     }
     let mut statements = Vec::new();
     let original = std::mem::take(&mut block.statements);
+    // Rebuilding clones every statement, so skip it when no adjacency in this
+    // block can unroll: a literal-seeded binding directly followed by a loop.
+    let unrollable = original.windows(2).any(|pair| {
+        matches!(&pair[1], Stmt::While { .. })
+            && unrolled_loop(&pair[0], Some(&pair[1]), function_name).is_some()
+    });
+    if !unrollable {
+        block.statements = original;
+        return unrolled;
+    }
     let mut index = 0;
     while index < original.len() {
         let following = original.get(index + 1);
