@@ -24,8 +24,10 @@ pub fn check_json(source: &str, path: &str) -> String {
     let mut optimiser = Optimizer::new();
     let mut folded_program = program.clone();
     folded_program = optimiser.fold_program(&folded_program);
-    crate::optimize::apply_pure_inlining(&mut folded_program);
-    let _ = optimiser.fold_program(&folded_program);
+    let inlined = crate::optimize::apply_pure_inlining(&mut folded_program);
+    if inlined > 0 {
+        let _ = optimiser.fold_program(&folded_program);
+    }
     let folded = optimiser.folded;
     let _ = Pipeline::new().run(&mut program, path);
     let image_bytes = match link(&CodeGenerator::new().generate(&program)) {

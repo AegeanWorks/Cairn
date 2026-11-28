@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1795846468.59457,
-    "completed_head": "9bf7e8bd90a2fff28572e9ba563c729b78b33273",
-    "completed_tree": "5e27e694a4f9fa064a677018dc79cfa33b7a4eff",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1795853516.76279,
+    "lease_until": 1795854758.32002,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "completed",
-    "task_id": "cairn-group-shift",
-    "updated_at": 1795846316.76279,
+    "status": "in_progress",
+    "task_id": "cairn-skip-fold2",
+    "updated_at": 1795847558.32002,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,70 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "checklists": "passed",
-      "description": "[2/2] landed: short counted bodies copy four times with the original loop as a three-shot tail (rotl 9.5 to 8.75 instructions per iteration, 3.3-3.7 pct fewer cycles; bswap 3.9-4.1 pct; clz and ctz about 2 pct; array_sum neutral); five images and 20 golden hashes refreshed; full suite, 1000-seed differential, twin parity and two paired runs with no slower verdict pass; checklists: passed",
-      "files_affected": [
-        "rust/src/optimize.rs",
-        "rust/tests/optimize.rs",
-        "rust/tests/hoist_direct.rs",
-        "parity/golden.sha256",
-        "README.md",
-        ".aikit/decisions.md"
-      ],
-      "measurements": [
-        {
-          "artifact": "ADR-226",
-          "baseline": 23026475.0,
-          "candidate": 22270435.0,
-          "command": "cycles_ab.py 9 80 rotl.new.exe rotl.old.exe",
-          "metric": "rotl median process cycles",
-          "qualified": "no",
-          "unit": "cycles",
-          "workload": "80 interleaved runs on core 9"
-        },
-        {
-          "artifact": "ADR-226",
-          "baseline": 19360973.0,
-          "candidate": 18572737.0,
-          "command": "cycles_ab.py 9 80 bswap.new.exe bswap.old.exe",
-          "metric": "bswap median process cycles",
-          "qualified": "no",
-          "unit": "cycles",
-          "workload": "80 interleaved runs on core 9"
-        }
-      ],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-quad-unroll",
-      "timestamp": 1795758071.24152,
-      "timestamp_str": "2026-11-27 08:41:11",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:goal",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-quad-unroll' completed successfully.",
-      "head": "21bd9b10acd22453b441dd34834962d75e74f617",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-quad-unroll",
-      "timestamp": 1795758102.33282,
-      "timestamp_str": "2026-11-27 08:41:42"
-    },
     {
       "agent": "kilo:goal",
       "description": "[1/2] plan: extend the counted-loop duplication to eight copies for the shortest bodies with a bound of at least sixteen, keeping the four- and two-copy tiers",
@@ -563,6 +496,65 @@
       "task_id": "cairn-group-shift",
       "timestamp": 1795846468.59457,
       "timestamp_str": "2026-11-28 09:14:28"
+    },
+    {
+      "agent": "kilo:goal",
+      "description": "[1/2] plan: skip the second fold when pure inlining changed nothing, since its result is discarded and it only feeds a counter that the first fold already produces",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "small programs build about twice as fast and large ones 10-15 percent faster, with identical images and identical check envelopes",
+        "mitigation": "guard both call sites on the inlining result, require the 591-check golden gate to pass untouched, and diff check --json on seven hand-written probes between the old and new compilers",
+        "risks": "contract: the folded statistic must not change, or check hashes move; dependency: builder.rs and cli.rs both carry the same sequence; concurrency: none; state: none expected",
+        "why": "the second fold_program call clones and walks the whole program solely to add to the reported folded counter; for single-function programs inlining can never fire, so the pass is pure waste (78 ms of ~300 ms stage time on a 4,000-loop function)"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "72d9eea5cc273a0855992d319472dcb60e14c9b53859e359ff4cbd81910de166",
+      "status": "in_progress",
+      "task_id": "cairn-skip-fold2",
+      "timestamp": 1795847508.13464,
+      "timestamp_str": "2026-11-28 09:31:48",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:goal",
+      "checklists": "passed",
+      "description": "[2/2] landed: builder.rs and cli.rs run the second fold only when apply_pure_inlining reports a change (big4000 98-103 ms vs 109-119, big16000 362-523 vs 412-569, rotl best 18 vs 44 ms); golden parity untouched across all 591 checks so images and folded counters are identical, seven probes diff clean against the old compiler; full suite, 1000-seed differential and twin parity pass; checklists: passed",
+      "files_affected": [
+        "rust/src/builder.rs",
+        "rust/src/cli.rs",
+        "README.md",
+        ".aikit/decisions.md"
+      ],
+      "measurements": [
+        {
+          "artifact": "ADR-233",
+          "baseline": 115.0,
+          "candidate": 100.0,
+          "command": "build big4000.crn old vs new compiler",
+          "metric": "big4000 build wall time",
+          "qualified": "no",
+          "unit": "ms",
+          "workload": "4 interleaved builds of a generated 4000-statement function, same window"
+        }
+      ],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-skip-fold2",
+      "timestamp": 1795847558.32002,
+      "timestamp_str": "2026-11-28 09:32:38",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
     }
   ],
   "version": 1

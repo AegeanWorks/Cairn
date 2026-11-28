@@ -32,8 +32,10 @@ pub fn compile_source(source: &str, path: &str, optimise: bool) -> Result<Build,
         let mut optimiser = Optimizer::new();
         let mut folded_program = program.clone();
         folded_program = optimiser.fold_program(&folded_program);
-        optimize::apply_pure_inlining(&mut folded_program);
-        let _ = optimiser.fold_program(&folded_program);
+        let inlined = optimize::apply_pure_inlining(&mut folded_program);
+        if inlined > 0 {
+            let _ = optimiser.fold_program(&folded_program);
+        }
         optimiser.folded
     } else {
         0
