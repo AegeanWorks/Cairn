@@ -505,3 +505,47 @@ fn a_variable_scale_written_in_the_loop_is_refused() {
     );
     assert_eq!(optimize::apply_induction_strength_reduction(&mut program), 0);
 }
+
+#[test]
+fn a_duplicated_group_shares_its_counter_shift() {
+    let mut program = analysed(
+        "fn main() -> i64 { var t: i64 = 0; var i: i64 = 0; \
+         while i < 100 { t = t + (i >> 3); i = i + 1; } return t; }",
+    );
+    assert_eq!(optimize::apply_counted_loop_duplication(&mut program), 1);
+    let statements = &program.functions[0].body.statements;
+    let cairn_rs::syntax::Stmt::While { body, .. } = &statements[2] else {
+        panic!("expected the widened loop at index 2");
+    };
+    let first = format!("{:?}", body.statements[0]);
+    assert!(first.contains("__group_shift_") && first.contains("op: \">>\""),
+            "the group shift must be computed once at the top: {}", first);
+    let rest = body.statements[1..].iter()
+        .map(|statement| format!("{:?}", statement)).collect::<Vec<_>>().join("");
+    assert!(!rest.contains("op: \">>\""),
+            "the copies must read the shared shift: {}", rest);
+}
+
+#[test]
+fn a_group_shift_is_refused_when_a_group_crosses_a_block() {
+    let mut program = analysed(
+        "fn main() -> i64 { var t: i64 = 0; var i: i64 = 1; \
+         while i < 100 { t = t + (i >> 3); i = i + 1; } return t; }",
+    );
+    assert_eq!(optimize::apply_counted_loop_duplication(&mut program), 1);
+    let text = format!("{:?}", program.functions[0].body);
+    assert!(!text.contains("__group_shift_"),
+            "an unaligned start must not share the shift: {}", text);
+}
+
+#[test]
+fn a_group_shift_needs_a_power_at_least_the_factor() {
+    let mut program = analysed(
+        "fn main() -> i64 { var t: i64 = 0; var i: i64 = 0; \
+         while i < 100 { t = t + (i >> 2); i = i + 1; } return t; }",
+    );
+    assert_eq!(optimize::apply_counted_loop_duplication(&mut program), 1);
+    let text = format!("{:?}", program.functions[0].body);
+    assert!(!text.contains("__group_shift_"),
+            "a shift smaller than the group cannot be shared: {}", text);
+}

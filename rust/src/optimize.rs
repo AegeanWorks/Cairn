@@ -1485,34 +1485,228 @@ const DUPLICATED_BODY_BUILTINS: &[&str] = &["clz", "ctz", "bswap", "rotl"];
 pub fn apply_counted_loop_duplication(program: &mut Program) -> usize {
     let mut duplicated = 0;
     for function in &mut program.functions {
-        duplicated += duplicate_counted_once(&mut function.body);
+        duplicated += duplicate_counted_once(&mut function.body, &mut function.slots);
     }
     duplicated
 }
 
-fn duplicate_counted_once(block: &mut Block) -> usize {
+/// The literal a slot holds on entry to the statement at `index`, when the last write
+/// before it in the same block is a plain literal.
+fn last_literal_write_before(block: &Block, index: usize, slot: i64) -> Option<i128> {
+    for cursor in (0..index).rev() {
+        let statement = &block.statements[cursor];
+        if !writes_slot(std::slice::from_ref(statement), slot) {
+            continue;
+        }
+        return match statement {
+            Stmt::Let { slot: found, value, .. }
+            | Stmt::Assign { slot: found, value, index: None, .. } if *found == slot => {
+                constant(Some(value))
+            }
+            _ => None,
+        };
+    }
+    None
+}
+
+/// True for the right operand `k` of `counter >> k`.
+fn is_shift_by(expression: &Expr, counter: i64, shift: u8) -> bool {
+    match expression {
+        Expr::Binary { op, left, right, .. } => {
+            op == ">>"
+                && matches!(peel_parens(Some(left)).unwrap(),
+                            Expr::Name { slot, .. } if *slot == counter)
+                && matches!(peel_parens(Some(right)).unwrap(),
+                            Expr::IntLiteral { value, .. } if *value == shift as i128)
+        }
+        _ => false,
+    }
+}
+
+fn count_group_shift_expr(expression: &Expr, counter: i64, shift: u8) -> usize {
+    let peeled = peel_parens(Some(expression)).unwrap();
+    if is_shift_by(peeled, counter, shift) {
+        return 1;
+    }
+    match peeled {
+        Expr::Unary { operand, .. } => count_group_shift_expr(operand, counter, shift),
+        Expr::Binary { left, right, .. } => {
+            count_group_shift_expr(left, counter, shift)
+                + count_group_shift_expr(right, counter, shift)
+        }
+        Expr::Call { arguments, .. } | Expr::ArrayLiteral { elements: arguments, .. } => {
+            arguments.iter()
+                .map(|argument| count_group_shift_expr(argument, counter, shift))
+                .sum()
+        }
+        Expr::Index { operand, index, .. } => {
+            count_group_shift_expr(operand, counter, shift)
+                + count_group_shift_expr(index, counter, shift)
+        }
+        _ => 0,
+    }
+}
+
+fn count_group_shift_stmt(statement: &Stmt, counter: i64, shift: u8) -> usize {
+    match statement {
+        Stmt::Let { value, .. } | Stmt::Return { value, .. }
+        | Stmt::ExprStmt { expression: value, .. } => {
+            count_group_shift_expr(value, counter, shift)
+        }
+        Stmt::Assign { value, index, .. } => {
+            count_group_shift_expr(value, counter, shift)
+                + index.as_ref().map_or(0, |index| count_group_shift_expr(index, counter, shift))
+        }
+        Stmt::If { condition, then_block, else_block, .. } => {
+            count_group_shift_expr(condition, counter, shift)
+                + then_block.statements.iter()
+                    .map(|inner| count_group_shift_stmt(inner, counter, shift)).sum::<usize>()
+                + else_block.as_ref().map_or(0, |block| {
+                    block.statements.iter()
+                        .map(|inner| count_group_shift_stmt(inner, counter, shift)).sum::<usize>()
+                })
+        }
+        Stmt::Block(block) => block.statements.iter()
+            .map(|inner| count_group_shift_stmt(inner, counter, shift)).sum(),
+        _ => 0,
+    }
+}
+
+fn replace_group_shift_expr(expression: &mut Expr, counter: i64, shift: u8,
+                            name: &str, slot: i64) -> usize {
+    if is_shift_by(expression, counter, shift) {
+        *expression = Expr::Name { span: expression.span(), name: name.to_string(), slot };
+        return 1;
+    }
+    match expression {
+        Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
+            replace_group_shift_expr(inner, counter, shift, name, slot)
+        }
+        Expr::Binary { left, right, .. } => {
+            replace_group_shift_expr(left, counter, shift, name, slot)
+                + replace_group_shift_expr(right, counter, shift, name, slot)
+        }
+        Expr::Call { arguments, .. } | Expr::ArrayLiteral { elements: arguments, .. } => {
+            arguments.iter_mut()
+                .map(|argument| replace_group_shift_expr(argument, counter, shift, name, slot))
+                .sum()
+        }
+        Expr::Index { index, .. } => {
+            replace_group_shift_expr(index, counter, shift, name, slot)
+        }
+        _ => 0,
+    }
+}
+
+fn replace_group_shift_stmt(statement: &mut Stmt, counter: i64, shift: u8,
+                            name: &str, slot: i64) -> usize {
+    match statement {
+        Stmt::Let { value, .. } | Stmt::Return { value, .. }
+        | Stmt::ExprStmt { expression: value, .. } => {
+            replace_group_shift_expr(value, counter, shift, name, slot)
+        }
+        Stmt::Assign { value, index, .. } => {
+            replace_group_shift_expr(value, counter, shift, name, slot)
+                + index.as_mut().map_or(0, |index| {
+                    replace_group_shift_expr(index, counter, shift, name, slot)
+                })
+        }
+        Stmt::If { condition, then_block, else_block, .. } => {
+            replace_group_shift_expr(condition, counter, shift, name, slot)
+                + then_block.statements.iter_mut()
+                    .map(|inner| replace_group_shift_stmt(inner, counter, shift, name, slot))
+                    .sum::<usize>()
+                + else_block.as_mut().map_or(0, |block| {
+                    block.statements.iter_mut()
+                        .map(|inner| replace_group_shift_stmt(inner, counter, shift, name, slot))
+                        .sum::<usize>()
+                })
+        }
+        Stmt::Block(block) => block.statements.iter_mut()
+            .map(|inner| replace_group_shift_stmt(inner, counter, shift, name, slot)).sum(),
+        _ => 0,
+    }
+}
+
+/// Share `counter >> k` across one duplicated group when the group cannot cross a
+/// `2^k` boundary.
+///
+/// The wide loop copies F consecutive iterations, so a group runs the counter from
+/// `s` to `s + F - 1`, and groups start at every value congruent to the entry literal
+/// modulo F. When the entry literal is a multiple of F and `2^k >= F`, every group
+/// start is a multiple of F below `2^k`, so a group can reach at most `2^k - 1` and
+/// never crosses a block: every `counter >> k` in the group has the same value, and
+/// one shift at the group's start answers for all copies. The shift is pure, so
+/// computing it unconditionally cannot trap or reorder anything.
+fn share_group_shifts(statements: &mut Vec<Stmt>, factor: usize, counter: i64,
+                      counter_name: &str, start: i128, span: Span, slots: &mut usize) -> usize {
+    if factor == 0 || start.rem_euclid(factor as i128) != 0 {
+        return 0;
+    }
+    let mut plans = Vec::new();
+    for shift in 1..=62u8 {
+        if (1i128 << shift) < factor as i128 {
+            continue;
+        }
+        let count: usize = statements.iter()
+            .map(|statement| count_group_shift_stmt(statement, counter, shift))
+            .sum();
+        if count < 2 {
+            continue;
+        }
+        let slot = *slots as i64;
+        *slots += 1;
+        let name = format!("__group_shift_{}", slot);
+        for statement in statements.iter_mut() {
+            replace_group_shift_stmt(statement, counter, shift, &name, slot);
+        }
+        plans.push(Stmt::Let {
+            span,
+            name,
+            mutable: false,
+            type_name: "i64".to_string(),
+            value: Expr::Binary {
+                span,
+                op: ">>".to_string(),
+                left: Box::new(Expr::Name {
+                    span, name: counter_name.to_string(), slot: counter,
+                }),
+                right: Box::new(Expr::IntLiteral { span, value: shift as i128 }),
+            },
+            slot,
+            array_size: None,
+        });
+    }
+    let shared = plans.len();
+    for (offset, plan) in plans.into_iter().enumerate() {
+        statements.insert(offset, plan);
+    }
+    shared
+}
+
+fn duplicate_counted_once(block: &mut Block, slots: &mut usize) -> usize {
     for index in 0..block.statements.len() {
         match &mut block.statements[index] {
             Stmt::If { then_block, else_block, .. } => {
-                let found = duplicate_counted_once(then_block);
+                let found = duplicate_counted_once(then_block, slots);
                 if found > 0 {
                     return found;
                 }
                 if let Some(otherwise) = else_block {
-                    let found = duplicate_counted_once(otherwise);
+                    let found = duplicate_counted_once(otherwise, slots);
                     if found > 0 {
                         return found;
                     }
                 }
             }
             Stmt::While { body, .. } => {
-                let found = duplicate_counted_once(body);
+                let found = duplicate_counted_once(body, slots);
                 if found > 0 {
                     return found;
                 }
             }
             Stmt::Block(inner) => {
-                let found = duplicate_counted_once(inner);
+                let found = duplicate_counted_once(inner, slots);
                 if found > 0 {
                     return found;
                 }
@@ -1557,6 +1751,10 @@ fn duplicate_counted_once(block: &mut Block) -> usize {
             widened.extend(body.statements.iter().cloned());
         }
         elide_pair_masks(&mut widened);
+        if let Some(start) = last_literal_write_before(block, index, counter) {
+            share_group_shifts(&mut widened, factor as usize, counter, counter_name,
+                               start, *span, slots);
+        }
         let wide = Stmt::While {
             span: *span,
             condition: wide_condition,

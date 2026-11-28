@@ -325,8 +325,9 @@ a tie, not a standing. Later commits changed instruction selection for several o
 cases: ADR-218 to ADR-221 changed fifteen while fixing four correctness bugs, ADR-223
 changed three while closing generator holes, ADR-224 and ADR-225 changed a few more
 while making masked accumulators update in place and mask once per duplicated pair,
-ADR-226 and ADR-227 changed five by copying short counted bodies more times, and ADR-228
-changed mandelbrot by hoisting a loop-invariant product.
+ADR-226 and ADR-227 changed five by copying short counted bodies more times, ADR-228
+changed mandelbrot by hoisting a loop-invariant product, and ADR-232 changed four by
+sharing a counter shift across each duplicated group.
 Pinned-core cycle A/Bs put every affected case inside the stated band, every image kept
 the same size, ADR-224's rotl loop measured 4.2 to 5.1 percent fewer cycles, ADR-225
 took bswap 5.8 percent lower while staying neutral on rotl, ADR-226 plus ADR-227
@@ -334,7 +335,10 @@ cut 3.8 to 6.8 percent of the cycles from rotl, bswap, clz and ctz while leaving
 array_sum neutral, and ADR-228 hoisted an invariant product out of mandelbrot's py loop
 for 0.3 to 0.4 percent there and 5.5 to 13 percent on a matrix-multiply probe, where
 ADR-229 then turned the remaining dynamic index multiply into a running local, another
-1.4 to 8.4 percent while the 24 benchmark images stayed byte-identical. A 10 ms
+1.4 to 8.4 percent while the 24 benchmark images stayed byte-identical, and ADR-232
+shared each group's `i >> 3` once instead of per copy, 19 percent fewer cycles on rotl,
+12 on clz, 11 on ctz and 4 on bswap, which put rotl 19 percent ahead of its Rust twin
+in the same interleaved window where it had been 6 percent behind the recorded row. A 10 ms
 case spends most of its time in process spawn, shared by all four languages, and
 that cost moves by over 10 percent between windows, so the short rows carry more noise
 than the band implies:
@@ -380,10 +384,13 @@ ADR-116) and to 10 after single-read substitution (ADR-204), counted-loop duplic
 (ADR-209) took it 6.6 percent lower, ADR-224 made the masked accumulator update in its
 own register (4.2 to 5.1 percent fewer cycles), ADR-225 masks once per pair (neutral on
 rotl because the variable rotate is the bottleneck but 5.8 percent fewer cycles on
-bswap), and ADR-226 and ADR-227 copy the short body eight times so the loop pays one test
-per eight iterations, 8.375 instructions per iteration instead of 9.5 and about 5
-percent fewer cycles between the two steps. In this run rotl is 4 percent behind C and 6 percent behind Rust, both inside
-the band. `binary_gcd` shifts two bits per test after
+bswap), ADR-226 and ADR-227 copy the short body eight times so the loop pays one test
+per eight iterations, and ADR-232 shares the group's `i >> 3`: 7.75 instructions per
+iteration instead of 9.5, about 19 percent fewer cycles than before ADR-232 and about 27
+percent less than the loop that produced the table row. In this record's run rotl was 4
+percent behind C and 6 percent behind Rust, both inside the band; after ADR-232 an
+interleaved same-window run put it 19 percent ahead of Rust and 28 percent ahead of
+C and C++. `binary_gcd` shifts two bits per test after
 ADR-207 and here beats C, C++ and Rust by 22, 22 and 11 percent. `mandelbrot`'s inner loop
 runs 19 instructions per iteration after the cqo division change (ADR-212), the same count
 GCC emits.
