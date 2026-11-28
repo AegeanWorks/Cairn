@@ -103,7 +103,7 @@ impl Stage {
             Self::Inline => StageOutcome::from_change(optimize::apply_pure_inlining(program) > 0),
             Self::Fold | Self::FoldAgain => {
                 let mut optimiser = Optimizer::new();
-                *program = optimiser.fold_program(program);
+                optimiser.fold_program_mut(program);
                 StageOutcome { changed: true, folded: optimiser.folded }
             }
             Self::Algebraic => {
@@ -123,7 +123,7 @@ impl Stage {
                 let mut folded = 0;
                 if first > 0 {
                     let mut optimiser = Optimizer::new();
-                    *program = optimiser.fold_program(program);
+                    optimiser.fold_program_mut(program);
                     folded = optimiser.folded;
                     optimize::apply_odd_pair_fusion(program);
                 }

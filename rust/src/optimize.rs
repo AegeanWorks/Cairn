@@ -176,13 +176,20 @@ pub fn may_trap(expression: Option<&Expr>) -> bool {
 pub fn flatten(statements: Vec<Stmt>) -> Vec<Stmt> {
     let mut flattened = Vec::new();
     for statement in statements {
-        if let Stmt::Block(block) = statement {
-            flattened.extend(flatten(block.statements));
-        } else {
-            flattened.push(statement);
-        }
+        push_flattened(statement, &mut flattened);
     }
     flattened
+}
+
+/// Move one statement into `out`, splicing a nested block's statements in place.
+fn push_flattened(statement: Stmt, out: &mut Vec<Stmt>) {
+    if let Stmt::Block(block) = statement {
+        for inner in block.statements {
+            push_flattened(inner, out);
+        }
+    } else {
+        out.push(statement);
+    }
 }
 
 /// Drop statements after one that cannot fall through: `return`, `break`, `continue`.
@@ -227,15 +234,22 @@ impl Optimizer {
     /// Fold every function body in a program.
     pub fn fold_program(&mut self, program: &Program) -> Program {
         let mut result = program.clone();
-        for function in &mut result.functions {
-            function.body = self.block(&function.body);
-        }
+        self.fold_program_mut(&mut result);
         result
     }
 
+    /// Fold in place, without the clone `fold_program` keeps to preserve its input.
+    pub fn fold_program_mut(&mut self, program: &mut Program) {
+        for function in &mut program.functions {
+            function.body = self.block(&function.body);
+        }
+    }
+
     fn block(&mut self, block: &Block) -> Block {
-        let statements = block.statements.iter().map(|statement| self.statement(statement)).collect();
-        let flattened = flatten(statements);
+        let mut flattened = Vec::with_capacity(block.statements.len());
+        for statement in &block.statements {
+            push_flattened(self.statement(statement), &mut flattened);
+        }
         let total = flattened.len();
         let kept = reachable(flattened);
         self.folded += total - kept.len();
