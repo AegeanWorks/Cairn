@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1795860533.13476,
+    "completed_head": "31ef1a5ac12c10a4862bbb2e69393c274fa6eb00",
+    "completed_tree": "9f51888d00aa77ac84288d4d9d500f4060ae3350",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1795867620.15063,
     "owner": "kilo:goal",
     "started_by": "kilo:goal",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-inplace-fold",
     "updated_at": 1795860420.15063,
     "workspaces": [
@@ -17,30 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "description": "[1/2] plan: keep copy propagation linear by tallying slot reads once per function per round instead of rescanning the body for every let",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "about 4x faster compiles on loop-heavy large programs and linear scaling at ~90 us per loop; propagation decisions can be identical because the same counts feed the same rounds",
-        "mitigation": "mirror count_reads_stmt structure exactly in the tally walker, keep the snapshot semantics by tallying before mutation each round, and verify with the full suite, golden parity, differential sweep and twin gate",
-        "risks": "contract: the tally must count exactly what count_reads_block totals, including nested blocks and index expressions; dependency: none; concurrency: none; state: none, machine code must stay byte-identical",
-        "why": "a 4,000-loop function took 2.0-2.1 s to build; one copy-propagation round took 789 ms because every let statement rescanned the whole cloned body to count that slot's reads"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "c1f921c2f571f0a55808d0f2eace8c8fbdbc63755abd77799d5382b6cd828585",
-      "status": "in_progress",
-      "task_id": "cairn-linear-copyprop",
-      "timestamp": 1795782551.99965,
-      "timestamp_str": "2026-11-27 15:29:11",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:goal",
       "checklists": "passed",
@@ -539,6 +518,23 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "kilo:goal",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-inplace-fold' completed successfully.",
+      "head": "31ef1a5ac12c10a4862bbb2e69393c274fa6eb00",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-inplace-fold",
+      "timestamp": 1795860533.13476,
+      "timestamp_str": "2026-11-28 13:08:53"
     }
   ],
   "version": 1
