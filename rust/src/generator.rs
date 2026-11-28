@@ -773,7 +773,7 @@ fn has_delta_self_call(block: &crate::syntax::Block, name: &str, slot: i64) -> b
 }
 
 /// One lowering pass over a checked program.
-pub struct CodeGenerator {
+pub struct CodeGenerator<'a> {
     pub assembler: Assembler,
     pub rodata: ReadOnlyData,
     pub writable: WritableData,
@@ -803,7 +803,7 @@ pub struct CodeGenerator {
     break_targets: Vec<String>,
     continue_targets: Vec<String>,
     /// All functions in the program, for code-generation-time foreign inlining.
-    functions: Vec<crate::syntax::Function>,
+    functions: &'a [crate::syntax::Function],
     /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
     pure_functions: std::collections::BTreeSet<String>,
     /// Slots provably non-negative by literal seeding and non-negative increments.
@@ -830,7 +830,7 @@ pub struct CodeGenerator {
     extra_homes: Vec<String>,
 }
 
-impl CodeGenerator {
+impl<'a> CodeGenerator<'a> {
     pub fn new() -> Self {
         Self {
             assembler: Assembler::new(),
@@ -858,7 +858,7 @@ impl CodeGenerator {
             stdin_count: None,
             break_targets: Vec::new(),
             continue_targets: Vec::new(),
-            functions: Vec::new(),
+            functions: &[],
             pure_functions: std::collections::BTreeSet::new(),
             nonnegative_slots: std::collections::BTreeSet::new(),
             value_slot: -1,
@@ -4302,8 +4302,8 @@ impl CodeGenerator {
     }
 
     /// Emit the entry stub, every function, then the runtime helpers.
-    pub fn generate(mut self, program: &Program) -> Artifact {
-        self.functions = program.functions.clone();
+    pub fn generate(mut self, program: &'a Program) -> Artifact {
+        self.functions = &program.functions;
         self.pure_functions = pure_functions(&program.functions);
         self.emit_entry();
         for function in &program.functions {
@@ -4325,7 +4325,7 @@ impl CodeGenerator {
     }
 }
 
-impl Default for CodeGenerator {
+impl<'a> Default for CodeGenerator<'a> {
     fn default() -> Self {
         Self::new()
     }
