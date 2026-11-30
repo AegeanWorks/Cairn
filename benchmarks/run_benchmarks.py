@@ -143,6 +143,8 @@ CASES: Tuple[Case, ...] = (
          "benchmarks/bswap.rs", "benchmarks/bswap.cpp", 10_000_000, "values"),
     Case("rotl", "benchmarks/rotl.crn", "benchmarks/rotl.c",
          "benchmarks/rotl.rs", "benchmarks/rotl.cpp", 10_000_000, "values"),
+    Case("mulhi", "benchmarks/mulhi.crn", "benchmarks/mulhi.c",
+         "benchmarks/mulhi.rs", "benchmarks/mulhi.cpp", 50_000_000, "mixes"),
 )
 
 

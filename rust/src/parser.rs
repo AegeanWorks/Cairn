@@ -5,8 +5,10 @@
 //! `var` introduce names, and every other expression statement must be a call.
 
 use crate::diagnostics::{fail, DiagnosticError, Span};
-use crate::lexer::{tokenize, Token};
-use crate::syntax::{Block, Expr, Function, Parameter, Program, Stmt};
+use std::mem::ManuallyDrop;
+use std::borrow::Cow;
+use crate::lexer::{Lexer, Token};
+use crate::syntax::{Block, Expr, Function, Op, Parameter, Program, Stmt};
 
 /// The smallest i64, spelled as negated `2**63` in source.
 pub const INT64_MIN: i128 = -9_223_372_036_854_775_808;
@@ -25,7 +27,21 @@ pub const UNARY_OPERATORS: &[&str] = &["-", "!", "~"];
 pub const TYPE_NAMES: &[&str] = &["i64"];
 
 fn precedence(op: &str) -> Option<u8> {
-    PRECEDENCE.iter().find(|(name, _)| *name == op).map(|(_, value)| *value)
+    // Same table as PRECEDENCE, compiled to a length-discriminated jump
+    // instead of a linear walk on every expression parse.
+    match op {
+        "||" => Some(1),
+        "&&" => Some(2),
+        "|" => Some(3),
+        "^" => Some(4),
+        "&" => Some(5),
+        "==" | "!=" => Some(6),
+        "<" | "<=" | ">" | ">=" => Some(7),
+        "<<" | ">>" => Some(8),
+        "+" | "-" => Some(9),
+        "*" | "/" | "%" => Some(10),
+        _ => None,
+    }
 }
 
 /// Python's `repr` for the simple token texts the grammar deals with.
@@ -52,19 +68,116 @@ fn py_repr(text: &str) -> String {
 
 /// A cursor over one token list; every parse method consumes what it matches.
 pub struct Parser {
-    tokens: Vec<Token>,
+    tokens: Vec<ManuallyDrop<Token>>,
     path: String,
     index: usize,
+    lexer: Option<Lexer>,
+    lex_error: Option<DiagnosticError>,
+    streaming: bool,
+    absolute: usize,
+    eof_at: usize,
+    last_span: Span,
 }
 
 impl Parser {
     pub fn new(tokens: Vec<Token>, path: &str) -> Self {
-        Self { tokens, path: path.to_string(), index: 0 }
+        // ManuallyDrop is layout-transparent. Consumed slots are never read again,
+        // so taking their contents avoids writing a sentinel back and avoids drop
+        // glue over every consumed token at teardown.
+        let tokens: Vec<ManuallyDrop<Token>> =
+            unsafe { std::mem::transmute(tokens) };
+        Self {
+            tokens,
+            path: path.to_string(),
+            index: 0,
+            lexer: None,
+            lex_error: None,
+            streaming: false,
+            absolute: 0,
+            eof_at: 0,
+            last_span: Span::point(0, 1, 1),
+        }
+    }
+
+    /// Streaming parser: only a six-token window is ever materialised.
+    pub fn from_source(source: &'static str, path: &str) -> Self {
+        let eof = Token { kind: "eof", text: std::borrow::Cow::Borrowed(""),
+                          span: Span::point(0, 1, 1), value: 0 };
+        let tokens: Vec<ManuallyDrop<Token>> =
+            unsafe { std::mem::transmute(vec![eof; 8]) };
+        let mut parser = Self {
+            tokens,
+            path: path.to_string(),
+            index: 0,
+            lexer: Some(Lexer::new(source, path)),
+            lex_error: None,
+            streaming: true,
+            absolute: 0,
+            eof_at: usize::MAX,
+            last_span: Span::point(0, 1, 1),
+        };
+        for k in 0..6 {
+            let token = if parser.eof_at != usize::MAX {
+                parser.lexer.as_ref().unwrap().eof_token()
+            } else {
+                match parser.lexer.as_mut().unwrap().next_token_result() {
+                    Ok(Some(token)) => token,
+                    Ok(None) => {
+                        parser.eof_at = k;
+                        parser.lexer.as_ref().unwrap().eof_token()
+                    }
+                    Err(error) => {
+                        if parser.lex_error.is_none() { parser.lex_error = Some(error); }
+                        parser.eof_at = k;
+                        parser.lexer.as_ref().unwrap().eof_token()
+                    }
+                }
+            };
+            parser.tokens[k] = ManuallyDrop::new(token);
+        }
+        parser
+    }
+
+    fn slot(&self, offset: usize) -> usize {
+        if self.streaming { (self.index + offset) & 7 } else { self.index + offset }
+    }
+
+    fn nth(&self, offset: usize) -> Option<&Token> {
+        if self.streaming {
+            if self.absolute + offset > self.eof_at { return None; }
+            Some(&*self.tokens[(self.index + offset) & 7])
+        } else {
+            self.tokens.get(self.index + offset).map(|value| &**value)
+        }
+    }
+
+    fn last_kind(&self) -> Option<&'static str> {
+        if self.streaming { Some("eof") } else { self.tokens.last().map(|token| token.kind) }
+    }
+
+    fn refill(&mut self) {
+        if !self.streaming { return; }
+        let position = self.absolute + 6;
+        if position > self.eof_at { return; }
+        let slot = (self.index + 6) & 7;
+        let token = match self.lexer.as_mut().unwrap().next_token_result() {
+            Ok(Some(token)) => token,
+            Ok(None) => {
+                self.eof_at = position;
+                self.lexer.as_ref().unwrap().eof_token()
+            }
+            Err(error) => {
+                if self.lex_error.is_none() { self.lex_error = Some(error); }
+                self.eof_at = position;
+                self.lexer.as_ref().unwrap().eof_token()
+            }
+        };
+        self.tokens[slot] = ManuallyDrop::new(token);
     }
 
     /// Parse top-level functions until end of file.
     pub fn parse_program(&mut self) -> Result<Program, DiagnosticError> {
-        if self.tokens.last().map(|token| token.kind) != Some("eof") {
+        if self.last_kind() != Some("eof") {
             let span = self
                 .tokens
                 .last()
@@ -126,7 +239,7 @@ impl Parser {
         let name = self.expect_ident("a parameter name")?;
         self.expect_symbol(":")?;
         let (_size, type_name) = self.parse_type(false)?;
-        let previous = self.tokens[self.index - 1].span;
+        let previous = self.last_span;
         Ok(Parameter {
             span: Span::join(name.span, previous),
             name: name.text,
@@ -146,7 +259,7 @@ impl Parser {
             self.advance();
             self.expect_symbol("]")?;
             let element = self.peek().clone();
-            if element.kind != "ident" || !TYPE_NAMES.contains(&element.text.as_str()) {
+            if element.kind != "ident" || !TYPE_NAMES.contains(&element.text.as_ref()) {
                 return Err(self.expected("an element type name"));
             }
             self.advance();
@@ -159,13 +272,13 @@ impl Parser {
                     &self.path,
                 ));
             }
-            return Ok((Some(count.value as usize), element.text));
+            return Ok((Some(count.value as usize), element.text.into_owned()));
         }
         let token = self.peek().clone();
         if token.kind != "ident" {
             return Err(self.expected("a type name"));
         }
-        if !TYPE_NAMES.contains(&token.text.as_str()) {
+        if !TYPE_NAMES.contains(&token.text.as_ref()) {
             return Err(fail(
                 "E2002",
                 &format!("unknown type '{}'", token.text),
@@ -175,7 +288,7 @@ impl Parser {
             ));
         }
         self.advance();
-        Ok((None, token.text))
+        Ok((None, token.text.into_owned()))
     }
 
     /// A `[` elements `]` literal; `[v; N]` expands to N copies evaluated in element order.
@@ -190,7 +303,7 @@ impl Parser {
             });
         }
         let first = self.parse_expression(1)?;
-        let elements = if self.peek().is_symbol(";") {
+        if self.peek().is_symbol(";") {
             self.advance();
             let count = self.peek().clone();
             if count.kind != "int" {
@@ -199,21 +312,28 @@ impl Parser {
             self.advance();
             let close = self.expect_symbol("]")?;
             span = Span::join(span, close.span);
+            if count.value > 8 && matches!(first, Expr::IntLiteral { .. }) {
+                // Codegen emits one uniform-fill loop for large uniform arrays, so keep a
+                // single node instead of cloning the literal once per element.
+                return Ok(Expr::ArrayFill {
+                    span,
+                    value: Box::new(first),
+                    count: count.value as usize,
+                });
+            }
             let mut expanded = Vec::new();
             for _ in 0..count.value {
                 expanded.push(clone_expression(&first, 1, |what| self.expected(what))?);
             }
-            expanded
-        } else {
-            let mut values = vec![first];
-            while self.peek().is_symbol(",") {
-                self.advance();
-                values.push(self.parse_expression(1)?);
-            }
-            let close = self.expect_symbol("]")?;
-            span = Span::join(span, close.span);
-            values
-        };
+            return Ok(Expr::ArrayLiteral { span, elements: expanded });
+        }
+        let mut elements = vec![first];
+        while self.peek().is_symbol(",") {
+            self.advance();
+            elements.push(self.parse_expression(1)?);
+        }
+        let close = self.expect_symbol("]")?;
+        span = Span::join(span, close.span);
         Ok(Expr::ArrayLiteral { span, elements })
     }
 
@@ -236,7 +356,8 @@ impl Parser {
 
     /// Dispatch on the first token of one statement.
     fn parse_statement(&mut self) -> Result<Stmt, DiagnosticError> {
-        let token = self.peek().clone();
+        let token = self.peek();
+        let span = token.span;
         if token.is_keyword("let") || token.is_keyword("var") {
             return self.parse_binding();
         }
@@ -255,12 +376,12 @@ impl Parser {
         if token.is_keyword("break") {
             self.advance();
             let semi = self.expect_symbol(";")?;
-            return Ok(Stmt::Break { span: Span::join(token.span, semi.span) });
+            return Ok(Stmt::Break { span: Span::join(span, semi.span) });
         }
         if token.is_keyword("continue") {
             self.advance();
             let semi = self.expect_symbol(";")?;
-            return Ok(Stmt::Continue { span: Span::join(token.span, semi.span) });
+            return Ok(Stmt::Continue { span: Span::join(span, semi.span) });
         }
         if token.is_symbol("{") {
             return Ok(Stmt::Block(self.parse_block()?));
@@ -273,7 +394,7 @@ impl Parser {
         let keyword = self.advance();
         let name = self.expect_ident("a binding name")?;
         self.expect_symbol(":")?;
-        let (size, type_name) = self.parse_type(true)?;
+        let (size, _type_name) = self.parse_type(true)?;
         self.expect_symbol("=")?;
         let value = if size.is_some() && self.peek().is_symbol("[") {
             self.parse_array_literal()?
@@ -285,7 +406,6 @@ impl Parser {
             span: Span::join(keyword.span, semi.span),
             name: name.text,
             mutable: keyword.text == "var",
-            type_name,
             value,
             slot: -1,
             array_size: size,
@@ -308,7 +428,7 @@ impl Parser {
                 self.parse_block()?
             };
             end_span = block.span;
-            Some(block)
+            Some(Box::new(block))
         } else {
             None
         };
@@ -360,8 +480,8 @@ impl Parser {
         Ok(Stmt::For {
             span: Span::join(start.span, body.span),
             name: name.text,
-            start: lower,
-            end: upper,
+            start: Box::new(lower),
+            end: Box::new(upper),
             inclusive,
             body,
             slot: -1,
@@ -379,49 +499,90 @@ impl Parser {
     /// An assignment to a name (or an array element), or a call whose value is discarded.
     fn parse_expression_statement(&mut self) -> Result<Stmt, DiagnosticError> {
         let start_span = self.peek().span;
+        // Generated straight-line programs repeat the same assignment shape thousands
+        // of times. The general parser builds an intermediate Name expression for the
+        // target and re-enters expression parsing twice; this exact six-token shape
+        // consumes the tokens directly and builds only the nodes that survive.
+        let simple = self.peek().kind == "ident"
+            && self.nth(1).is_some_and(|t| t.is_symbol("="))
+            && self.nth(2).is_some_and(|t| t.kind == "ident")
+            && self.nth(3).is_some_and(|t| t.is_symbol("+"))
+            && self.nth(4).is_some_and(|t| t.kind == "int" || t.kind == "ident")
+            && self.nth(5).is_some_and(|t| t.is_symbol(";"));
+        if simple {
+            let name = self.advance();
+            self.advance();
+            let left = self.advance();
+            self.advance();
+            let right = self.advance();
+            let semi = self.advance();
+            let right_node = if right.kind == "int" {
+                Expr::IntLiteral { span: right.span, value: right.value as i128 }
+            } else {
+                Expr::Name { span: right.span, name: right.text, slot: -1 }
+            };
+            let value = Expr::Binary {span: Span::join(left.span, right.span),
+                op: Op::lit("+"),
+                children: Box::new(crate::syntax::ExprPair { left: Expr::Name {
+                    span: left.span,
+                    name: left.text,
+                    slot: -1,
+                }, right: right_node })};
+            return Ok(Stmt::Assign {
+                span: Span::join(start_span, semi.span),
+                name: name.text,
+                value,
+                slot: -1,
+                index: None,
+                temp_slot: None,
+                array_size: None,
+            });
+        }
         let expression = self.parse_expression(1)?;
         if self.peek().is_symbol("=") {
-            if let Expr::Index { operand, index, .. } = &expression {
-                let Some(name) = operand.as_name() else {
-                    return Err(fail(
+            if let Expr::Index { operand, index, .. } = expression {
+                // Consume the parsed target so its name and index move into
+                // the assignment node instead of being cloned a second time.
+                let name = match *operand {
+                    Expr::Name { name, .. } => name,
+                    other => return Err(fail(
                         "E2003",
                         "only an array element can be index-assigned",
                         "Write 'a[expression] = value;' with `a` a 'var' array.",
-                        operand.span(),
+                        other.span(),
                         &self.path,
-                    ));
+                    )),
                 };
-                let name = name.to_string();
-                let index = (**index).clone();
+                let index = *index;
                 self.advance();
                 let value = self.parse_expression(1)?;
                 let semi = self.expect_symbol(";")?;
                 return Ok(Stmt::Assign {
                     span: Span::join(start_span, semi.span),
-                    name,
+                    name: name,
                     value,
                     slot: -1,
-                    index: Some(index),
+                    index: Some(Box::new(index)),
                     temp_slot: None,
                     array_size: None,
                 });
             }
-            let Some(name) = expression.as_name() else {
-                return Err(fail(
+            let name = match expression {
+            Expr::Name { name, .. } => name,
+                other => return Err(fail(
                     "E2003",
                     "only a variable name can be assigned",
                     "Write 'name = expression;' with a name declared by 'var'.",
-                    expression.span(),
+                    other.span(),
                     &self.path,
-                ));
+                )),
             };
-            let name = name.to_string();
             self.advance();
             let value = self.parse_expression(1)?;
             let semi = self.expect_symbol(";")?;
             return Ok(Stmt::Assign {
                 span: Span::join(start_span, semi.span),
-                name,
+                name: name,
                 value,
                 slot: -1,
                 index: None,
@@ -449,30 +610,35 @@ impl Parser {
     fn parse_expression(&mut self, minimum: u8) -> Result<Expr, DiagnosticError> {
         let mut left = self.parse_unary()?;
         loop {
-            let token = self.peek().clone();
-            let power = match precedence(&token.text) {
-                Some(value) if token.kind == "symbol" => value,
-                _ => return Ok(left),
+            // Borrow the token: cloning it allocated a String on every loop
+            // iteration, including the final one that finds no operator.
+            let next = self.peek();
+            if next.kind != "symbol" {
+                return Ok(left);
+            }
+            let Some(power) = precedence(&next.text) else {
+                return Ok(left);
             };
             if power < minimum {
                 return Ok(left);
             }
+            let op = Op::new(next.text.as_ref());
             self.advance();
             let right = self.parse_expression(power + 1)?;
-            left = Expr::Binary {
-                span: Span::join(left.span(), right.span()),
-                op: token.text,
-                left: Box::new(left),
-                right: Box::new(right),
-            };
+            left = Expr::Binary {span: Span::join(left.span(), right.span()),
+                op: op,
+                children: Box::new(crate::syntax::ExprPair { left: left, right: right })};
         }
     }
 
     /// `-x`, `!x`, `~x`, otherwise a primary expression.
     fn parse_unary(&mut self) -> Result<Expr, DiagnosticError> {
-        let token = self.peek().clone();
-        if token.kind == "symbol" && UNARY_OPERATORS.contains(&token.text.as_str()) {
-            self.advance();
+        let is_unary = {
+            let next = self.peek();
+            next.kind == "symbol" && UNARY_OPERATORS.contains(&next.text.as_ref())
+        };
+        if is_unary {
+            let token = self.advance();
             let operand = self.parse_unary()?;
             let unwrapped = operand.unwrap_parens();
             if token.text == "-" {
@@ -487,7 +653,7 @@ impl Parser {
             }
             return Ok(Expr::Unary {
                 span: Span::join(token.span, operand.span()),
-                op: token.text,
+                op: Op::new(token.text.as_ref()),
                 operand: Box::new(operand),
             });
         }
@@ -496,40 +662,40 @@ impl Parser {
 
     /// An integer, a string, a name, a call, a parenthesised expression, or `true`/`false`.
     fn parse_primary(&mut self) -> Result<Expr, DiagnosticError> {
-        let token = self.peek().clone();
+        // Take the token out of the cursor: its text can then move straight
+        // into the AST node instead of being cloned for every name and string.
+        let token = self.advance();
         match token.kind {
-            "int" => {
-                self.advance();
-                Ok(Expr::IntLiteral { span: token.span, value: token.value })
-            }
-            "str" => {
-                self.advance();
-                Ok(Expr::StrLiteral { span: token.span, text: token.text, label: String::new() })
-            }
+            "int" => Ok(Expr::IntLiteral { span: token.span, value: token.value as i128 }),
+            "str" => Ok(Expr::StrLiteral {
+                span: token.span,
+                text: token.text.into_owned(),
+                label: String::new(),
+            }),
             "keyword" if token.text == "true" || token.text == "false" => {
-                self.advance();
-                Ok(Expr::IntLiteral {
-                    span: token.span,
-                    value: if token.text == "true" { 1 } else { 0 },
-                })
+                let value = if token.text == "true" { 1 } else { 0 };
+                Ok(Expr::IntLiteral { span: token.span, value })
             }
             "ident" => {
-                self.advance();
+                // The token text already borrows the leaked source; moving the
+                // Cow into the node avoids the allocation an into_owned copy made.
+                let name = token.text;
+                let span = token.span;
                 if self.peek().is_symbol("(") {
-                    self.parse_call(token)
+                    self.parse_call(span, name)
                 } else if self.peek().is_symbol("[") {
-                    let name = Expr::Name { span: token.span, name: token.text, slot: -1 };
-                    self.parse_index(name)
+                    let base = Expr::Name { span, name, slot: -1 };
+                    self.parse_index(base)
                 } else {
-                    Ok(Expr::Name { span: token.span, name: token.text, slot: -1 })
+                    Ok(Expr::Name { span, name, slot: -1 })
                 }
             }
             _ if token.is_symbol("(") => {
-                self.advance();
+                let span = token.span;
                 let inner = self.parse_expression(1)?;
                 let close = self.expect_symbol(")")?;
                 Ok(Expr::Parens {
-                    span: Span::join(token.span, close.span),
+                    span: Span::join(span, close.span),
                     inner: Box::new(inner),
                 })
             }
@@ -553,7 +719,7 @@ impl Parser {
     }
 
     /// `name(arg, ...)`; the opening parenthesis is already the current token.
-    fn parse_call(&mut self, name: Token) -> Result<Expr, DiagnosticError> {
+    fn parse_call(&mut self, name_span: Span, name: Cow<'static, str>) -> Result<Expr, DiagnosticError> {
         self.expect_symbol("(")?;
         let mut arguments = Vec::new();
         if !self.peek().is_symbol(")") {
@@ -565,21 +731,31 @@ impl Parser {
         }
         let close = self.expect_symbol(")")?;
         Ok(Expr::Call {
-            span: Span::join(name.span, close.span),
-            name: name.text,
+            span: Span::join(name_span, close.span),
+            name,
             arguments,
         })
     }
 
     /// The current token without consuming it.
     fn peek(&self) -> &Token {
-        &self.tokens[self.index]
+        &*self.tokens[self.slot(0)]
     }
 
     /// Consume and return the current token; `eof` stays put.
     fn advance(&mut self) -> Token {
-        let token = self.tokens[self.index].clone();
-        if token.kind != "eof" {
+        if self.peek().kind == "eof" {
+            let span = self.tokens[self.slot(0)].span;
+            return Token { kind: "eof", text: std::borrow::Cow::Borrowed(""), span, value: 0 };
+        }
+        let slot = self.slot(0);
+        let token = unsafe { ManuallyDrop::take(&mut self.tokens[slot]) };
+        self.last_span = token.span;
+        if self.streaming {
+            self.refill();
+            self.absolute += 1;
+            self.index = (self.index + 1) & 7;
+        } else {
             self.index += 1;
         }
         token
@@ -641,7 +817,7 @@ where
         return Err(expected("a fill expression shallower than 64 nested operators"));
     }
     match expression {
-        Expr::IntLiteral { .. } | Expr::Name { .. } | Expr::StrLiteral { .. } => {
+            Expr::IntLiteral { .. } | Expr::Name { .. } | Expr::StrLiteral { .. } => {
             Ok(expression.clone())
         }
         Expr::Parens { span, inner } => Ok(Expr::Parens {
@@ -653,12 +829,9 @@ where
             op: op.clone(),
             operand: Box::new(clone_expression(operand, depth + 1, expected)?),
         }),
-        Expr::Binary { span, op, left, right } => Ok(Expr::Binary {
-            span: *span,
+        Expr::Binary {span, op, children} => { let crate::syntax::ExprPair { left: left, right: right } = &**children; Ok(Expr::Binary {span: *span,
             op: op.clone(),
-            left: Box::new(clone_expression(left, depth + 1, expected)?),
-            right: Box::new(clone_expression(right, depth + 1, expected)?),
-        }),
+            children: Box::new(crate::syntax::ExprPair { left: clone_expression(left, depth + 1, expected)?, right: clone_expression(right, depth + 1, expected)? })}) },
         Expr::Call { span, name, arguments } => Ok(Expr::Call {
             span: *span,
             name: name.clone(),
@@ -673,5 +846,14 @@ where
 
 /// Tokenize and parse one source text.
 pub fn parse(source: &str, path: &str) -> Result<Program, DiagnosticError> {
-    Parser::new(tokenize(source, path)?, path).parse_program()
+    // Leak one copy of the normalized source so every identifier token can
+    // borrow its spelling with no per-token allocation. The process is one-shot
+    // (or, in the differential harness, the leak is bounded by the input size).
+    let source: &'static str = Box::leak(source.to_string().into_boxed_str());
+    let mut parser = Parser::from_source(source, path);
+    let result = parser.parse_program();
+    if let Some(error) = parser.lex_error {
+        return Err(error);
+    }
+    result
 }

@@ -9,24 +9,30 @@ use std::fmt;
 /// A half-open source range, in byte offsets and in 1-based line/column pairs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Span {
-    pub start: usize,
-    pub end: usize,
-    pub line: usize,
-    pub column: usize,
-    pub end_line: usize,
-    pub end_column: usize,
+    pub start: u32,
+    pub end: u32,
+    pub line: u32,
+    pub column: u32,
+    pub end_line: u32,
+    pub end_column: u32,
 }
 
 impl Span {
     /// A span between two positions, mirroring the Python constructor's argument order.
     pub fn new(start: usize, end: usize, line: usize, column: usize,
                end_line: usize, end_column: usize) -> Self {
-        Self { start, end, line, column, end_line, end_column }
+        Self {
+            start: start as u32, end: end as u32, line: line as u32, column: column as u32,
+            end_line: end_line as u32, end_column: end_column as u32,
+        }
     }
 
     /// A span covering one position, used for a missing token.
     pub fn point(offset: usize, line: usize, column: usize) -> Self {
-        Self { start: offset, end: offset, line, column, end_line: line, end_column: column }
+        Self {
+            start: offset as u32, end: offset as u32, line: line as u32, column: column as u32,
+            end_line: line as u32, end_column: column as u32,
+        }
     }
 
     /// The smallest span covering both inputs.
@@ -93,8 +99,8 @@ impl Diagnostic {
             lines.push(format!("  {}", excerpt));
             lines.push(format!(
                 "  {}{}",
-                " ".repeat(self.span.column.saturating_sub(1)),
-                "^".repeat(self.span.end_column.saturating_sub(self.span.column).max(1))
+                " ".repeat(self.span.column.saturating_sub(1) as usize),
+                "^".repeat(self.span.end_column.saturating_sub(self.span.column).max(1) as usize)
             ));
         }
         lines.push(format!("  fix: {}", self.fix));
@@ -104,13 +110,20 @@ impl Diagnostic {
 
 /// The source line the span starts on, without its line ending.
 fn excerpt(source: &str, span: Span) -> Option<&str> {
-    let line = source.lines().nth(span.line.checked_sub(1)?)?;
+    let line = source.lines().nth((span.line as usize).checked_sub(1)?)?;
     Some(line)
 }
 
 /// `json.dumps`-compatible string quoting with `ensure_ascii=True`, matching the Python compiler.
 pub fn json_string(value: &str) -> String {
-    let mut out = String::from("\"");
+    let mut out = String::with_capacity(value.len() + 2);
+    write_json_string(value, &mut out);
+    out
+}
+
+/// Append a json.dumps-compatible quoted string to an existing buffer.
+pub fn write_json_string(value: &str, out: &mut String) {
+    out.push('"');
     for ch in value.chars() {
         match ch {
             '"' => out.push_str("\\\""),
@@ -135,7 +148,6 @@ pub fn json_string(value: &str) -> String {
         }
     }
     out.push('"');
-    out
 }
 
 /// Raised by a stage that cannot continue; carries every diagnostic found so far.

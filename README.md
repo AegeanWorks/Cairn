@@ -102,6 +102,8 @@ fn main() -> i64 {
   `ctz(x)` returns the number of trailing zeros in that reading (64 for zero).
   `bswap(x)` returns `x` with its eight bytes reversed.
   `rotl(x, n)` returns `x` rotated left by `n` (the count masks to 63).
+  mulhi(a, b) returns the signed high 64 bits of the 128-bit product a * b
+  (the same value as ((i128)a * (i128)b) >> 64), emitted as one IMUL.
   Input: `argc()` is the token count with the program path included (the C convention);
   `arg_byte(i, j)` is byte `j` (zero-indexed) of argument `i`'s content with quotes
   stripped, or -1 past the token; `read_char()` is the next stdin byte, or -1 at end
@@ -369,11 +371,14 @@ than the band implies:
 | `ctz` | 10,000,000 derived values, trailing-zero count summed | 14.3 ms | 19.9 ms | 15.8 ms | 15.5 ms | 136,704 bytes |
 | `bswap` | 10,000,000 byte-swapped values, summed | 15.6 ms | 41.0 ms | 16.5 ms | 16.0 ms | 136,704 bytes |
 | `rotl` | 10,000,000 rotate-left rounds with a masked accumulator | 17.3 ms | 18.0 ms | 16.7 ms | 16.4 ms | 136,704 bytes |
+| mulhi | 50,000,000 multiply-high mixes with a loop-carried state | 64-75 ms | 68-79 ms | 65-95 ms | 67-77 ms | 137,216 bytes |
 
 The size column is the linked executable's image size. Every program carries the runtime
 (argv arena, 64 KiB stdin state, printers, divide trap) and an 8 MiB stack reserve (ADR-068)
 that costs nothing on disk, so most images share the same 136,704-byte base; the rest differ
 from each other only in their `.text` and `.rdata` sizes.
+
+`mulhi` is the 128-bit multiply-high case: one IMUL plus a move. In three pinned best-of-9 runs it led all three baselines (Cairn 64.4-75.4 ms; C 68.2-78.7; C++ 65.3-95.2; Rust 67.0-77.1).
 
 `popcount`, `clz`, `ctz` and `bswap` are the single-instruction bit cases (ADR-101 to
 ADR-111, ADR-213): each lowers to one x86-64 instruction, with popcount emitted inline
@@ -438,8 +443,36 @@ feature ships a C/C++/Rust benchmark twin in the same change.
 
 What is *not* claimed: that Cairn beats optimising compilers in general. It claims a zero-cost
 execution model on its subset, sub-second compiles (a generated 4,000-statement function
-optimizes and links in about 30 ms of CPU after the ADR-230 to ADR-246 compile work,
-and the largest benchmark sources build in about 10 ms), deterministic output, and a Rust
+optimizes and links in about 30 ms of CPU after the ADR-230 to ADR-302 compile work,
+and the largest benchmark sources build in about 10 ms). ADR-247 skips both induction
+rebuilds when a function contains no multiplication, ADR-248 stops copy propagation from
+cloning nested loop and branch bodies it does not change, ADR-249 skips the hoist rebuild
+when a function has no loop, ADR-250 decides bottom-test rotation before cloning a loop,
+ADR-251 skips add-chain collection for distinct atomic operands, ADR-252 skips hoisting for
+functions with no product, ADR-253 checks odd-pair shapes before cloning statements, ADR-254
+removes a per-symbol allocation from the lexer's lookahead, ADR-255 borrows tokens in the
+parser's hot expression path, ADR-256 borrows static token text, ADR-257 takes consumed tokens
+instead of cloning them, ADR-258 binds assembler labels with one tree walk, ADR-259 scans
+source bytes, ADR-260 moves token text into AST nodes, ADR-261 moves assignment targets,
+ADR-262 reserves the token vector, ADR-263 builds labels without clones, ADR-264 hashes label
+lookups, ADR-265 borrows the statement token, ADR-266 borrows fixup names, ADR-267 builds the
+compiler with thin LTO, ADR-268 leaves one-shot ASTs to the OS, ADR-269 sizes images without
+emitting them, ADR-270 skips fixup bookkeeping, ADR-271 tightens the token reservation,
+ADR-272 packs spans into 32-bit fields, ADR-273 narrows token values to 64 bits, ADR-274
+removes a wave of small front-end and emitter lookups, and ADR-275 fuses seven whole-function
+analysis walks into one, and ADR-276 drops label, fixup and clone work the check path never reads, and ADR-277 keeps the .text
+length without materialising its bytes on that path, and ADR-278 skips loop-only optimizer
+stages when the program has no loop, and ADR-279 adds a fast path for the repeated
+assignment shape in generated sources, and ADR-280 takes consumed tokens without
+writing a sentinel back, and ADR-281 parses from a streaming six-token window
+without materialising the token vector, and ADR-282 skips copy propagation when no
+slot can be a single-read copy source, and ADR-283 interns operator spellings in
+the AST, and ADR-284 reuses a resolved binding for self-update operands, and ADR-285 borrows identifier text
+from the source, and ADR-286 fuses the children of a binary AST node, and ADR-287 keeps large uniform array fills
+compact, and ADR-288 filters non-home slots before ranking them, and ADR-289 skips frame clearing when
+coverage proves it is empty, and ADR-290 shares immutable replay bodies, and ADR-291 caps array-fill read counting, and ADR-292 makes image hex dumps linear, and ADR-293 speeds up array-fill AST dumps, and ADR-294 streams token dumps into one buffer, and ADR-295 analyzes the dump AST in place, and ADR-296 boxes the rare statement payloads and moves borrowed name text, shrinking every Stmt node from 272 to 192 bytes, and ADR-297 bump-allocates the one-shot compiler process so a CLI build pays no malloc/free bookkeeping, and ADR-299 builds that process with panic=abort to drop unwind tables from every pass, ADR-300 caches the last two resolved bindings so generated straight-line statements stop hashing the same names, and ADR-301 removes the always-i64 type name, shrinking every Stmt from 192 to 176 bytes, and ADR-302 replaces the lexer's linear keyword and symbol scans with constant-time matches. Measured together against the pre-series
+compiler, they take about 81 to 88 percent off the compile
+cycles of generated programs, with every golden output byte-identical. It also claims deterministic output, and a Rust
 compiler with no dependency outside the standard library.
 
 ### Goal: faster than C, C++ and Rust, measured per case
@@ -565,6 +598,10 @@ cairn/
 │   ├── rotl.cpp
 │   ├── rotl.crn
 │   ├── rotl.rs
+│   ├── mulhi.c
+│   ├── mulhi.cpp
+│   ├── mulhi.crn
+│   ├── mulhi.rs
 │   ├── run_benchmarks.py
 │   ├── sieve.c
 │   ├── sieve.cpp

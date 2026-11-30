@@ -51,7 +51,7 @@ enum Stmt {
 const BINARY: &[&str] = &["+", "-", "*", "&", "|", "^", "<<", ">>", "/", "%",
                           "==", "!=", "<", "<=", ">", ">=", "&&", "||"];
 const UNARY: &[&str] = &["-", "~", "!"];
-const BUILTIN: &[&str] = &["popcount", "clz", "ctz", "bswap", "rotl"];
+const BUILTIN: &[&str] = &["popcount", "clz", "ctz", "bswap", "rotl", "mulhi"];
 
 /// The scope a generated body may read and write.
 struct Scope {
@@ -98,7 +98,7 @@ fn expression(rng: &mut Rng, scope: &Scope, depth: u32) -> Expr {
         4 => {
             let name = BUILTIN[rng.below(BUILTIN.len() as u64) as usize];
             let mut arguments = vec![expression(rng, scope, depth - 1)];
-            if name == "rotl" {
+            if name == "rotl" || name == "mulhi" {
                 arguments.push(expression(rng, scope, depth - 1));
             }
             Expr::Builtin(name, arguments)
@@ -395,6 +395,10 @@ impl Machine<'_> {
                     "clz" => x.leading_zeros() as i64,
                     "ctz" => x.trailing_zeros() as i64,
                     "bswap" => x.swap_bytes() as i64,
+                    "mulhi" => {
+                        let y = self.eval(&arguments[1], vars, arr);
+                        (((x as i64 as i128) * (y as i128)) >> 64) as i64
+                    }
                     _ => {
                         let n = self.eval(&arguments[1], vars, arr);
                         x.rotate_left((n & 63) as u32) as i64

@@ -88,7 +88,7 @@ fn total(case: &str) -> String {
 
 fn verify(cases: &[&str]) {
     let manifest = expected();
-    assert_eq!(manifest.len(), 23, "unexpected twin manifest size");
+    assert_eq!(manifest.len(), 24, "unexpected twin manifest size");
     for case in cases {
         let digest = manifest.iter().find(|(name, _)| name == case)
             .unwrap_or_else(|| panic!("{} is missing from the twin manifest", case))
@@ -115,5 +115,5 @@ fn call_and_memory_cases_match_their_c_twins() {
 #[test]
 fn bit_and_stream_cases_match_their_c_twins() {
     verify(&["char_stream", "str_scan", "array_sum", "sieve", "popcount",
-             "clz", "ctz", "bswap", "rotl"]);
+             "clz", "ctz", "bswap", "rotl", "mulhi"]);
 }

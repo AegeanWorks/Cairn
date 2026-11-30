@@ -3,7 +3,7 @@
 //! Every method is a fixed byte pattern an agent can verify by eye. Labels and 32-bit relative
 //! fixups are resolved later, when section addresses are known.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 /// General-purpose register codes.
 pub fn register(name: &str) -> u8 {
@@ -15,6 +15,12 @@ pub fn register(name: &str) -> u8 {
         other => panic!("unknown register {}", other),
     }
 }
+
+/// Canonical spellings indexed by register code, inverse of 'register'.
+const REGISTER_NAMES: [&str; 16] = [
+    "rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
+    "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15",
+];
 
 /// The accessible 8-bit sub-registers.
 pub fn eight_bit(name: &str) -> u8 {
@@ -71,26 +77,22 @@ fn modrm_byte(mod_bits: u8, reg: u8, rm: u8) -> u8 {
     (mod_bits << 6) | ((reg & 7) << 3) | (rm & 7)
 }
 
-fn rbp_displacement(reg: u8, offset: i64) -> Vec<u8> {
-    if (-128..=127).contains(&offset) {
-        vec![0x40 | ((reg & 7) << 3) | 5, (offset as u8 & 0xFF)]
-    } else {
-        let mut bytes = vec![0x80 | ((reg & 7) << 3) | 5];
-        bytes.extend_from_slice(&((offset as u32) & 0xFFFFFFFF).to_le_bytes());
-        bytes
-    }
-}
-
 /// A byte buffer with named labels and forward-reference fixups.
 #[derive(Debug, Clone, Default)]
 pub struct Assembler {
     pub code: Vec<u8>,
-    pub labels: BTreeMap<String, usize>,
+    pub labels: HashMap<String, usize>,
     /// Label names in binding order, so ties at one offset keep source order.
     pub label_order: Vec<String>,
     pub fixups: Vec<(usize, String)>,
     /// The register whose current value ZF compares against zero, when usable.
-    pub zf_status: Option<String>,
+    pub zf_status: Option<&'static str>,
+    /// Size-only generation skips fixup and ordered-label bookkeeping.
+    pub size_only: bool,
+    /// Logical .text length when no bytes are materialised.
+    pub code_len: usize,
+    /// Last up to three emitted bytes, for the redundant-move peephole.
+    pub tail: [u8; 3],
 }
 
 impl Assembler {
@@ -98,27 +100,61 @@ impl Assembler {
         Self::default()
     }
 
+    fn emit_rbp_displacement(&mut self, reg: u8, offset: i64) {
+        if (-128..=127).contains(&offset) {
+            self.emit([0x40 | ((reg & 7) << 3) | 5, (offset as u8 & 0xFF)]);
+        } else {
+            self.emit([0x80 | ((reg & 7) << 3) | 5]);
+            self.emit(((offset as u32) & 0xFFFFFFFF).to_le_bytes());
+        }
+    }
+
     /// The current offset in the code buffer.
     pub fn here(&self) -> usize {
-        self.code.len()
+        if self.size_only { self.code_len } else { self.code.len() }
     }
 
     fn emit<B: AsRef<[u8]>>(&mut self, part: B) {
         self.zf_status = None;
-        self.code.extend_from_slice(part.as_ref());
+        let part = part.as_ref();
+        if self.size_only {
+            self.code_len += part.len();
+            match part.len() {
+                0 => {}
+                1 => self.tail = [self.tail[1], self.tail[2], part[0]],
+                2 => self.tail = [self.tail[2], part[0], part[1]],
+                _ => self.tail = [part[part.len() - 3], part[part.len() - 2], part[part.len() - 1]],
+            }
+        } else {
+            self.code.extend_from_slice(part);
+        }
     }
 
     /// Bind `name` to the current offset; a duplicate name is a compiler bug.
     pub fn label(&mut self, name: &str) {
-        assert!(!self.labels.contains_key(name), "duplicate label {}", name);
+        // The old path looked the name up twice (contains_key, then insert)
+        // for every label, and codegen binds thousands of loop labels.
+        // Entry performs a single tree walk and still rejects duplicates.
         self.zf_status = None;
-        self.label_order.push(name.to_string());
-        self.labels.insert(name.to_string(), self.here());
+        let here = self.here();
+        match self.labels.entry(name.to_string()) {
+            std::collections::hash_map::Entry::Occupied(_) => {
+                panic!("duplicate label {}", name)
+            }
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(here);
+            }
+        }
+        if !self.size_only {
+            self.label_order.push(name.to_string());
+        }
     }
 
     /// A placeholder displacement patched when the image is linked.
     pub fn rel32(&mut self, target: &str) {
-        self.fixups.push((self.here(), target.to_string()));
+        if !self.size_only {
+            self.fixups.push((self.here(), target.to_string()));
+        }
         self.emit([0u8; 4]);
     }
 
@@ -130,6 +166,17 @@ impl Assembler {
     pub fn call_indirect(&mut self, target: &str) {
         self.emit([0xFF, 0x15]);
         self.rel32(target);
+    }
+
+    /// Call through the IAT slot for an import. In size-only mode the fixup
+    /// target is never stored, so the name need not be formatted at all.
+    pub fn call_indirect_iat(&mut self, import: &str) {
+        self.emit([0xFF, 0x15]);
+        if self.size_only {
+            self.emit([0u8; 4]);
+        } else {
+            self.rel32(&crate::image::iat_label(import));
+        }
     }
 
     pub fn jmp(&mut self, target: &str) {
@@ -254,30 +301,30 @@ impl Assembler {
     pub fn mov_load_rbp(&mut self, destination: &str, offset: i64) {
         let dst = register(destination);
         self.emit([rex(true, dst >> 3, 0, 0), 0x8B]);
-        self.emit(rbp_displacement(dst, offset));
+        self.emit_rbp_displacement(dst, offset);
     }
 
     pub fn mov_store_rbp(&mut self, offset: i64, source: &str) {
         let src = register(source);
         self.emit([rex(true, src >> 3, 0, 0), 0x89]);
-        self.emit(rbp_displacement(src, offset));
+        self.emit_rbp_displacement(src, offset);
     }
 
     pub fn binary_store_rbp(&mut self, opcode: u8, offset: i64, source: &str) {
         let src = register(source);
         self.emit([rex(true, src >> 3, 0, 0), opcode]);
-        self.emit(rbp_displacement(src, offset));
+        self.emit_rbp_displacement(src, offset);
     }
 
     pub fn group1_store_rbp_imm(&mut self, extension: u8, offset: i64, value: i64) {
         assert!((-0x80000000..=0x7FFFFFFF).contains(&value), "immediate does not fit in 32 signed bits");
         if (-128..=127).contains(&value) {
             self.emit([rex(true, 0, 0, 0), 0x83]);
-            self.emit(rbp_displacement(extension, offset));
+            self.emit_rbp_displacement(extension, offset);
             self.emit([value as u8 & 0xFF]);
         } else {
             self.emit([rex(true, 0, 0, 0), 0x81]);
-            self.emit(rbp_displacement(extension, offset));
+            self.emit_rbp_displacement(extension, offset);
             self.emit(((value as u32) & 0xFFFFFFFF).to_le_bytes());
         }
     }
@@ -313,7 +360,7 @@ impl Assembler {
     pub fn lea_rbp(&mut self, destination: &str, offset: i64) {
         let dst = register(destination);
         self.emit([rex(true, dst >> 3, 0, 0), 0x8D]);
-        self.emit(rbp_displacement(dst, offset));
+        self.emit_rbp_displacement(dst, offset);
     }
 
     pub fn lea_rip(&mut self, destination: &str, target: &str) {
@@ -479,10 +526,16 @@ impl Assembler {
             return;
         }
         let pattern = [0x48, 0x89, 0xC0 | (src << 3)];
-        if self.code.ends_with(&pattern) {
-            let length = self.code.len();
+        let matches = if self.size_only { self.tail == pattern } else { self.code.ends_with(&pattern) };
+        if matches {
+            let length = if self.size_only { self.code_len } else { self.code.len() };
             let new_length = length - pattern.len();
-            self.code.truncate(new_length);
+            if self.size_only {
+                self.code_len = new_length;
+                self.tail = [0; 3];
+            } else {
+                self.code.truncate(new_length);
+            }
             for (_, offset) in self.labels.iter_mut() {
                 if *offset > new_length {
                     *offset = new_length;
@@ -518,7 +571,7 @@ impl Assembler {
         let src = register(source);
         self.emit([rex(true, src >> 3, 0, dst >> 3), opcode, modrm_byte(3, src, dst)]);
         if Self::ZF_SETTERS.contains(&opcode) {
-            self.zf_status = Some(destination.to_string());
+            self.zf_status = Some(REGISTER_NAMES[dst as usize]);
         }
     }
 
@@ -565,7 +618,7 @@ impl Assembler {
     pub fn arith_imm(&mut self, extension: u8, reg: &str, value: i64) {
         self.group1_imm(extension, reg, value);
         if ZF_IMM_EXTENSIONS.contains(&extension) {
-            self.zf_status = Some(reg.to_string());
+            self.zf_status = Some(REGISTER_NAMES[register(reg) as usize]);
         }
     }
 
@@ -599,7 +652,7 @@ impl Assembler {
     pub fn test(&mut self, reg: &str) {
         let code = register(reg);
         self.emit([rex(true, code >> 3, 0, code >> 3), 0x85, modrm_byte(3, code, code)]);
-        self.zf_status = Some(reg.to_string());
+        self.zf_status = Some(REGISTER_NAMES[code as usize]);
     }
 
     pub fn test_imm(&mut self, reg: &str, value: i64) {
@@ -812,6 +865,7 @@ impl Assembler {
         let code = register(reg);
         self.emit([rex(true, 0, 0, code >> 3), 0x0F, 0xC8 | (code & 7)]);
     }
+
 
     pub fn hlt(&mut self) {
         self.emit([0xF4]);

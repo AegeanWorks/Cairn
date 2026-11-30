@@ -173,6 +173,21 @@ fn main() -> i64 {
     assert_eq!(text.trim(), "8\n8\n1", "popcount produced the wrong counts");
 }
 
+/// mulhi is the signed high half of the full 128-bit product.
+#[test]
+fn mulhi_returns_the_signed_high_half() {
+    let text = run_source("mulhi-high", "\
+fn main() -> i64 {
+    print(mulhi(4611686018427387904, 4));
+    print(mulhi(-1, 1));
+    print(mulhi(7, -3));
+    print(mulhi(3, 5));
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "1\n-1\n-1\n0", "mulhi produced the wrong high half");
+}
+
 #[test]
 fn a_loop_with_a_break_still_exits_at_the_right_iteration() {
     let text = run_source("break-guard", "\

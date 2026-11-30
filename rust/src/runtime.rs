@@ -3,7 +3,7 @@
 //! There is no runtime library to link: the printers, input builtins and divide trap are machine
 //! code written here into the same `.text` section as the user's functions.
 
-use crate::image::{iat_label, ReadOnlyData, WritableData};
+use crate::image::{ReadOnlyData, WritableData};
 use crate::machine::Assembler;
 
 /// The divide-by-zero message written to stderr before exiting with code 3.
@@ -66,8 +66,7 @@ pub fn emit_arg_fill(asm: &mut Assembler) {
     asm.mov_load("rax", "r10");
     asm.test("rax");
     asm.jcc("nz", "arg_fill.done");
-    let get_line = iat_label("GetCommandLineA");
-    asm.call_indirect(&get_line);
+    asm.call_indirect_iat("GetCommandLineA");
     asm.push("rbx");
     asm.mov_reg_reg("rcx", "rax");
     asm.lea_rip("rbx", ARGV_ARENA_LABEL);
@@ -250,8 +249,7 @@ pub fn emit_read_char(asm: &mut Assembler) {
     asm.jmp("read_char.handle_ok");
     asm.label("read_char.handle");
     asm.mov_imm32("rcx", -10);
-    let get_handle = iat_label("GetStdHandle");
-    asm.call_indirect(&get_handle);
+    asm.call_indirect_iat("GetStdHandle");
     asm.mov_reg_reg("rcx", "rax");
     asm.lea_rip("rax", STDIN_HANDLE_LABEL);
     asm.store_qword("rax", "rcx");
@@ -260,8 +258,7 @@ pub fn emit_read_char(asm: &mut Assembler) {
     asm.mov_imm32("r8", STDIN_BUFFER_SIZE);
     asm.lea_rip("r9", STDIN_COUNT_LABEL);
     asm.mov_store_rsp_imm32(32, 0);
-    let read_file = iat_label("ReadFile");
-    asm.call_indirect(&read_file);
+    asm.call_indirect_iat("ReadFile");
     asm.xor_zero("rax");
     asm.lea_rip("r10", STDIN_CURSOR_LABEL);
     asm.store_qword("r10", "rax");
@@ -358,8 +355,7 @@ pub fn emit_out_flush_work(asm: &mut Assembler) {
     asm.test("rcx");
     asm.jcc("nz", "out_flush.handle");
     asm.mov_imm32("rcx", -11);
-    let get_handle = iat_label("GetStdHandle");
-    asm.call_indirect(&get_handle);
+    asm.call_indirect_iat("GetStdHandle");
     asm.mov_reg_reg("rcx", "rax");
     asm.lea_rip("rax", STDOUT_HANDLE_LABEL);
     asm.store_qword("rax", "rcx");
@@ -370,8 +366,7 @@ pub fn emit_out_flush_work(asm: &mut Assembler) {
     asm.lea_rip("rdx", STDOUT_BUFFER_LABEL);
     asm.lea_rbp("r9", -8);
     asm.mov_store_rsp_imm32(32, 0);
-    let write_file = iat_label("WriteFile");
-    asm.call_indirect(&write_file);
+    asm.call_indirect_iat("WriteFile");
     asm.mov_load_rbp("rax", -24);
     asm.lea_rip("r10", STDOUT_CURSOR_LABEL);
     asm.xor_zero("rdx");
@@ -561,18 +556,15 @@ pub fn emit_div_zero(asm: &mut Assembler) {
     asm.align_rsp();
     asm.sub_rsp(48);
     asm.mov_imm32("rcx", -12);
-    let get_handle = iat_label("GetStdHandle");
-    asm.call_indirect(&get_handle);
+    asm.call_indirect_iat("GetStdHandle");
     asm.mov_reg_reg("rcx", "rax");
     asm.lea_rip("rdx", DIV_ZERO_DATA_LABEL);
     asm.mov_imm32("r8", DIV_ZERO_MESSAGE.len() as i64);
     asm.lea_rbp("r9", -8);
     asm.mov_store_rsp_imm32(32, 0);
-    let write_file = iat_label("WriteFile");
-    asm.call_indirect(&write_file);
+    asm.call_indirect_iat("WriteFile");
     asm.mov_imm32("rcx", 3);
-    let exit_process = iat_label("ExitProcess");
-    asm.call_indirect(&exit_process);
+    asm.call_indirect_iat("ExitProcess");
     asm.hlt();
 }
 

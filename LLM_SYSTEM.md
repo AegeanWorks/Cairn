@@ -55,6 +55,7 @@ bytes written; `popcount(x)` set-bit count of the unsigned 64-bit reading;
 `ctz(x)` trailing-zero count of the unsigned 64-bit reading;
  `bswap(x)` reverses the eight bytes of the i64 reading;
  `rotl(x, n)` rotates the i64 reading left by `n`, whose count masks to 63.
+ mulhi(a, b) is the signed high 64 bits of the 128-bit product, one IMUL.
 
 Printers share one 64 KiB stdout buffer (drained on exit, on `main`'s return,
 and when full). All return their argument (or the value answered) except

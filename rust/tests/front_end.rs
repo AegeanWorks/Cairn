@@ -40,7 +40,7 @@ fn as_call(expression: &Expr) -> (&str, &Vec<Expr>) {
 
 fn as_binary(expression: &Expr) -> (&str, &Expr, &Expr) {
     match expression {
-        Expr::Binary { op, left, right, .. } => (op, left, right),
+        Expr::Binary {op, children, ..} => { let cairn_rs::syntax::ExprPair { left: left, right: right } = &**children; (op, left, right) },
         _ => panic!("expected a binary expression"),
     }
 }
@@ -140,7 +140,7 @@ fn two_character_operators_win_over_one() {
     let texts: Vec<String> = tokens("<= >= == != && || << >>")
         .into_iter()
         .filter(|token| token.kind != "eof")
-        .map(|token| token.text)
+        .map(|token| token.text.into_owned())
         .collect();
     assert_eq!(texts, vec!["<=", ">=", "==", "!=", "&&", "||", "<<", ">>"]);
 }
@@ -150,7 +150,7 @@ fn range_symbols_lex_before_the_number_boundary() {
     let texts: Vec<String> = tokens("1..10 1..=10")
         .into_iter()
         .filter(|token| token.kind != "eof")
-        .map(|token| token.text)
+        .map(|token| token.text.into_owned())
         .collect();
     assert_eq!(texts, vec!["1", "..", "10", "1", "..=", "10"]);
 }
@@ -168,7 +168,7 @@ fn two_to_the_63_lexes_so_unary_minus_can_fold_it() {
         .into_iter()
         .find(|token| token.kind == "int")
         .unwrap();
-    assert_eq!(number.value, 1i128 << 63);
+    assert_eq!(i128::from(number.value), 1i128 << 63);
 }
 
 #[test]
@@ -258,7 +258,7 @@ fn function_signature_and_body() {
     let function = &program.functions[0];
     assert_eq!(function.name, "add");
     assert_eq!(
-        function.parameters.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+        function.parameters.iter().map(|p| &*p.name).collect::<Vec<_>>(),
         vec!["a", "b"]
     );
     assert_eq!(function.return_type, "i64");
@@ -361,8 +361,8 @@ fn break_and_continue_spans_include_the_semicolon() {
     };
     let broken = &body.statements[0];
     let continued = &body.statements[1];
-    assert_eq!(&source[broken.span().start..broken.span().end], "break;");
-    assert_eq!(&source[continued.span().start..continued.span().end], "continue;");
+    assert_eq!(&source[broken.span().start as usize..broken.span().end as usize], "break;");
+    assert_eq!(&source[continued.span().start as usize..continued.span().end as usize], "continue;");
 }
 
 #[test]
@@ -415,8 +415,8 @@ fn an_inclusive_range_parses() {
         panic!("expected a for loop");
     };
     assert!(inclusive);
-    assert!(matches!(start, Expr::Name { .. }));
-    assert!(matches!(end, Expr::Binary { .. }));
+    assert!(matches!(&**start, Expr::Name { .. }));
+    assert!(matches!(&**end, Expr::Binary { .. }));
 }
 
 #[test]

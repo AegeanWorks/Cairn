@@ -1,8 +1,94 @@
 //! Entry point for the Rust compiler: the user-facing commands and the canonical
 //! JSON/dump commands the parity gate compares against the frozen manifest.
 
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::Mutex;
+
+/// One-shot bump allocator for the compiler process.
+///
+/// Every CLI invocation compiles exactly one source and exits, so memory the
+/// AST and diagnostics release could only be handed back to a malloc arena that
+/// dies moments later. Allocating by pointer bump removes the allocator
+/// bookkeeping and every free on the critical path; the OS reclaims the chunks
+/// at process exit, exactly as it already does for the leaked AST.
+#[derive(Default)]
+struct Bump {
+    current: usize,
+    end: usize,
+}
+
+const BUMP_CHUNK: usize = 1 << 20;
+
+struct BumpAllocator(Mutex<Bump>);
+
+unsafe impl GlobalAlloc for BumpAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let size = layout.size();
+        if size == 0 {
+            return layout.align() as *mut u8;
+        }
+        let align = layout.align();
+        let mut bump = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut start = (bump.current + align - 1) & !(align - 1);
+        if start.checked_add(size).map_or(true, |end| end > bump.end) {
+            let chunk = BUMP_CHUNK.max(size.saturating_add(align));
+            let chunk_layout = Layout::from_size_align_unchecked(chunk, 4096.max(align));
+            let block = System.alloc(chunk_layout);
+            if block.is_null() {
+                return std::ptr::null_mut();
+            }
+            bump.current = block as usize;
+            bump.end = block as usize + chunk;
+            start = (bump.current + align - 1) & !(align - 1);
+        }
+        bump.current = start + size;
+        start as *mut u8
+    }
+
+    unsafe fn dealloc(&self, _ptr: *mut u8, _layout: Layout) {
+        // The process exits after one command; chunks are intentionally kept.
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        if new_size <= layout.size() {
+            return ptr;
+        }
+        let mut bump = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        // A Vec or String that is growing usually owns the most recent bump
+        // allocation, so extending it in place avoids both the copy and the
+        // abandoned buffer that a fresh allocation would leave behind.
+        if ptr as usize + layout.size() == bump.current
+            && (ptr as usize).checked_add(new_size).is_some_and(|end| end <= bump.end)
+        {
+            bump.current = ptr as usize + new_size;
+            return ptr;
+        }
+        drop(bump);
+        let new_layout = Layout::from_size_align_unchecked(new_size, layout.align());
+        let fresh = self.alloc(new_layout);
+        if !fresh.is_null() {
+            std::ptr::copy_nonoverlapping(ptr, fresh, layout.size());
+        }
+        fresh
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: BumpAllocator = BumpAllocator(Mutex::new(Bump { current: 0, end: 0 }));
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
+
+/// Lowercase hex of a byte buffer into one contiguous String (one allocation).
+fn hex_bytes(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push(DIGITS[(byte >> 4) as usize] as char);
+        out.push(DIGITS[(byte & 0xF) as usize] as char);
+    }
+    out
+}
 
 /// Read a source file and normalise it the way the reference compiler did.
 fn read_source(path: &str) -> String {
@@ -17,9 +103,13 @@ fn read_source(path: &str) -> String {
 }
 
 /// Compile or print the stable diagnostic lines and exit with the compile-error code.
-fn compile_or_exit(source: &str, path: &str, optimise: bool) -> cairn_rs::builder::Build {
+// Every CLI command compiles once and then exits. Wrapping the result in
+// ManuallyDrop lets the OS reclaim the AST at process exit instead of paying
+// an explicit teardown of tens of thousands of nodes on the critical path.
+fn compile_or_exit(source: &str, path: &str, optimise: bool)
+    -> std::mem::ManuallyDrop<cairn_rs::builder::Build> {
     match cairn_rs::builder::compile_source(source, path, optimise) {
-        Ok(build) => build,
+        Ok(build) => std::mem::ManuallyDrop::new(build),
         Err(error) => {
             for diagnostic in &error.diagnostics {
                 println!("ERROR[{},{},{},{}]", diagnostic.code,
@@ -372,8 +462,7 @@ fn main() {
                     .replace("\r\n", "\n").replace('\r', "\n");
                 match cairn_rs::builder::compile_source(&normalized, &arguments[2], true) {
                     Ok(build) => {
-                        let hex = build.image.iter().map(|byte| format!("{:02x}", byte))
-                            .collect::<Vec<_>>().join("");
+                        let hex = hex_bytes(&build.image);
                         println!("FOLDED {}", build.folded);
                         println!("SIZE {}", build.image.len());
                         println!("IMAGE {}", hex);
@@ -415,10 +504,11 @@ fn main() {
     }
     if arguments.len() == 2 && arguments[1] == "runtime" {
         let (asm, rodata, writable) = cairn_rs::runtime::emit_all();
-        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{:02x}", b))
-            .collect::<Vec<_>>().join("");
+        let hex = hex_bytes;
         let mut lines = vec![format!("CODE {}", hex(&asm.code))];
-        lines.push(format!("LABELS {}", asm.labels.iter()
+        let mut labels: Vec<_> = asm.labels.iter().collect();
+        labels.sort_by(|left, right| left.0.cmp(right.0));
+        lines.push(format!("LABELS {}", labels.iter()
             .map(|(name, offset)| format!("{}={}", name, offset))
             .collect::<Vec<_>>().join("|")));
         lines.push(format!("FIXUPS {}", asm.fixups.iter()
@@ -511,8 +601,7 @@ fn main() {
                 match program {
                     Ok(program) => {
                         let artifact = cairn_rs::generator::CodeGenerator::new().generate(&program);
-                        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{:02x}", b))
-                            .collect::<Vec<_>>().join("");
+                        let hex = hex_bytes;
                         let mut lines = vec![format!("TEXT {}", hex(&artifact.text))];
                         lines.push(format!("LABELS {}", artifact.text_labels.iter()
                             .map(|(name, offset)| format!("{}={}", name, offset))

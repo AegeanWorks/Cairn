@@ -3,7 +3,7 @@
 //! No assembler, linker or C compiler is involved. Timestamps are fixed at zero, so two builds of
 //! the same artifact produce the same bytes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::image::{iat_label, Artifact, IMPORT_DLL};
 
@@ -194,6 +194,27 @@ fn import_address_table(imports: &[String], offsets: &BTreeMap<String, usize>,
     table
 }
 
+/// Compute the linked image length without emitting or patching bytes.
+/// 'check --json' reports only the size, so a full image copy is unnecessary.
+pub fn linked_size(artifact: &Artifact) -> Result<usize, String> {
+    let text_size = artifact.text_size.unwrap_or(artifact.text.len());
+    if text_size == 0 {
+        return Err("cannot link an artifact with empty .text".to_string());
+    }
+    if !artifact.text_labels.contains_key(&artifact.entry) {
+        return Err(format!("entry {:?} is not a .text label", artifact.entry));
+    }
+    let (blob, _) = import_blob(&artifact.imports);
+    let rodata_offset = align(blob.len(), 8);
+    let text_raw = align(text_size, FILE_ALIGNMENT);
+    let rdata_size = rodata_offset + artifact.rodata.data.len();
+    let rdata_raw = align(rdata_size, FILE_ALIGNMENT);
+    let data_len = (artifact.imports.len() + 1) * 8 + artifact.writable.len();
+    let data_raw = align(data_len, FILE_ALIGNMENT);
+
+    Ok(HEADERS_SIZE + text_raw + rdata_raw + data_raw)
+}
+
 /// Lay out sections, resolve fixups and return the executable image bytes.
 pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     if artifact.text.is_empty() {
@@ -225,16 +246,17 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     rodata.resize(rodata_offset, 0);
     rodata.extend_from_slice(&artifact.rodata.data);
 
-    let mut targets: BTreeMap<String, usize> = artifact
+    let mut targets: HashMap<std::borrow::Cow<'_, str>, usize> = artifact
         .text_labels
         .iter()
-        .map(|(name, offset)| (name.clone(), TEXT_RVA + offset))
+        .map(|(name, offset)| (std::borrow::Cow::Borrowed(name.as_str()), TEXT_RVA + offset))
         .collect();
     for (name, offset) in &artifact.rodata.labels {
-        targets.insert(name.clone(), rdata_rva + rodata_offset + offset);
+        targets.insert(std::borrow::Cow::Borrowed(&*name),
+                       rdata_rva + rodata_offset + offset);
     }
     for (index, function) in artifact.imports.iter().enumerate() {
-        targets.insert(iat_label(function), data_rva + index * 8);
+        targets.insert(std::borrow::Cow::Owned(iat_label(function)), data_rva + index * 8);
     }
     for name in artifact.text_labels.keys() {
         if artifact.writable_labels.contains_key(name) || artifact.rodata.labels.contains_key(name) {
@@ -242,11 +264,11 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
         }
     }
     for (name, offset) in &artifact.writable_labels {
-        targets.insert(name.clone(), writable_base + offset);
+        targets.insert(std::borrow::Cow::Borrowed(&*name), writable_base + offset);
     }
 
     for (offset, target) in &artifact.fixups {
-        let Some(destination) = targets.get(target) else {
+        let Some(destination) = targets.get(target.as_str()) else {
             return Err(format!("unresolved label {:?} at text offset {}", target, offset));
         };
         if *offset + 4 > text.len() {
@@ -256,7 +278,7 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
         put_i32(&mut text, *offset, (*destination as i32) - ((TEXT_RVA + offset + 4) as i32));
     }
 
-    let block = headers(text.len(), text_raw, targets[&artifact.entry], rdata_size, rdata_raw,
+    let block = headers(text.len(), text_raw, targets[artifact.entry.as_str()], rdata_size, rdata_raw,
                         rdata_rva, data.len(), data_raw, data_rva, rdata_rva, DESCRIPTOR_SIZE);
     let mut image = block;
     image.extend_from_slice(&text);

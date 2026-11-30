@@ -105,6 +105,9 @@ fn bit_builtins_have_their_arities() {
     assert_eq!(codes("fn main() -> i64 { bswap(); return 0; }"), vec!["E3004"]);
     assert_eq!(codes("fn main() -> i64 { rotl(255); return 0; }"), vec!["E3004"]);
     assert_eq!(codes("fn main() -> i64 { rotl(); return 0; }"), vec!["E3004"]);
+    assert!(parse("fn main() -> i64 { mulhi(255, 3); return 0; }", "<source>").is_ok());
+    assert_eq!(codes("fn main() -> i64 { mulhi(255); return 0; }"), vec!["E3004"]);
+    assert_eq!(codes("fn main() -> i64 { mulhi(); return 0; }"), vec!["E3004"]);
     let mut program = parse("fn main() -> i64 { rotl(255, 4); return 0; }", "<source>").unwrap();
     analyze(&mut program, "<source>").unwrap();
 }
@@ -202,9 +205,10 @@ fn for_loop_shadowing_and_restore() {
     let Stmt::Return { value, .. } = &program.functions[0].body.statements[3] else {
         panic!("expected a return");
     };
-    let Expr::Binary { left, .. } = value else {
+    let Expr::Binary { children, .. } = value else {
         panic!("expected a binary expression");
     };
+    let cairn_rs::syntax::ExprPair { left, .. } = &**children;
     assert!(matches!(left.as_ref(), Expr::Name { slot: 0, .. }));
 }
 
@@ -249,7 +253,7 @@ fn arrays_reserve_consecutive_slots_and_check_indices() {
         panic!("expected an assignment");
     };
     assert_eq!(*slot, 0);
-    let Expr::Name { slot, .. } = index.as_ref().unwrap() else {
+    let Expr::Name { slot, .. } = index.as_deref().unwrap() else {
         panic!("expected an index name");
     };
     assert_eq!(*slot, 8);

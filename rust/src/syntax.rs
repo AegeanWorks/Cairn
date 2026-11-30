@@ -6,6 +6,46 @@
 //! minus can fold the smallest i64; later stages narrow it with the documented wrapping rules.
 
 use crate::diagnostics::Span;
+use std::borrow::Cow;
+
+/// An interned operator spelling. Every operator Cairn accepts is a fixed
+/// source literal, so a node stores one shared static string instead of
+/// allocating a String per occurrence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Op(&'static str);
+
+impl Op {
+    /// Intern an arbitrary spelling; all valid operators are covered below.
+    pub fn new(text: &str) -> Self {
+        Self(match text {
+            "||" => "||", "&&" => "&&", "|" => "|", "^" => "^", "&" => "&",
+            "==" => "==", "!=" => "!=", "<" => "<", "<=" => "<=", ">" => ">", ">=" => ">=",
+            "<<" => "<<", ">>" => ">>", "+" => "+", "-" => "-", "*" => "*", "/" => "/",
+            "%" => "%", "!" => "!", "~" => "~",
+            _ => unreachable!("unknown operator {text:?}"),
+        })
+    }
+    /// A statically known spelling, resolved at compile time.
+    pub const fn lit(text: &'static str) -> Self { Self(text) }
+    pub fn as_str(&self) -> &'static str { self.0 }
+}
+impl std::ops::Deref for Op {
+    type Target = str;
+    fn deref(&self) -> &Self::Target { self.0 }
+}
+impl PartialEq<str> for Op {
+    fn eq(&self, other: &str) -> bool { self.0 == other }
+}
+impl std::fmt::Display for Op {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(self.0) }
+}
+
+/// The two operands of a binary node, allocated together in one box.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExprPair {
+    pub left: Expr,
+    pub right: Expr,
+}
 
 /// A value-producing node.
 #[derive(Debug, Clone, PartialEq)]
@@ -15,19 +55,25 @@ pub enum Expr {
     /// A quoted string literal: read-only NUL-terminated bytes; `label` is filled in by codegen.
     StrLiteral { span: Span, text: String, label: String },
     /// A reference to a parameter or local; `slot` is filled in by semantic analysis.
-    Name { span: Span, name: String, slot: i64 },
+    Name { span: Span, name: Cow<'static, str>, slot: i64 },
     /// `-x`, `!x` or `~x`.
-    Unary { span: Span, op: String, operand: Box<Expr> },
+    Unary { span: Span, op: Op, operand: Box<Expr> },
     /// A binary operator; `op` is the source spelling.
-    Binary { span: Span, op: String, left: Box<Expr>, right: Box<Expr> },
+    Binary { span: Span, op: Op, children: Box<ExprPair> },
     /// Parentheses, kept so spans and grouping survive into code generation.
     Parens { span: Span, inner: Box<Expr> },
     /// `name(arg, ...)`.
-    Call { span: Span, name: String, arguments: Vec<Expr> },
+    Call { span: Span, name: Cow<'static, str>, arguments: Vec<Expr> },
     /// `[e0, e1, ...]`, including a fill expanded to one node per element.
     ArrayLiteral { span: Span, elements: Vec<Expr> },
+    // A large uniform integer fill is kept as one node instead of N literals.
+    ArrayFill { span: Span, value: Box<Expr>, count: usize },
     /// `a[i]`; `slot` and `size` are filled in by semantic analysis.
     Index { span: Span, operand: Box<Expr>, index: Box<Expr>, slot: i64, size: usize },
+}
+
+impl AsRef<Expr> for Expr {
+    fn as_ref(&self) -> &Expr { self }
 }
 
 impl Expr {
@@ -42,6 +88,7 @@ impl Expr {
             | Self::Parens { span, .. }
             | Self::Call { span, .. }
             | Self::ArrayLiteral { span, .. }
+            | Self::ArrayFill { span, .. }
             | Self::Index { span, .. } => *span,
         }
     }
@@ -96,9 +143,8 @@ pub enum Stmt {
     /// `let x: i64 = e;` or `var x: i64 = e;`; arrays reserve `array_size` frame slots.
     Let {
         span: Span,
-        name: String,
+        name: Cow<'static, str>,
         mutable: bool,
-        type_name: String,
         value: Expr,
         slot: i64,
         array_size: Option<usize>,
@@ -106,10 +152,12 @@ pub enum Stmt {
     /// `x = e;` or `a[i] = e;`.
     Assign {
         span: Span,
-        name: String,
+        name: Cow<'static, str>,
         value: Expr,
         slot: i64,
-        index: Option<Expr>,
+        // Array stores are rare; keeping the index expression behind a box
+        // holds `Stmt` down to the size of its largest common variant.
+        index: Option<Box<Expr>>,
         temp_slot: Option<usize>,
         array_size: Option<usize>,
     },
@@ -118,7 +166,9 @@ pub enum Stmt {
         span: Span,
         condition: Expr,
         then_block: Block,
-        else_block: Option<Block>,
+        // The else branch is absent on most ifs; a niche-optimised box keeps
+        // the two-block payload out of every statement in the program.
+        else_block: Option<Box<Block>>,
     },
     /// `while cond { ... }`; `countdown` marks a loop the optimiser converted.
     While {
@@ -130,9 +180,11 @@ pub enum Stmt {
     /// `for name in start..end { ... }`; `..=` sets the inclusive bound.
     For {
         span: Span,
-        name: String,
-        start: Expr,
-        end: Expr,
+        name: Cow<'static, str>,
+        // A for-range exists once per loop, not once per statement; boxing its
+        // two endpoints keeps `Stmt` small for every other variant.
+        start: Box<Expr>,
+        end: Box<Expr>,
         inclusive: bool,
         body: Block,
         slot: i64,
@@ -169,7 +221,7 @@ impl Stmt {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parameter {
     pub span: Span,
-    pub name: String,
+    pub name: Cow<'static, str>,
     pub type_name: String,
     pub slot: i64,
 }
@@ -178,7 +230,7 @@ pub struct Parameter {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Function {
     pub span: Span,
-    pub name: String,
+    pub name: Cow<'static, str>,
     pub parameters: Vec<Parameter>,
     pub return_type: String,
     pub body: Block,

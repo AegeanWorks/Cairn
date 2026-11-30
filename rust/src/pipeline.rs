@@ -5,7 +5,7 @@
 //! performs I/O, so the same machine can drive a CLI, a test harness or a future library client.
 
 use crate::optimize::{self, Optimizer};
-use crate::syntax::Program;
+use crate::syntax::{Block, Program, Stmt};
 
 /// One distinct compiler stage, in execution order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -90,7 +90,7 @@ impl Stage {
     /// can skip a follow-up stage that would provably fold nothing new; `folded` carries
     /// the rewrites the stage's own folding performed, so the reported counter measures
     /// the real pipeline instead of a separately simulated pre-pass.
-    pub fn apply(&self, program: &mut Program, path: &str) -> StageOutcome {
+    pub fn apply(&self, program: &mut Program, path: &str, facts: &PipelineFacts) -> StageOutcome {
         match self {
             Self::Parse | Self::Analyze | Self::Done | Self::Generate => {
                 let _ = path;
@@ -112,12 +112,15 @@ impl Stage {
             Self::CopyProp | Self::CopyPropAgain => {
                 StageOutcome::from_change(optimize::apply_copy_propagation(program) > 0)
             }
+            Self::Unroll if !facts.has_while => StageOutcome::unchanged(),
             Self::Unroll => {
                 StageOutcome::from_change(optimize::apply_constant_loop_unrolling(program) > 0)
             }
+            Self::Countdown if !facts.has_while => StageOutcome::unchanged(),
             Self::Countdown => {
                 StageOutcome::from_change(optimize::apply_countdown_latches(program) > 0)
             }
+            Self::OddPair if !facts.has_while => StageOutcome::unchanged(),
             Self::OddPair => {
                 let first = optimize::apply_odd_pair_fusion(program);
                 let mut folded = 0;
@@ -132,19 +135,47 @@ impl Stage {
             Self::Hoist => {
                 StageOutcome::from_change(optimize::apply_loop_invariant_hoisting(program) > 0)
             }
+            Self::ShiftUnroll if !facts.has_while => StageOutcome::unchanged(),
             Self::ShiftUnroll => {
                 StageOutcome::from_change(optimize::apply_shift_loop_unrolling(program) > 0)
             }
             Self::Induction => {
                 StageOutcome::from_change(optimize::apply_induction_strength_reduction(program) > 0)
             }
+            Self::LoopDuplicate if !facts.has_while => StageOutcome::unchanged(),
             Self::LoopDuplicate => {
                 StageOutcome::from_change(optimize::apply_counted_loop_duplication(program) > 0)
             }
+            Self::Rotate if !facts.has_while => StageOutcome::unchanged(),
             Self::Rotate => {
                 StageOutcome::from_change(optimize::apply_bottom_test_rotation(program) > 0)
             }
         }
+    }
+}
+
+/// Whole-program facts shared by the loop-only stages. Computed once after LowerFor;
+/// every later stage only transforms existing loops and cannot introduce one.
+pub struct PipelineFacts {
+    pub has_while: bool,
+}
+
+impl PipelineFacts {
+    /// Conservative value for stages that run before the facts are computed.
+    pub const UNKNOWN: Self = Self { has_while: true };
+
+    pub fn scan(program: &Program) -> Self {
+        fn block(body: &Block) -> bool {
+            body.statements.iter().any(|statement| match statement {
+                Stmt::While { .. } => true,
+                Stmt::If { then_block, else_block, .. } => {
+                    block(then_block) || else_block.as_deref().is_some_and(block)
+                }
+                Stmt::Block(inner) | Stmt::For { body: inner, .. } => block(inner),
+                _ => false,
+            })
+        }
+        Self { has_while: program.functions.iter().any(|function| block(&function.body)) }
     }
 }
 
@@ -196,12 +227,16 @@ impl Pipeline {
     /// folding stage performed on the real program.
     pub fn run(mut self, program: &mut Program, path: &str) -> Self {
         let mut fold_again_needed = true;
+        let mut facts = PipelineFacts::UNKNOWN;
         while !self.stage.is_terminal() {
+            if self.stage == Stage::Unroll {
+                facts = PipelineFacts::scan(program);
+            }
             if self.stage == Stage::FoldAgain && !fold_again_needed {
                 self = self.advance();
                 continue;
             }
-            let outcome = self.stage.apply(program, path);
+            let outcome = self.stage.apply(program, path, &facts);
             if self.stage == Stage::Algebraic {
                 fold_again_needed = outcome.changed;
             }

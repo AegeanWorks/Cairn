@@ -8,7 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostics::Span;
-use crate::syntax::{Block, Expr, Program, Stmt};
+use crate::syntax::{Block, Expr, Program, Stmt, Op};
+use std::borrow::Cow;
 
 /// The smallest i64, as an exact integer.
 pub const INT64_MIN: i128 = -9_223_372_036_854_775_808;
@@ -107,14 +108,15 @@ pub fn fold_unary(op: &str, value: i128) -> Option<i128> {
 pub fn has_call(expression: Option<&Expr>, inline_builtins: &[&str]) -> bool {
     match expression {
         None => false,
-        Some(Expr::Call { name, arguments, .. }) if inline_builtins.contains(&name.as_str()) => {
+        Some(Expr::Call { name, arguments, .. }) if inline_builtins.contains(&&**name) => {
             arguments.iter().any(|argument| has_call(Some(argument), inline_builtins))
         }
         Some(Expr::Call { .. }) => true,
         Some(Expr::Parens { inner, .. }) | Some(Expr::Unary { operand: inner, .. }) => {
             has_call(Some(inner), inline_builtins)
         }
-        Some(Expr::Binary { left, right, .. }) => {
+        Some(Expr::Binary {children, ..}) => {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             has_call(Some(left), inline_builtins) || has_call(Some(right), inline_builtins)
         }
         Some(Expr::Index { operand, index, .. }) => {
@@ -123,6 +125,7 @@ pub fn has_call(expression: Option<&Expr>, inline_builtins: &[&str]) -> bool {
         Some(Expr::ArrayLiteral { elements, .. }) => {
             elements.iter().any(|element| has_call(Some(element), inline_builtins))
         }
+        Some(Expr::ArrayFill { value, .. }) => has_call(Some(value), inline_builtins),
         Some(_) => false,
     }
 }
@@ -130,12 +133,13 @@ pub fn has_call(expression: Option<&Expr>, inline_builtins: &[&str]) -> bool {
 /// Whether an element load sits anywhere under one expression tree.
 pub fn contains_index(expression: &Expr) -> bool {
     match expression {
-        Expr::Index { .. } => true,
+            Expr::Index { .. } => true,
         Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => contains_index(inner),
-        Expr::Binary { left, right, .. } => contains_index(left) || contains_index(right),
+        Expr::Binary {children, ..} => { let crate::syntax::ExprPair { left: left, right: right } = &**children; contains_index(left) || contains_index(right) },
         Expr::Call { arguments, .. } | Expr::ArrayLiteral { elements: arguments, .. } => {
             arguments.iter().any(contains_index)
         }
+        Expr::ArrayFill { value, .. } => contains_index(value),
         _ => false,
     }
 }
@@ -144,7 +148,9 @@ pub fn contains_index(expression: &Expr) -> bool {
 pub fn may_trap(expression: Option<&Expr>) -> bool {
     match expression {
         None => false,
-        Some(Expr::Binary { op, left, right, .. }) if op == "/" || op == "%" => {
+        Some(Expr::Binary { op, children, .. })
+            if { let crate::syntax::ExprPair { left, right } = &**children; op == "/" || op == "%" } => {
+            let crate::syntax::ExprPair { left, right } = &**children;
             let left_value = constant(Some(left));
             let right_value = constant(Some(right));
             if let Some(right_value) = right_value {
@@ -156,7 +162,8 @@ pub fn may_trap(expression: Option<&Expr>) -> bool {
             }
             true
         }
-        Some(Expr::Binary { left, right, .. }) => {
+        Some(Expr::Binary {children, ..}) => {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             may_trap(Some(left)) || may_trap(Some(right))
         }
         Some(Expr::Parens { inner, .. }) | Some(Expr::Unary { operand: inner, .. }) => {
@@ -165,6 +172,7 @@ pub fn may_trap(expression: Option<&Expr>) -> bool {
         Some(Expr::Call { arguments, .. }) | Some(Expr::ArrayLiteral { elements: arguments, .. }) => {
             arguments.iter().any(|argument| may_trap(Some(argument)))
         }
+        Some(Expr::ArrayFill { value, .. }) => may_trap(Some(value)),
         Some(Expr::Index { operand, index, .. }) => {
             may_trap(Some(operand)) || may_trap(Some(index))
         }
@@ -238,7 +246,8 @@ impl Optimizer {
         result
     }
 
-    /// Fold in place, without the clone `fold_program` keeps to preserve its input.
+    /// Fold in place, without the clone fold_program keeps to preserve its input.
+    /// The fold helpers consume owned nodes so untouched fields are moved, not cloned.
     pub fn fold_program_mut(&mut self, program: &mut Program) {
         for function in &mut program.functions {
             if !block_needs_fold(&function.body) {
@@ -261,13 +270,13 @@ impl Optimizer {
 
     fn statement(&mut self, statement: &Stmt) -> Stmt {
         match statement {
-            Stmt::Let { name, mutable, type_name, value, slot, array_size, span } => Stmt::Let {
-                span: *span, name: name.clone(), mutable: *mutable, type_name: type_name.clone(),
+            Stmt::Let { name, mutable, value, slot, array_size, span } => Stmt::Let {
+                span: *span, name: name.clone(), mutable: *mutable,
                 value: self.expression(value), slot: *slot, array_size: *array_size,
             },
             Stmt::Assign { name, value, slot, index, temp_slot, array_size, span } => Stmt::Assign {
                 span: *span, name: name.clone(), value: self.expression(value), slot: *slot,
-                index: index.as_ref().map(|index| self.expression(index)),
+                index: index.as_deref().map(|index| Box::new(self.expression(index))),
                 temp_slot: *temp_slot, array_size: *array_size,
             },
             Stmt::Return { span, value } => Stmt::Return { span: *span, value: self.expression(value) },
@@ -302,7 +311,7 @@ impl Optimizer {
     fn choose_branch(&mut self, span: crate::diagnostics::Span, condition: Expr,
                      then_block: Block, else_block: Option<Block>) -> Stmt {
         match constant(Some(&condition)) {
-            None => Stmt::If { span, condition, then_block, else_block },
+            None => Stmt::If { span, condition, then_block, else_block: else_block.map(Box::new) },
             Some(value) => {
                 self.folded += 1;
                 if value != 0 {
@@ -329,7 +338,8 @@ impl Optimizer {
                 let folded = self.expression(operand);
                 self.fold_unary_node(*span, op, folded)
             }
-            Expr::Binary { span, op, left, right } => {
+            Expr::Binary {span, op, children} => {
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
                 let folded_left = self.expression(left);
                 let folded_right = self.expression(right);
                 self.fold_binary_node(*span, op, folded_left, folded_right)
@@ -388,7 +398,7 @@ impl Optimizer {
                 self.folded += 1;
                 Expr::IntLiteral { span, value }
             }
-            None => Expr::Unary { span, op: op.to_string(), operand: Box::new(operand) },
+            None => Expr::Unary { span, op: Op::new(op), operand: Box::new(operand) },
         }
     }
 
@@ -401,7 +411,7 @@ impl Optimizer {
                 self.folded += 1;
                 return Expr::IntLiteral { span, value: folded };
             }
-            return Expr::Binary { span, op: op.to_string(), left: Box::new(left), right: Box::new(right) };
+            return Expr::Binary {span, op: Op::new(op), children: Box::new(crate::syntax::ExprPair { left: left, right: right })};
         }
         self.identity(span, op, left, right, left_value, right_value)
     }
@@ -409,7 +419,7 @@ impl Optimizer {
     fn identity(&mut self, span: crate::diagnostics::Span, op: &str, left: Expr, right: Expr,
                 left_value: Option<i128>, right_value: Option<i128>) -> Expr {
         if left_value.is_some() && right_value.is_some() {
-            return Expr::Binary { span, op: op.to_string(), left: Box::new(left), right: Box::new(right) };
+            return Expr::Binary {span, op: Op::new(op), children: Box::new(crate::syntax::ExprPair { left: left, right: right })};
         }
         if let Some(value) = right_value {
             if right_neutral(op) == Some(value) {
@@ -436,7 +446,7 @@ impl Optimizer {
                 return Expr::IntLiteral { span, value: 0 };
             }
         }
-        Expr::Binary { span, op: op.to_string(), left: Box::new(left), right: Box::new(right) }
+        Expr::Binary {span, op: Op::new(op), children: Box::new(crate::syntax::ExprPair { left: left, right: right })}
     }
 }
 
@@ -453,7 +463,7 @@ pub fn fold(program: &Program) -> Program {
 /// lets `fold_program_mut` skip the rebuild altogether.
 fn expression_needs_fold(expression: &Expr) -> bool {
     match expression {
-        Expr::Parens { inner, .. } => {
+            Expr::Parens { inner, .. } => {
             matches!(peel_parens(Some(inner)).unwrap(), Expr::IntLiteral { .. })
                 || expression_needs_fold(inner)
         }
@@ -461,7 +471,8 @@ fn expression_needs_fold(expression: &Expr) -> bool {
             matches!(peel_parens(Some(operand)).unwrap(), Expr::IntLiteral { .. })
                 || expression_needs_fold(operand)
         }
-        Expr::Binary { op, left, right, .. } => {
+        Expr::Binary {op, children, ..} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             let left_value = constant(peel_parens(Some(left)));
             let right_value = constant(peel_parens(Some(right)));
             let neutral = right_value.map_or(false, |value| right_neutral(op) == Some(value))
@@ -501,7 +512,7 @@ fn block_needs_fold(block: &Block) -> bool {
             }
             Stmt::Assign { value, index, .. } => {
                 if expression_needs_fold(value)
-                    || index.as_ref().is_some_and(expression_needs_fold)
+                    || index.as_deref().is_some_and(expression_needs_fold)
                 {
                     return true;
                 }
@@ -510,7 +521,7 @@ fn block_needs_fold(block: &Block) -> bool {
                 if constant(peel_parens(Some(condition))).is_some()
                     || expression_needs_fold(condition)
                     || block_needs_fold(then_block)
-                    || else_block.as_ref().is_some_and(block_needs_fold)
+                    || else_block.as_deref().is_some_and(block_needs_fold)
                 {
                     return true;
                 }
@@ -553,7 +564,7 @@ fn contains_for(block: &Block) -> bool {
     block.statements.iter().any(|statement| match statement {
         Stmt::For { .. } => true,
         Stmt::If { then_block, else_block, .. } => {
-            contains_for(then_block) || else_block.as_ref().map_or(false, contains_for)
+            contains_for(then_block) || else_block.as_deref().map_or(false, contains_for)
         }
         Stmt::While { body, .. } | Stmt::Block(body) => contains_for(body),
         _ => false,
@@ -572,7 +583,7 @@ fn lower_block(block: &mut Block) {
                 rewrite_continues(&mut body, &name, slot);
                 let increment = increment(&name, slot, span);
                 body.statements.push(increment);
-                lowered.extend(for_to_while(span, &name, slot, start, end, inclusive, body));
+                lowered.extend(for_to_while(span, &name, slot, *start, *end, inclusive, body));
             }
             Stmt::If { condition, then_block, else_block, span } => {
                 let mut then_block = then_block;
@@ -601,17 +612,13 @@ fn for_to_while(span: crate::diagnostics::Span, name: &str, slot: i64, start: Ex
                 end: Expr, inclusive: bool, body: Block) -> Vec<Stmt> {
     let op = if inclusive { "<=" } else { "<" };
     let condition_span = Span::join(start.span(), end.span());
-    let condition = Expr::Binary {
-        span: condition_span,
-        op: op.to_string(),
-        left: Box::new(Expr::Name { span: start.span(), name: name.to_string(), slot }),
-        right: Box::new(end),
-    };
+    let condition = Expr::Binary {span: condition_span,
+        op: Op::new(op),
+        children: Box::new(crate::syntax::ExprPair { left: Expr::Name { span: start.span(), name: Cow::Owned(name.to_string()), slot }, right: end })};
     let initialiser = Stmt::Let {
         span,
-        name: name.to_string(),
+        name: Cow::Owned(name.to_string()),
         mutable: true,
-        type_name: "i64".to_string(),
         value: start,
         slot,
         array_size: None,
@@ -622,13 +629,10 @@ fn for_to_while(span: crate::diagnostics::Span, name: &str, slot: i64, start: Ex
 fn increment(name: &str, slot: i64, span: crate::diagnostics::Span) -> Stmt {
     Stmt::Assign {
         span,
-        name: name.to_string(),
-        value: Expr::Binary {
-            span,
-            op: "+".to_string(),
-            left: Box::new(Expr::Name { span, name: name.to_string(), slot }),
-            right: Box::new(Expr::IntLiteral { span, value: 1 }),
-        },
+        name: Cow::Owned(name.to_string()),
+        value: Expr::Binary {span,
+            op: Op::lit("+"),
+            children: Box::new(crate::syntax::ExprPair { left: Expr::Name { span, name: Cow::Owned(name.to_string()), slot }, right: Expr::IntLiteral { span, value: 1 } })},
         slot,
         index: None,
         temp_slot: None,
@@ -639,13 +643,14 @@ fn increment(name: &str, slot: i64, span: crate::diagnostics::Span) -> Stmt {
 /// Add every slot an expression reads to `acc`.
 fn read_slots(expression: &Expr, acc: &mut BTreeSet<i64>) {
     match expression {
-        Expr::Name { slot, .. } => {
+            Expr::Name { slot, .. } => {
             acc.insert(*slot);
         }
         Expr::Unary { operand, .. } | Expr::Parens { inner: operand, .. } => {
             read_slots(operand, acc);
         }
-        Expr::Binary { left, right, .. } => {
+        Expr::Binary {children, ..} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             read_slots(left, acc);
             read_slots(right, acc);
         }
@@ -654,6 +659,7 @@ fn read_slots(expression: &Expr, acc: &mut BTreeSet<i64>) {
                 read_slots(argument, acc);
             }
         }
+        Expr::ArrayFill { value, .. } => read_slots(value, acc),
         Expr::Index { operand, index, .. } => {
             if let Expr::Name { slot, .. } = operand.as_ref() {
                 acc.insert(*slot);
@@ -667,16 +673,18 @@ fn read_slots(expression: &Expr, acc: &mut BTreeSet<i64>) {
 /// Whether a statement or expression reads or writes the variable in `slot`.
 fn mentions_slot_expr(expression: &Expr, slot: i64) -> bool {
     match expression {
-        Expr::Name { slot: found, .. } => *found == slot,
+            Expr::Name { slot: found, .. } => *found == slot,
         Expr::Unary { operand, .. } | Expr::Parens { inner: operand, .. } => {
             mentions_slot_expr(operand, slot)
         }
-        Expr::Binary { left, right, .. } => {
+        Expr::Binary {children, ..} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             mentions_slot_expr(left, slot) || mentions_slot_expr(right, slot)
         }
         Expr::Call { arguments, .. } | Expr::ArrayLiteral { elements: arguments, .. } => {
             arguments.iter().any(|argument| mentions_slot_expr(argument, slot))
         }
+        Expr::ArrayFill { value, .. } => mentions_slot_expr(value, slot),
         Expr::Index { operand, index, .. } => {
             mentions_slot_expr(operand, slot) || mentions_slot_expr(index, slot)
         }
@@ -716,16 +724,18 @@ fn mentions_slot_stmt(statement: &Stmt, slot: i64) -> bool {
 
 fn count_reads_expr(expression: &Expr, slot: i64) -> usize {
     match expression {
-        Expr::Name { slot: found, .. } => usize::from(*found == slot),
+            Expr::Name { slot: found, .. } => usize::from(*found == slot),
         Expr::Unary { operand, .. } | Expr::Parens { inner: operand, .. } => {
             count_reads_expr(operand, slot)
         }
-        Expr::Binary { left, right, .. } => {
+        Expr::Binary {children, ..} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             count_reads_expr(left, slot) + count_reads_expr(right, slot)
         }
         Expr::Call { arguments, .. } | Expr::ArrayLiteral { elements: arguments, .. } => {
             arguments.iter().map(|argument| count_reads_expr(argument, slot)).sum()
         }
+        Expr::ArrayFill { value, count, .. } => count * count_reads_expr(value, slot),
         Expr::Index { operand, index, .. } => {
             count_reads_expr(operand, slot) + count_reads_expr(index, slot)
         }
@@ -763,15 +773,52 @@ fn count_reads_stmt(statement: &Stmt, slot: i64) -> usize {
     }
 }
 
+/// Read counts indexed by slot, saturating at two because the only consumer
+/// asks whether a slot was read exactly once. Out-of-range slots keep a map.
+struct ReadCounts {
+    slots: Vec<u8>,
+    other: BTreeMap<i64, usize>,
+}
+
+impl ReadCounts {
+    fn new(slot_limit: usize) -> Self {
+        Self { slots: vec![0; slot_limit], other: BTreeMap::new() }
+    }
+
+    fn bump(&mut self, slot: i64) {
+        if slot >= 0 && (slot as usize) < self.slots.len() {
+            let entry = &mut self.slots[slot as usize];
+            *entry = (*entry + 1).min(2);
+        } else {
+            *self.other.entry(slot).or_insert(0) += 1;
+        }
+    }
+
+    /// Both rewrite passes require a slot read exactly once; if none exists the
+    /// whole function is provably a no-op and the two walks can be skipped.
+    fn has_single_read(&self) -> bool {
+        self.slots.iter().any(|&count| count == 1) || self.other.values().any(|&count| count == 1)
+    }
+
+    fn get(&self, slot: i64) -> Option<usize> {
+        if slot >= 0 && (slot as usize) < self.slots.len() {
+            Some(self.slots[slot as usize] as usize)
+        } else {
+            self.other.get(&slot).copied()
+        }
+    }
+}
+
 /// Tally every name read in a block in one walk, so a pass that asks "is this slot
 /// read exactly once" does not rescan the whole function once per statement.
-fn add_read_counts_expr(expression: &Expr, counts: &mut BTreeMap<i64, usize>) {
+fn add_read_counts_expr(expression: &Expr, counts: &mut ReadCounts) {
     match expression {
-        Expr::Name { slot, .. } => *counts.entry(*slot).or_insert(0) += 1,
+            Expr::Name { slot, .. } => counts.bump(*slot),
         Expr::Unary { operand, .. } | Expr::Parens { inner: operand, .. } => {
             add_read_counts_expr(operand, counts)
         }
-        Expr::Binary { left, right, .. } => {
+        Expr::Binary {children, ..} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             add_read_counts_expr(left, counts);
             add_read_counts_expr(right, counts);
         }
@@ -779,6 +826,12 @@ fn add_read_counts_expr(expression: &Expr, counts: &mut BTreeMap<i64, usize>) {
             for argument in arguments {
                 add_read_counts_expr(argument, counts);
             }
+        }
+        Expr::ArrayFill { value, count, .. } => {
+            // Read counts saturate at two, and every consumer only tests == 1.
+            // A large literal fill has no slot reads, so repeating the walk
+            // tens of thousands of times cannot change any answer.
+            for _ in 0..(*count).min(2) { add_read_counts_expr(value, counts); }
         }
         Expr::Index { operand, index, .. } => {
             add_read_counts_expr(operand, counts);
@@ -788,7 +841,7 @@ fn add_read_counts_expr(expression: &Expr, counts: &mut BTreeMap<i64, usize>) {
     }
 }
 
-fn add_read_counts_stmt(statement: &Stmt, counts: &mut BTreeMap<i64, usize>) {
+fn add_read_counts_stmt(statement: &Stmt, counts: &mut ReadCounts) {
     match statement {
         Stmt::Let { value, .. } | Stmt::Return { value, .. }
         | Stmt::ExprStmt { expression: value, .. } => add_read_counts_expr(value, counts),
@@ -819,15 +872,15 @@ fn add_read_counts_stmt(statement: &Stmt, counts: &mut BTreeMap<i64, usize>) {
     }
 }
 
-fn add_read_counts_block(block: &Block, counts: &mut BTreeMap<i64, usize>) {
+fn add_read_counts_block(block: &Block, counts: &mut ReadCounts) {
     for statement in &block.statements {
         add_read_counts_stmt(statement, counts);
     }
 }
 
 /// How many times each slot is read in the block, exactly as `count_reads_block` totals.
-fn read_counts_block(block: &Block) -> BTreeMap<i64, usize> {
-    let mut counts = BTreeMap::new();
+fn read_counts_block(block: &Block, slot_limit: usize) -> ReadCounts {
+    let mut counts = ReadCounts::new(slot_limit);
     add_read_counts_block(block, &mut counts);
     counts
 }
@@ -837,11 +890,14 @@ fn read_counts_block(block: &Block) -> BTreeMap<i64, usize> {
 pub fn apply_copy_propagation(program: &mut Program) -> usize {
     let mut propagated = 0;
     for _ in 0..64 {
-        let counts: Vec<BTreeMap<i64, usize>> = program.functions.iter()
-            .map(|f| read_counts_block(&f.body))
+        let counts: Vec<ReadCounts> = program.functions.iter()
+            .map(|f| read_counts_block(&f.body, f.slots))
             .collect();
         let mut changed = false;
         for (function, reads) in program.functions.iter_mut().zip(counts.iter()) {
+            if !reads.has_single_read() {
+                continue;
+            }
             if propagate_once(reads, &mut function.body) {
                 changed = true;
                 propagated += 1;
@@ -857,147 +913,114 @@ pub fn apply_copy_propagation(program: &mut Program) -> usize {
     propagated
 }
 
-fn propagate_once(reads: &BTreeMap<i64, usize>, block: &mut Block) -> bool {
+fn propagate_once(reads: &ReadCounts, block: &mut Block) -> bool {
     for index in 0..block.statements.len() {
-        match &block.statements[index] {
-            Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Return { .. }
-            | Stmt::ExprStmt { .. } => continue,
-            Stmt::If { then_block, else_block, condition, span } => {
-                let mut then = then_block.clone();
-                let mut otherwise = else_block.clone();
-                if propagate_once(reads, &mut then)
-                    || otherwise.as_mut().map_or(false, |block| propagate_once(reads, block))
+        // One mutable match drives both the in-place recursion into nested
+        // bodies and the copy-shape test. A child mutates only when it reports
+        // a change, so a no-op pass leaves the tree byte-identical without
+        // cloning a single nested statement.
+        let candidate = match &mut block.statements[index] {
+            Stmt::If { then_block, else_block, .. } => {
+                if propagate_once(reads, then_block)
+                    || else_block.as_mut().map_or(false, |body| propagate_once(reads, body))
                 {
-                    block.statements[index] = Stmt::If {
-                        span: *span, condition: condition.clone(), then_block: then,
-                        else_block: otherwise,
-                    };
                     return true;
                 }
                 continue;
             }
-            Stmt::While { body, condition, span, countdown } => {
-                let mut inner = body.clone();
-                if propagate_once(reads, &mut inner) {
-                    block.statements[index] = Stmt::While {
-                        span: *span, condition: condition.clone(), body: inner, countdown: *countdown,
-                    };
-                    return true;
-                }
+            Stmt::While { body, .. } => {
+                if propagate_once(reads, body) { return true; }
                 continue;
             }
             Stmt::Block(inner) => {
-                let mut nested = inner.clone();
-                if propagate_once(reads, &mut nested) {
-                    block.statements[index] = Stmt::Block(nested);
-                    return true;
-                }
+                if propagate_once(reads, inner) { return true; }
                 continue;
             }
-            Stmt::Let { value, slot, .. } => {
-                if has_call(Some(value), &[]) || may_trap(Some(value))
-                    || mentions_slot_expr(value, *slot) || reads.get(slot).copied().unwrap_or(0) != 1
-                {
-                    continue;
-                }
+            Stmt::Let { value, slot, .. }
+                if !has_call(Some(value), &[]) && !may_trap(Some(value))
+                    && !mentions_slot_expr(value, *slot)
+                    && reads.get(*slot).unwrap_or(0) == 1 =>
+            {
                 let mut operands = BTreeSet::new();
                 read_slots(value, &mut operands);
-                let definition = value.clone();
-                let slot = *slot;
-                let mut target = None;
-                let mut blocked = false;
-                for cursor in index + 1..block.statements.len() {
-                    let current = &block.statements[cursor];
-                    let copy = match current {
-                        Stmt::Assign { value, slot: destination, .. }
-                        | Stmt::Let { value, slot: destination, .. } => {
-                            matches!(value, Expr::Name { slot: found, .. }
-                                     if *found == slot && *destination != slot)
-                        }
-                        _ => false,
-                    };
-                    if copy {
-                        if target.is_some() {
-                            blocked = true;
-                            break;
-                        }
-                        target = Some(cursor);
-                        continue;
-                    }
-                    if mentions_slot_stmt(current, slot) {
-                        blocked = true;
-                        break;
-                    }
-                    if target.is_none() && operands.iter().any(|operand| {
-                        mentions_slot_stmt(current, *operand)
-                    }) {
-                        blocked = true;
-                        break;
-                    }
-                }
-                if blocked {
-                    continue;
-                }
-                if let Some(cursor) = target {
-                    match &mut block.statements[cursor] {
-                        Stmt::Assign { value, .. } | Stmt::Let { value, .. } => {
-                            *value = definition;
-                        }
-                        _ => unreachable!(),
-                    }
-                    block.statements.remove(index);
-                    return true;
-                }
+                Some((value.clone(), *slot, operands))
             }
-            Stmt::For { .. } | Stmt::Assign { .. } => continue,
+            _ => None,
+        };
+        let Some((definition, slot, operands)) = candidate else { continue };
+        let mut target = None;
+        let mut blocked = false;
+        for cursor in index + 1..block.statements.len() {
+            let current = &block.statements[cursor];
+            let copy = match current {
+                Stmt::Assign { value, slot: destination, .. }
+                | Stmt::Let { value, slot: destination, .. } => {
+                    matches!(value, Expr::Name { slot: found, .. }
+                             if *found == slot && *destination != slot)
+                }
+                _ => false,
+            };
+            if copy {
+                if target.is_some() {
+                    blocked = true;
+                    break;
+                }
+                target = Some(cursor);
+                continue;
+            }
+            if mentions_slot_stmt(current, slot) {
+                blocked = true;
+                break;
+            }
+            if target.is_none() && operands.iter().any(|operand| {
+                mentions_slot_stmt(current, *operand)
+            }) {
+                blocked = true;
+                break;
+            }
+        }
+        if blocked {
+            continue;
+        }
+        if let Some(cursor) = target {
+            match &mut block.statements[cursor] {
+                Stmt::Assign { value, .. } | Stmt::Let { value, .. } => {
+                    *value = definition;
+                }
+                _ => unreachable!(),
+            }
+            block.statements.remove(index);
+            return true;
         }
     }
     false
 }
 
-/// Forward-substitute a pure definition into its single later use and drop the `let`.
+/// Forward-substitute a pure definition into its single later use and drop the 'let'.
 ///
-/// This is the shape a bit-builtin benchmark takes: `let v = <arithmetic>; total = f(v)`.
-/// Keeping the `let` costs a register round trip because the code generator must park the
+/// This is the shape a bit-builtin benchmark takes: 'let v = <arithmetic>; total = f(v)'.
+/// Keeping the 'let' costs a register round trip because the code generator must park the
 /// value in v's home and then copy it back to rax for the builtin. The substitution is only
 /// made when the value has no call, no trap, no array read and no self-reference, the slot
 /// is read exactly once in the whole function, that read is a plain statement of this same
 /// block, and nothing between writes any slot the value reads.
-fn substitute_once(reads: &BTreeMap<i64, usize>, block: &mut Block) -> bool {
+fn substitute_once(reads: &ReadCounts, block: &mut Block) -> bool {
     for index in 0..block.statements.len() {
-        match &block.statements[index] {
-            Stmt::Break { .. } | Stmt::Continue { .. } | Stmt::Return { .. }
-            | Stmt::ExprStmt { .. } => continue,
-            Stmt::If { then_block, else_block, condition, span } => {
-                let mut then = then_block.clone();
-                let mut otherwise = else_block.clone();
-                if substitute_once(reads, &mut then)
-                    || otherwise.as_mut().map_or(false, |block| substitute_once(reads, block))
+        let candidate = match &mut block.statements[index] {
+            Stmt::If { then_block, else_block, .. } => {
+                if substitute_once(reads, then_block)
+                    || else_block.as_mut().map_or(false, |body| substitute_once(reads, body))
                 {
-                    block.statements[index] = Stmt::If {
-                        span: *span, condition: condition.clone(), then_block: then,
-                        else_block: otherwise,
-                    };
                     return true;
                 }
                 continue;
             }
-            Stmt::While { body, condition, span, countdown } => {
-                let mut inner = body.clone();
-                if substitute_once(reads, &mut inner) {
-                    block.statements[index] = Stmt::While {
-                        span: *span, condition: condition.clone(), body: inner, countdown: *countdown,
-                    };
-                    return true;
-                }
+            Stmt::While { body, .. } => {
+                if substitute_once(reads, body) { return true; }
                 continue;
             }
             Stmt::Block(inner) => {
-                let mut nested = inner.clone();
-                if substitute_once(reads, &mut nested) {
-                    block.statements[index] = Stmt::Block(nested);
-                    return true;
-                }
+                if substitute_once(reads, inner) { return true; }
                 continue;
             }
             Stmt::Let { value, slot, .. } => {
@@ -1007,59 +1030,60 @@ fn substitute_once(reads: &BTreeMap<i64, usize>, block: &mut Block) -> bool {
                     && !may_trap(Some(value))
                     && !contains_index(value)
                     && !mentions_slot_expr(value, *slot);
-                if !substitutable || reads.get(slot).copied().unwrap_or(0) != 1 {
-                    continue;
+                if substitutable && reads.get(*slot).unwrap_or(0) == 1 {
+                    let mut operands = BTreeSet::new();
+                    read_slots(value, &mut operands);
+                    Some((value.clone(), *slot, operands))
+                } else {
+                    None
                 }
-                let definition = value.clone();
-                let slot = *slot;
-                let mut operands = BTreeSet::new();
-                read_slots(value, &mut operands);
-                let mut use_at = None;
-                let mut blocked = false;
-                for cursor in index + 1..block.statements.len() {
-                    let current = &block.statements[cursor];
-                    let reads = count_reads_stmt(current, slot);
-                    if reads > 0 {
-                        let plain = matches!(current, Stmt::Let { .. } | Stmt::Assign { .. }
-                            | Stmt::Return { .. } | Stmt::ExprStmt { .. });
-                        if plain && reads == 1 {
-                            use_at = Some(cursor);
-                        } else {
-                            blocked = true;
-                        }
-                        break;
-                    }
-                    if mentions_slot_stmt(current, slot)
-                        || operands.iter().any(|operand| {
-                            writes_slot(std::slice::from_ref(current), *operand)
-                        })
-                    {
-                        blocked = true;
-                        break;
-                    }
-                }
-                if blocked {
-                    continue;
-                }
-                let Some(cursor) = use_at else { continue };
-                match &mut block.statements[cursor] {
-                    Stmt::Let { value, .. } | Stmt::Return { value, .. }
-                    | Stmt::ExprStmt { expression: value, .. } => {
-                        replace_slot_expr(value, slot, &definition);
-                    }
-                    Stmt::Assign { value, index, .. } => {
-                        replace_slot_expr(value, slot, &definition);
-                        if let Some(index) = index {
-                            replace_slot_expr(index, slot, &definition);
-                        }
-                    }
-                    _ => unreachable!(),
-                }
-                block.statements.remove(index);
-                return true;
             }
-            Stmt::For { .. } | Stmt::Assign { .. } => continue,
+            _ => None,
+        };
+        let Some((definition, slot, operands)) = candidate else { continue };
+        let mut use_at = None;
+        let mut blocked = false;
+        for cursor in index + 1..block.statements.len() {
+            let current = &block.statements[cursor];
+            let reads = count_reads_stmt(current, slot);
+            if reads > 0 {
+                let plain = matches!(current, Stmt::Let { .. } | Stmt::Assign { .. }
+                    | Stmt::Return { .. } | Stmt::ExprStmt { .. });
+                if plain && reads == 1 {
+                    use_at = Some(cursor);
+                } else {
+                    blocked = true;
+                }
+                break;
+            }
+            if mentions_slot_stmt(current, slot)
+                || operands.iter().any(|operand| {
+                    writes_slot(std::slice::from_ref(current), *operand)
+                })
+            {
+                blocked = true;
+                break;
+            }
         }
+        if blocked {
+            continue;
+        }
+        let Some(cursor) = use_at else { continue };
+        match &mut block.statements[cursor] {
+            Stmt::Let { value, .. } | Stmt::Return { value, .. }
+            | Stmt::ExprStmt { expression: value, .. } => {
+                replace_slot_expr(value, slot, &definition);
+            }
+            Stmt::Assign { value, index, .. } => {
+                replace_slot_expr(value, slot, &definition);
+                if let Some(index) = index {
+                    replace_slot_expr(index, slot, &definition);
+                }
+            }
+            _ => unreachable!(),
+        }
+        block.statements.remove(index);
+        return true;
     }
     false
 }
@@ -1067,11 +1091,12 @@ fn substitute_once(reads: &BTreeMap<i64, usize>, block: &mut Block) -> bool {
 /// Replace every read of `slot` inside `expression` with `replacement`.
 fn replace_slot_expr(expression: &mut Expr, slot: i64, replacement: &Expr) {
     match expression {
-        Expr::Name { slot: found, .. } if *found == slot => *expression = replacement.clone(),
+            Expr::Name { slot: found, .. } if *found == slot => *expression = replacement.clone(),
         Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
             replace_slot_expr(inner, slot, replacement);
         }
-        Expr::Binary { left, right, .. } => {
+        Expr::Binary {children, ..} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &mut **children;
             replace_slot_expr(left, slot, replacement);
             replace_slot_expr(right, slot, replacement);
         }
@@ -1080,6 +1105,7 @@ fn replace_slot_expr(expression: &mut Expr, slot: i64, replacement: &Expr) {
                 replace_slot_expr(argument, slot, replacement);
             }
         }
+        Expr::ArrayFill { value, .. } => replace_slot_expr(value, slot, replacement),
         Expr::Index { operand, index, .. } => {
             replace_slot_expr(operand, slot, replacement);
             replace_slot_expr(index, slot, replacement);
@@ -1093,9 +1119,9 @@ enum Signature {
     Int(i128),
     Slot(i64),
     Str(String),
-    Unary(String, Box<Signature>),
-    Bin(String, Box<Signature>, Box<Signature>),
-    Call(String, Vec<Signature>),
+    Unary(Op, Box<Signature>),
+    Bin(Op, Box<Signature>, Box<Signature>),
+    Call(Cow<'static, str>, Vec<Signature>),
     Other(Span),
 }
 
@@ -1107,11 +1133,11 @@ fn signature(expression: &Expr) -> Signature {
         Expr::Unary { op, operand, .. } => {
             Signature::Unary(op.clone(), Box::new(signature(operand)))
         }
-        Expr::Binary { op, left, right, .. } => Signature::Bin(
+        Expr::Binary {op, children, ..} => { let crate::syntax::ExprPair { left: left, right: right } = &**children; Signature::Bin(
             op.clone(),
             Box::new(signature(left)),
             Box::new(signature(right)),
-        ),
+        ) },
         Expr::Call { name, arguments, .. } => {
             Signature::Call(name.clone(), arguments.iter().map(signature).collect())
         }
@@ -1138,7 +1164,8 @@ fn product_term<'a>(expression: &'a Expr, sign: i128) -> Vec<Term<'a>> {
     if let Expr::IntLiteral { value, .. } = peeled {
         return vec![Term { sign: wrap(sign * value), constant: Some(*value), expression: None, span }];
     }
-    if let Expr::Binary { op, left, right, .. } = peeled {
+    if let Expr::Binary {op, children, ..} = peeled {
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
         if op == "*" {
             let left = peel_parens(Some(left)).unwrap();
             let right = peel_parens(Some(right)).unwrap();
@@ -1162,7 +1189,8 @@ fn product_term<'a>(expression: &'a Expr, sign: i128) -> Vec<Term<'a>> {
 
 fn chain_terms<'a>(expression: &'a Expr, sign: i128) -> Vec<Term<'a>> {
     let peeled = peel_parens(Some(expression)).unwrap();
-    if let Expr::Binary { op, left, right, .. } = peeled {
+    if let Expr::Binary {op, children, ..} = peeled {
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
         if op == "+" || op == "-" {
             let right_sign = if op == "+" { sign } else { wrap(-sign) };
             let mut terms = chain_terms(left, sign);
@@ -1180,12 +1208,32 @@ enum ChainKey {
     Shape(Signature),
 }
 
+/// Whether an add-chain of exactly two atomic, unequal operands can contain no
+/// like terms, so 'collect_chain' could only build its tables and return None.
+/// A pair of distinct names, distinct literals, or a name and a literal can
+/// never merge; every other shape takes the full path.
+fn distinct_atoms(left: &Expr, right: &Expr) -> bool {
+    let left = peel_parens(Some(left)).unwrap();
+    let right = peel_parens(Some(right)).unwrap();
+    match (left, right) {
+        (Expr::Name { slot: a, .. }, Expr::Name { slot: b, .. }) => a != b,
+        (Expr::IntLiteral { value: a, .. }, Expr::IntLiteral { value: b, .. }) => a != b,
+        (Expr::StrLiteral { text: a, .. }, Expr::StrLiteral { text: b, .. }) => a != b,
+        (Expr::Name { .. }, Expr::IntLiteral { .. })
+        | (Expr::IntLiteral { .. }, Expr::Name { .. })
+        | (Expr::Name { .. }, Expr::StrLiteral { .. })
+        | (Expr::StrLiteral { .. }, Expr::Name { .. })
+        | (Expr::IntLiteral { .. }, Expr::StrLiteral { .. })
+        | (Expr::StrLiteral { .. }, Expr::IntLiteral { .. }) => true,
+        _ => false,
+    }
+}
+
 fn collect_chain(expression: &Expr) -> Option<Expr> {
     match expression {
-        Expr::Binary { op, .. } if op == "+" || op == "-" => {}
+            Expr::Binary { op, .. } if op == "+" || op == "-" => {}
         _ => return None,
     }
-    let mut order: Vec<ChainKey> = Vec::new();
     let mut table: Vec<(ChainKey, i128, Option<&Expr>, Span, usize)> = Vec::new();
     for term in chain_terms(expression, 1) {
         let key = if let Some(value) = term.constant {
@@ -1201,7 +1249,6 @@ fn collect_chain(expression: &Expr) -> Option<Expr> {
         let position = match table.iter().position(|entry| entry.0 == key) {
             Some(position) => position,
             None => {
-                order.push(key.clone());
                 table.push((key, 0, term.expression, term.span, 0));
                 table.len() - 1
             }
@@ -1215,9 +1262,7 @@ fn collect_chain(expression: &Expr) -> Option<Expr> {
     }
     let span = expression.span();
     let mut rebuilt: Option<Expr> = None;
-    for key in order {
-        let (_, sign_total, base, term_span, _) =
-            *table.iter().find(|entry| entry.0 == key).unwrap();
+    for (key, sign_total, base, term_span, _) in table {
         let node = if key == ChainKey::Const {
             if sign_total == 0 {
                 continue;
@@ -1226,33 +1271,24 @@ fn collect_chain(expression: &Expr) -> Option<Expr> {
         } else if sign_total == 0 {
             let base = base.unwrap();
             if has_call(Some(base), &[]) || may_trap(Some(base)) {
-                Expr::Binary {
-                    span: term_span,
-                    op: "*".to_string(),
-                    left: Box::new(Expr::IntLiteral { span: term_span, value: 0 }),
-                    right: Box::new(base.clone()),
-                }
+                Expr::Binary {span: term_span,
+                    op: Op::lit("*"),
+                    children: Box::new(crate::syntax::ExprPair { left: Expr::IntLiteral { span: term_span, value: 0 }, right: base.clone() })}
             } else {
                 continue;
             }
         } else if sign_total == 1 {
             base.unwrap().clone()
         } else {
-            Expr::Binary {
-                span: term_span,
-                op: "*".to_string(),
-                left: Box::new(base.unwrap().clone()),
-                right: Box::new(Expr::IntLiteral { span: term_span, value: sign_total }),
-            }
+            Expr::Binary {span: term_span,
+                op: Op::lit("*"),
+                children: Box::new(crate::syntax::ExprPair { left: base.unwrap().clone(), right: Expr::IntLiteral { span: term_span, value: sign_total } })}
         };
         rebuilt = Some(match rebuilt {
             None => node,
-            Some(previous) => Expr::Binary {
-                span,
-                op: "+".to_string(),
-                left: Box::new(previous),
-                right: Box::new(node),
-            },
+            Some(previous) => Expr::Binary {span,
+                op: Op::lit("+"),
+                children: Box::new(crate::syntax::ExprPair { left: previous, right: node })},
         });
     }
     Some(rebuilt.unwrap_or(Expr::IntLiteral { span, value: 0 }))
@@ -1261,8 +1297,8 @@ fn collect_chain(expression: &Expr) -> Option<Expr> {
 /// Expand constant coefficients over add-chains and collect like terms, in place.
 fn algebraic_expression_in_place(expression: &mut Expr) -> bool {
     match expression {
-        Expr::IntLiteral { .. } | Expr::Name { .. } | Expr::StrLiteral { .. }
-        | Expr::ArrayLiteral { .. } | Expr::Index { .. } => false,
+            Expr::IntLiteral { .. } | Expr::Name { .. } | Expr::StrLiteral { .. }
+        | Expr::ArrayLiteral { .. } | Expr::ArrayFill { .. } | Expr::Index { .. } => false,
         Expr::Parens { inner, .. } => algebraic_expression_in_place(inner),
         Expr::Unary { operand, .. } => algebraic_expression_in_place(operand),
         Expr::Call { arguments, .. } => {
@@ -1272,13 +1308,16 @@ fn algebraic_expression_in_place(expression: &mut Expr) -> bool {
             }
             changed
         }
-        Expr::Binary { op, left, right, .. } => {
+        Expr::Binary {op, children, ..} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &mut **children;
             let mut changed = algebraic_expression_in_place(left);
             changed |= algebraic_expression_in_place(right);
             if op == "+" || op == "-" {
-                if let Some(collected) = collect_chain(expression) {
-                    *expression = collected;
-                    return true;
+                if !distinct_atoms(left, right) {
+                    if let Some(collected) = collect_chain(expression) {
+                        *expression = collected;
+                        return true;
+                    }
                 }
             }
             changed
@@ -1341,7 +1380,7 @@ fn contains_break_or_continue(block: &Block) -> bool {
         Stmt::Break { .. } | Stmt::Continue { .. } => true,
         Stmt::If { then_block, else_block, .. } => {
             contains_break_or_continue(then_block)
-                || else_block.as_ref().map_or(false, contains_break_or_continue)
+                || else_block.as_deref().map_or(false, contains_break_or_continue)
         }
         Stmt::While { body, .. } | Stmt::Block(body) => contains_break_or_continue(body),
         _ => false,
@@ -1354,10 +1393,11 @@ fn remove_increment(statements: &mut Vec<Stmt>, slot: i64) -> bool {
         let is_increment = match &statements[index] {
             Stmt::Assign { slot: found, value, .. } if *found == slot => {
                 let peeled = peel_parens(Some(value)).unwrap();
-                matches!(peeled, Expr::Binary { op, left, right, .. }
-                    if op == "+"
-                        && matches!(peel_parens(Some(left)).unwrap(), Expr::Name { slot: found, .. } if *found == slot)
-                        && matches!(peel_parens(Some(right)).unwrap(), Expr::IntLiteral { value, .. } if *value == 1))
+                matches!(peeled, Expr::Binary { op, children, .. }
+                    if { let crate::syntax::ExprPair { left, right } = &**children;
+                         op == "+"
+                         && matches!(peel_parens(Some(left)).unwrap(), Expr::Name { slot: found, .. } if *found == slot)
+                         && matches!(peel_parens(Some(right)).unwrap(), Expr::IntLiteral { value, .. } if *value == 1) })
             }
             _ => false,
         };
@@ -1400,12 +1440,14 @@ fn try_countdown_latch(statement: &Stmt, init: &Stmt, count: i128,
     };
     let binary = peel_parens(Some(condition)).unwrap();
     let (left, right) = match binary {
-        Expr::Binary { op, left, right, .. } if op == "<" => (left, right),
+        Expr::Binary { op, children, .. }
+            if { let crate::syntax::ExprPair { left, right } = &**children; op == "<" } =>
+        {
+            let crate::syntax::ExprPair { left, right } = &**children;
+            (left, right)
+        },
         _ => return None,
     };
-    if !matches!(peel_parens(Some(right)).unwrap(), Expr::IntLiteral { .. }) {
-        return None;
-    }
     let counter = peel_parens(Some(left)).unwrap();
     let slot = match counter {
         Expr::Name { slot, .. } if *slot >= 0 => *slot,
@@ -1422,12 +1464,9 @@ fn try_countdown_latch(statement: &Stmt, init: &Stmt, count: i128,
         return None;
     }
     let right_span = right.span();
-    let new_condition = Expr::Binary {
-        span: condition.span(),
-        op: ">".to_string(),
-        left: Box::new(counter.clone()),
-        right: Box::new(Expr::IntLiteral { span: right_span, value: 0 }),
-    };
+    let new_condition = Expr::Binary {span: condition.span(),
+        op: Op::lit(">"),
+        children: Box::new(crate::syntax::ExprPair { left: counter.clone(), right: Expr::IntLiteral { span: right_span, value: 0 } })};
     let new_while = Stmt::While {
         span: *span,
         condition: new_condition,
@@ -1508,14 +1547,15 @@ fn countdown_block(block: &mut Block, outer: &[&[Stmt]], parameters: &BTreeSet<i
                         .copied()
                         .filter(|slot| mentions_slot_block(body, *slot))
                         .collect();
-                    if let Expr::Binary { op, left, .. } = peel_parens(Some(condition)).unwrap() {
+                    if let Expr::Binary {op, children, ..} = peel_parens(Some(condition)).unwrap() {
+                        let crate::syntax::ExprPair { left: left, .. } = &**children;
                         if op == "<" {
                             if let Expr::Name { slot, .. } = peel_parens(Some(left)).unwrap() {
                                 if !parameters.contains(slot) {
                                     if let Some((init_index, initial)) = literal_writes.get(slot).copied() {
                                         if let Some(bound) = constant(Some(
                                             match peel_parens(Some(condition)).unwrap() {
-                                                Expr::Binary { right, .. } => right,
+                                                Expr::Binary {children, ..} => { let crate::syntax::ExprPair { right: right, .. } = &**children; right },
                                                 _ => unreachable!(),
                                             })) {
                                             let count = wrap(bound - initial);
@@ -1563,7 +1603,7 @@ const QUAD_BODY_STATEMENTS: usize = 5;
 // Below this bound the extra copies' tail would do most of the work anyway.
 const QUAD_MIN_BOUND: i128 = 8;
 // Builtins the generator lowers inline; duplicating them costs only the instructions.
-const DUPLICATED_BODY_BUILTINS: &[&str] = &["clz", "ctz", "bswap", "rotl"];
+const DUPLICATED_BODY_BUILTINS: &[&str] = &["clz", "ctz", "bswap", "rotl", "mulhi"];
 
 /// Duplicate a counted loop body so several iterations share one test.
 ///
@@ -1606,7 +1646,8 @@ fn last_literal_write_before(block: &Block, index: usize, slot: i64) -> Option<i
 /// True for the right operand `k` of `counter >> k`.
 fn is_shift_by(expression: &Expr, counter: i64, shift: u8) -> bool {
     match expression {
-        Expr::Binary { op, left, right, .. } => {
+            Expr::Binary {op, children, ..} => {
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
             op == ">>"
                 && matches!(peel_parens(Some(left)).unwrap(),
                             Expr::Name { slot, .. } if *slot == counter)
@@ -1624,7 +1665,8 @@ fn count_group_shift_expr(expression: &Expr, counter: i64, shift: u8) -> usize {
     }
     match peeled {
         Expr::Unary { operand, .. } => count_group_shift_expr(operand, counter, shift),
-        Expr::Binary { left, right, .. } => {
+        Expr::Binary {children, ..} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             count_group_shift_expr(left, counter, shift)
                 + count_group_shift_expr(right, counter, shift)
         }
@@ -1633,6 +1675,7 @@ fn count_group_shift_expr(expression: &Expr, counter: i64, shift: u8) -> usize {
                 .map(|argument| count_group_shift_expr(argument, counter, shift))
                 .sum()
         }
+        Expr::ArrayFill { value, count, .. } => count * count_group_shift_expr(value, counter, shift),
         Expr::Index { operand, index, .. } => {
             count_group_shift_expr(operand, counter, shift)
                 + count_group_shift_expr(index, counter, shift)
@@ -1669,14 +1712,15 @@ fn count_group_shift_stmt(statement: &Stmt, counter: i64, shift: u8) -> usize {
 fn replace_group_shift_expr(expression: &mut Expr, counter: i64, shift: u8,
                             name: &str, slot: i64) -> usize {
     if is_shift_by(expression, counter, shift) {
-        *expression = Expr::Name { span: expression.span(), name: name.to_string(), slot };
+        *expression = Expr::Name { span: expression.span(), name: Cow::Owned(name.to_string()), slot };
         return 1;
     }
     match expression {
-        Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
+            Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
             replace_group_shift_expr(inner, counter, shift, name, slot)
         }
-        Expr::Binary { left, right, .. } => {
+        Expr::Binary {children, ..} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &mut **children;
             replace_group_shift_expr(left, counter, shift, name, slot)
                 + replace_group_shift_expr(right, counter, shift, name, slot)
         }
@@ -1684,6 +1728,9 @@ fn replace_group_shift_expr(expression: &mut Expr, counter: i64, shift: u8,
             arguments.iter_mut()
                 .map(|argument| replace_group_shift_expr(argument, counter, shift, name, slot))
                 .sum()
+        }
+        Expr::ArrayFill { value, .. } => {
+            replace_group_shift_expr(value, counter, shift, name, slot)
         }
         Expr::Index { index, .. } => {
             replace_group_shift_expr(index, counter, shift, name, slot)
@@ -1750,7 +1797,7 @@ fn share_group_shifts(statements: &mut Vec<Stmt>, factor: usize, counter: i64,
         }
         let slot = *slots as i64;
         *slots += 1;
-        let name = format!("__group_shift_{}", slot);
+        let name = Cow::Owned(format!("__group_shift_{}", slot));
         for statement in statements.iter_mut() {
             replace_group_shift_stmt(statement, counter, shift, &name, slot);
         }
@@ -1758,15 +1805,11 @@ fn share_group_shifts(statements: &mut Vec<Stmt>, factor: usize, counter: i64,
             span,
             name,
             mutable: false,
-            type_name: "i64".to_string(),
-            value: Expr::Binary {
-                span,
-                op: ">>".to_string(),
-                left: Box::new(Expr::Name {
-                    span, name: counter_name.to_string(), slot: counter,
-                }),
-                right: Box::new(Expr::IntLiteral { span, value: shift as i128 }),
-            },
+            value: Expr::Binary {span,
+                op: Op::lit(">>"),
+                children: Box::new(crate::syntax::ExprPair { left: Expr::Name {
+                    span, name: Cow::Owned(counter_name.to_string()), slot: counter,
+                }, right: Expr::IntLiteral { span, value: shift as i128 } })},
             slot,
             array_size: None,
         });
@@ -1830,16 +1873,13 @@ fn duplicate_counted_once(block: &mut Block, slots: &mut usize) -> usize {
             2
         };
         let wide_bound = bound - factor + 1 + i128::from(inclusive);
-        let wide_condition = Expr::Binary {
-            span: condition.span(),
-            op: "<".to_string(),
-            left: Box::new(Expr::Name {
+        let wide_condition = Expr::Binary {span: condition.span(),
+            op: Op::lit("<"),
+            children: Box::new(crate::syntax::ExprPair { left: Expr::Name {
                 span: condition.span(),
-                name: counter_name.to_string(),
+                name: Cow::Owned(counter_name.to_string()),
                 slot: counter,
-            }),
-            right: Box::new(Expr::IntLiteral { span: condition.span(), value: wide_bound }),
-        };
+            }, right: Expr::IntLiteral { span: condition.span(), value: wide_bound } })};
         let mut widened = Vec::with_capacity(body.statements.len() * factor as usize);
         for _ in 0..factor {
             widened.extend(body.statements.iter().cloned());
@@ -1866,13 +1906,15 @@ fn duplicate_counted_once(block: &mut Block, slots: &mut usize) -> usize {
 /// The slot, mask and other addend of `s = (s + other) & mask`.
 fn masked_accumulator_update(statement: &Stmt) -> Option<(i64, i128, &Expr)> {
     let Stmt::Assign { slot, value, index: None, .. } = statement else { return None };
-    let Expr::Binary { op, left, right, .. } = peel_parens(Some(value))? else { return None };
+    let Expr::Binary {op, children, ..} = peel_parens(Some(value))? else { return None };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != "&" {
         return None;
     }
     let Expr::IntLiteral { value: mask, .. } = peel_parens(Some(right))? else { return None };
-    let Expr::Binary { op: add, left: accumulator, right: other, .. } =
+    let Expr::Binary {op: add, children, ..} =
         peel_parens(Some(left))? else { return None };
+        let crate::syntax::ExprPair { left: accumulator, right: other } = &**children;
     if add != "+" {
         return None;
     }
@@ -1917,8 +1959,9 @@ fn elide_pair_masks(statements: &mut [Stmt]) -> usize {
                         && count_reads_expr(other, slot) == 0
                     {
                         if let Stmt::Assign { value, .. } = &mut statements[index] {
-                            let Expr::Binary { left, .. } = value else { unreachable!() };
-                            *value = (**left).clone();
+                            let Expr::Binary {children, ..} = value else { unreachable!() };
+                                let crate::syntax::ExprPair { left: left, .. } = &mut **children;
+                            *value = (*left).clone();
                             elided += 1;
                         }
                     }
@@ -1935,9 +1978,10 @@ fn elide_pair_masks(statements: &mut [Stmt]) -> usize {
 
 /// `while i < N` or `while i <= N` with a literal bound, as the counter and its bound.
 fn counted_loop_shape(condition: &Expr) -> Option<(i64, &str, i128, bool)> {
-    let Expr::Binary { op, left, right, .. } = peel_parens(Some(condition)).unwrap() else {
+    let Expr::Binary {op, children, ..} = peel_parens(Some(condition)).unwrap() else {
         return None;
     };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != "<" && op != "<=" {
         return None;
     }
@@ -1950,7 +1994,7 @@ fn counted_loop_shape(condition: &Expr) -> Option<(i64, &str, i128, bool)> {
     if op == "<" && *value == i128::MIN {
         return None;
     }
-    Some((*slot, name.as_str(), *value, op == "<="))
+    Some((*slot, &*name, *value, op == "<="))
 }
 
 /// True when the body can be executed twice in a row without changing meaning: every
@@ -2021,9 +2065,10 @@ fn counter_step(statement: &Stmt, slot: i64) -> Option<Step> {
     if *found != slot {
         return None;
     }
-    let Expr::Binary { op, left, right, .. } = peel_parens(Some(value)).unwrap() else {
+    let Expr::Binary {op, children, ..} = peel_parens(Some(value)).unwrap() else {
         return None;
     };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     let Expr::Name { slot: left_slot, .. } = peel_parens(Some(left)).unwrap() else {
         return None;
     };
@@ -2042,9 +2087,10 @@ fn counter_step(statement: &Stmt, slot: i64) -> Option<Step> {
 }
 
 fn counter_bound(expression: &Expr) -> Option<(i128, bool)> {
-    let Expr::Binary { op, left, right, .. } = peel_parens(Some(expression)).unwrap() else {
+    let Expr::Binary {op, children, ..} = peel_parens(Some(expression)).unwrap() else {
         return None;
     };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != "<" && op != "<=" {
         return None;
     }
@@ -2071,17 +2117,18 @@ fn writes_slot(statements: &[Stmt], slot: i64) -> bool {
 
 fn calls_named(expression: &Expr, name: &str) -> bool {
     match expression {
-        Expr::Call { name: found, arguments, .. } => {
+            Expr::Call { name: found, arguments, .. } => {
             found == name || arguments.iter().any(|argument| calls_named(argument, name))
         }
         Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
             calls_named(inner, name)
         }
-        Expr::Binary { left, right, .. } => calls_named(left, name) || calls_named(right, name),
+        Expr::Binary {children, ..} => { let crate::syntax::ExprPair { left: left, right: right } = &**children; calls_named(left, name) || calls_named(right, name) },
         Expr::Index { operand, index, .. } => {
             calls_named(operand, name) || calls_named(index, name)
         }
         Expr::ArrayLiteral { elements, .. } => elements.iter().any(|element| calls_named(element, name)),
+        Expr::ArrayFill { value, .. } => calls_named(value, name),
         _ => false,
     }
 }
@@ -2119,7 +2166,7 @@ fn jumps(statements: &[Stmt]) -> bool {
 
 fn clone_with_literal(expression: &Expr, slot: i64, value: i128) -> Expr {
     match expression {
-        Expr::Name { span, name, slot: found } if *found == slot => {
+            Expr::Name { span, name, slot: found } if *found == slot => {
             Expr::IntLiteral { span: *span, value }
         }
         Expr::Name { span, name, slot } => Expr::Name {
@@ -2138,12 +2185,9 @@ fn clone_with_literal(expression: &Expr, slot: i64, value: i128) -> Expr {
             op: op.clone(),
             operand: Box::new(clone_with_literal(operand, slot, value)),
         },
-        Expr::Binary { span, op, left, right } => Expr::Binary {
-            span: *span,
+        Expr::Binary {span, op, children} => { let crate::syntax::ExprPair { left: left, right: right } = &**children; Expr::Binary {span: *span,
             op: op.clone(),
-            left: Box::new(clone_with_literal(left, slot, value)),
-            right: Box::new(clone_with_literal(right, slot, value)),
-        },
+            children: Box::new(crate::syntax::ExprPair { left: clone_with_literal(left, slot, value), right: clone_with_literal(right, slot, value) })} },
         Expr::Call { span, name, arguments } => Expr::Call {
             span: *span,
             name: name.clone(),
@@ -2160,21 +2204,26 @@ fn clone_with_literal(expression: &Expr, slot: i64, value: i128) -> Expr {
             span: *span,
             elements: elements.iter().map(|element| clone_with_literal(element, slot, value)).collect(),
         },
+        Expr::ArrayFill { span, value: filled, count } => Expr::ArrayFill {
+            span: *span,
+            value: Box::new(clone_with_literal(filled, slot, value)),
+            count: *count,
+        },
     }
 }
 
 fn clone_statement(statement: &Stmt, slot: i64, value: i128) -> Stmt {
     match statement {
-        Stmt::Let { span, name, mutable, type_name, value: expr, slot: found, array_size } =>
+        Stmt::Let { span, name, mutable, value: expr, slot: found, array_size } =>
             Stmt::Let {
-                span: *span, name: name.clone(), mutable: *mutable, type_name: type_name.clone(),
+                span: *span, name: name.clone(), mutable: *mutable,
                 value: clone_with_literal(expr, slot, value), slot: *found, array_size: *array_size,
             },
         Stmt::Assign { span, name, value: expr, slot: found, index, temp_slot, array_size } =>
             Stmt::Assign {
                 span: *span, name: name.clone(), value: clone_with_literal(expr, slot, value),
                 slot: *found,
-                index: index.as_ref().map(|index| clone_with_literal(index, slot, value)),
+                index: index.as_deref().map(|index| Box::new(clone_with_literal(index, slot, value))),
                 temp_slot: *temp_slot, array_size: *array_size,
             },
         Stmt::Return { span, value: expr } => Stmt::Return {
@@ -2187,7 +2236,7 @@ fn clone_statement(statement: &Stmt, slot: i64, value: i128) -> Stmt {
             span: *span,
             condition: clone_with_literal(condition, slot, value),
             then_block: clone_block(then_block, slot, value),
-            else_block: else_block.as_ref().map(|block| clone_block(block, slot, value)),
+            else_block: else_block.as_deref().map(|block| Box::new(clone_block(block, slot, value))),
         },
         Stmt::While { span, condition, body, countdown } => Stmt::While {
             span: *span,
@@ -2381,15 +2430,17 @@ fn unroll_shift_once(block: &mut Block) -> bool {
 
 /// Match `(x & 1) == 0` and return the name it tests.
 fn shift_test(expression: &Expr) -> Option<&Expr> {
-    let Expr::Binary { op, left, right, .. } =
+    let Expr::Binary {op, children, ..} =
         peel_parens(Some(expression)).unwrap() else { return None };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != "=="
         || !matches!(peel_parens(Some(right)).unwrap(), Expr::IntLiteral { value: 0, .. })
     {
         return None;
     }
-    let Expr::Binary { op: and_op, left: inner_left, right: inner_right, .. } =
+    let Expr::Binary {op: and_op, children, ..} =
         peel_parens(Some(left)).unwrap() else { return None };
+        let crate::syntax::ExprPair { left: inner_left, right: inner_right } = &**children;
     if and_op != "&"
         || !matches!(peel_parens(Some(inner_right)).unwrap(),
             Expr::IntLiteral { value: 1, .. })
@@ -2402,26 +2453,21 @@ fn shift_test(expression: &Expr) -> Option<&Expr> {
 
 fn shift_test_of(name: &Expr, mask: i128) -> Expr {
     let span = name.span();
-    let masked = Expr::Binary {
-        span,
-        op: "&".to_string(),
-        left: Box::new(name.clone()),
-        right: Box::new(Expr::IntLiteral { span, value: mask }),
-    };
-    Expr::Binary {
-        span,
-        op: "==".to_string(),
-        left: Box::new(Expr::Parens { span, inner: Box::new(masked) }),
-        right: Box::new(Expr::IntLiteral { span, value: 0 }),
-    }
+    let masked = Expr::Binary {span,
+        op: Op::lit("&"),
+        children: Box::new(crate::syntax::ExprPair { left: name.clone(), right: Expr::IntLiteral { span, value: mask } })};
+    Expr::Binary {span,
+        op: Op::lit("=="),
+        children: Box::new(crate::syntax::ExprPair { left: Expr::Parens { span, inner: Box::new(masked) }, right: Expr::IntLiteral { span, value: 0 } })}
 }
 
 /// Double the step of one `x = x >> 1` or `k = k + 1` assignment, or refuse.
 fn widen_shift_assignment(statement: &Stmt, tested: &[&Expr]) -> Option<Stmt> {
     let Stmt::Assign { span, name, value, slot, index: None, temp_slot: None, array_size }
         = statement else { return None };
-    let Expr::Binary { span: value_span, op, left, right, .. } =
+    let Expr::Binary {span: value_span, op, children, ..} =
         peel_parens(Some(value)).unwrap() else { return None };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if !matches!(peel_parens(Some(right)).unwrap(), Expr::IntLiteral { value: 1, .. }) {
         return None;
     }
@@ -2440,12 +2486,9 @@ fn widen_shift_assignment(statement: &Stmt, tested: &[&Expr]) -> Option<Stmt> {
     Some(Stmt::Assign {
         span: *span,
         name: name.clone(),
-        value: Expr::Binary {
-            span: *value_span,
+        value: Expr::Binary {span: *value_span,
             op: op.clone(),
-            left: left.clone(),
-            right: Box::new(Expr::IntLiteral { span: *value_span, value: 2 }),
-        },
+            children: Box::new(crate::syntax::ExprPair { left: left.clone(), right: Expr::IntLiteral { span: *value_span, value: 2 } })},
         slot: *slot,
         index: None,
         temp_slot: None,
@@ -2457,7 +2500,8 @@ fn widen_shift_assignment(statement: &Stmt, tested: &[&Expr]) -> Option<Stmt> {
 fn widened_shift_loop(condition: &Expr, body: &Block) -> Option<(Expr, Block, Expr, Block)> {
     let peeled = peel_parens(Some(condition)).unwrap();
     let tested: Vec<&Expr> = match peeled {
-        Expr::Binary { op, left, right, .. } if op == "&&" => {
+        Expr::Binary {op, children, ..} if op == "&&" => {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             vec![shift_test(left)?, shift_test(right)?]
         }
         _ => vec![shift_test(peeled)?],
@@ -2478,12 +2522,9 @@ fn widened_shift_loop(condition: &Expr, body: &Block) -> Option<(Expr, Block, Ex
     }
     let wide_condition = match tested.as_slice() {
         [one] => shift_test_of(one, 3),
-        [first, second] => Expr::Binary {
-            span: peeled.span(),
-            op: "&&".to_string(),
-            left: Box::new(shift_test_of(first, 3)),
-            right: Box::new(shift_test_of(second, 3)),
-        },
+        [first, second] => Expr::Binary {span: peeled.span(),
+            op: Op::lit("&&"),
+            children: Box::new(crate::syntax::ExprPair { left: shift_test_of(first, 3), right: shift_test_of(second, 3) })},
         _ => return None,
     };
     let wide_body = Block { span: body.span, statements: wide_statements };
@@ -2495,20 +2536,25 @@ const INLINE_ROUNDS: usize = 8;
 
 fn node_count(expression: &Expr) -> usize {
     match expression {
-        Expr::IntLiteral { .. } | Expr::Name { .. } | Expr::StrLiteral { .. } => 1,
+            Expr::IntLiteral { .. } | Expr::Name { .. } | Expr::StrLiteral { .. } => 1,
         Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
             1 + node_count(inner)
         }
-        Expr::Binary { left, right, .. } | Expr::Index { operand: left, index: right, .. } => {
+        Expr::Binary { children, .. } => {
+            let crate::syntax::ExprPair { left, right } = &**children;
             1 + node_count(left) + node_count(right)
-        }
+            }
+            Expr::Index { operand: left, index: right, .. } => {
+            1 + node_count(left) + node_count(right)
+            }
         Expr::Call { arguments, .. } | Expr::ArrayLiteral { elements: arguments, .. } => {
             1 + arguments.iter().map(node_count).sum::<usize>()
         }
+        Expr::ArrayFill { value, count, .. } => 1 + count * node_count(value),
     }
 }
 
-type InlineBodies = BTreeMap<String, (Vec<crate::syntax::Parameter>, Expr)>;
+type InlineBodies = BTreeMap<Cow<'static, str>, (Vec<crate::syntax::Parameter>, Expr)>;
 
 fn single_return_bodies(program: &Program) -> InlineBodies {
     let mut bodies = InlineBodies::new();
@@ -2529,7 +2575,7 @@ fn single_return_bodies(program: &Program) -> InlineBodies {
 
 fn substitute_parameters(expression: &Expr, substitutions: &BTreeMap<i64, Expr>) -> Expr {
     match expression {
-        Expr::Name { slot, .. } if substitutions.contains_key(slot) => {
+            Expr::Name { slot, .. } if substitutions.contains_key(slot) => {
             substitutions[slot].clone()
         }
         Expr::Parens { span, inner } => Expr::Parens {
@@ -2541,12 +2587,9 @@ fn substitute_parameters(expression: &Expr, substitutions: &BTreeMap<i64, Expr>)
             op: op.clone(),
             operand: Box::new(substitute_parameters(operand, substitutions)),
         },
-        Expr::Binary { span, op, left, right } => Expr::Binary {
-            span: *span,
+        Expr::Binary {span, op, children} => { let crate::syntax::ExprPair { left: left, right: right } = &**children; Expr::Binary {span: *span,
             op: op.clone(),
-            left: Box::new(substitute_parameters(left, substitutions)),
-            right: Box::new(substitute_parameters(right, substitutions)),
-        },
+            children: Box::new(crate::syntax::ExprPair { left: substitute_parameters(left, substitutions), right: substitute_parameters(right, substitutions) })} },
         Expr::Call { span, name, arguments } => Expr::Call {
             span: *span,
             name: name.clone(),
@@ -2565,7 +2608,7 @@ fn substitute_parameters(expression: &Expr, substitutions: &BTreeMap<i64, Expr>)
     }
 }
 
-fn calls_in(expression: &Expr, found: &mut Vec<String>) {
+fn calls_in(expression: &Expr, found: &mut Vec<Cow<'static, str>>) {
     if let Expr::Call { name, arguments, .. } = expression {
         found.push(name.clone());
         for argument in arguments {
@@ -2574,8 +2617,9 @@ fn calls_in(expression: &Expr, found: &mut Vec<String>) {
         return;
     }
     match expression {
-        Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => calls_in(inner, found),
-        Expr::Binary { left, right, .. } => {
+            Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => calls_in(inner, found),
+        Expr::Binary {children, ..} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             calls_in(left, found);
             calls_in(right, found);
         }
@@ -2588,12 +2632,13 @@ fn calls_in(expression: &Expr, found: &mut Vec<String>) {
                 calls_in(element, found);
             }
         }
+        Expr::ArrayFill { value, .. } => calls_in(value, found),
         _ => {}
     }
 }
 
-fn inlined_body(name: &str, arguments: &[Expr], bodies: &InlineBodies,
-                active: &BTreeSet<String>) -> Option<Expr> {
+fn inlined_body(name: &Cow<'static, str>, arguments: &[Expr], bodies: &InlineBodies,
+                active: &BTreeSet<Cow<'static, str>>) -> Option<Expr> {
     let (parameters, value) = bodies.get(name)?;
     let mut substitutions = BTreeMap::new();
     for (parameter, argument) in parameters.iter().zip(arguments.iter()) {
@@ -2624,9 +2669,9 @@ fn inlined_body(name: &str, arguments: &[Expr], bodies: &InlineBodies,
 }
 
 fn inline_expression(expression: &Expr, bodies: &InlineBodies,
-                     active: &BTreeSet<String>) -> Option<Expr> {
+                     active: &BTreeSet<Cow<'static, str>>) -> Option<Expr> {
     match expression {
-        Expr::Call { span, name, arguments } => {
+            Expr::Call { span, name, arguments } => {
             let mut changed = false;
             let mut new_arguments = Vec::new();
             for argument in arguments {
@@ -2653,18 +2698,16 @@ fn inline_expression(expression: &Expr, bodies: &InlineBodies,
         Expr::Unary { span, op, operand } => inline_expression(operand, bodies, active).map(|new| {
             Expr::Unary { span: *span, op: op.clone(), operand: Box::new(new) }
         }),
-        Expr::Binary { span, op, left, right } => {
+        Expr::Binary {span, op, children} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             let new_left = inline_expression(left, bodies, active);
             let new_right = inline_expression(right, bodies, active);
             if new_left.is_none() && new_right.is_none() {
                 None
             } else {
-                Some(Expr::Binary {
-                    span: *span,
+                Some(Expr::Binary {span: *span,
                     op: op.clone(),
-                    left: Box::new(new_left.unwrap_or_else(|| (**left).clone())),
-                    right: Box::new(new_right.unwrap_or_else(|| (**right).clone())),
-                })
+                    children: Box::new(crate::syntax::ExprPair { left: new_left.unwrap_or_else(|| (*left).clone()), right: new_right.unwrap_or_else(|| (*right).clone()) })})
             }
         }
         _ => None,
@@ -2672,7 +2715,7 @@ fn inline_expression(expression: &Expr, bodies: &InlineBodies,
 }
 
 fn inline_attribute(expression: &mut Expr, bodies: &InlineBodies,
-                    active: &BTreeSet<String>) -> usize {
+                    active: &BTreeSet<Cow<'static, str>>) -> usize {
     match inline_expression(expression, bodies, active) {
         Some(new) => {
             *expression = new;
@@ -2683,7 +2726,7 @@ fn inline_attribute(expression: &mut Expr, bodies: &InlineBodies,
 }
 
 fn inline_statements(block: &mut Block, bodies: &InlineBodies,
-                     active: &BTreeSet<String>) -> usize {
+                     active: &BTreeSet<Cow<'static, str>>) -> usize {
     let mut inlined = 0;
     for statement in &mut block.statements {
         match statement {
@@ -2750,9 +2793,10 @@ fn is_plus_one(statement: &Stmt) -> bool {
     if *slot < 0 {
         return false;
     }
-    let Expr::Binary { op, left, right, .. } = peel_parens(Some(value)).unwrap() else {
+    let Expr::Binary {op, children, ..} = peel_parens(Some(value)).unwrap() else {
         return false;
     };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != "+" {
         return false;
     }
@@ -2768,9 +2812,10 @@ fn is_plus_one(statement: &Stmt) -> bool {
 }
 
 fn scaled_odd_term(value: Option<&Expr>, slot: i64) -> Option<i128> {
-    let Expr::Binary { op, left, right, .. } = peel_parens(value).unwrap() else {
+    let Expr::Binary {op, children, ..} = peel_parens(value).unwrap() else {
         return None;
     };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != "*" {
         return None;
     }
@@ -2790,9 +2835,10 @@ fn scaled_odd_term(value: Option<&Expr>, slot: i64) -> Option<i128> {
 }
 
 fn odd_step_value(value: Option<&Expr>, slot: i64) -> Option<(i128, i128)> {
-    let Expr::Binary { op, left, right, .. } = peel_parens(value).unwrap() else {
+    let Expr::Binary {op, children, ..} = peel_parens(value).unwrap() else {
         return None;
     };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != "+" {
         return None;
     }
@@ -2812,9 +2858,10 @@ fn odd_step_value(value: Option<&Expr>, slot: i64) -> Option<(i128, i128)> {
 }
 
 fn halving_value(value: Option<&Expr>, slot: i64) -> bool {
-    let Expr::Binary { op, left, right, .. } = peel_parens(value).unwrap() else {
+    let Expr::Binary {op, children, ..} = peel_parens(value).unwrap() else {
         return false;
     };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != "/" {
         return false;
     }
@@ -2831,31 +2878,43 @@ fn fuse_odd_pair(statement: &mut Stmt) -> bool {
         return false;
     }
     for index in 0..body.statements.len().saturating_sub(1) {
-        let (branch, increment) = {
-            let branch = &body.statements[index];
-            let increment = &body.statements[index + 1];
-            (branch.clone(), increment.clone())
-        };
-        let Stmt::If { condition, then_block, else_block, .. } = &branch else {
+        // Borrow the pair for the shape checks; the old code deep-cloned both
+        // statements for every adjacent pair before asking whether either was
+        // an if/else followed by a +1 increment.
+        let (branch, increment) = (&body.statements[index], &body.statements[index + 1]);
+        let Stmt::If { condition, then_block, else_block, .. } = branch else {
             continue;
         };
         let Some(otherwise) = else_block else { continue };
-        if !is_plus_one(&increment) {
+        if !is_plus_one(increment) {
             continue;
         }
+        let Stmt::Assign { name: inc_name, slot: inc_slot, value: inc_value, .. } = increment
+        else {
+            continue;
+        };
+        let increment_span = increment.span();
+        let inc_value_span = inc_value.span();
+        let inc_slot = *inc_slot;
+        let inc_name = inc_name.clone();
+
         let condition = peel_parens(Some(condition)).unwrap();
-        let Expr::Binary { op, left, right, .. } = condition else { continue };
+        let Expr::Binary {op, children, ..} = condition else { continue };
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
         if op != "==" && op != "!=" {
             continue;
         }
+        let is_equal = op == "==";
         let zero = peel_parens(Some(right)).unwrap();
         if !matches!(zero, Expr::IntLiteral { value, .. } if *value == 0) {
             continue;
         }
         let parity = peel_parens(Some(left)).unwrap();
-        let Expr::Binary { op: parity_op, left: dividend, right: modulus, .. } = parity else {
+        let Expr::Binary {op: parity_op, children, ..} = parity
+        else {
             continue;
         };
+            let crate::syntax::ExprPair { left: dividend, right: modulus } = &**children;
         if parity_op != "%" {
             continue;
         }
@@ -2870,9 +2929,10 @@ fn fuse_odd_pair(statement: &mut Stmt) -> bool {
         if then_block.statements.len() != 1 || otherwise.statements.len() != 1 {
             continue;
         }
+
         let mut even_side = then_block.statements[0].clone();
         let mut odd_side = otherwise.statements[0].clone();
-        if op == "!=" {
+        if !is_equal {
             std::mem::swap(&mut even_side, &mut odd_side);
         }
         let Stmt::Assign { slot: even_slot, value: even_value, .. } = &even_side else {
@@ -2892,55 +2952,34 @@ fn fuse_odd_pair(statement: &mut Stmt) -> bool {
             span: *odd_span,
             name: name.clone(),
             slot,
-            value: Expr::Binary {
-                span: odd_value.span(),
-                op: "/".to_string(),
-                left: Box::new(odd_value.clone()),
-                right: Box::new(Expr::IntLiteral { span: zero.span(), value: 2 }),
-            },
+            value: Expr::Binary {span: odd_value.span(),
+                op: Op::lit("/"),
+                children: Box::new(crate::syntax::ExprPair { left: odd_value.clone(), right: Expr::IntLiteral { span: zero.span(), value: 2 } })},
             index: None,
             temp_slot: None,
             array_size: None,
         };
         let counted = |level: i128| Stmt::Assign {
-            span: increment.span(),
-            name: match &increment {
-                Stmt::Assign { name, .. } => name.clone(),
-                _ => unreachable!(),
-            },
-            value: Expr::Binary {
-                span: match &increment {
-                    Stmt::Assign { value, .. } => value.span(),
-                    _ => unreachable!(),
-                },
-                op: "+".to_string(),
-                left: Box::new(Expr::Name {
-                    span: increment.span(),
-                    name: match &increment {
-                        Stmt::Assign { name, .. } => name.clone(),
-                        _ => unreachable!(),
-                    },
-                    slot: match &increment {
-                        Stmt::Assign { slot, .. } => *slot,
-                        _ => unreachable!(),
-                    },
-                }),
-                right: Box::new(Expr::IntLiteral { span: increment.span(), value: level }),
-            },
-            slot: match &increment {
-                Stmt::Assign { slot, .. } => *slot,
-                _ => unreachable!(),
-            },
+            span: increment_span,
+            name: inc_name.clone(),
+            value: Expr::Binary {span: inc_value_span,
+                op: Op::lit("+"),
+                children: Box::new(crate::syntax::ExprPair { left: Expr::Name {
+                    span: increment_span,
+                    name: inc_name.clone(),
+                    slot: inc_slot,
+                }, right: Expr::IntLiteral { span: increment_span, value: level } })},
             index: None,
             temp_slot: None,
             array_size: None,
+            slot: inc_slot,
         };
         let Stmt::If { then_block: target_then, else_block: target_else, .. } =
             &mut body.statements[index]
         else {
             unreachable!();
         };
-        if op == "==" {
+        if is_equal {
             target_then.statements = vec![even_side, counted(1)];
             target_else.as_mut().unwrap().statements = vec![fused, counted(2)];
         } else {
@@ -2985,9 +3024,10 @@ pub fn apply_odd_pair_fusion(program: &mut Program) -> usize {
 }
 
 fn shift_lowbit_clear(expression: &Expr, slot: i64) -> bool {
-    let Expr::Binary { op, left, right, .. } = peel_parens(Some(expression)).unwrap() else {
+    let Expr::Binary {op, children, ..} = peel_parens(Some(expression)).unwrap() else {
         return false;
     };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != "==" {
         return false;
     }
@@ -3000,9 +3040,10 @@ fn shift_lowbit_clear(expression: &Expr, slot: i64) -> bool {
     } else {
         return false;
     };
-    let Expr::Binary { op, left, right, .. } = peel_parens(Some(target)).unwrap() else {
+    let Expr::Binary {op, children, ..} = peel_parens(Some(target)).unwrap() else {
         return false;
     };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != "&" {
         return false;
     }
@@ -3028,9 +3069,10 @@ fn is_shift_loop(statement: &Stmt, slot: i64) -> bool {
     if *found != slot {
         return false;
     }
-    let Expr::Binary { op, left, right, .. } = peel_parens(Some(value)).unwrap() else {
+    let Expr::Binary {op, children, ..} = peel_parens(Some(value)).unwrap() else {
         return false;
     };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != ">>" {
         return false;
     }
@@ -3039,9 +3081,10 @@ fn is_shift_loop(statement: &Stmt, slot: i64) -> bool {
 }
 
 fn zero_comparison(expression: &Expr, slot: i64, op: &str) -> bool {
-    let Expr::Binary { op: found, left, right, .. } = peel_parens(Some(expression)).unwrap() else {
+    let Expr::Binary {op: found, children, ..} = peel_parens(Some(expression)).unwrap() else {
         return false;
     };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if found != op {
         return false;
     }
@@ -3079,66 +3122,70 @@ fn count_continue_return(statements: &[Stmt]) -> usize {
 
 /// Rotate a guarded bottom-test loop so its redundant condition re-test disappears.
 pub fn apply_bottom_test_rotation(program: &mut Program) -> usize {
+    /// Read-only decision: the counter a counted shift loop can rotate, if any.
+    fn rotation_slot(statements: &[Stmt], index: usize) -> Option<i64> {
+        let Stmt::While { condition, body, countdown: false, .. } = &statements[index] else {
+            return None;
+        };
+        let Expr::Binary {op, children, ..} = peel_parens(Some(condition)).unwrap() else {
+            return None;
+        };
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
+        if op != "!=" { return None; }
+        let left = peel_parens(Some(left)).unwrap();
+        let right = peel_parens(Some(right)).unwrap();
+        let slot = if let (Expr::Name { slot, .. }, Expr::IntLiteral { value, .. }) = (left, right) {
+            if *value == 0 { *slot } else { return None; }
+        } else if let (Expr::IntLiteral { value, .. }, Expr::Name { slot, .. }) = (left, right) {
+            if *value == 0 { *slot } else { return None; }
+        } else {
+            return None;
+        };
+        if !is_shift_loop(&statements[index - 1], slot)
+            || body.statements.len() < 3
+            || !is_shift_loop(body.statements.last().unwrap(), slot)
+        {
+            return None;
+        }
+        let prefix = &body.statements[..body.statements.len() - 1];
+        let guards = prefix.iter().enumerate().filter(|(_, statement)| {
+            if let Stmt::If { condition, then_block, else_block, .. } = statement {
+                zero_comparison(condition, slot, "==")
+                    && else_block.is_none()
+                    && then_block.statements.len() == 1
+                    && matches!(then_block.statements[0], Stmt::Break { .. })
+            } else {
+                false
+            }
+        }).count();
+        if guards != 1 || count_continue_return(prefix) > 0
+            || count_break(&body.statements) != 1
+        {
+            return None;
+        }
+        Some(slot)
+    }
+
     let mut rotated = 0;
     for function in &mut program.functions {
         let statements = &mut function.body.statements;
         let mut index = 1;
         while index < statements.len() {
-            let is_candidate = matches!(&statements[index], Stmt::While { countdown: false, .. });
-            if !is_candidate {
+            if !matches!(&statements[index], Stmt::While { countdown: false, .. }) {
                 index += 1;
                 continue;
             }
-            let cloned = statements[index].clone();
-            let Stmt::While { ref condition, ref body, .. } = cloned else {
-                unreachable!()
-            };
-            let Expr::Binary { op, left, right, .. } = peel_parens(Some(condition)).unwrap() else {
-                index += 1;
-                continue;
-            };
-            if op != "!=" {
+            // The old code deep-cloned every while before the shape checks;
+            // the decision above only borrows, so a no-op loop costs no copy.
+            if rotation_slot(statements, index).is_none() {
                 index += 1;
                 continue;
             }
-            let left = peel_parens(Some(left)).unwrap();
-            let right = peel_parens(Some(right)).unwrap();
-            let slot = if let (Expr::Name { slot, .. }, Expr::IntLiteral { value, .. }) = (left, right) {
-                if *value == 0 { *slot } else { index += 1; continue }
-            } else if let (Expr::IntLiteral { value, .. }, Expr::Name { slot, .. }) = (left, right) {
-                if *value == 0 { *slot } else { index += 1; continue }
-            } else {
-                index += 1;
-                continue;
-            };
-            if !is_shift_loop(&statements[index - 1], slot)
-                || body.statements.len() < 3
-                || !is_shift_loop(body.statements.last().unwrap(), slot)
-            {
-                index += 1;
-                continue;
-            }
-            let prefix = &body.statements[..body.statements.len() - 1];
-            let guards = prefix.iter().enumerate().filter(|(_, statement)| {
-                if let Stmt::If { condition, then_block, else_block, .. } = statement {
-                    zero_comparison(condition, slot, "==")
-                        && else_block.is_none()
-                        && then_block.statements.len() == 1
-                        && matches!(then_block.statements[0], Stmt::Break { .. })
-                } else {
-                    false
-                }
-            }).count();
-            if guards != 1 || count_continue_return(prefix) > 0
-                || count_break(&body.statements) != 1
-            {
-                index += 1;
-                continue;
-            }
+            let span = statements[index].span();
+            let Stmt::While { body, .. } = &statements[index] else { unreachable!() };
             let trailing = body.statements.last().unwrap().clone();
             let mut new_body = vec![trailing];
-            new_body.extend_from_slice(prefix);
-            let span = condition.span();
+            new_body.extend_from_slice(&body.statements[..body.statements.len() - 1]);
             if let Stmt::While { body: target_body, condition: target_condition, .. } =
                 &mut statements[index]
             {
@@ -3153,9 +3200,10 @@ pub fn apply_bottom_test_rotation(program: &mut Program) -> usize {
 }
 
 fn linear_product(expression: &Expr, slot: i64) -> Option<i128> {
-    let Expr::Binary { op, left, right, .. } = peel_parens(Some(expression)).unwrap() else {
+    let Expr::Binary {op, children, ..} = peel_parens(Some(expression)).unwrap() else {
         return None;
     };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != "*" {
         return None;
     }
@@ -3176,9 +3224,10 @@ fn linear_product(expression: &Expr, slot: i64) -> Option<i128> {
 
 fn linear_in_index(expression: &Expr, slot: i64) -> Option<(i128, i128)> {
     let value = peel_parens(Some(expression)).unwrap();
-    let Expr::Binary { op, left, right, .. } = value else {
+    let Expr::Binary {op, children, ..} = value else {
         return None;
     };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     let left = peel_parens(Some(left)).unwrap();
     let right = peel_parens(Some(right)).unwrap();
     if op == "+" {
@@ -3213,20 +3262,20 @@ fn rewrite_linear(expression: &Expr, slot: i64, replacements: &LinearReplacement
         if let Some(induction_slot) = replacements.get(&term) {
             return (Expr::Name {
                 span: expression.span(),
-                name: "__induction".to_string(),
+                name: Cow::Borrowed("__induction"),
                 slot: *induction_slot,
             }, 1);
         }
     }
     match expression {
-        Expr::Binary { span, op, left, right } => {
+            Expr::Binary {span, op, children} => {
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
             let (new_left, first) = rewrite_linear(left, slot, replacements);
             let (new_right, second) = rewrite_linear(right, slot, replacements);
             if first + second > 0 {
-                (Expr::Binary {
-                    span: *span, op: op.clone(),
-                    left: Box::new(new_left), right: Box::new(new_right),
-                }, first + second)
+                (Expr::Binary {span: *span,
+                    op: op.clone(),
+                    children: Box::new(crate::syntax::ExprPair { left: new_left, right: new_right })}, first + second)
             } else {
                 (expression.clone(), 0)
             }
@@ -3275,10 +3324,15 @@ fn collect_linear(expression: &Expr, slot: i64, found: &mut BTreeSet<(i128, i128
         return;
     }
     match expression {
-        Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
+            Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
             collect_linear(inner, slot, found);
         }
-        Expr::Binary { left, right, .. } | Expr::Index { operand: left, index: right, .. } => {
+        Expr::Binary { children, .. } => {
+            let crate::syntax::ExprPair { left, right } = &**children;
+            collect_linear(left, slot, found);
+            collect_linear(right, slot, found);
+        }
+        Expr::Index { operand: left, index: right, .. } => {
             collect_linear(left, slot, found);
             collect_linear(right, slot, found);
         }
@@ -3287,6 +3341,7 @@ fn collect_linear(expression: &Expr, slot: i64, found: &mut BTreeSet<(i128, i128
                 collect_linear(argument, slot, found);
             }
         }
+        Expr::ArrayFill { value, .. } => collect_linear(value, slot, found),
         _ => {}
     }
 }
@@ -3303,9 +3358,10 @@ fn strength_reduction_plan(statement: &Stmt) -> Option<(i64, Vec<(i128, i128)>)>
     let Stmt::While { condition, body, .. } = statement else {
         return None;
     };
-    let Expr::Binary { op, left, .. } = peel_parens(Some(condition)).unwrap() else {
+    let Expr::Binary {op, children, ..} = peel_parens(Some(condition)).unwrap() else {
         return None;
     };
+        let crate::syntax::ExprPair { left: left, .. } = &**children;
     if op != "<" {
         return None;
     }
@@ -3322,9 +3378,10 @@ fn strength_reduction_plan(statement: &Stmt) -> Option<(i64, Vec<(i128, i128)>)>
     if *found != *index_slot {
         return None;
     }
-    let Expr::Binary { op, right, .. } = peel_parens(Some(value)).unwrap() else {
+    let Expr::Binary {op, children, ..} = peel_parens(Some(value)).unwrap() else {
         return None;
     };
+        let crate::syntax::ExprPair { right: right, .. } = &**children;
     if op != "+" {
         return None;
     }
@@ -3382,7 +3439,7 @@ fn induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
             // else the expression itself, evaluated once before the loop (ADR-223).
             let start = entry_constant(&output, index_slot);
             let counter = |span| Expr::Name {
-                span, name: "__induction_counter".to_string(), slot: index_slot,
+                span, name: Cow::Borrowed("__induction_counter"), slot: index_slot,
             };
             let mut initializers = Vec::new();
             let mut increments = Vec::new();
@@ -3390,26 +3447,30 @@ fn induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
             for (multiplier, offset) in terms {
                 let slot = *next_slot as i64;
                 *next_slot += 1;
-                let name = format!("__induction_{}", slot);
+                let name: Cow<'static, str> = Cow::Owned(format!("__induction_{}", slot));
                 replacements.insert((multiplier, offset), slot);
                 initializers.push(Stmt::Let {
                     span: statement.span(), name: name.clone(), mutable: true,
-                    type_name: "i64".to_string(),
                     value: match start {
                         Some(first) => Expr::IntLiteral {
                             span: statement.span(), value: wrap(multiplier * first + offset),
                         },
                         None => Expr::Binary {
-                            span: statement.span(), op: "+".to_string(),
-                            left: Box::new(Expr::Binary {
-                                span: statement.span(), op: "*".to_string(),
-                                left: Box::new(counter(statement.span())),
-                                right: Box::new(Expr::IntLiteral {
-                                    span: statement.span(), value: multiplier,
-                                }),
-                            }),
-                            right: Box::new(Expr::IntLiteral {
-                                span: statement.span(), value: offset,
+                            span: statement.span(),
+                            op: Op::lit("+"),
+                            children: Box::new(crate::syntax::ExprPair {
+                                left: Expr::Binary {
+                                    span: statement.span(), op: Op::lit("*"),
+                                    children: Box::new(crate::syntax::ExprPair {
+                                        left: counter(statement.span()),
+                                        right: Expr::IntLiteral {
+                                            span: statement.span(), value: multiplier,
+                                        },
+                                    }),
+                                },
+                                right: Expr::IntLiteral {
+                                    span: statement.span(), value: offset,
+                                },
                             }),
                         },
                     },
@@ -3417,16 +3478,14 @@ fn induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
                 });
                 increments.push(Stmt::Assign {
                     span: statement.span(), name, slot,
-                    value: Expr::Binary {
-                        span: statement.span(), op: "+".to_string(),
-                        left: Box::new(Expr::Name {
+                    value: Expr::Binary {span: statement.span(),
+                        op: Op::lit("+"),
+                        children: Box::new(crate::syntax::ExprPair { left: Expr::Name {
                             span: statement.span(),
-                            name: format!("__induction_{}", slot), slot,
-                        }),
-                        right: Box::new(Expr::IntLiteral {
+                            name: Cow::Owned(format!("__induction_{}", slot)), slot,
+                        }, right: Expr::IntLiteral {
                             span: statement.span(), value: multiplier,
-                        }),
-                    },
+                        } })},
                     index: None, temp_slot: None, array_size: None,
                 });
             }
@@ -3516,7 +3575,8 @@ fn loop_invariant(expression: &Expr, written: &BTreeSet<i64>) -> bool {
         Expr::IntLiteral { .. } => true,
         Expr::Name { slot, .. } => !written.contains(slot),
         Expr::Unary { operand, .. } => loop_invariant(operand, written),
-        Expr::Binary { op, left, right, .. } => {
+        Expr::Binary {op, children, ..} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             if matches!(op.as_str(), "+" | "-" | "*" | "&" | "|" | "^") {
                 loop_invariant(left, written) && loop_invariant(right, written)
             } else if matches!(op.as_str(), "<<" | ">>") {
@@ -3535,7 +3595,7 @@ fn mentions_name(expression: &Expr) -> bool {
     match peel_parens(Some(expression)).unwrap() {
         Expr::Name { .. } => true,
         Expr::Unary { operand, .. } => mentions_name(operand),
-        Expr::Binary { left, right, .. } => mentions_name(left) || mentions_name(right),
+        Expr::Binary {children, ..} => { let crate::syntax::ExprPair { left: left, right: right } = &**children; mentions_name(left) || mentions_name(right) },
         _ => false,
     }
 }
@@ -3548,8 +3608,10 @@ fn same_expression(left: &Expr, right: &Expr) -> bool {
         (Expr::Unary { op: a, operand: x, .. }, Expr::Unary { op: b, operand: y, .. }) => {
             a == b && same_expression(x, y)
         }
-        (Expr::Binary { op: a, left: x, right: p, .. },
-         Expr::Binary { op: b, left: y, right: q, .. }) => {
+        (Expr::Binary { op: a, children: children_a, .. },
+         Expr::Binary { op: b, children: children_b, .. }) => {
+            let crate::syntax::ExprPair { left: x, right: p } = &**children_a;
+            let crate::syntax::ExprPair { left: y, right: q } = &**children_b;
             a == b && same_expression(x, y) && same_expression(p, q)
         }
         (Expr::Index { operand: x, index: p, .. }, Expr::Index { operand: y, index: q, .. }) => {
@@ -3561,6 +3623,9 @@ fn same_expression(left: &Expr, right: &Expr) -> bool {
         }
         (Expr::ArrayLiteral { elements: x, .. }, Expr::ArrayLiteral { elements: y, .. }) => {
             x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_expression(p, q))
+        }
+        (Expr::ArrayFill { value: x, count: a, .. }, Expr::ArrayFill { value: y, count: b, .. }) => {
+            a == b && same_expression(x, y)
         }
         _ => false,
     }
@@ -3579,7 +3644,8 @@ fn collect_invariant_products(expression: &Expr, written: &BTreeSet<i64>, found:
         }
     }
     match peeled {
-        Expr::Binary { left, right, .. } => {
+        Expr::Binary {children, ..} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             collect_invariant_products(left, written, found);
             collect_invariant_products(right, written, found);
         }
@@ -3591,14 +3657,15 @@ fn collect_invariant_products(expression: &Expr, written: &BTreeSet<i64>, found:
 
 fn replace_matching(expression: &mut Expr, target: &Expr, name: &str, slot: i64) -> usize {
     if same_expression(expression, target) {
-        *expression = Expr::Name { span: expression.span(), name: name.to_string(), slot };
+        *expression = Expr::Name { span: expression.span(), name: Cow::Owned(name.to_string()), slot };
         return 1;
     }
     match expression {
-        Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
+            Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
             replace_matching(inner, target, name, slot)
         }
-        Expr::Binary { left, right, .. } => {
+        Expr::Binary {children, ..} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &mut **children;
             replace_matching(left, target, name, slot)
                 + replace_matching(right, target, name, slot)
         }
@@ -3607,6 +3674,7 @@ fn replace_matching(expression: &mut Expr, target: &Expr, name: &str, slot: i64)
                 .map(|argument| replace_matching(argument, target, name, slot))
                 .sum()
         }
+        Expr::ArrayFill { value, .. } => replace_matching(value, target, name, slot),
         Expr::Index { index, .. } => replace_matching(index, target, name, slot),
         _ => 0,
     }
@@ -3626,7 +3694,7 @@ fn hoist_loop(body: &mut Block, condition: &mut Expr, span: Span, slots: &mut us
     for candidate in candidates {
         let slot = *slots as i64;
         *slots += 1;
-        let name = format!("__invariant_{}", slot);
+        let name = Cow::Owned(format!("__invariant_{}", slot));
         replace_matching(condition, &candidate, &name, slot);
         for statement in &mut body.statements {
             if let Stmt::Let { value, .. } | Stmt::Assign { value, index: None, .. } = statement {
@@ -3637,7 +3705,6 @@ fn hoist_loop(body: &mut Block, condition: &mut Expr, span: Span, slots: &mut us
             span,
             name,
             mutable: false,
-            type_name: "i64".to_string(),
             value: candidate,
             slot,
             array_size: None,
@@ -3654,9 +3721,33 @@ fn hoist_loop(body: &mut Block, condition: &mut Expr, span: Span, slots: &mut us
 /// Products that mention a written slot (including the loop counter), calls, indexes and
 /// divisions are refused, so the rewrite only removes recomputation of pure wrapping
 /// arithmetic and can never move a trap or a side effect.
+/// Whether the subtree contains any loop hoisting could visit.
+///
+/// 'hoist_block' only calls 'hoist_loop' for a Stmt::While; without one it
+/// moves every statement through a fresh Vec and returns zero. The scan
+/// borrows, short-circuits at the first loop, and allocates nothing.
+fn block_has_while(block: &Block) -> bool {
+    block.statements.iter().any(|statement| match statement {
+        Stmt::While { .. } => true,
+        Stmt::If { then_block, else_block, .. } => {
+            block_has_while(then_block)
+                || else_block.as_deref().map_or(false, block_has_while)
+        }
+        Stmt::Block(inner) => block_has_while(inner),
+        Stmt::For { body, .. } => block_has_while(body),
+        _ => false,
+    })
+}
+
 pub fn apply_loop_invariant_hoisting(program: &mut Program) -> usize {
     let mut hoisted = 0;
     for function in &mut program.functions {
+        // collect_invariant_products only accepts a Binary with op "*";
+        // without a multiplication anywhere in the function there is no
+        // candidate to hoist, and the pass would only rebuild statement lists.
+        if !block_has_while(&function.body) || !block_has_multiply(&function.body) {
+            continue;
+        }
         hoisted += hoist_block(&mut function.body, &mut function.slots);
     }
     hoisted
@@ -3693,7 +3784,8 @@ fn hoist_block(block: &mut Block, slots: &mut usize) -> usize {
 fn scale_term(expression: &Expr, counter: i64, written: &BTreeSet<i64>)
     -> Option<(Expr, Expr)> {
     let peeled = peel_parens(Some(expression)).unwrap();
-    let Expr::Binary { op, left, right, .. } = peeled else { return None };
+    let Expr::Binary {op, children, ..} = peeled else { return None };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     let is_counter = |expr: &Expr| {
         matches!(peel_parens(Some(expr)).unwrap(), Expr::Name { slot, .. } if *slot == counter)
     };
@@ -3735,7 +3827,8 @@ fn collect_scale_terms(expression: &Expr, counter: i64, written: &BTreeSet<i64>,
         return;
     }
     match peeled {
-        Expr::Binary { left, right, .. } => {
+        Expr::Binary {children, ..} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             collect_scale_terms(left, counter, written, found);
             collect_scale_terms(right, counter, written, found);
         }
@@ -3777,7 +3870,7 @@ fn scale_induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
             let Some((scale, _)) = scale_term(&term, counter, &written) else { continue };
             let slot = *next_slot as i64;
             *next_slot += 1;
-            let name = format!("__induction_{}", slot);
+            let name: Cow<'static, str> = Cow::Owned(format!("__induction_{}", slot));
             for inner in &mut rewritten_body.statements {
                 if let Stmt::Let { value, .. } | Stmt::Assign { value, index: None, .. } = inner {
                     replace_matching(value, &term, &name, slot);
@@ -3788,7 +3881,6 @@ fn scale_induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
                 span: *span,
                 name: name.clone(),
                 mutable: true,
-                type_name: "i64".to_string(),
                 value: term,
                 slot,
                 array_size: None,
@@ -3797,12 +3889,9 @@ fn scale_induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
                 span: *span,
                 name: name.clone(),
                 slot,
-                value: Expr::Binary {
-                    span: value_span,
-                    op: "+".to_string(),
-                    left: Box::new(Expr::Name { span: value_span, name, slot }),
-                    right: Box::new(scale),
-                },
+                value: Expr::Binary {span: value_span,
+                    op: Op::lit("+"),
+                    children: Box::new(crate::syntax::ExprPair { left: Expr::Name { span: value_span, name, slot }, right: scale })},
                 index: None,
                 temp_slot: None,
                 array_size: None,
@@ -3843,9 +3932,10 @@ fn scale_induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
 /// The counter and the scale terms a loop can keep in running locals, if any.
 fn scale_induction_plan(statement: &Stmt) -> Option<(i64, Vec<Expr>)> {
     let Stmt::While { condition, body, .. } = statement else { return None };
-    let Expr::Binary { op, left, .. } = peel_parens(Some(condition)).unwrap() else {
+    let Expr::Binary {op, children, ..} = peel_parens(Some(condition)).unwrap() else {
         return None;
     };
+        let crate::syntax::ExprPair { left: left, .. } = &**children;
     if op != "<" {
         return None;
     }
@@ -3878,10 +3968,75 @@ fn scale_induction_plan(statement: &Stmt) -> Option<(i64, Vec<Expr>)> {
     }
 }
 
+/// Whether a multiplication appears anywhere in an expression tree.
+///
+/// Both induction plans bottom out at a '*' (a literal-scale product in
+/// 'linear_product', or a named-scale product in 'scale_term'), so a tree
+/// with no multiplication can never produce a plan. The scan borrows and
+/// short-circuits; it allocates nothing and stops at the first product.
+fn expression_has_multiply(expression: &Expr) -> bool {
+    match expression {
+            Expr::Binary {op, children, ..} => {
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
+            op == "*" || expression_has_multiply(left) || expression_has_multiply(right)
+        }
+        Expr::Unary { operand, .. } | Expr::Parens { inner: operand, .. } => {
+            expression_has_multiply(operand)
+        }
+        Expr::Call { arguments, .. } | Expr::ArrayLiteral { elements: arguments, .. } => {
+            arguments.iter().any(expression_has_multiply)
+        }
+        Expr::ArrayFill { value, .. } => expression_has_multiply(value),
+        Expr::Index { operand, index, .. } => {
+            expression_has_multiply(operand) || expression_has_multiply(index)
+        }
+        Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::Name { .. } => false,
+    }
+}
+
+fn statement_has_multiply(statement: &Stmt) -> bool {
+    match statement {
+        Stmt::Let { value, .. }
+        | Stmt::Assign { value, .. }
+        | Stmt::Return { value, .. }
+        | Stmt::ExprStmt { expression: value, .. }
+        | Stmt::If { condition: value, .. }
+        | Stmt::While { condition: value, .. } => {
+            expression_has_multiply(value)
+                || match statement {
+                    Stmt::If { then_block, else_block, .. } => {
+                        block_has_multiply(then_block)
+                            || else_block.as_deref().map_or(false, block_has_multiply)
+                    }
+                    Stmt::While { body, .. } => block_has_multiply(body),
+                    _ => false,
+                }
+        }
+        Stmt::For { start, end, body, .. } => {
+            expression_has_multiply(start)
+                || expression_has_multiply(end)
+                || block_has_multiply(body)
+        }
+        Stmt::Block(block) => block_has_multiply(block),
+        Stmt::Break { .. } | Stmt::Continue { .. } => false,
+    }
+}
+
+fn block_has_multiply(block: &Block) -> bool {
+    block.statements.iter().any(statement_has_multiply)
+}
+
 /// Keep linear functions of a counted index in one incremented local each.
 pub fn apply_induction_strength_reduction(program: &mut Program) -> usize {
     let mut changed = 0;
     for function in &mut program.functions {
+        // Without a multiplication neither plan can fire, and both passes would
+        // only rebuild the statement lists and recurse for no change at all.
+        // This is a strict over-approximation: a product outside any plan just
+        // sends the function down the original path.
+        if !block_has_multiply(&function.body) {
+            continue;
+        }
         changed += induction_block(&mut function.body, &mut function.slots);
         changed += scale_induction_block(&mut function.body, &mut function.slots);
     }

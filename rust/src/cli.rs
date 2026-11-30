@@ -6,7 +6,6 @@
 use crate::diagnostics::json_string;
 use crate::generator::CodeGenerator;
 use crate::parser::parse;
-use crate::pe::link;
 use crate::pipeline::Pipeline;
 use crate::sema::analyze;
 
@@ -21,14 +20,19 @@ pub fn check_json(source: &str, path: &str) -> String {
     }
     let functions = program.functions.len();
     let folded = Pipeline::new().run(&mut program, path).folded;
-    let image_bytes = match link(&CodeGenerator::new().generate(&program)) {
-        Ok(image) => image.len(),
+    let image_bytes = match crate::pe::linked_size(&CodeGenerator::new().generate_size(&program)) {
+        Ok(size) => size,
         Err(_) => 0,
     };
-    format!(
+    let report = format!(
         "{{\n  \"ok\": true,\n  \"path\": {},\n  \"functions\": {},\n  \"folded\": {},\n  \"image_bytes\": {},\n  \"diagnostics\": []\n}}\n",
         json_string(path), functions, folded, image_bytes
-    )
+    );
+    // 'check' is a one-shot CLI command: the process exits immediately, so
+    // the OS reclaims the AST. Skipping an explicit teardown of tens of
+    // thousands of nodes is safe and removes work from the critical path.
+    std::mem::forget(program);
+    report
 }
 
 /// The `verify --json` envelope for a source compiled in memory.

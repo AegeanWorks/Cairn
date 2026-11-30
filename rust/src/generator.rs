@@ -3,8 +3,9 @@
 //! The byte-level parity gate compares `.text` with the Python generator over a curated set of
 //! simple sources. Wider lowering shapes are added in later slices.
 
+use std::borrow::Cow;
 use crate::codegen::function_label;
-use crate::image::{iat_label, Artifact, ENTRY_LABEL, ReadOnlyData, WritableData};
+use crate::image::{Artifact, ENTRY_LABEL, ReadOnlyData, WritableData};
 use crate::machine::Assembler;
 use crate::runtime::{emit_runtime, OUT_FLUSH_LABEL, PRINT_CHAR_LABEL, PRINT_HEX_LABEL, PRINT_LABEL};
 use crate::syntax::{Expr, Program, Stmt};
@@ -44,76 +45,21 @@ fn in_array(slot: i64, arrays: &[(i64, usize)]) -> bool {
     arrays.iter().any(|(base, size)| slot >= *base && slot < *base + *size as i64)
 }
 
-/// Whether a function reads stdin and every call it makes is a builtin.
-fn promotes_stdin_cursor(block: &crate::syntax::Block) -> bool {
-    fn expression(expr: &Expr, reads: &mut bool, builtins: &mut bool) {
-        match expr {
-            Expr::Call { name, arguments, .. } => {
-                if name == "read_char" {
-                    *reads = true;
-                } else if !crate::sema::BUILTINS.iter().any(|(known, _)| *known == name) {
-                    *builtins = false;
-                }
-                for argument in arguments {
-                    expression(argument, reads, builtins);
-                }
-            }
-            Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
-                expression(inner, reads, builtins);
-            }
-            Expr::Binary { left, right, .. } | Expr::Index { operand: left, index: right, .. } => {
-                expression(left, reads, builtins);
-                expression(right, reads, builtins);
-            }
-            Expr::ArrayLiteral { elements, .. } => {
-                for element in elements {
-                    expression(element, reads, builtins);
-                }
-            }
-            _ => {}
-        }
-    }
-    fn statements(block: &crate::syntax::Block, reads: &mut bool, builtins: &mut bool) {
-        for statement in &block.statements {
-            match statement {
-                Stmt::Let { value, .. } | Stmt::Assign { value, .. }
-                | Stmt::Return { value, .. } | Stmt::ExprStmt { expression: value, .. } => {
-                    expression(value, reads, builtins);
-                }
-                Stmt::If { condition, then_block, else_block, .. } => {
-                    expression(condition, reads, builtins);
-                    statements(then_block, reads, builtins);
-                    if let Some(otherwise) = else_block {
-                        statements(otherwise, reads, builtins);
-                    }
-                }
-                Stmt::While { condition, body, .. } => {
-                    expression(condition, reads, builtins);
-                    statements(body, reads, builtins);
-                }
-                Stmt::Block(inner) => statements(inner, reads, builtins),
-                _ => {}
-            }
-        }
-    }
-    let (mut reads, mut builtins) = (false, true);
-    statements(block, &mut reads, &mut builtins);
-    reads && builtins
-}
-
 /// The `(operand, count)` of `(a >> k) & (2**(64-k)-1)`, the logical-shift peephole.
 /// The `(slot, log2(scale), addend)` of `slot * 2**k + addend`, when it fits one lea.
 fn scaled_sum_terms(expression: &Expr) -> Option<(i64, u32, i128)> {
-    let Expr::Binary { op, left, right, .. } =
+    let Expr::Binary {op, children, ..} =
         crate::optimize::peel_parens(Some(expression)).unwrap() else { return None };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != "+" {
         return None;
     }
     for (literal, product) in [(left.as_ref(), right.as_ref()), (right.as_ref(), left.as_ref())] {
         let Expr::IntLiteral { value: addend, .. } =
             crate::optimize::peel_parens(Some(literal)).unwrap() else { continue };
-        let Expr::Binary { op: product_op, left: factor, right: named, .. } =
+        let Expr::Binary {op: product_op, children, ..} =
             crate::optimize::peel_parens(Some(product)).unwrap() else { continue };
+            let crate::syntax::ExprPair { left: factor, right: named } = &**children;
         if product_op != "*" {
             continue;
         }
@@ -135,8 +81,9 @@ fn scaled_sum_terms(expression: &Expr) -> Option<(i64, u32, i128)> {
 }
 
 fn is_plus_step(expression: &Expr, slot: i64, amount: i128) -> bool {
-    let Expr::Binary { op, left, right, .. } =
+    let Expr::Binary {op, children, ..} =
         crate::optimize::peel_parens(Some(expression)).unwrap() else { return false };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     op == "+" && expr_slot(left) == Some(slot)
         && matches!(crate::optimize::peel_parens(Some(right)).unwrap(),
             Expr::IntLiteral { value, .. } if *value == amount)
@@ -146,12 +93,14 @@ fn body_is_copy_free(block: &crate::syntax::Block) -> bool {
     fn expression(expr: &Expr) -> bool {
         match expr {
             Expr::Call { .. } => true,
-            Expr::Binary { op, left, right, .. } => {
+            Expr::Binary {op, children, ..} => {
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
                 op == "/" || op == "%" || expression(left) || expression(right)
             }
             Expr::Unary { operand, .. } | Expr::Parens { inner: operand, .. } => expression(operand),
             Expr::Index { operand, index, .. } => expression(operand) || expression(index),
             Expr::ArrayLiteral { elements, .. } => elements.iter().any(expression),
+            Expr::ArrayFill { value, .. } => expression(value),
             _ => false,
         }
     }
@@ -197,8 +146,9 @@ fn is_pair_shape(function: &crate::syntax::Function) -> bool {
     fn block_has_guard(block: &crate::syntax::Block, slot: i64) -> bool {
         for statement in &block.statements {
             if let Stmt::If { condition, .. } = statement {
-                if let Expr::Binary { op, left, right, .. } =
+                if let Expr::Binary {op, children, ..} =
                     crate::optimize::peel_parens(Some(condition)).unwrap() {
+                    let crate::syntax::ExprPair { left: left, right: right } = &**children;
                     if op == "==" {
                         let names = [expr_slot(left), expr_slot(right)];
                         let zeros = [
@@ -242,8 +192,9 @@ fn rebinds_parameters(block: &crate::syntax::Block, count: usize) -> bool {
 
 /// The `(operand, count)` of `(a >> k) << k`, the drop-then-restore mask.
 fn shift_through_shape(expression: &Expr) -> Option<(&Expr, u8)> {
-    let Expr::Binary { op, left, right, .. } =
+    let Expr::Binary {op, children, ..} =
         crate::optimize::peel_parens(Some(expression)).unwrap() else { return None };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != "<<" {
         return None;
     }
@@ -251,8 +202,9 @@ fn shift_through_shape(expression: &Expr) -> Option<(&Expr, u8)> {
         Expr::IntLiteral { value, .. } if *value >= 1 && *value <= 63 => *value as u32,
         _ => return None,
     };
-    let Expr::Binary { op: inner_op, left: operand, right: inner_count, .. } =
+    let Expr::Binary {op: inner_op, children, ..} =
         crate::optimize::peel_parens(Some(left)).unwrap() else { return None };
+        let crate::syntax::ExprPair { left: operand, right: inner_count } = &**children;
     if inner_op != ">>" {
         return None;
     }
@@ -264,12 +216,14 @@ fn shift_through_shape(expression: &Expr) -> Option<(&Expr, u8)> {
 }
 
 fn logical_shift_shape(expression: &Expr) -> Option<(&Expr, u8)> {
-    let Expr::Binary { op, left, right, .. } = expression else { return None };
+    let Expr::Binary {op, children, ..} = expression else { return None };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != "&" {
         return None;
     }
-    let Expr::Binary { op: shift_op, left: operand, right: count, .. } =
+    let Expr::Binary {op: shift_op, children, ..} =
         crate::optimize::peel_parens(Some(left)).unwrap() else { return None };
+        let crate::syntax::ExprPair { left: operand, right: count } = &**children;
     if shift_op != ">>" {
         return None;
     }
@@ -282,44 +236,6 @@ fn logical_shift_shape(expression: &Expr) -> Option<(&Expr, u8)> {
             Some((crate::optimize::peel_parens(Some(operand)).unwrap(), shift as u8))
         }
         _ => None,
-    }
-}
-
-/// Slots seeded with a non-negative literal and only grown by non-negative steps.
-fn collect_nonnegative_slots(block: &crate::syntax::Block,
-                              found: &mut std::collections::BTreeSet<i64>) {
-    for statement in &block.statements {
-        match statement {
-            Stmt::Let { slot, value, .. } | Stmt::Assign { slot, value, .. } => {
-                match crate::optimize::peel_parens(Some(value)).unwrap() {
-                    Expr::IntLiteral { value, .. } if *value >= 0 => {
-                        found.insert(*slot);
-                    }
-                    Expr::Binary { op, left, right, .. }
-                        if op == "+" && expr_slot(left) == Some(*slot) => {
-                        if matches!(crate::optimize::peel_parens(Some(right)).unwrap(),
-                            Expr::IntLiteral { value, .. } if *value >= 0) {
-                            found.insert(*slot);
-                        } else {
-                            found.remove(slot);
-                        }
-                    }
-                    _ => {
-                        found.remove(slot);
-                    }
-                }
-            }
-            Stmt::If { then_block, else_block, .. } => {
-                collect_nonnegative_slots(then_block, found);
-                if let Some(otherwise) = else_block {
-                    collect_nonnegative_slots(otherwise, found);
-                }
-            }
-            Stmt::While { body, .. } | Stmt::Block(body) => {
-                collect_nonnegative_slots(body, found);
-            }
-            _ => {}
-        }
     }
 }
 
@@ -339,7 +255,8 @@ fn parameter_single_shift_use(block: &crate::syntax::Block, slot: i64, amount: i
             }
             Expr::Parens { inner, .. } => expression(inner, slot, amount, uses, shaped, inside_shift),
             Expr::Unary { operand, .. } => expression(operand, slot, amount, uses, shaped, false),
-            Expr::Binary { op, left, right, .. } => {
+            Expr::Binary {op, children, ..} => {
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
                 let fused_here = op == "<<" && expr_slot(left) == Some(slot)
                     && matches!(crate::optimize::peel_parens(Some(right)).unwrap(),
                         Expr::IntLiteral { value, .. } if *value == amount as i128);
@@ -355,6 +272,7 @@ fn parameter_single_shift_use(block: &crate::syntax::Block, slot: i64, amount: i
                     expression(argument, slot, amount, uses, shaped, false);
                 }
             }
+            Expr::ArrayFill { value, .. } => expression(value, slot, amount, uses, shaped, false),
             _ => {}
         }
     }
@@ -387,39 +305,15 @@ fn parameter_single_shift_use(block: &crate::syntax::Block, slot: i64, amount: i
     uses == 1 && shaped
 }
 
-fn collect_str_lens(block: &crate::syntax::Block,
-                    found: &mut std::collections::BTreeMap<i64, i64>) {
-    for statement in &block.statements {
-        match statement {
-            Stmt::Let { slot, value, .. } | Stmt::Assign { slot, value, .. } => {
-                if let Expr::Call { name, arguments, .. } = value {
-                    if name == "str_len" {
-                        if let Some(pointer) = arguments.first().and_then(expr_slot) {
-                            found.insert(*slot, pointer);
-                        }
-                    }
-                }
-            }
-            Stmt::If { then_block, else_block, .. } => {
-                collect_str_lens(then_block, found);
-                if let Some(otherwise) = else_block {
-                    collect_str_lens(otherwise, found);
-                }
-            }
-            Stmt::While { body, .. } | Stmt::Block(body) => collect_str_lens(body, found),
-            _ => {}
-        }
-    }
-}
-
 fn collect_string_bounds(block: &crate::syntax::Block,
                           str_lens: &std::collections::BTreeMap<i64, i64>,
                           bounds: &mut std::collections::BTreeMap<i64, i64>) {
     for statement in &block.statements {
         match statement {
             Stmt::While { condition, body, .. } => {
-                if let Expr::Binary { op, left, right, .. } =
+                if let Expr::Binary {op, children, ..} =
                     crate::optimize::peel_parens(Some(condition)).unwrap() {
+                    let crate::syntax::ExprPair { left: left, right: right } = &**children;
                     let pair = match op.as_str() {
                         "<" => Some((expr_slot(left), expr_slot(right))),
                         ">" => Some((expr_slot(right), expr_slot(left))),
@@ -456,10 +350,15 @@ fn expr_has_call(expr: &Expr) -> bool {
     match expr {
         Expr::Call { .. } => true,
         Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => expr_has_call(inner),
-        Expr::Binary { left, right, .. } | Expr::Index { operand: left, index: right, .. } => {
+        Expr::Binary { children, .. } => {
+            let crate::syntax::ExprPair { left, right } = &**children;
             expr_has_call(left) || expr_has_call(right)
-        }
+            }
+            Expr::Index { operand: left, index: right, .. } => {
+            expr_has_call(left) || expr_has_call(right)
+            }
         Expr::ArrayLiteral { elements, .. } => elements.iter().any(expr_has_call),
+        Expr::ArrayFill { value, .. } => expr_has_call(value),
         _ => false,
     }
 }
@@ -479,27 +378,7 @@ fn expression_uses_rcx(expression: &Expr) -> bool {
             expression_uses_rcx(operand) || expression_uses_rcx(index)
         }
         Expr::ArrayLiteral { elements, .. } => elements.iter().any(expression_uses_rcx),
-        _ => false,
-    }
-}
-
-fn expression_may_hold(expr: &Expr) -> bool {
-    match expr {
-        Expr::Binary { op, right, .. } => {
-            if op != "&&" && op != "||" && expr_has_call(right) {
-                return true;
-            }
-            match expr {
-                Expr::Binary { left, right, .. } => {
-                    expression_may_hold(left) || expression_may_hold(right)
-                }
-                _ => false,
-            }
-        }
-        Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
-            expression_may_hold(inner)
-        }
-        Expr::Call { arguments, .. } => arguments.iter().any(expression_may_hold),
+        Expr::ArrayFill { value, .. } => expression_uses_rcx(value),
         _ => false,
     }
 }
@@ -508,8 +387,9 @@ fn expression_may_hold(expr: &Expr) -> bool {
 /// Division and modulo count: their lowering may call a runtime helper.
 fn expr_makes_calls(expression: &Expr) -> bool {
     match expression {
-        Expr::Call { .. } => true,
-        Expr::Binary { op, left, right, .. } => {
+            Expr::Call { .. } => true,
+        Expr::Binary {op, children, ..} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             op == "/" || op == "%" || expr_makes_calls(left) || expr_makes_calls(right)
         }
         Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => expr_makes_calls(inner),
@@ -517,6 +397,7 @@ fn expr_makes_calls(expression: &Expr) -> bool {
             expr_makes_calls(operand) || expr_makes_calls(index)
         }
         Expr::ArrayLiteral { elements, .. } => elements.iter().any(expr_makes_calls),
+        Expr::ArrayFill { value, .. } => expr_makes_calls(value),
         _ => false,
     }
 }
@@ -541,52 +422,10 @@ fn block_makes_calls(block: &crate::syntax::Block) -> bool {
     })
 }
 
-/// True when emitting this function can execute a `call` instruction. A leaf
-/// function does not need its stack kept 16-byte aligned, so the one-slot pad
-/// that exists only for call alignment can be omitted from its prologue.
-fn function_makes_calls(function: &crate::syntax::Function) -> bool {
-    block_makes_calls(&function.body)
-}
-
 /// A hoist held in a caller-saved register survives only while the loop runs;
 /// a call anywhere in the loop would clobber it.
 fn loop_makes_calls(condition: &Expr, body: &crate::syntax::Block) -> bool {
     expr_makes_calls(condition) || block_makes_calls(body)
-}
-
-fn body_may_hold(block: &crate::syntax::Block) -> bool {
-    for statement in &block.statements {
-        match statement {
-            Stmt::Let { value, .. } | Stmt::Assign { value, .. }
-            | Stmt::Return { value, .. } | Stmt::ExprStmt { expression: value, .. } => {
-                if expression_may_hold(value) {
-                    return true;
-                }
-            }
-            Stmt::If { condition, then_block, else_block, .. } => {
-                if expression_may_hold(condition) || body_may_hold(then_block) {
-                    return true;
-                }
-                if let Some(otherwise) = else_block {
-                    if body_may_hold(otherwise) {
-                        return true;
-                    }
-                }
-            }
-            Stmt::While { condition, body, .. } => {
-                if expression_may_hold(condition) || body_may_hold(body) {
-                    return true;
-                }
-            }
-            Stmt::Block(inner) => {
-                if body_may_hold(inner) {
-                    return true;
-                }
-            }
-            _ => {}
-        }
-    }
-    false
 }
 
 /// The register home of a slot, when the slot is kept in a register.
@@ -597,18 +436,20 @@ fn home_for<'a>(slot: i64, homes: &'a [(i64, &'a str)]) -> Option<&'a str> {
 /// Builtins that neither write output, consume input, stop the program nor trap.
 const PURE_BUILTINS: &[&str] = &[
     "argc", "arg_byte", "str_len", "str_byte", "popcount", "clz", "ctz", "bswap", "rotl",
+    "mulhi",
 ];
 
 /// Whether evaluating an expression can be observed: it calls a builtin or function that
 /// prints, reads or exits, or it divides and so may trap. Calls to `pure` functions are
 /// unobservable, so their relative order is free.
-fn argument_observable(expression: &Expr, pure: &std::collections::BTreeSet<String>) -> bool {
+fn argument_observable(expression: &Expr, pure: &std::collections::BTreeSet<Cow<'static, str>>) -> bool {
     match expression {
-        Expr::Call { name, arguments, .. } => {
-            !(PURE_BUILTINS.contains(&name.as_str()) || pure.contains(name))
+            Expr::Call { name, arguments, .. } => {
+            !(PURE_BUILTINS.contains(&&**name) || pure.contains(name))
                 || arguments.iter().any(|argument| argument_observable(argument, pure))
         }
-        Expr::Binary { op, left, right, .. } => {
+        Expr::Binary {op, children, ..} => {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             matches!(op.as_str(), "/" | "%")
                 || argument_observable(left, pure) || argument_observable(right, pure)
         }
@@ -621,11 +462,12 @@ fn argument_observable(expression: &Expr, pure: &std::collections::BTreeSet<Stri
         Expr::ArrayLiteral { elements, .. } => {
             elements.iter().any(|element| argument_observable(element, pure))
         }
+        Expr::ArrayFill { value, .. } => argument_observable(value, pure),
         _ => false,
     }
 }
 
-fn block_observable(block: &crate::syntax::Block, pure: &std::collections::BTreeSet<String>) -> bool {
+fn block_observable(block: &crate::syntax::Block, pure: &std::collections::BTreeSet<Cow<'static, str>>) -> bool {
     block.statements.iter().any(|statement| match statement {
         Stmt::Let { value, .. } | Stmt::Return { value, .. }
         | Stmt::ExprStmt { expression: value, .. } => argument_observable(value, pure),
@@ -651,11 +493,11 @@ fn block_observable(block: &crate::syntax::Block, pure: &std::collections::BTree
 
 /// The greatest set of functions whose bodies are unobservable given each other: start
 /// from every function and drop any whose body observes, until nothing changes.
-fn pure_functions(functions: &[crate::syntax::Function]) -> std::collections::BTreeSet<String> {
-    let mut pure: std::collections::BTreeSet<String> = functions.iter().map(|function| function.name.clone())
+fn pure_functions(functions: &[crate::syntax::Function]) -> std::collections::BTreeSet<Cow<'static, str>> {
+    let mut pure: std::collections::BTreeSet<Cow<'static, str>> = functions.iter().map(|function| function.name.clone())
         .collect();
     loop {
-        let impure: Vec<String> = functions.iter()
+        let impure: Vec<Cow<'static, str>> = functions.iter()
             .filter(|function| pure.contains(&function.name)
                 && block_observable(&function.body, &pure))
             .map(|function| function.name.clone())
@@ -711,7 +553,9 @@ fn immediate_store<'a>(index: &Expr, value: &Expr, homes: &'a [(i64, &'a str)])
 fn delta_argument(expression: &Expr, slot: i64) -> Option<i64> {
     match crate::optimize::peel_parens(Some(expression)).unwrap() {
         Expr::Name { slot: found, .. } if *found == slot => Some(0),
-        Expr::Binary { op, left, right, .. } if op == "+" || op == "-" => {
+        Expr::Binary { op, children, .. }
+            if { let crate::syntax::ExprPair { left, right } = &**children; op == "+" || op == "-" } => {
+            let crate::syntax::ExprPair { left, right } = &**children;
             let left = crate::optimize::peel_parens(Some(left)).unwrap();
             let right = crate::optimize::peel_parens(Some(right)).unwrap();
             if let (Expr::Name { slot: found, .. }, Expr::IntLiteral { value, .. }) = (left, right) {
@@ -725,18 +569,6 @@ fn delta_argument(expression: &Expr, slot: i64) -> Option<i64> {
     }
 }
 
-fn body_assigns(block: &crate::syntax::Block) -> bool {
-    block.statements.iter().any(|statement| match statement {
-        Stmt::Let { .. } | Stmt::Assign { .. } => true,
-        Stmt::If { then_block, else_block, .. } => {
-            body_assigns(then_block)
-                || else_block.as_ref().map_or(false, body_assigns)
-        }
-        Stmt::While { body, .. } | Stmt::Block(body) => body_assigns(body),
-        _ => false,
-    })
-}
-
 fn has_delta_self_call(block: &crate::syntax::Block, name: &str, slot: i64) -> bool {
     fn in_expr(expression: &Expr, name: &str, slot: i64) -> bool {
         if let Expr::Call { name: found, arguments, .. } = expression {
@@ -747,10 +579,15 @@ fn has_delta_self_call(block: &crate::syntax::Block, name: &str, slot: i64) -> b
         }
         match expression {
             Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => in_expr(inner, name, slot),
-            Expr::Binary { left, right, .. } | Expr::Index { operand: left, index: right, .. } => {
+            Expr::Binary { children, .. } => {
+                let crate::syntax::ExprPair { left, right } = &**children;
+                in_expr(left, name, slot) || in_expr(right, name, slot)
+            }
+            Expr::Index { operand: left, index: right, .. } => {
                 in_expr(left, name, slot) || in_expr(right, name, slot)
             }
             Expr::ArrayLiteral { elements, .. } => elements.iter().any(|element| in_expr(element, name, slot)),
+            Expr::ArrayFill { value, .. } => in_expr(value, name, slot),
             _ => false,
         }
     }
@@ -774,6 +611,7 @@ fn has_delta_self_call(block: &crate::syntax::Block, name: &str, slot: i64) -> b
 
 /// One lowering pass over a checked program.
 pub struct CodeGenerator<'a> {
+    size_only: bool,
     pub assembler: Assembler,
     pub rodata: ReadOnlyData,
     pub writable: WritableData,
@@ -784,8 +622,8 @@ pub struct CodeGenerator<'a> {
     delta_slot: i64,
     delta_value: i64,
     inline_depth: usize,
-    current_name: String,
-    current_body: crate::syntax::Block,
+    current_name: Cow<'static, str>,
+    current_body: std::rc::Rc<crate::syntax::Block>,
     arrays: Vec<(i64, usize)>,
     /// Per-loop invariant big-literal hoists, keyed by the While statement address.
     hoist_plans: std::collections::BTreeMap<usize, Vec<(i128, String)>>,
@@ -805,7 +643,7 @@ pub struct CodeGenerator<'a> {
     /// All functions in the program, for code-generation-time foreign inlining.
     functions: &'a [crate::syntax::Function],
     /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
-    pure_functions: std::collections::BTreeSet<String>,
+    pure_functions: std::collections::BTreeSet<Cow<'static, str>>,
     /// Slots provably non-negative by literal seeding and non-negative increments.
     nonnegative_slots: std::collections::BTreeSet<i64>,
     /// The second parameter of a pair-mode function, rebound across inline copies.
@@ -830,9 +668,136 @@ pub struct CodeGenerator<'a> {
     extra_homes: Vec<String>,
 }
 
+/// Whole-function facts collected in one traversal, replacing seven separate walks.
+struct FunctionFacts {
+    arrays: Vec<(i64, usize)>,
+    str_lens: std::collections::BTreeMap<i64, i64>,
+    nonnegative_slots: std::collections::BTreeSet<i64>,
+    body_assigns: bool,
+    may_hold: bool,
+    makes_calls: bool,
+    reads_stdin: bool,
+    all_calls_builtin: bool,
+}
+
+fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
+    fn nonneg(value: &Expr, slot: i64, found: &mut std::collections::BTreeSet<i64>) {
+        match crate::optimize::peel_parens(Some(value)).unwrap() {
+            Expr::IntLiteral { value, .. } if *value >= 0 => { found.insert(slot); }
+            Expr::Binary { op, children, .. }
+                if { let crate::syntax::ExprPair { left, right } = &**children; op == "+" && expr_slot(left) == Some(slot)  }
+            => {
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
+                if matches!(crate::optimize::peel_parens(Some(right)).unwrap(),
+                    Expr::IntLiteral { value, .. } if *value >= 0) {
+                    found.insert(slot);
+                } else {
+                    found.remove(&slot);
+                }
+            }
+            _ => { found.remove(&slot); }
+        }
+    }
+
+    fn str_len(value: &Expr, slot: i64, found: &mut std::collections::BTreeMap<i64, i64>) {
+        if let Expr::Call { name, arguments, .. } = value {
+            if name == "str_len" {
+                if let Some(pointer) = arguments.first().and_then(expr_slot) {
+                    found.insert(slot, pointer);
+                }
+            }
+        }
+    }
+
+    // may_hold_enabled mirrors expression_may_hold, which does not descend into
+    // Index or ArrayLiteral; the other facts do descend into both.
+    fn expression(expr: &Expr, facts: &mut FunctionFacts, may_hold_enabled: bool) {
+        match expr {
+            Expr::Call { name, arguments, .. } => {
+                if name == "read_char" {
+                    facts.reads_stdin = true;
+                } else if !crate::sema::BUILTINS.iter().any(|(known, _)| *known == name) {
+                    facts.all_calls_builtin = false;
+                }
+                facts.makes_calls = true;
+                for argument in arguments { expression(argument, facts, may_hold_enabled); }
+            }
+            Expr::Binary {op, children, ..} => {
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
+                if op == "/" || op == "%" { facts.makes_calls = true; }
+                if may_hold_enabled && op != "&&" && op != "||" && expr_has_call(right) {
+                    facts.may_hold = true;
+                }
+                expression(left, facts, may_hold_enabled);
+                expression(right, facts, may_hold_enabled);
+            }
+            Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
+                expression(inner, facts, may_hold_enabled);
+            }
+            Expr::Index { operand, index, .. } => {
+                expression(operand, facts, false);
+                expression(index, facts, false);
+            }
+            Expr::ArrayLiteral { elements, .. } => {
+                for element in elements { expression(element, facts, false); }
+            }
+            Expr::ArrayFill { value, .. } => expression(value, facts, false),
+            _ => {}
+        }
+    }
+
+    fn block(body: &crate::syntax::Block, facts: &mut FunctionFacts) {
+        for statement in &body.statements {
+            match statement {
+                Stmt::Let { slot, value, array_size, .. } => {
+                    if let Some(size) = array_size { facts.arrays.push((*slot, *size)); }
+                    nonneg(value, *slot, &mut facts.nonnegative_slots);
+                    str_len(value, *slot, &mut facts.str_lens);
+                    facts.body_assigns = true;
+                    expression(value, facts, true);
+                }
+                Stmt::Assign { slot, value, .. } => {
+                    nonneg(value, *slot, &mut facts.nonnegative_slots);
+                    str_len(value, *slot, &mut facts.str_lens);
+                    facts.body_assigns = true;
+                    expression(value, facts, true);
+                }
+                Stmt::Return { value, .. } | Stmt::ExprStmt { expression: value, .. } => {
+                    expression(value, facts, true);
+                }
+                Stmt::If { condition, then_block, else_block, .. } => {
+                    expression(condition, facts, true);
+                    block(then_block, facts);
+                    if let Some(otherwise) = else_block { block(otherwise, facts); }
+                }
+                Stmt::While { condition, body, .. } => {
+                    expression(condition, facts, true);
+                    block(body, facts);
+                }
+                Stmt::Block(inner) => block(inner, facts),
+                _ => {}
+            }
+        }
+    }
+
+    let mut facts = FunctionFacts {
+        arrays: Vec::new(),
+        str_lens: std::collections::BTreeMap::new(),
+        nonnegative_slots: std::collections::BTreeSet::new(),
+        body_assigns: false,
+        may_hold: false,
+        makes_calls: false,
+        reads_stdin: false,
+        all_calls_builtin: true,
+    };
+    block(&function.body, &mut facts);
+    facts
+}
+
 impl<'a> CodeGenerator<'a> {
     pub fn new() -> Self {
         Self {
+            size_only: false,
             assembler: Assembler::new(),
             rodata: ReadOnlyData::default(),
             writable: WritableData::default(),
@@ -843,11 +808,11 @@ impl<'a> CodeGenerator<'a> {
             delta_slot: -1,
             delta_value: 0,
             inline_depth: 0,
-            current_name: String::new(),
-            current_body: crate::syntax::Block {
+            current_name: Cow::Borrowed(""),
+            current_body: std::rc::Rc::new(crate::syntax::Block {
                 span: crate::diagnostics::Span::point(0, 1, 1),
                 statements: Vec::new(),
-            },
+            }),
             arrays: Vec::new(),
             hoist_plans: std::collections::BTreeMap::new(),
             hoist_imm: std::collections::BTreeMap::new(),
@@ -917,7 +882,8 @@ impl<'a> CodeGenerator<'a> {
             Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
                 Self::count_literals(inner, counts);
             }
-            Expr::Binary { op, left, right, .. } => {
+            Expr::Binary {op, children, ..} => {
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
                 if op == "/" || op == "%" {
                     if let Expr::IntLiteral { value: divisor, .. } =
                         crate::optimize::peel_parens(Some(right)).unwrap() {
@@ -949,6 +915,9 @@ impl<'a> CodeGenerator<'a> {
                 for argument in arguments {
                     Self::count_literals(argument, counts);
                 }
+            }
+            Expr::ArrayFill { value, count, .. } => {
+                for _ in 0..*count { Self::count_literals(value, counts); }
             }
             _ => {}
         }
@@ -1035,7 +1004,8 @@ impl<'a> CodeGenerator<'a> {
     fn emit_into(&mut self, expression: &Expr, destination: &str,
                  homes: &[(i64, &str)]) {
         let expr = crate::optimize::peel_parens(Some(expression)).unwrap();
-        if let Expr::Binary { op, left, right, .. } = expr {
+        if let Expr::Binary {op, children, ..} = expr {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             if op == "+" || op == "-" {
                 let (target, value) = match (left.as_ref(), right.as_ref()) {
                     (_, Expr::IntLiteral { value, .. }) => (left.as_ref(), *value),
@@ -1129,8 +1099,7 @@ impl<'a> CodeGenerator<'a> {
         if padding > 0 {
             self.assembler.sub_rsp(padding);
         }
-        let name = iat_label(import);
-        self.assembler.call_indirect(&name);
+        self.assembler.call_indirect_iat(import);
         if padding > 0 {
             self.assembler.add_rsp(padding);
         }
@@ -1169,13 +1138,19 @@ impl<'a> CodeGenerator<'a> {
                 Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
                     expression(inner, depth, ranks);
                 }
-                Expr::Binary { left, right, .. } | Expr::Index { operand: left, index: right, .. } => {
+                Expr::Binary { children, .. } => {
+                    let crate::syntax::ExprPair { left, right } = &**children;
+                    expression(left, depth, ranks);
+                    expression(right, depth, ranks);
+                }
+                Expr::Index { operand: left, index: right, .. } => {
                     expression(left, depth, ranks);
                     expression(right, depth, ranks);
                 }
                 Expr::Call { arguments, .. } | Expr::ArrayLiteral { elements: arguments, .. } => {
                     for argument in arguments { expression(argument, depth, ranks); }
                 }
+                Expr::ArrayFill { value, .. } => expression(value, depth, ranks),
                 _ => {}
             }
         }
@@ -1205,13 +1180,16 @@ impl<'a> CodeGenerator<'a> {
             }
         }
         block(&function.body, 0, &mut ranks);
-        let mut ranked: Vec<i64> = (0..function.slots as i64).collect();
+        // Filter before sorting: an array fill reserves thousands of slots that
+        // never become homes, so sorting them all would waste n*log(n) tree lookups.
+        let mut ranked: Vec<i64> = (0..function.slots as i64)
+            .filter(|slot| !in_array(*slot, arrays))
+            .collect();
         ranked.sort_by(|a, b| {
             let ra = ranks.get(a).copied().unwrap_or(0);
             let rb = ranks.get(b).copied().unwrap_or(0);
             rb.cmp(&ra).then_with(|| b.cmp(a))
         });
-        ranked.retain(|slot| !in_array(*slot, arrays));
         ranked
     }
 
@@ -1219,8 +1197,8 @@ impl<'a> CodeGenerator<'a> {
     fn emit_function(&mut self, function: &crate::syntax::Function) {
         self.epilogue = format!("{}.epilogue", function_label(&function.name));
         self.assembler.label(&function_label(&function.name));
-        let mut array_spans = Vec::new();
-        collect_arrays(&function.body, &mut array_spans);
+        let facts = analyze_function(function);
+        let array_spans = facts.arrays.clone();
         let ranked = Self::home_slots(function, &array_spans);
         let callee_homes = crate::codegen::HOME_REGISTERS.len();
         let callee_count = ranked.len().min(callee_homes);
@@ -1243,7 +1221,7 @@ impl<'a> CodeGenerator<'a> {
             || !array_spans.is_empty();
         let delta_eligible = function.slots == 1
             && function.parameters.len() == 1
-            && !body_assigns(&function.body)
+            && !facts.body_assigns
             && has_delta_self_call(&function.body, &function.name, function.parameters[0].slot);
         let pair_mode = !frame_function && !delta_eligible && is_pair_shape(function);
         self.delta_slot = if delta_eligible || pair_mode {
@@ -1258,12 +1236,12 @@ impl<'a> CodeGenerator<'a> {
         // The body is replayed only by the pair and delta shapes; every other function
         // emits straight from the borrowed AST, so the deep clone is skipped.
         if pair_mode || delta_eligible {
-            self.current_body = function.body.clone();
+            self.current_body = std::rc::Rc::new(function.body.clone());
         } else {
-            self.current_body = crate::syntax::Block {
+            self.current_body = std::rc::Rc::new(crate::syntax::Block {
                 span: crate::diagnostics::Span::point(0, 1, 1),
                 statements: Vec::new(),
-            };
+            });
         }
         self.arrays = array_spans.clone();
         let callee_registers: Vec<&str> = homes[..callee_count]
@@ -1271,12 +1249,9 @@ impl<'a> CodeGenerator<'a> {
             .map(|(_, register)| *register)
             .collect();
         let body: &crate::syntax::Block = &function.body;
-        let mut str_lens = std::collections::BTreeMap::new();
-        collect_str_lens(body, &mut str_lens);
         self.string_bounds.clear();
-        collect_string_bounds(body, &str_lens, &mut self.string_bounds);
-        self.nonnegative_slots.clear();
-        collect_nonnegative_slots(body, &mut self.nonnegative_slots);
+        collect_string_bounds(body, &facts.str_lens, &mut self.string_bounds);
+        self.nonnegative_slots = facts.nonnegative_slots.clone();
         if !frame_function && !delta_eligible && self.inline_depth == 0 {
             self.plan_constant_hoists(body, callee_count);
         } else {
@@ -1288,7 +1263,7 @@ impl<'a> CodeGenerator<'a> {
         self.stdin_cursor = None;
         self.stdin_count = None;
         let mut pushed: Vec<String> = callee_registers.iter().map(|name| name.to_string()).collect();
-        if !frame_function && !delta_eligible && promotes_stdin_cursor(body) {
+        if !frame_function && !delta_eligible && facts.reads_stdin && facts.all_calls_builtin {
             let spare: Vec<String> = crate::codegen::HOME_REGISTERS
                 .iter().skip(callee_count).take(3)
                 .filter(|name| !self.hoist_homes.iter().any(|home| home == **name))
@@ -1303,10 +1278,10 @@ impl<'a> CodeGenerator<'a> {
             }
         }
         let saved_units = pushed.len() + self.hoist_homes.len();
-        let merging = !frame_function && !delta_eligible && body_may_hold(body);
+        let merging = !frame_function && !delta_eligible && facts.may_hold;
         // Only a function that issues a call needs the stack 16-byte aligned.
         // A leaf can skip the pad even when it has an even number of saved units.
-        let leaf = !frame_function && !function_makes_calls(function);
+        let leaf = !frame_function && !facts.makes_calls;
         let pad = !leaf && (frame_function || saved_units % 2 == 0 || merging);
         let filler = merging && saved_units % 2 == 1;
         self.pad_slot_active = !frame_function && pad && !filler && !delta_eligible;
@@ -1322,23 +1297,40 @@ impl<'a> CodeGenerator<'a> {
                 );
             }
             let mut assigned = assigned_slots(&function.body);
+            // If every slot is already covered by an assigned scalar, an expanded
+            // array, or a register home, frame_slots would be empty. With a large
+            // array this would otherwise insert tens of thousands of slots into a
+            // tree and scan them all to emit nothing.
+            let mut covered = assigned.len() as i64;
             for (base, size) in &array_spans {
                 if assigned.contains(base) {
-                    for slot in *base..*base + *size as i64 {
-                        assigned.insert(slot);
-                    }
+                    covered += *size as i64 - 1;
                 }
             }
-            let homed: std::collections::BTreeSet<i64> =
-                homes.iter().map(|(slot, _)| *slot).collect();
-            let frame_slots: Vec<i64> = (0..function.slots as i64)
-                .filter(|slot| !homed.contains(slot) && !assigned.contains(slot))
-                .collect();
-            if !frame_slots.is_empty() {
-                self.assembler.xor_zero("rax");
-                for slot in frame_slots {
-                    self.assembler.mov_store_rbp(
-                        crate::codegen::slot_offset(slot), "rax");
+            for (slot, _) in &homes {
+                if !assigned.contains(slot) {
+                    covered += 1;
+                }
+            }
+            if covered != function.slots as i64 {
+                for (base, size) in &array_spans {
+                    if assigned.contains(base) {
+                        for slot in *base..*base + *size as i64 {
+                            assigned.insert(slot);
+                        }
+                    }
+                }
+                let homed: std::collections::BTreeSet<i64> =
+                    homes.iter().map(|(slot, _)| *slot).collect();
+                let frame_slots: Vec<i64> = (0..function.slots as i64)
+                    .filter(|slot| !homed.contains(slot) && !assigned.contains(slot))
+                    .collect();
+                if !frame_slots.is_empty() {
+                    self.assembler.xor_zero("rax");
+                    for slot in frame_slots {
+                        self.assembler.mov_store_rbp(
+                            crate::codegen::slot_offset(slot), "rax");
+                    }
                 }
             }
             for (slot, register) in &homes {
@@ -1435,7 +1427,7 @@ impl<'a> CodeGenerator<'a> {
         self.delta_value = 0;
         self.value_slot = -1;
         self.inline_depth = 0;
-        self.current_name.clear();
+        self.current_name = Cow::Borrowed("");
     }
 
 
@@ -1529,7 +1521,8 @@ impl<'a> CodeGenerator<'a> {
                           homes: &[(i64, &str)]) -> bool {
         match crate::optimize::peel_parens(Some(expression)).unwrap() {
             Expr::Name { slot, .. } => home_for(*slot, homes) == Some(destination),
-            Expr::Binary { left, right, .. } => {
+            Expr::Binary {children, ..} => {
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
                 Self::reads_slot_in_home(left, destination, homes)
                     || Self::reads_slot_in_home(right, destination, homes)
             }
@@ -1546,6 +1539,7 @@ impl<'a> CodeGenerator<'a> {
             Expr::ArrayLiteral { elements, .. } => elements
                 .iter()
                 .any(|element| Self::reads_slot_in_home(element, destination, homes)),
+            Expr::ArrayFill { value, .. } => Self::reads_slot_in_home(value, destination, homes),
             Expr::IntLiteral { .. } | Expr::StrLiteral { .. } => false,
         }
     }
@@ -1559,7 +1553,8 @@ impl<'a> CodeGenerator<'a> {
                 Some(home) => home != destination || parked_noop,
                 None => true,
             },
-            Expr::Binary { op, left, right, .. } => {
+            Expr::Binary {op, children, ..} => {
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
                 if op == "*" {
                     let product = match (crate::optimize::peel_parens(Some(left)).unwrap(),
                                          crate::optimize::peel_parens(Some(right)).unwrap()) {
@@ -1616,8 +1611,9 @@ impl<'a> CodeGenerator<'a> {
             crate::optimize::peel_parens(Some(expression)).unwrap() {
             return self.try_emit_builtin_into(name, arguments, destination, homes);
         }
-        let Expr::Binary { op, left, right, .. } =
+        let Expr::Binary {op, children, ..} =
             crate::optimize::peel_parens(Some(expression)).unwrap() else { return false };
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
         if op == "&" {
             if let Some((operand, shift)) = logical_shift_shape(expression) {
                 if self.emit_left_into(operand, destination, homes) {
@@ -1812,8 +1808,9 @@ impl<'a> CodeGenerator<'a> {
         if home_for(slot, homes).is_some() {
             return false;
         }
-        let Expr::Binary { op, left, right, .. } =
+        let Expr::Binary {op, children, ..} =
             crate::optimize::peel_parens(Some(expression)).unwrap() else { return false };
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
         let opcode = match op.as_str() {
             "+" => Some(0x01), "-" => Some(0x29), "&" => Some(0x21),
             "|" => Some(0x09), "^" => Some(0x31), _ => None,
@@ -1858,8 +1855,9 @@ impl<'a> CodeGenerator<'a> {
     /// Emit `home = home op value` directly when the expression updates its own slot.
     fn try_fold_update(&mut self, slot: i64, expression: &Expr, home: &str,
                        homes: &[(i64, &str)]) -> bool {
-        let Expr::Binary { op, left, right, .. } =
+        let Expr::Binary {op, children, ..} =
             crate::optimize::peel_parens(Some(expression)).unwrap() else { return false };
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
         let commutative = matches!(op.as_str(), "+" | "*" | "&" | "|" | "^");
         let other = if commutative {
             if expr_slot(left) == Some(slot) {
@@ -1952,6 +1950,29 @@ impl<'a> CodeGenerator<'a> {
                 }
             }
             Expr::Parens { inner, .. } => self.emit_value(slot, inner, homes),
+            Expr::ArrayFill { value, count, .. } => {
+                if let Expr::IntLiteral { value: fill, .. } = &**value {
+                    let loop_label = self.fresh("array_fill");
+                    self.assembler.mov_imm64("rdx", *count as i64);
+                    self.assembler.mov_imm64("rax", *fill as i64);
+                    let base = crate::codegen::array_element_base(slot, *count as i64);
+                    self.assembler.lea_rbp("rcx", base);
+                    let label = loop_label.clone();
+                    self.assembler.label(&label);
+                    self.assembler.mov_store_reg("rcx", "rax");
+                    self.assembler.add_imm("rcx", 8);
+                    self.assembler.sub_imm("rdx", 1);
+                    let again = loop_label.clone();
+                    self.assembler.jcc("nz", &again);
+                } else {
+                    for index in 0..*count {
+                        self.emit_expression(value, homes);
+                        self.assembler.mov_store_rbp(
+                            crate::codegen::slot_offset(slot + *count as i64 - 1 - index as i64),
+                            "rax");
+                    }
+                }
+            }
             Expr::ArrayLiteral { elements, .. } => {
                 let fill = if elements.len() > crate::codegen::ARRAY_UNROLL_LIMIT {
                     match elements.first() {
@@ -1989,11 +2010,13 @@ impl<'a> CodeGenerator<'a> {
                     }
                 }
             }
-            Expr::Binary { op, left, right, .. }
-                if op == "+"
-                    && matches!(left.as_ref(), Expr::Name { slot: src, .. } if *src == slot)
-                    && matches!(right.as_ref(), Expr::IntLiteral { .. }) =>
+            Expr::Binary { op, children, .. }
+                if { let crate::syntax::ExprPair { left, right } = &**children;
+                         op == "+" && matches!(left.as_ref(), Expr::Name { slot: src, .. } if *src == slot)
+                         && matches!(right.as_ref(), Expr::IntLiteral { .. }) }
+            =>
             {
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
                 let Expr::IntLiteral { value, .. } = right.as_ref() else { unreachable!() };
                 if *value >= -0x80000000 && *value <= 0x7FFFFFFF {
                     if let Some(home) = home_for(slot, homes) {
@@ -2011,10 +2034,13 @@ impl<'a> CodeGenerator<'a> {
                     self.store_slot(slot, "rax", homes);
                 }
             }
-            Expr::Binary { op, left, right, .. }
-                if op == "+" && matches!(left.as_ref(), Expr::Name { slot: src, .. } if *src == slot)
-                    && matches!(right.as_ref(), Expr::Index { .. }) =>
+            Expr::Binary { op, children, .. }
+                if { let crate::syntax::ExprPair { left, right } = &**children;
+                         op == "+" && matches!(left.as_ref(), Expr::Name { slot: src, .. } if *src == slot)
+                         && matches!(right.as_ref(), Expr::Index { .. }) }
+            =>
             {
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
                 let Expr::Index { slot: array_slot, size, index, .. } = right.as_ref()
                     else { unreachable!() };
                 let home = home_for(slot, homes);
@@ -2025,10 +2051,13 @@ impl<'a> CodeGenerator<'a> {
                     }
                 }
             }
-            Expr::Binary { op, left, right, .. }
-                if op == "+" && matches!(right.as_ref(), Expr::Name { slot: src, .. } if *src == slot)
-                    && matches!(left.as_ref(), Expr::Index { .. }) =>
+            Expr::Binary { op, children, .. }
+                if { let crate::syntax::ExprPair { left, right } = &**children;
+                         op == "+" && matches!(right.as_ref(), Expr::Name { slot: src, .. } if *src == slot)
+                         && matches!(left.as_ref(), Expr::Index { .. }) }
+            =>
             {
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
                 let Expr::Index { slot: array_slot, size, index, .. } = left.as_ref()
                     else { unreachable!() };
                 let home = home_for(slot, homes);
@@ -2154,10 +2183,10 @@ impl<'a> CodeGenerator<'a> {
                         return;
                     }
                 }
-                if !self.try_emit_select_if(condition, then_block, else_block.as_ref(), homes)
+                if !self.try_emit_select_if(condition, then_block, else_block.as_deref(), homes)
                     && !self.try_emit_cmov_swap(condition, then_block,
-                                                else_block.as_ref(), homes) {
-                    self.emit_if(condition, then_block, else_block.as_ref(), tail, homes);
+                                                else_block.as_deref(), homes) {
+                    self.emit_if(condition, then_block, else_block.as_deref(), tail, homes);
                 }
             }
             Stmt::While { condition, body, countdown, .. } => {
@@ -2238,9 +2267,10 @@ impl<'a> CodeGenerator<'a> {
         let Stmt::If { condition: test, then_block: then_body,
                        else_block: else_body, .. } = &body.statements[0]
             else { return false };
-        let Some(else_body) = else_body.as_ref() else { return false };
-        let Expr::Binary { op, left, right, .. } =
+        let Some(else_body) = else_body.as_deref() else { return false };
+        let Expr::Binary {op, children, ..} =
             crate::optimize::peel_parens(Some(condition)).unwrap() else { return false };
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
         if op != ">" && op != ">=" {
             return false;
         }
@@ -2250,8 +2280,9 @@ impl<'a> CodeGenerator<'a> {
             return false;
         }
         let Some(k_slot) = expr_slot(left) else { return false };
-        let Expr::Binary { op: test_op, left: parity, right: zero, .. } =
+        let Expr::Binary {op: test_op, children, ..} =
             crate::optimize::peel_parens(Some(test)).unwrap() else { return false };
+            let crate::syntax::ExprPair { left: parity, right: zero } = &**children;
         if test_op != "==" && test_op != "!=" {
             return false;
         }
@@ -2259,8 +2290,9 @@ impl<'a> CodeGenerator<'a> {
             Expr::IntLiteral { value, .. } if *value == 0) {
             return false;
         }
-        let Expr::Binary { op: mod_op, left: modulo_slot, right: divisor, .. } =
+        let Expr::Binary {op: mod_op, children, ..} =
             crate::optimize::peel_parens(Some(parity)).unwrap() else { return false };
+            let crate::syntax::ExprPair { left: modulo_slot, right: divisor } = &**children;
         if mod_op != "%" || expr_slot(modulo_slot) != Some(k_slot) {
             return false;
         }
@@ -2281,8 +2313,9 @@ impl<'a> CodeGenerator<'a> {
         if *even_slot != k_slot {
             return false;
         }
-        let Expr::Binary { op: division, left: dividend, right: divisor_two, .. } =
+        let Expr::Binary {op: division, children, ..} =
             crate::optimize::peel_parens(Some(&even_value)).unwrap() else { return false };
+            let crate::syntax::ExprPair { left: dividend, right: divisor_two } = &**children;
         if division != "/" || expr_slot(dividend) != Some(k_slot) {
             return false;
         }
@@ -2295,8 +2328,9 @@ impl<'a> CodeGenerator<'a> {
         if *odd_slot != k_slot {
             return false;
         }
-        let Expr::Binary { op: fused_div, left: sum, right: fused_two, .. } =
+        let Expr::Binary {op: fused_div, children, ..} =
             crate::optimize::peel_parens(Some(&odd_value)).unwrap() else { return false };
+            let crate::syntax::ExprPair { left: sum, right: fused_two } = &**children;
         if fused_div != "/" {
             return false;
         }
@@ -2376,8 +2410,9 @@ impl<'a> CodeGenerator<'a> {
         if !matches!(&then_block.statements[0], Stmt::Break { .. }) {
             return false;
         }
-        let Expr::Binary { op, left, right, .. } =
+        let Expr::Binary {op, children, ..} =
             crate::optimize::peel_parens(Some(guard)).unwrap() else { return false };
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
         if op != "<" || expr_slot(left) != Some(*read_slot) {
             return false;
         }
@@ -2387,7 +2422,8 @@ impl<'a> CodeGenerator<'a> {
         }
         let Stmt::Assign { slot: total_slot, value: update, .. } = &body.statements[2]
             else { return false };
-        let Expr::Binary { op: update_op, left, right, .. } = update else { return false };
+        let Expr::Binary {op: update_op, children, ..} = update else { return false };
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
         if update_op != "+" {
             return false;
         }
@@ -2423,7 +2459,8 @@ impl<'a> CodeGenerator<'a> {
 
     fn try_emit_rmw_vector(&mut self, condition: &Expr, body: &crate::syntax::Block,
                            homes: &[(i64, &str)]) -> bool {
-        let Expr::Binary { op, left, right, .. } = condition else { return false };
+        let Expr::Binary {op, children, ..} = condition else { return false };
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
         if op != "<" { return false; }
         let (index_slot, bound) = match (left.as_ref(), right.as_ref()) {
             (Expr::Name { slot, .. }, Expr::IntLiteral { value, .. }) => (*slot, *value),
@@ -2433,9 +2470,10 @@ impl<'a> CodeGenerator<'a> {
         let Stmt::Assign { slot: store_slot, index: Some(store_index), value: store_value,
                            array_size, .. } = &body.statements[0] else { return false; };
         let Some(array_size) = array_size else { return false; };
-        let Expr::Binary { op: add_op, left: add_left, right: add_right, .. } = store_value else {
+        let Expr::Binary {op: add_op, children, ..} = store_value else {
             return false;
         };
+            let crate::syntax::ExprPair { left: add_left, right: add_right } = &**children;
         if add_op != "+" { return false; }
         let element = match (add_left.as_ref(), add_right.as_ref()) {
             (Expr::Index { .. }, _) => Some(add_left.as_ref()),
@@ -2445,7 +2483,7 @@ impl<'a> CodeGenerator<'a> {
         let Some(Expr::Index { operand, index, .. }) = element else { return false; };
         if !matches!(operand.as_ref(), Expr::Name { .. }) { return false; }
         if !matches!(index.as_ref(), Expr::Name { slot, .. } if *slot == index_slot) { return false; }
-        if !matches!(store_index, Expr::Name { slot, .. } if *slot == index_slot) { return false; }
+        if !matches!(&**store_index, Expr::Name { slot, .. } if *slot == index_slot) { return false; }
         let addend = if matches!(add_left.as_ref(), Expr::Index { .. }) {
             add_right.as_ref()
         } else {
@@ -2457,9 +2495,10 @@ impl<'a> CodeGenerator<'a> {
             return false;
         };
         if *step_slot != index_slot { return false; }
-        let Expr::Binary { op: step_op, left: step_left, right: step_right, .. } = step_value else {
+        let Expr::Binary {op: step_op, children, ..} = step_value else {
             return false;
         };
+            let crate::syntax::ExprPair { left: step_left, right: step_right } = &**children;
         if step_op != "+" { return false; }
         if !matches!(step_left.as_ref(), Expr::Name { slot, .. } if *slot == index_slot) { return false; }
         if !matches!(step_right.as_ref(), Expr::IntLiteral { value, .. } if *value == 1) { return false; }
@@ -2494,19 +2533,15 @@ impl<'a> CodeGenerator<'a> {
         self.assembler.label(&wide_done_label);
         // Two-element pass for the remaining pair; the guard is `i <= bound - 2` so it
         // never reads past the bound however the loop's start lines up with its bound.
-        let start_label = start.clone();
-        self.assembler.label(&start_label);
+        self.assembler.label(&start);
         self.assembler.cmp_imm(index_home, bound as i64 - 2);
-        let done = end.clone();
-        self.assembler.jcc("g", &done);
+        self.assembler.jcc("g", &end);
         self.assembler.movdqu_load_indexed("xmm0", "rbp", index_home, 3, displacement);
         self.assembler.paddq_reg("xmm0", "xmm1");
         self.assembler.movdqu_store_indexed("rbp", index_home, 3, displacement, "xmm0");
         self.assembler.add_imm(index_home, 2);
-        let again = start.clone();
-        self.assembler.jmp(&again);
-        let end_label = end.clone();
-        self.assembler.label(&end_label);
+        self.assembler.jmp(&start);
+        self.assembler.label(&end);
         // A single scalar element when the pair passes leave one behind (an odd start or
         // an odd bound). At most one element can remain, so no loop is needed.
         self.assembler.cmp_imm(index_home, bound as i64);
@@ -2530,14 +2565,14 @@ impl<'a> CodeGenerator<'a> {
         if pad > 0 {
             self.assembler.nop_pad(pad);
         }
-        let start_label = start.clone();
-        self.assembler.label(&start_label);
+        self.assembler.label(&start);
         if countdown {
             self.break_targets.push(end.clone());
             self.emit_block(body, false, homes);
             self.break_targets.pop();
             let counter = match crate::optimize::peel_parens(Some(condition)).unwrap() {
-                Expr::Binary { left, right, .. } => {
+                Expr::Binary {children, ..} => {
+                    let crate::syntax::ExprPair { left: left, right: right } = &**children;
                     expr_slot(left).or_else(|| expr_slot(right))
                 }
                 _ => None,
@@ -2551,10 +2586,8 @@ impl<'a> CodeGenerator<'a> {
                     self.store_slot(slot, "rax", homes);
                 }
             }
-            let again = start.clone();
-            self.assembler.jcc("nz", &again);
-            let end_label = end.clone();
-            self.assembler.label(&end_label);
+            self.assembler.jcc("nz", &start);
+            self.assembler.label(&end);
             return;
         }
         let latch = self.fresh("while.latch");
@@ -2563,11 +2596,9 @@ impl<'a> CodeGenerator<'a> {
         self.emit_block(body, false, homes);
         self.break_targets.pop();
         self.continue_targets.pop();
-        let latch_label = latch.clone();
-        self.assembler.label(&latch_label);
+        self.assembler.label(&latch);
         self.emit_condition_polarity(condition, &start, homes, true);
-        let end_label = end.clone();
-        self.assembler.label(&end_label);
+        self.assembler.label(&end);
     }
 
     /// Emit a comparison that jumps to `target` when the relation holds.
@@ -2585,10 +2616,11 @@ impl<'a> CodeGenerator<'a> {
             }
             return;
         }
-        let Expr::Binary { op, left, right, .. } = peeled else {
+        let Expr::Binary {op, children, ..} = peeled else {
             self.emit_truth_test(peeled, target, homes, when_true);
             return;
         };
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
         if op == "&&" || op == "||" {
             if op == "&&" {
                 if when_true {
@@ -2640,8 +2672,9 @@ impl<'a> CodeGenerator<'a> {
         if matches!(op.as_str(), "==" | "!=") {
             if let Expr::IntLiteral { value: zero, .. } = right.as_ref() {
                 if *zero == 0 {
-                    if let Expr::Binary { op: inner_op, left: inner_left, right: inner_right, .. } =
+                    if let Expr::Binary {op: inner_op, children, ..} =
                         crate::optimize::peel_parens(Some(left)).unwrap() {
+                        let crate::syntax::ExprPair { left: inner_left, right: inner_right } = &**children;
                         let bit_test = if inner_op == "%" {
                             match crate::optimize::peel_parens(Some(inner_right)).unwrap() {
                                 Expr::IntLiteral { value: divisor, .. } if *divisor >= 2 => {
@@ -2784,9 +2817,10 @@ impl<'a> CodeGenerator<'a> {
     /// assumed to park an operand in rcx (`expression_uses_rcx`).
     fn uses_rcx(&self, expression: &Expr, homes: &[(i64, &str)]) -> bool {
         let expression = crate::optimize::peel_parens(Some(expression)).unwrap();
-        let Expr::Binary { op, left, right, .. } = expression else {
+        let Expr::Binary {op, children, ..} = expression else {
             return expression_uses_rcx(expression);
         };
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
         let left = crate::optimize::peel_parens(Some(left)).unwrap();
         let right = crate::optimize::peel_parens(Some(right)).unwrap();
         let home = |e: &Expr| expr_slot(e).is_some_and(|slot| home_for(slot, homes).is_some());
@@ -2910,8 +2944,9 @@ impl<'a> CodeGenerator<'a> {
             return false;
         }
         let Some(home) = home_for(*slot, homes) else { return false };
-        let Expr::Binary { op, left, right, .. } =
+        let Expr::Binary {op, children, ..} =
             crate::optimize::peel_parens(Some(condition)).unwrap() else { return false };
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
         let base = match op.as_str() {
             "==" => "e", "!=" => "ne", "<" => "l", "<=" => "le", ">" => "g", ">=" => "ge",
             _ => return false,
@@ -2925,8 +2960,9 @@ impl<'a> CodeGenerator<'a> {
         }
         let Some(other_home) = home_for(other_slot, homes) else { return false };
         let side = |expression: &Expr, operator: &str| {
-            let Expr::Binary { op, left, right, .. } =
+            let Expr::Binary {op, children, ..} =
                 crate::optimize::peel_parens(Some(expression)).unwrap() else { return false };
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
             op == operator && expr_slot(left) == Some(*slot) && expr_slot(right) == Some(other_slot)
         };
         let move_condition = if side(then_value, "-") && side(else_value, "+") {
@@ -2966,8 +3002,9 @@ impl<'a> CodeGenerator<'a> {
             || expr_slot(b_value) != Some(*temp_slot) {
             return false;
         }
-        let Expr::Binary { op, left, right, .. } =
+        let Expr::Binary {op, children, ..} =
             crate::optimize::peel_parens(Some(condition)).unwrap() else { return false };
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
         let (left_slot, right_slot) = (expr_slot(left), expr_slot(right));
         if !matches!(left_slot, Some(slot) if slot == *a_slot || slot == *b_slot) {
             return false;
@@ -3036,10 +3073,13 @@ impl<'a> CodeGenerator<'a> {
             }
             Expr::Name { slot, .. } => self.load_slot(*slot, "rax", homes),
             Expr::Call { name, arguments, .. } => self.emit_call(name, arguments, homes),
-            Expr::Binary { op, left, right, .. }
-                if op == "+" && matches!(left.as_ref(), Expr::Name { .. })
-                    && matches!(right.as_ref(), Expr::Name { .. }) =>
+            Expr::Binary { op, children, .. }
+                if { let crate::syntax::ExprPair { left, right } = &**children;
+                         op == "+" && matches!(left.as_ref(), Expr::Name { .. })
+                         && matches!(right.as_ref(), Expr::Name { .. }) }
+            =>
             {
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
                 let Expr::Name { slot: left_slot, .. } = left.as_ref() else { unreachable!() };
                 let Expr::Name { slot: right_slot, .. } = right.as_ref() else { unreachable!() };
                 match (home_for(*left_slot, homes), home_for(*right_slot, homes)) {
@@ -3097,10 +3137,13 @@ impl<'a> CodeGenerator<'a> {
                     other => panic!("unary operator {other} reached code generation"),
                 }
             }
-            Expr::Binary { op, left, right, .. } if op == "&&" || op == "||" => {
+            Expr::Binary { op, children, .. }
+                if { let crate::syntax::ExprPair { left, right } = &**children; op == "&&" || op == "||" } => {
+                let crate::syntax::ExprPair { left, right } = &**children;
                 self.emit_logical_value(op, left, right, homes);
             }
-            Expr::Binary { op, left, right, .. } => {
+            Expr::Binary {op, children, ..} => {
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
                 if op == "<<" {
                     if let Expr::Name { slot, .. } =
                         crate::optimize::peel_parens(Some(left)).unwrap() {
@@ -3138,6 +3181,7 @@ impl<'a> CodeGenerator<'a> {
             }
             // An array literal only ever initialises a binding; it is never a value.
             Expr::ArrayLiteral { .. } => {}
+            Expr::ArrayFill { .. } => {}
         }
     }
 
@@ -3508,7 +3552,7 @@ impl<'a> CodeGenerator<'a> {
             "{}.pair", crate::codegen::function_label(&self.current_name)));
         self.delta_value -= delta;
         self.inline_depth += 1;
-        let body = self.current_body.clone();
+        let body = std::rc::Rc::clone(&self.current_body);
         for (index, statement) in body.statements.iter().enumerate() {
             self.emit_statement(statement, index + 1 == body.statements.len(), homes);
         }
@@ -3558,7 +3602,8 @@ impl<'a> CodeGenerator<'a> {
         let Some(value_home) = home_for(self.value_slot, homes).map(str::to_string) else { return };
         let value = crate::optimize::peel_parens(Some(value)).unwrap();
         // A step of exactly `n - 1` is the chain loop's counted iteration.
-        if let Expr::Binary { op, left, right, .. } = value {
+        if let Expr::Binary {op, children, ..} = value {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             if op == "-" && expr_slot(left) == Some(self.value_slot)
                 && matches!(crate::optimize::peel_parens(Some(right)).unwrap(),
                     Expr::IntLiteral { value, .. } if *value == 1) {
@@ -3590,7 +3635,7 @@ impl<'a> CodeGenerator<'a> {
         self.epilogue = label;
         self.inline_depth += 1;
         self.delta_value -= delta;
-        let body = self.current_body.clone();
+        let body = std::rc::Rc::clone(&self.current_body);
         self.emit_block(&body, true, homes);
         let end = self.epilogue.clone();
         self.assembler.label(&end);
@@ -3730,8 +3775,9 @@ impl<'a> CodeGenerator<'a> {
             std::collections::BTreeMap::new();
         if !rebinds {
             for (index, argument) in arguments.iter().take(parameters).enumerate() {
-                let Expr::Binary { op, left, right, .. } =
+                let Expr::Binary {op, children, ..} =
                     crate::optimize::peel_parens(Some(argument)).unwrap() else { continue };
+                    let crate::syntax::ExprPair { left: left, right: right } = &**children;
                 if op != ">>" {
                     continue;
                 }
@@ -3778,7 +3824,7 @@ impl<'a> CodeGenerator<'a> {
             guest[*index] = register;
         }
         let saved = (
-            self.current_name.clone(), self.current_body.clone(), self.epilogue.clone(),
+            self.current_name.clone(), std::rc::Rc::clone(&self.current_body), self.epilogue.clone(),
             self.inline_depth, self.delta_slot, self.delta_value,
             self.hoist_plans.clone(), self.hoist_imm.clone(), self.hoist_homes.clone(),
             self.string_bounds.clone(), self.stdin_base.clone(), self.stdin_cursor.clone(),
@@ -3786,7 +3832,7 @@ impl<'a> CodeGenerator<'a> {
             self.copy_return.clone(),
         );
         self.current_name = callee.name.clone();
-        self.current_body = callee.body.clone();
+        self.current_body = std::rc::Rc::new(callee.body.clone());
         self.epilogue = self.fresh(&format!("{}.copy", crate::codegen::function_label(name)));
         self.inline_depth += 1;
         self.delta_slot = -1;
@@ -3877,8 +3923,9 @@ impl<'a> CodeGenerator<'a> {
                     continue;
                 }
             }
-            let Expr::Binary { op, left, right, .. } =
+            let Expr::Binary {op, children, ..} =
                 crate::optimize::peel_parens(Some(argument)).unwrap() else { continue };
+                let crate::syntax::ExprPair { left: left, right: right } = &**children;
             if op != ">>" {
                 continue;
             }
@@ -3900,7 +3947,8 @@ impl<'a> CodeGenerator<'a> {
     /// Load a rotate count into rcx without disturbing any home register.
     fn rotate_count_into_rcx(&mut self, count: &Expr, homes: &[(i64, &str)]) {
         let mut count = crate::optimize::peel_parens(Some(count)).unwrap();
-        if let Expr::Binary { op, left, right, .. } = count {
+        if let Expr::Binary {op, children, ..} = count {
+            let crate::syntax::ExprPair { left: left, right: right } = &**children;
             if op == "&" {
                 if let Expr::IntLiteral { value: mask, .. } =
                     crate::optimize::peel_parens(Some(right)).unwrap()
@@ -3928,7 +3976,8 @@ impl<'a> CodeGenerator<'a> {
     /// True when the count can be loaded into rcx before the value is evaluated.
     fn rotate_count_is_simple(count: &Expr) -> bool {
         let count = crate::optimize::peel_parens(Some(count)).unwrap();
-        let peeled = if let Expr::Binary { op, left, right, .. } = count {
+        let peeled = if let Expr::Binary { op, children, .. } = count {
+            let crate::syntax::ExprPair { left, right } = &**children;
             if op == "&" {
                 match crate::optimize::peel_parens(Some(right)).unwrap() {
                     Expr::IntLiteral { value: mask, .. } if *mask & 63 == 63 =>
@@ -4056,10 +4105,11 @@ impl<'a> CodeGenerator<'a> {
                     self.assembler.cmp_reg_reg("rax", "r11");
                     self.assembler.jcc("ge", &miss);
                     let masked_nonnegative = matches!(index,
-                        Expr::Binary { op, right, .. }
-                            if op == "&"
-                                && matches!(crate::optimize::peel_parens(Some(right)).unwrap(),
-                                    Expr::IntLiteral { value, .. } if *value >= 0));
+                        Expr::Binary { op, children, .. }
+                            if { let crate::syntax::ExprPair { right, .. } = &**children;
+                                 op == "&"
+                                 && matches!(crate::optimize::peel_parens(Some(right)).unwrap(),
+                                     Expr::IntLiteral { value, .. } if *value >= 0) });
                     let known_nonnegative = masked_nonnegative
                         || match index {
                             Expr::Name { slot, .. } => self.nonnegative_slots.contains(slot),
@@ -4120,6 +4170,21 @@ impl<'a> CodeGenerator<'a> {
             }
             "rotl" => {
                 self.emit_rotl_into(&arguments[0], &arguments[1], "rax", homes);
+                return;
+            }
+            "mulhi" => {
+                // Signed high 64 bits of the 128-bit product. Evaluate left to
+                // right, keep the left operand on the stack while the right one
+                // is computed, then use the one-operand IMUL form (RDX:RAX).
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.imul_high("rcx");
+                self.assembler.mov_reg_reg("rax", "rdx");
                 return;
             }
             "argc" => {
@@ -4302,7 +4367,14 @@ impl<'a> CodeGenerator<'a> {
     }
 
     /// Emit the entry stub, every function, then the runtime helpers.
+    /// Generate only the data needed to size a linked image.
+    pub fn generate_size(mut self, program: &'a Program) -> Artifact {
+        self.size_only = true;
+        self.generate(program)
+    }
+
     pub fn generate(mut self, program: &'a Program) -> Artifact {
+        self.assembler.size_only = self.size_only;
         self.functions = &program.functions;
         self.pure_functions = pure_functions(&program.functions);
         self.emit_entry();
@@ -4310,10 +4382,21 @@ impl<'a> CodeGenerator<'a> {
             self.emit_function(function);
         }
         emit_runtime(&mut self.assembler, &mut self.rodata, &mut self.writable);
-        let _ = self.fresh("");
+        // linked_size only asks whether the entry is a .text label, so on the
+        // check path collecting thousands of label keys into a tree is waste.
+        let text_labels = if self.size_only {
+            let mut found = std::collections::BTreeMap::new();
+            if self.assembler.labels.contains_key(ENTRY_LABEL) {
+                found.insert(ENTRY_LABEL.to_string(), 0);
+            }
+            found
+        } else {
+            self.assembler.labels.into_iter().collect()
+        };
         Artifact {
-            text: self.assembler.code,
-            text_labels: self.assembler.labels,
+            text: if self.size_only { Vec::new() } else { self.assembler.code },
+            text_size: if self.size_only { Some(self.assembler.code_len) } else { None },
+            text_labels,
             text_label_order: self.assembler.label_order,
             fixups: self.assembler.fixups,
             rodata: self.rodata,

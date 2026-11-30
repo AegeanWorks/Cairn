@@ -49,9 +49,10 @@ fn has_call_respects_inline_builtins() {
         cairn_rs::syntax::Stmt::Return { value, .. } => value,
         _ => panic!("expected a return"),
     };
-    let Expr::Binary { left, right, .. } = value else {
+    let Expr::Binary {children, ..} = value else {
         panic!("expected a binary expression");
     };
+        let cairn_rs::syntax::ExprPair { left: left, right: right } = &**children;
     assert!(!optimize::has_call(Some(left), &["rotl"]));
     assert!(optimize::has_call(Some(right), &["rotl"]));
     assert!(optimize::has_call(Some(value), &[]));
@@ -122,9 +123,10 @@ fn a_single_read_definition_is_forwarded_into_a_call_argument() {
     }), "v should no longer be bound");
     let call = body.statements.iter().find_map(|statement| {
         let cairn_rs::syntax::Stmt::Assign { value, .. } = statement else { return None };
-        let Expr::Binary { right, .. } = optimize::peel_parens(Some(value)).unwrap() else {
+        let Expr::Binary {children, ..} = optimize::peel_parens(Some(value)).unwrap() else {
             return None;
         };
+            let cairn_rs::syntax::ExprPair { right: right, .. } = &**children;
         match optimize::peel_parens(Some(right)).unwrap() {
             Expr::Call { arguments, .. } => Some(arguments.clone()),
             _ => None,
@@ -132,6 +134,29 @@ fn a_single_read_definition_is_forwarded_into_a_call_argument() {
     }).expect("the call is still in the body");
     assert!(matches!(optimize::peel_parens(Some(&call[0])).unwrap(), Expr::Binary { .. }),
             "the call argument should now hold the forwarded expression");
+}
+
+#[test]
+fn copy_propagation_rewrites_inside_nested_blocks_without_cloning_them() {
+    let mut program = analysed(
+        "fn main() -> i64 { var t: i64 = 0; \
+         if t == 0 { let v: i64 = 1 + 2; t = t + v; } else { t = t + 5; } \
+         return t; }",
+    );
+    assert!(optimize::apply_copy_propagation(&mut program) >= 1);
+    let statements = &program.functions[0].body.statements;
+    let cairn_rs::syntax::Stmt::If { then_block, else_block, .. } = &statements[1] else {
+        panic!("expected the if statement to survive");
+    };
+    assert!(else_block.is_some(), "the else branch must survive untouched");
+    assert!(!then_block.statements.iter().any(|statement| {
+        matches!(statement, cairn_rs::syntax::Stmt::Let { name, .. } if name == "v")
+    }), "the nested single-read binding must be forwarded in place");
+    let cairn_rs::syntax::Stmt::Assign { value, .. } = &then_block.statements[0] else {
+        panic!("expected the assignment into t");
+    };
+    let text = format!("{:?}", value);
+    assert!(text.contains("op: Op(\"+\")"), "the nested use must hold the forwarded sum: {}", text);
 }
 
 #[test]
@@ -257,6 +282,27 @@ fn algebraic_simplification_collects_like_terms() {
 }
 
 #[test]
+fn distinct_atomic_operands_skip_chain_collection() {
+    let mut program = analysed(
+        "fn main() -> i64 { var a: i64 = 1; var b: i64 = 2; \
+         a = a + b; a = a + 3; return a; }",
+    );
+    let before = format!("{:?}", program);
+    assert_eq!(optimize::apply_algebraic_simplification(&mut program), 0);
+    assert_eq!(format!("{:?}", program), before,
+               "two distinct atomic operands must not trigger a rebuild");
+}
+
+#[test]
+fn repeated_atomic_operands_still_collect() {
+    let mut program = analysed(
+        "fn main() -> i64 { var a: i64 = 1; a = a + a; return a; }",
+    );
+    assert!(optimize::apply_algebraic_simplification(&mut program) >= 1,
+            "a repeated name must still collect into a scaled term");
+}
+
+#[test]
 fn a_constant_if_is_replaced_by_its_branch() {
     let program = analysed("fn main() -> i64 { if 0 { return 1; } else { return 2; } }");
     let folded = Optimizer::new().fold_program(&program);
@@ -303,7 +349,7 @@ fn the_shortest_bodies_are_copied_eight_times() {
     let tail = format!("{:?}", statements[3]);
     assert!(tail.contains("value: 1000000"), "the tail keeps the original bound");
     let masks = body.statements.iter()
-        .filter(|statement| format!("{:?}", statement).contains("op: \"&\""))
+        .filter(|statement| format!("{:?}", statement).contains("op: Op(\"&\")"))
         .count();
     assert_eq!(masks, 1, "the eight copies keep exactly one mask");
 }
@@ -374,11 +420,11 @@ fn a_duplicated_pair_masks_a_low_bits_accumulator_once() {
     let first = format!("{:?}", body.statements[0]);
     let middle = format!("{:?}", body.statements[2]);
     let last = format!("{:?}", body.statements[6]);
-    assert!(first.contains("op: \"+\"") && !first.contains("op: \"&\""),
+    assert!(first.contains("op: Op(\"+\")") && !first.contains("op: Op(\"&\")"),
             "the first update still masks the pair: {}", first);
-    assert!(!middle.contains("op: \"&\""),
+    assert!(!middle.contains("op: Op(\"&\")"),
             "the middle update still masks its pair: {}", middle);
-    assert!(last.contains("op: \"&\""),
+    assert!(last.contains("op: Op(\"&\")"),
             "the last update must keep the mask: {}", last);
 }
 
@@ -394,7 +440,7 @@ fn a_pair_mask_is_kept_when_the_next_update_reads_high_bits() {
         panic!("expected the widened loop at index 2");
     };
     let first = format!("{:?}", body.statements[0]);
-    assert!(first.contains("op: \"&\""),
+    assert!(first.contains("op: Op(\"&\")"),
             "the first mask must stay when the second update reads high bits: {}", first);
 }
 
@@ -432,9 +478,33 @@ fn an_invariant_product_is_hoisted_before_the_loop() {
         unreachable!();
     };
     let text = format!("{:?}", value);
-    assert!(text.contains("op: \"*\""), "the hoisted value must be the product: {}", text);
+    assert!(text.contains("op: Op(\"*\")"), "the hoisted value must be the product: {}", text);
     assert!(matches!(&statements[hoisted + 1], cairn_rs::syntax::Stmt::While { .. }),
             "the loop must follow the hoisted local");
+}
+
+#[test]
+fn a_loop_free_program_is_left_byte_for_byte_unchanged_by_hoisting() {
+    let mut program = analysed(
+        "fn main() -> i64 { var a: i64 = 1; var b: i64 = 2; \
+         a = a + b; a = a + b; return a; }",
+    );
+    let before = format!("{:?}", program);
+    assert_eq!(optimize::apply_loop_invariant_hoisting(&mut program), 0);
+    assert_eq!(format!("{:?}", program), before,
+               "a function with no loop must not have its statement list rebuilt");
+}
+
+#[test]
+fn a_loop_without_a_product_is_left_byte_for_byte_unchanged_by_hoisting() {
+    let mut program = analysed(
+        "fn main() -> i64 { var k: i64 = 0; var sum: i64 = 0; \
+         while k < 100 { sum = sum + k; k = k + 1; } return sum; }",
+    );
+    let before = format!("{:?}", program);
+    assert_eq!(optimize::apply_loop_invariant_hoisting(&mut program), 0);
+    assert_eq!(format!("{:?}", program), before,
+               "a loop with no multiplication must not be rebuilt");
 }
 
 #[test]
@@ -470,7 +540,7 @@ fn a_variable_scale_product_becomes_a_running_local() {
         panic!("expected the loop after the running product");
     };
     let text = format!("{:?}", body);
-    assert!(!text.contains("op: \"*\""),
+    assert!(!text.contains("op: Op(\"*\")"),
             "the dynamic multiply must leave the body: {}", text);
     assert!(matches!(body.statements.last().unwrap(),
                      cairn_rs::syntax::Stmt::Assign { .. }),
@@ -493,8 +563,8 @@ fn a_variable_scale_offset_is_folded_into_the_running_local() {
         unreachable!();
     };
     let text = format!("{:?}", value);
-    assert!(text.contains("op: \"*\""), "the initializer keeps the product: {}", text);
-    assert!(text.contains("op: \"+\""), "the offset is folded in: {}", text);
+    assert!(text.contains("op: Op(\"*\")"), "the initializer keeps the product: {}", text);
+    assert!(text.contains("op: Op(\"+\")"), "the offset is folded in: {}", text);
 }
 
 #[test]
@@ -504,6 +574,49 @@ fn a_variable_scale_written_in_the_loop_is_refused() {
          while k < 1000 { n = n + 1; sum = sum + k * n; k = k + 1; } return sum; }",
     );
     assert_eq!(optimize::apply_induction_strength_reduction(&mut program), 0);
+}
+
+#[test]
+fn bottom_test_rotation_still_fires_on_a_counted_shift_loop() {
+    let mut program = analysed(
+        "fn main() -> i64 { var x: i64 = 12; \
+         while (x & 1) == 0 { x = x >> 1; } \
+         while x != 0 { if x == 0 { break; } x = x + 1; \
+         while (x & 1) == 0 { x = x >> 1; } } return x; }",
+    );
+    assert_eq!(optimize::apply_bottom_test_rotation(&mut program), 1);
+    let statements = &program.functions[0].body.statements;
+    let cairn_rs::syntax::Stmt::While { condition, body, .. } = &statements[1] else {
+        panic!("expected the rotated loop to survive");
+    };
+    assert!(matches!(condition, Expr::IntLiteral { value, .. } if *value == 1),
+            "the rotated loop must test a literal true");
+    assert_eq!(body.statements.len(), 3, "the trailing shift loop leads the body");
+    assert!(matches!(body.statements[0], cairn_rs::syntax::Stmt::While { .. }));
+}
+
+#[test]
+fn a_multiply_free_program_is_left_byte_for_byte_unchanged() {
+    let mut program = analysed(
+        "fn main() -> i64 { var a: i64 = 1; var b: i64 = 2; \
+         a = a + b; a = a + b; return a; }",
+    );
+    let before = format!("{:?}", program);
+    assert_eq!(optimize::apply_induction_strength_reduction(&mut program), 0);
+    assert_eq!(format!("{:?}", program), before,
+               "skipping the rebuild must not touch a single statement");
+}
+
+#[test]
+fn a_multiply_free_loop_is_left_byte_for_byte_unchanged() {
+    let mut program = analysed(
+        "fn main() -> i64 { var k: i64 = 0; var sum: i64 = 0; \
+         while k < 100 { sum = sum + k; k = k + 1; } return sum; }",
+    );
+    let before = format!("{:?}", program);
+    assert_eq!(optimize::apply_induction_strength_reduction(&mut program), 0);
+    assert_eq!(format!("{:?}", program), before,
+               "a counted loop with no product must pass through unchanged");
 }
 
 #[test]
@@ -518,11 +631,11 @@ fn a_duplicated_group_shares_its_counter_shift() {
         panic!("expected the widened loop at index 2");
     };
     let first = format!("{:?}", body.statements[0]);
-    assert!(first.contains("__group_shift_") && first.contains("op: \">>\""),
+    assert!(first.contains("__group_shift_") && first.contains("op: Op(\">>\")"),
             "the group shift must be computed once at the top: {}", first);
     let rest = body.statements[1..].iter()
         .map(|statement| format!("{:?}", statement)).collect::<Vec<_>>().join("");
-    assert!(!rest.contains("op: \">>\""),
+    assert!(!rest.contains("op: Op(\">>\")"),
             "the copies must read the shared shift: {}", rest);
 }
 
@@ -583,9 +696,9 @@ fn a_foldable_body_still_folds_and_counts() {
         panic!("expected the loop at index 2");
     };
     let text = format!("{:?}", body);
-    assert!(!text.contains("op: \"*\""),
+    assert!(!text.contains("op: Op(\"*\")"),
             "the multiplication by one must fold away: {}", text);
     let text = format!("{:?}", statements[3]);
-    assert!(!text.contains("op: \"+\""),
+    assert!(!text.contains("op: Op(\"+\")"),
             "adding zero must fold away: {}", text);
 }

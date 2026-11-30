@@ -79,6 +79,8 @@ impl WritableData {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Artifact {
     pub text: Vec<u8>,
+    /// Logical .text length when the check path does not materialise bytes.
+    pub text_size: Option<usize>,
     pub text_labels: BTreeMap<String, usize>,
     /// Text label names in binding order, for stable tie-breaking in listings.
     pub text_label_order: Vec<String>,
@@ -94,6 +96,7 @@ impl Default for Artifact {
     fn default() -> Self {
         Self {
             text: Vec::new(),
+            text_size: None,
             text_labels: BTreeMap::new(),
             text_label_order: Vec::new(),
             fixups: Vec::new(),

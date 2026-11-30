@@ -13,3 +13,8 @@ name = "cairn-rs"
 path = "src/main.rs"
 
 [dependencies]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"

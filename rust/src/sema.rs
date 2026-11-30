@@ -5,6 +5,7 @@
 //! file sees every problem in one pass instead of one per build.
 
 use std::collections::HashMap;
+use std::borrow::Cow;
 
 use crate::diagnostics::{Diagnostic, DiagnosticError, Span};
 use crate::lexer::INT64_MAX;
@@ -28,6 +29,7 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("ctz", 1),
     ("bswap", 1),
     ("rotl", 2),
+    ("mulhi", 2),
 ];
 
 /// `exit(code)` stops the program, so it has no value and may only stand as its own statement.
@@ -41,7 +43,15 @@ pub const MAX_ARRAY_ELEMENTS: usize = 65536;
 
 /// The arity of a builtin, if this name is one.
 pub fn builtin_arity(name: &str) -> Option<usize> {
-    BUILTINS.iter().find(|(builtin, _)| *builtin == name).map(|(_, arity)| *arity)
+    // Same registry as BUILTINS, compiled to a length-discriminated jump.
+    // Called for every name and call during semantic analysis.
+    match name {
+        "print" | "print_char" | "print_hex" | "exit" | "print_str" | "str_len"
+        | "popcount" | "clz" | "ctz" | "bswap" => Some(1),
+        "argc" | "read_char" | "flush" => Some(0),
+        "arg_byte" | "str_byte" | "rotl" | "mulhi" => Some(2),
+        _ => None,
+    }
 }
 
 fn is_builtin(name: &str) -> bool {
@@ -49,7 +59,8 @@ fn is_builtin(name: &str) -> bool {
 }
 
 fn stops_program(name: &str) -> bool {
-    STOPS_PROGRAM.contains(&name)
+    // STOPS_PROGRAM is exactly ["exit"]; keep the published registry unchanged.
+    name == "exit"
 }
 
 /// One name in a function: its frame slot, whether it can be assigned, and its array size.
@@ -63,8 +74,10 @@ struct Binding {
 /// One pass over a parsed program, mutating slots and collecting diagnostics.
 pub struct Analyzer {
     diagnostics: Vec<Diagnostic>,
-    arities: HashMap<String, usize>,
-    bindings: HashMap<String, Binding>,
+    arities: HashMap<Cow<'static, str>, usize>,
+    bindings: HashMap<Cow<'static, str>, Binding>,
+    binding_cache: [Option<(Cow<'static, str>, Binding)>; 2],
+    binding_cache_slot: usize,
     slots: i64,
     loop_depth: usize,
 }
@@ -75,6 +88,8 @@ impl Analyzer {
             diagnostics: Vec::new(),
             arities: HashMap::new(),
             bindings: HashMap::new(),
+            binding_cache: [None, None],
+            binding_cache_slot: 0,
             slots: 0,
             loop_depth: 0,
         }
@@ -166,6 +181,7 @@ impl Analyzer {
     /// Check one function body with a fresh flat scope.
     fn check_function(&mut self, function: &mut Function, path: &str) {
         self.bindings.clear();
+        self.forget_binding_cache();
         self.slots = 0;
         self.loop_depth = 0;
         for parameter in &mut function.parameters {
@@ -190,6 +206,7 @@ impl Analyzer {
                 continue;
             }
             parameter.slot = self.new_slot();
+            self.forget_binding_cache();
             self.bindings.insert(
                 parameter.name.clone(),
                 Binding {
@@ -296,8 +313,9 @@ impl Analyzer {
             return;
         }
         self.check_expression(start, path);
-        let outer = self.bindings.get(name).copied();
+        let outer = self.lookup_binding(name);
         *slot = self.new_slot();
+        self.forget_binding_cache();
         self.bindings.insert(
             name.clone(),
             Binding { slot: *slot, mutable: true, array_size: None },
@@ -309,9 +327,11 @@ impl Analyzer {
         match outer {
             None => {
                 self.bindings.remove(name);
+                self.forget_binding_cache();
             }
             Some(binding) => {
                 self.bindings.insert(name.clone(), binding);
+                self.forget_binding_cache();
             }
         }
     }
@@ -362,6 +382,7 @@ impl Analyzer {
             Some(count) => self.new_array_slots(count),
             None => self.new_slot(),
         };
+        self.forget_binding_cache();
         self.bindings.entry(name.clone()).or_insert(Binding {
             slot: *slot,
             mutable: *mutable,
@@ -401,6 +422,23 @@ impl Analyzer {
                     }
                 }
             }
+            Expr::ArrayFill { value: fill, count, .. } => {
+                self.check_expression(fill, path);
+                if let Some(size) = size {
+                    if *count != size {
+                        self.report(
+                            "E3014",
+                            &format!(
+                                "the literal for '{}' has {} element(s), declared [{}]",
+                                name, count, size
+                            ),
+                            &format!("Write exactly {} element(s) in the literal.", size),
+                            value.span(),
+                            path,
+                        );
+                    }
+                }
+            }
             Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::Name { .. }
             | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Parens { .. }
             | Expr::Call { .. } | Expr::Index { .. } => {
@@ -422,6 +460,32 @@ impl Analyzer {
         }
     }
 
+    /// Drop cached binding lookups after any scope or binding mutation.
+    fn forget_binding_cache(&mut self) {
+        self.binding_cache = [None, None];
+        self.binding_cache_slot = 0;
+    }
+
+    /// Resolve a name through a two-entry cache before falling back to the map.
+    /// Generated straight-line code repeats the same one or two names, so this
+    /// removes most of the hash lookups without changing any diagnostic path.
+    fn lookup_binding(&mut self, name: &Cow<'static, str>) -> Option<Binding> {
+        for entry in &self.binding_cache {
+            if let Some((cached, binding)) = entry {
+                if cached == name {
+                    return Some(*binding);
+                }
+            }
+        }
+        let found = self.bindings.get(name).copied();
+        if let Some(binding) = found {
+            let slot = self.binding_cache_slot & 1;
+            self.binding_cache[slot] = Some((name.clone(), binding));
+            self.binding_cache_slot = slot + 1;
+        }
+        found
+    }
+
     /// Assignment requires an existing `var` binding; `a[i] = e;` a `var` array.
     fn check_assign(&mut self, statement: &mut Stmt, path: &str) {
         let Stmt::Assign { name, span, value, slot, index, temp_slot, array_size } = statement
@@ -438,14 +502,14 @@ impl Analyzer {
             );
             None
         } else {
-            self.bindings.get(name).copied()
+            self.lookup_binding(name)
         };
         if index.is_some() {
             self.check_element_store(
                 name,
                 binding,
                 slot,
-                index.as_mut(),
+                index.as_deref_mut(),
                 value,
                 temp_slot,
                 array_size,
@@ -475,7 +539,39 @@ impl Analyzer {
             ),
             Some(binding) => *slot = binding.slot,
         }
-        self.check_expression(value, path);
+        // The generated self-update shape names the target again on the left of
+        // the sum. Its binding was resolved above, so reuse it instead of
+        // repeating the builtin test and hash lookup in check_name.
+        let reuse = binding.filter(|binding| binding.array_size.is_none()).is_some()
+            && match &mut *value {
+                Expr::Binary {children, ..} => {
+                    let crate::syntax::ExprPair { left: left, right: right } = &mut **children;
+                    matches!(&mut *left, Expr::Name { name: found, .. } if found == name)
+                        && matches!(&mut *right, Expr::IntLiteral { .. })
+                }
+                _ => false,
+            };
+        if reuse {
+            if let Expr::Binary {children, ..} = &mut *value {
+                let crate::syntax::ExprPair { left: left, right: right } = &mut **children;
+                if let Expr::Name { slot: left_slot, .. } = &mut *left {
+                    *left_slot = binding.unwrap().slot;
+                }
+                if let Expr::IntLiteral { span, value: literal } = &mut *right {
+                    if *literal > INT64_MAX {
+                        self.report(
+                            "E1003",
+                            &format!("integer literal {} does not fit in i64", literal),
+                            "Write a value between -9223372036854775808 and 9223372036854775807.",
+                            *span,
+                            path,
+                        );
+                    }
+                }
+            }
+        } else {
+            self.check_expression(value, path);
+        }
     }
 
     /// `a[index] = value;` needs a declared `var` array; scalars refuse indexing. A dynamic index
@@ -571,7 +667,8 @@ impl Analyzer {
             Expr::Parens { inner, .. } => self.check_expression(inner, path),
             Expr::Name { .. } => self.check_name(expression, path),
             Expr::Unary { operand, .. } => self.check_expression(operand, path),
-            Expr::Binary { left, right, .. } => {
+            Expr::Binary {children, ..} => {
+                let crate::syntax::ExprPair { left: left, right: right } = &mut **children;
                 self.check_expression(left, path);
                 self.check_expression(right, path);
             }
@@ -582,6 +679,7 @@ impl Analyzer {
                     self.check_expression(element, path);
                 }
             }
+            Expr::ArrayFill { value, .. } => self.check_expression(value, path),
         }
     }
 
@@ -599,7 +697,7 @@ impl Analyzer {
                 *span,
                 path,
             ),
-            Expr::Name { name, span, .. } => match self.bindings.get(name).copied() {
+            Expr::Name { name, span, .. } => match self.lookup_binding(name) {
                 None => self.report(
                     "E3007",
                     &format!("'{}' is not declared", name),
@@ -647,7 +745,7 @@ impl Analyzer {
             );
             return;
         }
-        match self.bindings.get(name).copied() {
+        match self.lookup_binding(name) {
             None => self.report(
                 "E3007",
                 &format!("'{}' is not declared", name),
@@ -758,4 +856,3 @@ pub fn analyze_source(source: &str, path: &str) -> Result<Program, DiagnosticErr
     analyze(&mut program, path)?;
     Ok(program)
 }
-

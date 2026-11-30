@@ -1,0 +1,10 @@
+fn main() -> i64 {
+    var state: i64 = 81985529216486895;
+    var acc: i64 = 0;
+    for i in 0..50000000 {
+        state = mulhi(state, 6364136223846793005) ^ (state + i);
+        acc = acc + state;
+    }
+    print(acc);
+    return 0;
+}

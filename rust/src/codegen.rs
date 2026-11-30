@@ -40,7 +40,7 @@ pub fn is_leaf(expression: Option<&Expr>) -> bool {
 }
 
 /// Builtins the code generator lowers inline and never turns into a machine call.
-pub const INLINE_ONLY_BUILTINS: &[&str] = &["clz", "ctz", "bswap", "rotl"];
+pub const INLINE_ONLY_BUILTINS: &[&str] = &["clz", "ctz", "bswap", "rotl", "mulhi"];
 
 /// `has_call`, but the always-inline builtins count as call-free.
 pub fn has_lowering_call(expression: Option<&Expr>) -> bool {
@@ -57,8 +57,10 @@ pub fn shape_equal(left: Option<&Expr>, right: Option<&Expr>) -> bool {
     match (left, right) {
         (Expr::Name { slot: a, .. }, Expr::Name { slot: b, .. }) => a == b,
         (Expr::IntLiteral { value: a, .. }, Expr::IntLiteral { value: b, .. }) => a == b,
-        (Expr::Binary { op: a, left: l1, right: r1, .. },
-         Expr::Binary { op: b, left: l2, right: r2, .. }) => {
+        (Expr::Binary { op: a, children: children_a, .. },
+         Expr::Binary { op: b, children: children_b, .. }) => {
+            let crate::syntax::ExprPair { left: l1, right: r1 } = &**children_a;
+            let crate::syntax::ExprPair { left: l2, right: r2 } = &**children_b;
             a == b && shape_equal(Some(l1), Some(l2)) && shape_equal(Some(r1), Some(r2))
         }
         (Expr::Unary { op: a, operand: l, .. }, Expr::Unary { op: b, operand: r, .. }) => {
@@ -74,9 +76,10 @@ pub fn shape_equal(left: Option<&Expr>, right: Option<&Expr>) -> bool {
 /// A rotate count with a redundant `& m` removed, where `m & 63 == 63`.
 pub fn rotate_count(expression: &Expr) -> Expr {
     let peeled = crate::optimize::peel_parens(Some(expression)).unwrap();
-    let Expr::Binary { op, left, right, .. } = peeled else {
+    let Expr::Binary {op, children, ..} = peeled else {
         return expression.clone();
     };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != "&" {
         return expression.clone();
     }
@@ -84,7 +87,7 @@ pub fn rotate_count(expression: &Expr) -> Expr {
         let mask = crate::optimize::peel_parens(Some(mask)).unwrap();
         if let Expr::IntLiteral { value, .. } = mask {
             if value & 63 == 63 {
-                return (**kept).clone();
+                return (*kept).clone();
             }
         }
     }
@@ -99,10 +102,11 @@ pub fn is_plus_step(statement: &crate::syntax::Stmt, level: i128) -> bool {
     if *slot < 0 {
         return false;
     }
-    let Expr::Binary { op, left, right, .. } =
+    let Expr::Binary {op, children, ..} =
         crate::optimize::peel_parens(Some(value)).unwrap() else {
         return false;
     };
+        let crate::syntax::ExprPair { left: left, right: right } = &**children;
     if op != "+" {
         return false;
     }
