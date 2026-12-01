@@ -1,99 +1,24 @@
 {
   "active_task": {
-    "active_phase": 2,
+    "active_phase": 5,
+    "completed_at": 1796167944.49698,
+    "completed_head": "73dd713a0c355f1a2f55a0cfee435d704ff71322",
+    "completed_tree": "c62bb9a32025c4f3b31c30c9fdbb1bc4bd114bde",
     "continuations": [],
-    "impact_assessment": {
-      "benefits": "The rdi-home crossing class of bug becomes seed-visible; the six text builtins get the same shrink-and-minimize loop as the numeric ones; future speed waves can land with the same evidence as the numeric waves.",
-      "mitigation": "contract: the six cli tests already pin each builtin's documented contract and the oracle must reproduce them verbatim before the seeds run; dependency: the generator only substitutes string vars for first arguments and for eq and cmp pairs, leaving every other expression path untouched; concurrency: none; state: none.",
-      "risks": "contract: the interpreter's builtin semantics must match the documented contracts exactly (empty sub answers 0 for str_str and 1 for str_eq, a zero chr byte answers the length, byte masks to 255) or valid lowerings will look wrong; dependency: the renderer and shrink paths must keep string expressions out of helper signatures and array stores, which stay i64; concurrency: none; state: none.",
-      "why": "The differential harness is numeric-only, which is exactly how the crossed-pop rdi miscompile in the repz compares stayed invisible; every future builtin lowering change needs the seeds to exercise the text family against the interpreter oracle."
+    "forced_completion": {
+      "agent": "vibe:cairn",
+      "at": 1796167944.49698,
+      "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
-    "last_phase": "planning",
-    "lease_until": 1796168571.485,
+    "last_phase": "in_progress",
+    "lease_until": 1796174977.31968,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
-    "status": "in_progress",
-    "task_id": "cairn-differential-strings",
-    "updated_at": 1796161371.485
+    "status": "completed",
+    "task_id": "cairn-clamp-homes",
+    "updated_at": 1796167777.31968
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/4] Plan the str_str builtin: first-occurrence substring search, str_str(text, sub) answers the index of the first match or -1, an empty sub answers 0; sema registration, an inline two-loop byte lowering reusing the str_chr and str_cmp patterns, PURE_BUILTINS registration, cli_surface and sema tests, four-language benchmark twins, capjson refresh and docs.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "A new capability with the same inline, allocation-free calling convention as the other text builtins; destination-known call sites lower through try_emit_builtin_into; the honest cycles verdict is recorded in the ADR whatever it says.",
-        "mitigation": "contract: cli_surface pins found, at-zero, mid, absent, empty-sub, too-long-sub and empty-text cases against hand-computed answers before any commit; dependency: the established capjson refresh script pattern and the golden A/B run before commit; concurrency: no concurrency surface; state: no state files involved.",
-        "risks": "contract: an empty sub must answer 0 and a sub longer than the remaining text must answer -1, or the differential twins disagree; dependency: a new capability changes the capabilities hash, so the parity capjson line must be refreshed and the 508-command A/B must stay at zero differences; concurrency: none; state: none.",
-        "why": "Cairn's text builtins stop at equality, ordering, length and byte search; locating a substring needs a source-level nested loop today, and a native substring search rounds out the text family the way str_chr did for single bytes."
-      },
-      "phase": "planning",
-      "phase_num": 2,
-      "plan_digest": "599e544da57fe4ccc098570fdeba97bf4b4f14c94006f3a15b7925f3ce9d8a87",
-      "status": "in_progress",
-      "task_id": "cairn-str-str",
-      "timestamp": 1796145181.18865,
-      "timestamp_str": "2026-12-01 20:13:01"
-    },
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "str_str landed: sema 2-arg registration, repz cmpsb inline lowering, 8 cli cases, 4-language twins printing 1525018792, capjson refreshed to 92a23227; parity back to the documented 174 of 591",
-      "files_affected": [],
-      "phase": "verification",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-str-str",
-      "timestamp": 1796149159.86142,
-      "timestamp_str": "2026-12-01 21:19:19"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-str-str' completed successfully.",
-      "head": "2aaf6436be85fe875c176773d31341e3c0365cf9",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-str-str",
-      "timestamp": 1796149160.44614,
-      "timestamp_str": "2026-12-01 21:19:20"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/2] Plan the rep-string conversion of str_eq and str_cmp to repne scasb plus one repz cmpsb, keeping the byte loop's exact semantics",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "Both compares answer in one rep-string pass; the measured median lands at 0.735x of the C twin on the str_cmp benchmark; the benchmark twins that were never registered in the harness get their CASES entry.",
-        "mitigation": "contract: the cli suite pins ten orderings plus prefix and empty cases, and a new regression test pins a live rdi-homed variable across both calls; dependency: the encoder is a two-byte fixed pattern verified in the disassembly; concurrency: none; state: none.",
-        "risks": "contract: the mismatch path must reproduce the byte loop's operand order or every ordering answer inverts; dependency: new repne_scasb encoder bytes must be exact; concurrency: none; state: none.",
-        "why": "The text compares walked one byte per step with two loads each; the repz cmpsb primitive added for str_str can do the walking, and the goal is faster builtin lowerings behind unchanged contracts."
-      },
-      "phase": "planning",
-      "phase_num": 2,
-      "plan_digest": "aee7e454b6e20dc2af5eb680940df1d1c7aef21abbded1576ac30d8361a23b91",
-      "status": "in_progress",
-      "task_id": "cairn-repz-compares",
-      "timestamp": 1796152197.25047,
-      "timestamp_str": "2026-12-01 22:09:57"
-    },
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "Repz compares landed with the crossed-pop miscompile fixed: 192 suite tests pass with only the documented 174 of 591 parity failure, the 1000+-program release sweep passes in 721 s, str_cmp median 0.735x of C, ADR-329 written",
-      "files_affected": [],
-      "phase": "verification",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-repz-compares",
-      "timestamp": 1796152201.96265,
-      "timestamp_str": "2026-12-01 22:10:01"
-    },
     {
       "agent": "vibe:cairn",
       "delivery": {
@@ -327,6 +252,82 @@
       "task_id": "cairn-differential-strings",
       "timestamp": 1796161371.485,
       "timestamp_str": "2026-12-02 00:42:51"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[3/3] Verify the text-builtin differential seeds: str_byte's runtime fallback now evaluates both operands, seeds 0-23 pass, the 1000-seed release sweep passes with zero mismatches, ADR-334 records the caught NULL-text miscompile",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-differential-strings",
+      "timestamp": 1796167763.43199,
+      "timestamp_str": "2026-12-02 02:29:23"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-differential-strings' completed successfully.",
+      "head": "73dd713a0c355f1a2f55a0cfee435d704ff71322",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-differential-strings",
+      "timestamp": 1796167764.09034,
+      "timestamp_str": "2026-12-02 02:29:24"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Plan direct bound loads for min, max and clamp: when a bound operand is a literal or a name with a register home, load it into the compare register through emit_into instead of the push rax / evaluate / pop dance, which costs two stack round trips per operand; the clamp twin's lo and hi bounds are exactly this shape and clamp is the one case the 42-case survey measured slower than C (1.060x med/c)",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "clamp joins min (0.929) and max (0.941) at or under C; every generated call with homed-name bounds sheds two stack round trips",
+        "mitigation": "contract: the differential seeds plus the cli cases run before measuring; dependency: only peel_parens and home_for, both proven helpers, decide the fast path and every other shape keeps the existing dance; concurrency: none; state: none",
+        "risks": "contract: min/max/clamp semantics are pinned by cli tests and the cminmax/cmath twins, and the bound load must not disturb rax, which holds the accumulated left operand; dependency: the change is confined to three dispatch arms in generator.rs with no new encodings; concurrency: none; state: none",
+        "why": "clamp is the only benchmark case slower than C at the median; its lowering pays two push/pop pairs per call for operands that are register homes"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "a3a91aa1f7cdfe80aa8723f54107f1481436db41683b91c5f21e424b37ce04a7",
+      "status": "in_progress",
+      "task_id": "cairn-clamp-homes",
+      "timestamp": 1796167771.04874,
+      "timestamp_str": "2026-12-02 02:29:31"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Verify: the generated clamp call site is six instructions (two mov-home/cmp/cmov triples); full suite 193 passed with golden parity unchanged at 173 of 591; clamp 0.960x, min 0.965x, max 0.956x, cminmax 0.771x of the C medians over interleaved rounds; ADR-335",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-clamp-homes",
+      "timestamp": 1796167777.31968,
+      "timestamp_str": "2026-12-02 02:29:37"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-clamp-homes' completed successfully.",
+      "head": "73dd713a0c355f1a2f55a0cfee435d704ff71322",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-clamp-homes",
+      "timestamp": 1796167944.49698,
+      "timestamp_str": "2026-12-02 02:32:24"
     }
   ],
   "version": 1

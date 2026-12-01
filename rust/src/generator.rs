@@ -4612,12 +4612,24 @@ impl<'a> CodeGenerator<'a> {
                 // operand on the stack, then CMOVG picks the right one when
                 // left > right. i64::MIN and i64::MAX compare like any value.
                 self.emit_expression(&arguments[0], homes);
-                self.assembler.push("rax");
-                self.depth += 8;
-                self.emit_expression(&arguments[1], homes);
-                self.assembler.mov_reg_reg("rcx", "rax");
-                self.assembler.pop("rax");
-                self.depth -= 8;
+                // A literal or home-having name loads into the compare
+                // register without touching rax, so the push/pop dance that
+                // shields the left operand is pure waste for it.
+                let rax_safe = match crate::optimize::peel_parens(Some(&arguments[1])) {
+                    Some(Expr::IntLiteral { .. }) => true,
+                    Some(Expr::Name { slot, .. }) => home_for(*slot, homes).is_some(),
+                    _ => false,
+                };
+                if rax_safe {
+                    self.emit_into(&arguments[1], "rcx", homes);
+                } else {
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[1], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
                 self.assembler.cmp_reg_reg("rax", "rcx");
                 self.assembler.cmov("g", "rax", "rcx");
                 return;
@@ -4627,12 +4639,21 @@ impl<'a> CodeGenerator<'a> {
                 // evaluate the right, then CMOVL takes the right one when
                 // left < right.
                 self.emit_expression(&arguments[0], homes);
-                self.assembler.push("rax");
-                self.depth += 8;
-                self.emit_expression(&arguments[1], homes);
-                self.assembler.mov_reg_reg("rcx", "rax");
-                self.assembler.pop("rax");
-                self.depth -= 8;
+                let rax_safe = match crate::optimize::peel_parens(Some(&arguments[1])) {
+                    Some(Expr::IntLiteral { .. }) => true,
+                    Some(Expr::Name { slot, .. }) => home_for(*slot, homes).is_some(),
+                    _ => false,
+                };
+                if rax_safe {
+                    self.emit_into(&arguments[1], "rcx", homes);
+                } else {
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[1], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
                 self.assembler.cmp_reg_reg("rax", "rcx");
                 self.assembler.cmov("l", "rax", "rcx");
                 return;
@@ -4643,20 +4664,41 @@ impl<'a> CodeGenerator<'a> {
                 // stack while the next one is computed. When lo > hi the
                 // outer min wins and the result is hi.
                 self.emit_expression(&arguments[0], homes);
-                self.assembler.push("rax");
-                self.depth += 8;
-                self.emit_expression(&arguments[1], homes);
-                self.assembler.mov_reg_reg("rcx", "rax");
-                self.assembler.pop("rax");
-                self.depth -= 8;
+                // A literal or home-having bound loads straight into the
+                // compare register: rax is untouched, so no dance is needed.
+                // The clamp twin's lo and hi are exactly this shape.
+                let lo_safe = match crate::optimize::peel_parens(Some(&arguments[1])) {
+                    Some(Expr::IntLiteral { .. }) => true,
+                    Some(Expr::Name { slot, .. }) => home_for(*slot, homes).is_some(),
+                    _ => false,
+                };
+                if lo_safe {
+                    self.emit_into(&arguments[1], "rcx", homes);
+                } else {
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[1], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
                 self.assembler.cmp_reg_reg("rax", "rcx");
                 self.assembler.cmov("l", "rax", "rcx");
-                self.assembler.push("rax");
-                self.depth += 8;
-                self.emit_expression(&arguments[2], homes);
-                self.assembler.mov_reg_reg("rcx", "rax");
-                self.assembler.pop("rax");
-                self.depth -= 8;
+                let hi_safe = match crate::optimize::peel_parens(Some(&arguments[2])) {
+                    Some(Expr::IntLiteral { .. }) => true,
+                    Some(Expr::Name { slot, .. }) => home_for(*slot, homes).is_some(),
+                    _ => false,
+                };
+                if hi_safe {
+                    self.emit_into(&arguments[2], "rcx", homes);
+                } else {
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[2], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
                 self.assembler.cmp_reg_reg("rax", "rcx");
                 self.assembler.cmov("g", "rax", "rcx");
                 return;
