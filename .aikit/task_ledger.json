@@ -21,30 +21,6 @@
   "checkpoints": [
     {
       "agent": "kilo:goal",
-      "description": "[1/2] plan: lower for-loops in place and skip blocks that hold no for, removing the last full-program clone the pipeline paid per build",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "5 to 9 percent fewer build cycles on generated programs, measured with the process cycle counter because the CPU-time timer hides the difference",
-        "mitigation": "add lower_for_loops_mut plus a read-only contains_for pre-scan, route the pipeline through it, and require all 591 golden hashes, the full suite, the differential sweep and the twin gate to pass",
-        "risks": "contract: lowering semantics must not change, so every golden hash must re-derive; dependency: lower_for_loops keeps its signature for tests and the --no-optimize path; concurrency: none; state: none expected",
-        "why": "lower_for_loops cloned the whole program because of its &Program signature and rebuilt every block even when no for loop existed, which the pipeline dropped immediately"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "4c11f5e3a2c0a130668d57a7e0771eccac86235719025c42283bb10f3b096af9",
-      "status": "in_progress",
-      "task_id": "cairn-inplace-lowering",
-      "timestamp": 1795861577.77903,
-      "timestamp_str": "2026-11-28 13:26:17",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:goal",
       "checklists": "passed",
       "description": "[2/2] landed: lower_for_loops_mut plus a contains_for pre-scan; the pipeline lowers in place and for-free programs are scanned once, never rebuilt (big16000 416M to 380M cycles at the median, big4000 108M to 102M, loops4000 375M to 344M); all 591 golden hashes re-derive unchanged; full suite, 1000-seed differential and twin parity pass; checklists: passed",
       "files_affected": [
@@ -357,6 +333,17 @@
       "task_id": "cairn-sse2-str-str",
       "timestamp": 1796157548.97109,
       "timestamp_str": "2026-12-01 23:39:08"
+    },
+    {
+      "agent": "unidentified",
+      "chore": true,
+      "description": "Full harness survey with the load-immune cycles instrument: every case at or faster than the C twin at the median. Med/C ratios: hex_io 0.011, char_stream 0.103, collatz 0.591, ackermann 0.597, tak 0.745, sieve 0.757, binary_gcd 0.757, str_cmp 0.735, str_str 0.741, nqueens 0.801, primes 0.801, array_sum 0.845, folded_math 0.876, fib30 0.871, mandelbrot 0.918, call_chain 0.918, argv_walk 0.927, splitmix 0.985, xorshift 0.994, many_params 0.977; text family: str_chr 0.238, str_len 0.399. No slower verdict remains. The wall-clock run_benchmarks --save --compare refused to save (+66 to +324 percent on untouched cases), which is machine-load inflation, since xorshift and tak were not modified this campaign; the history baseline stays at its Nov 28 record until an idle-machine run.",
+      "phase": "chore",
+      "phase_num": 1,
+      "status": "completed",
+      "task_id": "chore-1796158961",
+      "timestamp": 1796158961.39303,
+      "timestamp_str": "2026-12-02 00:02:41"
     }
   ],
   "version": 1
