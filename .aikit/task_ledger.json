@@ -1,99 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796154810.92198,
-    "completed_head": "3acb4aa2ce7093c43e406cfff1b179b6bb8a010f",
-    "completed_tree": "a3e541bf24890f968e14ea52cd4b35a6fee7d3e3",
+    "completed_at": 1796157548.97109,
+    "completed_head": "167dbb7239b2113ed225e050a5f90445a371592d",
+    "completed_tree": "8a6e79acdd17839402fa13f0c06a68b922cd1075",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796154810.92198,
+      "at": 1796157548.97109,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "verification",
-    "lease_until": 1796162010.42205,
+    "lease_until": 1796164748.30275,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-inline-str-len",
-    "updated_at": 1796154810.42205
+    "task_id": "cairn-sse2-str-str",
+    "updated_at": 1796157548.30275
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "description": "[1/2] plan: fold the pipeline's program in place instead of cloning it first, and build the folded statement list in one allocation",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "one full-program copy removed per build and one statement-list allocation per block; 4,000-loop builds 188 to 172 ms CPU",
-        "mitigation": "route Fold, FoldAgain and OddPair through fold_program_mut, keep fold_program as clone+delegate, and require all 591 golden hashes, the full suite, the differential sweep and the twin gate to pass",
-        "risks": "contract: fold semantics must not change, so every golden hash must re-derive; dependency: fold_program keeps its signature for tests and dumps; concurrency: none; state: none expected",
-        "why": "Pipeline owns the program mutably, yet the Fold stage cloned the whole tree only because fold_program takes &Program; the clone is dropped immediately, so it is pure per-build overhead on top of the rewrite"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "956f4e3ee9fd164da0e701f03cba21b82840c9a308022ff850de0ed4b01a6347",
-      "status": "in_progress",
-      "task_id": "cairn-inplace-fold",
-      "timestamp": 1795860383.9281,
-      "timestamp_str": "2026-11-28 13:06:23",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:goal",
-      "checklists": "passed",
-      "description": "[2/2] landed: fold_program_mut folds function bodies in place and the pipeline uses it in Fold, FoldAgain and OddPair; block() builds its flattened list in one allocation via push_flattened; loops4000 188 to 172 ms CPU median, big16000 within timer granularity; all 591 golden hashes re-derive unchanged; full suite, 1000-seed differential and twin parity pass; checklists: passed",
-      "files_affected": [
-        "rust/src/optimize.rs",
-        "rust/src/pipeline.rs",
-        ".aikit/decisions.md"
-      ],
-      "measurements": [
-        {
-          "artifact": "ADR-237",
-          "baseline": 188.0,
-          "candidate": 172.0,
-          "command": "runcpu.exe HEAD vs in-place build loops4000.crn",
-          "drift": "host at 97 pct CPU, 11 interleaved rounds, medians",
-          "metric": "loops4000 build CPU time",
-          "qualified": "no",
-          "unit": "ms"
-        }
-      ],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-inplace-fold",
-      "timestamp": 1795860420.15063,
-      "timestamp_str": "2026-11-28 13:07:00",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:goal",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-inplace-fold' completed successfully.",
-      "head": "31ef1a5ac12c10a4862bbb2e69393c274fa6eb00",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-inplace-fold",
-      "timestamp": 1795860533.13476,
-      "timestamp_str": "2026-11-28 13:08:53"
-    },
     {
       "agent": "kilo:goal",
       "description": "[1/2] plan: lower for-loops in place and skip blocks that hold no for, removing the last full-program clone the pipeline paid per build",
@@ -385,6 +310,53 @@
       "task_id": "cairn-inline-str-len",
       "timestamp": 1796154810.92198,
       "timestamp_str": "2026-12-01 22:53:30"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/3] Plan the SSE2 first-byte filter for str_str: a pcmpeqb plus movmskb scan proposes candidate positions where the sub's first byte occurs, clipped by the terminator mask, and each candidate is verified with one repz cmpsb over the sub's length; the pure repz-per-position scan it replaces measured 8.647x the C twin",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "The measured outlier of the text family approaches or passes the hand-rolled C twin; the SSE2 scan machinery (broadcast, block loop, mask clipping) already exists and is proven by str_chr.",
+        "mitigation": "contract: the cli suite pins the eight str_str cases including empty sub, absent, and terminator cases, plus a new past-the-end probe; dependency: the str_chr block loop is the structural template and its clipping semantics are already tested; concurrency: none; state: none.",
+        "risks": "contract: candidates at or after the terminator must never verify against garbage past the text, or a random past-the-end match answers a wrong index; dependency: the SSE2 and rep-string primitives are proven, but the mask clipping arithmetic is new; concurrency: none; state: none.",
+        "why": "str_str is the one text builtin still far slower than its twin (8.647x at the median) because repz cmpsb pays its latency at every text position; a first-byte candidate filter skips most positions the way str_chr's block scan does."
+      },
+      "phase": "planning",
+      "phase_num": 2,
+      "plan_digest": "a1f60f11ceaf4c5a89b99fa4267650e1ce03007e9fbbbf26b7e168c9cbe5ac01",
+      "status": "in_progress",
+      "task_id": "cairn-sse2-str-str",
+      "timestamp": 1796154933.86795,
+      "timestamp_str": "2026-12-01 22:55:33"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "SSE2 first-byte filter landed: 193 suite tests pass, parity improved to 173 of 591 (the refreshed listjson hash was one of the stale 174), wide release sweep ok; str_str median 0.741x of C, was 8.647x; ADR-331 written",
+      "files_affected": [],
+      "phase": "verification",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-sse2-str-str",
+      "timestamp": 1796157548.30275,
+      "timestamp_str": "2026-12-01 23:39:08"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-sse2-str-str' completed successfully.",
+      "head": "167dbb7239b2113ed225e050a5f90445a371592d",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-sse2-str-str",
+      "timestamp": 1796157548.97109,
+      "timestamp_str": "2026-12-01 23:39:08"
     }
   ],
   "version": 1

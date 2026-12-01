@@ -4974,13 +4974,17 @@ impl<'a> CodeGenerator<'a> {
                 return;
             }
             "str_str" => {
-                // Substring search inline: rax walks the text, rcx starts as
-                // the sub pointer and ends holding the sub length, r9 keeps
-                // the text start and r8 the sub start so the found branch
-                // answers the index, and the text terminator answers -1
-                // (sublen >= 1 there, so the terminator position cannot
-                // match). rsi and rdi are variable homes, so they are saved
-                // here and restored on the single exit path.
+                // SSE2 first-byte filter: rax walks 16-byte-aligned blocks,
+                // pcmpeqb against the broadcast first byte produces the
+                // candidate mask, and each candidate is verified with one
+                // repz cmpsb of sublen bytes against the sub start. The
+                // verify stops at the text's own zero terminator (sub bytes
+                // are never zero), so it never reads past the text;
+                // candidates at or past the terminator are clipped before
+                // the bit loop, since a byte past the text that coincides
+                // with the first sub byte could otherwise verify against
+                // garbage. rsi and rdi are variable homes, saved and
+                // restored on the single exit path.
                 self.emit_expression(&arguments[0], homes);
                 self.assembler.push("rax");
                 self.depth += 8;
@@ -4993,16 +4997,19 @@ impl<'a> CodeGenerator<'a> {
                 self.depth += 16;
                 let sublen_scan = self.fresh("str_str.sublen_scan");
                 let sublen_done = self.fresh("str_str.sublen_done");
-                let outer = self.fresh("str_str.outer");
-                let mismatch = self.fresh("str_str.mismatch");
+                let prologue = self.fresh("str_str.prologue");
+                let advance = self.fresh("str_str.advance");
+                let block = self.fresh("str_str.block");
+                let bit_iter = self.fresh("str_str.bit_iter");
+                let block_found = self.fresh("str_str.block_found");
+                let exhausted = self.fresh("str_str.exhausted");
                 let found = self.fresh("str_str.found");
                 let absent = self.fresh("str_str.absent");
-                let empty = self.fresh("str_str.empty");
+                let zero = self.fresh("str_str.zero");
                 let end = self.fresh("str_str.end");
                 self.assembler.mov_reg_reg("r9", "rax");
                 self.assembler.mov_reg_reg("r8", "rcx");
-                // Sub length: walk the sub with rcx until the terminator;
-                // rcx ends one past it, so the compare reloads r8.
+                // Sub length: walk the sub with rcx until the terminator.
                 self.assembler.xor_zero("rdx");
                 self.assembler.label(&sublen_scan);
                 self.assembler.movzx_load8("rsi", "rcx");
@@ -5014,29 +5021,87 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.label(&sublen_done);
                 // An empty sub answers 0 before any scanning.
                 self.assembler.test("rdx");
-                self.assembler.jcc("z", &empty);
-                self.assembler.label(&outer);
+                self.assembler.jcc("z", &zero);
+                // First sub byte in rcx, broadcast across xmm0; xmm2 zeroed.
+                self.assembler.movzx_load8("rcx", "r8");
+                self.assembler.movq_from_reg("xmm0", "rcx");
+                self.assembler.punpcklbw("xmm0", "xmm0");
+                self.assembler.punpcklwd("xmm0", "xmm0");
+                self.assembler.punpckldq("xmm0", "xmm0");
+                self.assembler.punpcklqdq("xmm0", "xmm0");
+                self.assembler.pxor("xmm2", "xmm2");
+                // Alignment prologue: byte-scan until rax is 16 aligned,
+                // verifying first-byte candidates on the way.
+                self.assembler.label(&prologue);
                 self.assembler.movzx_load8("rsi", "rax");
                 self.assembler.test("rsi");
                 self.assembler.jcc("z", &absent);
-                // repz cmpsb compares rdx bytes of text[rax..] against the
-                // sub; the direction flag is always clear in this codebase.
+                self.assembler.cmp_reg_reg("rsi", "rcx");
+                self.assembler.jcc("ne", &advance);
                 self.assembler.mov_reg_reg("rsi", "rax");
                 self.assembler.mov_reg_reg("rdi", "r8");
                 self.assembler.mov_reg_reg("rcx", "rdx");
                 self.assembler.repz_cmpsb();
-                self.assembler.jcc("ne", &mismatch);
-                self.assembler.jmp(&found);
-                self.assembler.label(&mismatch);
+                self.assembler.jcc("e", &found);
+                self.assembler.label(&advance);
+                self.assembler.test_imm("rax", 15);
+                self.assembler.jcc("z", &block);
                 self.assembler.step("rax", false);
-                self.assembler.jmp(&outer);
+                self.assembler.jmp(&prologue);
+                // Block loop: rax is 16 aligned, so a 16-byte load never
+                // crosses a page. The candidate mask goes to rsi, the
+                // terminator mask to rdi.
+                self.assembler.label(&block);
+                self.assembler.movdqu_load_base("xmm1", "rax");
+                self.assembler.pcmpeqb("xmm1", "xmm0");
+                self.assembler.movmskb("rsi", "xmm1");
+                self.assembler.movdqu_load_base("xmm1", "rax");
+                self.assembler.pcmpeqb("xmm1", "xmm2");
+                self.assembler.movmskb("rdi", "xmm1");
+                // Clip: keep only candidate bits strictly below the first
+                // terminator byte, or a byte past the text that coincides
+                // with the first sub byte could verify against garbage.
+                self.assembler.test("rdi");
+                self.assembler.jcc("z", &bit_iter);
+                self.assembler.tzcnt("rcx", "rdi");
+                self.assembler.mov_imm32("rdi", 1);
+                self.assembler.shift_cl_reg("rdi", 4);
+                self.assembler.step("rdi", true);
+                self.assembler.binary(0x21, "rsi", "rdi");
+                // Bit iteration: verify each candidate at p = rax + bit.
+                self.assembler.label(&bit_iter);
+                self.assembler.test("rsi");
+                self.assembler.jcc("z", &exhausted);
+                self.assembler.tzcnt("rcx", "rsi");
+                self.assembler.push("rsi");
+                self.assembler.lea_scale("rsi", "rax", "rcx", 0, 0);
+                self.assembler.mov_reg_reg("rdi", "r8");
+                self.assembler.mov_reg_reg("rcx", "rdx");
+                self.assembler.repz_cmpsb();
+                self.assembler.pop("rsi");
+                self.assembler.jcc("e", &block_found);
+                self.assembler.lea_imm("rcx", "rsi", -1);
+                self.assembler.binary(0x21, "rsi", "rcx");
+                self.assembler.jmp(&bit_iter);
+                self.assembler.label(&exhausted);
+                // rdi was a verify scratch: re-derive the terminator mask.
+                self.assembler.movdqu_load_base("xmm1", "rax");
+                self.assembler.pcmpeqb("xmm1", "xmm2");
+                self.assembler.movmskb("rdi", "xmm1");
+                self.assembler.test("rdi");
+                self.assembler.jcc("nz", &absent);
+                self.assembler.add_imm("rax", 16);
+                self.assembler.jmp(&block);
+                self.assembler.label(&block_found);
+                self.assembler.tzcnt("rcx", "rsi");
+                self.assembler.lea_scale("rax", "rax", "rcx", 0, 0);
                 self.assembler.label(&found);
                 self.assembler.binary(0x29, "rax", "r9");
                 self.assembler.jmp(&end);
                 self.assembler.label(&absent);
                 self.assembler.mov_imm64("rax", -1);
                 self.assembler.jmp(&end);
-                self.assembler.label(&empty);
+                self.assembler.label(&zero);
                 self.assembler.xor_zero("rax");
                 self.assembler.label(&end);
                 self.assembler.pop("rsi");
