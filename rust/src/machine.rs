@@ -870,6 +870,50 @@ impl Assembler {
         self.emit(((offset as u32) & 0xFFFFFFFF).to_le_bytes());
     }
 
+    /// punpcklbw: interleave the low bytes of two xmm registers.
+    pub fn punpcklbw(&mut self, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0x66, 0x0F, 0x60, 0xC0 | (dst << 3) | src]);
+    }
+
+    /// punpcklwd: interleave the low words of two xmm registers.
+    pub fn punpcklwd(&mut self, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0x66, 0x0F, 0x61, 0xC0 | (dst << 3) | src]);
+    }
+
+    /// punpckldq: interleave the low doublewords of two xmm registers.
+    pub fn punpckldq(&mut self, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0x66, 0x0F, 0x62, 0xC0 | (dst << 3) | src]);
+    }
+
+    /// pcmpeqb: per-byte equality mask of two xmm registers.
+    pub fn pcmpeqb(&mut self, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0x66, 0x0F, 0x74, modrm_byte(3, dst, src)]);
+    }
+
+    /// movmskb: the per-byte sign bits of an xmm register into a GPR.
+    pub fn movmskb(&mut self, destination: &str, source: &str) {
+        let dst = register(destination);
+        let src = xmm_register(source);
+        self.emit([0x66, rex(false, dst >> 3, 0, 0), 0x0F, 0xD7,
+                   modrm_byte(3, dst, src)]);
+    }
+
+    /// movdqu_load_base: 16 bytes from a base register into an xmm register.
+    pub fn movdqu_load_base(&mut self, destination: &str, base: &str) {
+        let dst = xmm_register(destination);
+        let base_code = register(base);
+        self.emit([0xF3, rex(false, 0, 0, base_code >> 3), 0x0F, 0x6F,
+                   modrm_byte(0, dst, base_code)]);
+    }
+
     pub fn popcnt(&mut self, destination: &str, source: &str) {
         let dst = register(destination);
         let src = register(source);

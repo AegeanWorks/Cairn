@@ -4851,11 +4851,15 @@ impl<'a> CodeGenerator<'a> {
                 return;
             }
             "str_chr" => {
-                // Byte scan inline: rax walks the text, rcx holds the search
-                // byte masked to 0-255 (print_char's convention), r9 keeps the
-                // start so the found branch answers the index, and the
-                // terminator answers -1. r8 and r9 are scratch registers that
-                // can never be a variable home.
+                // SSE2 scan inline: rax walks the text, rcx holds the search
+                // byte masked to 0-255 (print_char's convention) and is then
+                // broadcast across xmm0, r9 keeps the start so the found
+                // branches answer the index, and the terminator answers -1.
+                // A byte-at-a-time prologue walks to 16-byte alignment, then a
+                // pcmpeqb/movmskb loop tests 16 bytes per step; rax is aligned
+                // at the SIMD loop, so the 16-byte load never crosses a page.
+                // r8 and r9 are scratch registers that can never be a variable
+                // home, and only rcx rdx r8 r9 and xmm0..xmm3 are clobbered.
                 self.emit_expression(&arguments[0], homes);
                 self.assembler.push("rax");
                 self.depth += 8;
@@ -4863,20 +4867,72 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.mov_reg_reg("rcx", "rax");
                 self.assembler.pop("rax");
                 self.depth -= 8;
-                self.assembler.arith_imm(4, "rcx", 255);
                 self.assembler.mov_reg_reg("r9", "rax");
-                let scan = self.fresh("str_chr.scan");
+                self.assembler.arith_imm(4, "rcx", 255);
+                self.assembler.movq_from_reg("xmm0", "rcx");
+                // Four doublings take one byte to a full 16-byte broadcast;
+                // stopping at punpckldq leaves the high 8 lanes zero, which
+                // would spuriously match terminator and padding bytes.
+                self.assembler.punpcklbw("xmm0", "xmm0");
+                self.assembler.punpcklwd("xmm0", "xmm0");
+                self.assembler.punpckldq("xmm0", "xmm0");
+                self.assembler.punpcklqdq("xmm0", "xmm0");
+                self.assembler.pxor("xmm2", "xmm2");
+                let prologue = self.fresh("str_chr.prologue");
+                let simd = self.fresh("str_chr.simd");
                 let found = self.fresh("str_chr.found");
+                let simd_found = self.fresh("str_chr.simd_found");
+                let simd_no_match = self.fresh("str_chr.simd_no_match");
+                let simd_absent = self.fresh("str_chr.simd_absent");
                 let absent = self.fresh("str_chr.absent");
                 let end = self.fresh("str_chr.end");
-                self.assembler.label(&scan);
-                self.assembler.movzx_load8("r8", "rax");
-                self.assembler.cmp_reg_reg("r8", "rcx");
+                // Alignment prologue: the byte is nonzero here only when it
+                // matched, so a zero byte answers -1 (the length is never the
+                // answer for a nonzero search byte).
+                self.assembler.label(&prologue);
+                self.assembler.movzx_load8("rdx", "rax");
+                self.assembler.cmp_reg_reg("rdx", "rcx");
                 self.assembler.jcc("e", &found);
-                self.assembler.test("r8");
+                self.assembler.test("rdx");
                 self.assembler.jcc("z", &absent);
-                self.assembler.add_imm("rax", 1);
-                self.assembler.jmp(&scan);
+                self.assembler.test_imm("rax", 15);
+                self.assembler.jcc("z", &simd);
+                self.assembler.step("rax", false);
+                self.assembler.jmp(&prologue);
+                // SIMD loop: rax is 16-byte aligned, so a 16-byte load never
+                // crosses a page. The match mask goes to rdx, the terminator
+                // mask to r8; rcx is free after the broadcast.
+                self.assembler.label(&simd);
+                self.assembler.movdqu_load_base("xmm1", "rax");
+                self.assembler.pcmpeqb("xmm1", "xmm0");
+                self.assembler.movmskb("rdx", "xmm1");
+                self.assembler.movdqu_load_base("xmm1", "rax");
+                self.assembler.pcmpeqb("xmm1", "xmm2");
+                self.assembler.movmskb("r8", "xmm1");
+                self.assembler.test("rdx");
+                self.assembler.jcc("z", &simd_no_match);
+                self.assembler.tzcnt("rcx", "rdx");
+                self.assembler.test("r8");
+                self.assembler.jcc("z", &simd_found);
+                self.assembler.tzcnt("r8", "r8");
+                // Strictly lower, not at-or-equal: a byte cannot equal both a
+                // nonzero search byte and zero, so an equal match bit means
+                // the search byte is 0 and the match IS the terminator, which
+                // answers its index (the length) per the contract.
+                self.assembler.cmp_reg_reg("r8", "rcx");
+                self.assembler.jcc("b", &simd_absent);
+                self.assembler.label(&simd_found);
+                self.assembler.lea_scale("rax", "rax", "rcx", 0, 0);
+                self.assembler.binary(0x29, "rax", "r9");
+                self.assembler.jmp(&end);
+                self.assembler.label(&simd_no_match);
+                self.assembler.test("r8");
+                self.assembler.jcc("nz", &simd_absent);
+                self.assembler.add_imm("rax", 16);
+                self.assembler.jmp(&simd);
+                self.assembler.label(&simd_absent);
+                self.assembler.mov_imm64("rax", -1);
+                self.assembler.jmp(&end);
                 self.assembler.label(&found);
                 self.assembler.binary(0x29, "rax", "r9");
                 self.assembler.jmp(&end);
