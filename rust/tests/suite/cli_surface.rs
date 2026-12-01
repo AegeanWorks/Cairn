@@ -629,6 +629,34 @@ fn main() -> i64 {
                "str_chr produced the wrong index");
 }
 
+/// str_str answers the first occurrence's index, -1 when absent; an empty sub
+/// answers 0 and a sub longer than the text is always absent.
+#[test]
+fn str_str_finds_the_first_occurrence() {
+    let text = run_source("str-str", "\
+fn main() -> i64 {
+    print(str_str(\"hello\", \"ell\"));
+    print(str_str(\"hello\", \"hello\"));
+    print(str_str(\"hello\", \"x\"));
+    print(str_str(\"hello\", \"\"));
+    print(str_str(\"\", \"a\"));
+    print(str_str(\"\", \"\"));
+    print(str_str(\"hello\", \"hello world\"));
+    print(str_str(\"aaa\", \"aa\"));
+    var i: i64 = 0;
+    var total: i64 = 0;
+    while i < 4 {
+        total = total + str_str(\"the quick brown fox jumps over the lazy dog\", \"lazy\");
+        i = i + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "1\n0\n-1\n0\n-1\n0\n-1\n0\n140",
+               "str_str produced the wrong index");
+}
+
 #[test]
 fn a_loop_with_a_break_still_exits_at_the_right_iteration() {
     let text = run_source("break-guard", "\

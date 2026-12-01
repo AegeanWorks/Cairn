@@ -1,100 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796145143.76412,
-    "completed_head": "c59eff76ae8f559c9157b1c38767475cc0005c63",
-    "completed_tree": "d39920b2f6f293595cf478ecb2ab6e21375f265c",
+    "completed_at": 1796149160.44614,
+    "completed_head": "2aaf6436be85fe875c176773d31341e3c0365cf9",
+    "completed_tree": "69d3c5cd30b1fad4bb30494bcf8433b9bb5810df",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796145143.76412,
+      "at": 1796149160.44614,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "verification",
-    "lease_until": 1796152338.95055,
+    "lease_until": 1796156359.86142,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-strchr-simd",
-    "updated_at": 1796145138.95055
+    "task_id": "cairn-str-str",
+    "updated_at": 1796149159.86142
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "description": "[1/2] plan: skip the pipeline's fold-again stage when algebraic simplification changed nothing, since folding is idempotent and the pass rewrites an identical tree",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "another 10-15 percent off large builds and the last redundant full-program walk in the pipeline; images and every reported counter must stay byte-identical",
-        "mitigation": "return the change flag from apply, skip only the exact Algebraic to FoldAgain transition, and require all 591 golden hashes to re-derive unchanged plus the full suite, differential sweep and twin gate",
-        "risks": "contract: the skip relies on fold idempotence and must not fire when algebraic changed something; dependency: Stage::apply gains a bool return, used only for this decision; concurrency: none; state: none expected",
-        "why": "algebraic reports zero changes on 23 of 24 benchmark sources and every generated program tried, yet each build still paid a second full fold (17-20 ms on large programs) that provably cannot fold anything new"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "c0a7e9b66250615d75b7afb57450269cf8e97f8d10452f7ca745e1da7b938374",
-      "status": "in_progress",
-      "task_id": "cairn-skip-pipeline-fold2",
-      "timestamp": 1795851497.58703,
-      "timestamp_str": "2026-11-28 10:38:17",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:goal",
-      "checklists": "passed",
-      "description": "[2/2] landed: Stage::apply reports whether it changed the program and Pipeline::run skips fold-again after an algebraic pass that reported zero (big4000 62 ms vs 71-78, loops4000 192-203 vs 214-217, big16000 232-256 vs 262-297, corpus builds 8-17 ms); all 591 golden hashes re-derive unchanged so images and counters are byte-identical; full suite, 1000-seed differential and twin parity pass; checklists: passed",
-      "files_affected": [
-        "rust/src/pipeline.rs",
-        "rust/src/optimize.rs",
-        "README.md",
-        ".aikit/decisions.md"
-      ],
-      "measurements": [
-        {
-          "artifact": "ADR-234",
-          "baseline": 76.0,
-          "candidate": 62.0,
-          "command": "build big4000.crn after vs before the skip",
-          "metric": "big4000 build wall time",
-          "qualified": "no",
-          "unit": "ms",
-          "workload": "4 warm builds of a generated 4000-statement function"
-        }
-      ],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-skip-pipeline-fold2",
-      "timestamp": 1795851520.72519,
-      "timestamp_str": "2026-11-28 10:38:40",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:goal",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-skip-pipeline-fold2' completed successfully.",
-      "head": "0de804b4febf9e03e5622a15cb5d02b0f8496f5f",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-skip-pipeline-fold2",
-      "timestamp": 1795851633.24045,
-      "timestamp_str": "2026-11-28 10:40:33"
-    },
     {
       "agent": "kilo:goal",
       "description": "[1/2] plan: let the pipeline own and report its folding so builder.rs and cli.rs stop folding a discarded clone just to produce the folded statistic",
@@ -471,6 +395,53 @@
       "task_id": "cairn-strchr-simd",
       "timestamp": 1796145143.76412,
       "timestamp_str": "2026-12-01 20:12:23"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/4] Plan the str_str builtin: first-occurrence substring search, str_str(text, sub) answers the index of the first match or -1, an empty sub answers 0; sema registration, an inline two-loop byte lowering reusing the str_chr and str_cmp patterns, PURE_BUILTINS registration, cli_surface and sema tests, four-language benchmark twins, capjson refresh and docs.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "A new capability with the same inline, allocation-free calling convention as the other text builtins; destination-known call sites lower through try_emit_builtin_into; the honest cycles verdict is recorded in the ADR whatever it says.",
+        "mitigation": "contract: cli_surface pins found, at-zero, mid, absent, empty-sub, too-long-sub and empty-text cases against hand-computed answers before any commit; dependency: the established capjson refresh script pattern and the golden A/B run before commit; concurrency: no concurrency surface; state: no state files involved.",
+        "risks": "contract: an empty sub must answer 0 and a sub longer than the remaining text must answer -1, or the differential twins disagree; dependency: a new capability changes the capabilities hash, so the parity capjson line must be refreshed and the 508-command A/B must stay at zero differences; concurrency: none; state: none.",
+        "why": "Cairn's text builtins stop at equality, ordering, length and byte search; locating a substring needs a source-level nested loop today, and a native substring search rounds out the text family the way str_chr did for single bytes."
+      },
+      "phase": "planning",
+      "phase_num": 2,
+      "plan_digest": "599e544da57fe4ccc098570fdeba97bf4b4f14c94006f3a15b7925f3ce9d8a87",
+      "status": "in_progress",
+      "task_id": "cairn-str-str",
+      "timestamp": 1796145181.18865,
+      "timestamp_str": "2026-12-01 20:13:01"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "str_str landed: sema 2-arg registration, repz cmpsb inline lowering, 8 cli cases, 4-language twins printing 1525018792, capjson refreshed to 92a23227; parity back to the documented 174 of 591",
+      "files_affected": [],
+      "phase": "verification",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-str-str",
+      "timestamp": 1796149159.86142,
+      "timestamp_str": "2026-12-01 21:19:19"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-str-str' completed successfully.",
+      "head": "2aaf6436be85fe875c176773d31341e3c0365cf9",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-str-str",
+      "timestamp": 1796149160.44614,
+      "timestamp_str": "2026-12-01 21:19:20"
     }
   ],
   "version": 1

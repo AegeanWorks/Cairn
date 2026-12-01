@@ -67,7 +67,7 @@ bytes written; `popcount(x)` set-bit count of the unsigned 64-bit reading;
  `isqrt(x)` is floor(sqrt(x)); a negative `x` answers 0.
  `rotr(x, n)` rotates the i64 reading right by `n`, whose count masks to 63.
  `str_cmp(a, b)` answers -1, 0 or 1 for the lexicographic order of two NUL-terminated texts.
- `str_chr(text, byte)` answers the first occurrence's index of `byte & 255`, or -1; a zero byte answers the length.
+ `str_chr(text, byte)` answers the first occurrence's index of `byte & 255`, or -1; a zero byte answers the length. `str_str(text, sub)` answers the index of the first occurrence of the NUL-terminated `sub`, 0 for an empty `sub`, -1 when absent.
  `saturating_add/sub/mul(a, b)` clamp at `i64.min`/`i64.max` instead of wrapping.
  `saturating_abs(x)` is `abs(x)` with `i64.max` for `i64.min`.
  `abs_diff(a, b)` is `|a - b|` as a 64-bit unsigned magnitude; `abs_diff(i64.min, i64.max)` reads as `-1`.

@@ -49,6 +49,7 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("abs_diff", 2),
     ("saturating_div", 2),
     ("str_chr", 2),
+    ("str_str", 2),
 ];
 
 /// `exit(code)` stops the program, so it has no value and may only stand as its own statement.
@@ -72,7 +73,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         "clamp" => Some(3),
         "arg_byte" | "str_byte" | "rotl" | "mulhi" | "min" | "max" | "pow" | "gcd"
         | "lcm" | "rotr" | "str_eq" | "str_cmp" | "saturating_add" | "saturating_sub"
-        | "saturating_mul" | "abs_diff" | "saturating_div" | "str_chr" => Some(2),
+        | "saturating_mul" | "abs_diff" | "saturating_div" | "str_chr" | "str_str" => Some(2),
         _ => None,
     }
 }

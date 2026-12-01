@@ -107,25 +107,26 @@ fn main() -> i64 {
   `min(a, b)` returns the signed smaller of `a` and `b`.
   `max(a, b)` returns the signed larger of `a` and `b`.
   `clamp(x, lo, hi)` bounds `x` to `[lo, hi]`; when `lo > hi` the outer bound wins, so the result is `hi`.
-  `pow(b, e)` raises `b` to `e` by squaring; a negative `e` is 0 and `0^0` is 1.
-  `gcd(a, b)` returns the non-negative greatest common divisor of the magnitudes of `a` and `b`.
+  `gcd(a, b)` is the non-negative gcd of the magnitudes.
+  `pow(b, e)` is `b` to the `e` by squaring; a negative `e` answers 0.
   `str_eq(a, b)` returns 1 when the two NUL-terminated texts are identical and 0 otherwise.
-  `lcm(a, b)` returns the non-negative least common multiple of the magnitudes of `a` and `b`.
+  `lcm(a, b)` is the non-negative lcm of the magnitudes.
   `isqrt(x)` returns the floor of the square root of `x`; a negative `x` answers 0.
-  `rotr(x, n)` returns `x` rotated right by `n` (the count masks to 63).
+  `rotr(x, n)` rotates `x` right by `n` (the count masks to 63).
   `str_cmp(a, b)` orders two NUL-terminated texts lexicographically: -1, 0 or 1.
-  `str_chr(text, byte)` finds the first occurrence of a byte: its index, or -1;
+  `str_chr(text, byte)` is a byte's index, or -1; `str_str(text, sub)` a
+  substring's; an empty `sub` answers 0; a zero `byte` finds the terminator, the
+  text's length.
   a zero `byte` finds the terminator, so it answers the text's length.
   `saturating_add`, `saturating_sub`, `saturating_mul` and `saturating_div` clamp
   at `i64.min`/`i64.max` instead of wrapping (a zero divisor answers 0, `i64.min`
   divided by -1 answers `i64.max`); `saturating_abs(i64.min)` answers `i64.max`;
   `abs_diff(a, b)` is `|a - b|` (`i64.min` against `i64.max` reads as `-1`).
-  mulhi(a, b) is the signed high 64 bits of the 128-bit product a * b
-  (as `((i128)a * (i128)b) >> 64`), one IMUL.
-  Input: `argc()` is the token count with the program path included (the C convention);
-  `arg_byte(i, j)` is byte `j` (zero-indexed) of argument `i`'s content with quotes
-  stripped, or -1 past the token; `read_char()` is the next stdin byte, or -1 at end
-  of stream. All three return their answer as an `i64`.
+  mulhi(a, b) is the signed high 64 bits of the product, one IMUL.
+  Input: `argc()` is the token count with the program path included (the C
+  convention); `arg_byte(i, j)` is byte `j` of argument `i`'s content with quotes
+  stripped, or -1 past the token; `read_char()` is the next stdin byte, or -1 at
+  end of stream. All three answer as an `i64`.
   Strings: `"text"` is a NUL-terminated literal in `.rodata`; `print_str(s)` writes it
   raw (no newline) and returns `s`; `str_len(s)` is its byte count; `str_byte(s, j)` is
   byte `j`, or -1 for a negative or at-or-past-terminator index.
@@ -667,6 +668,10 @@ cairn/
 │   ├── str_chr.cpp
 │   ├── str_chr.crn
 │   ├── str_chr.rs
+│   ├── str_str.c
+│   ├── str_str.cpp
+│   ├── str_str.crn
+│   ├── str_str.rs
 │   ├── tak.c
 │   ├── tak.cpp
 │   ├── tak.crn

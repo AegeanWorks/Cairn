@@ -914,6 +914,11 @@ impl Assembler {
                    modrm_byte(0, dst, base_code)]);
     }
 
+    /// repz_cmpsb: compare [rsi] and [rdi] byte by byte up to rcx bytes.
+    pub fn repz_cmpsb(&mut self) {
+        self.emit([0xF3, 0xA6]);
+    }
+
     pub fn popcnt(&mut self, destination: &str, source: &str) {
         let dst = register(destination);
         let src = register(source);

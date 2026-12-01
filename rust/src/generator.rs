@@ -459,7 +459,7 @@ const PURE_BUILTINS: &[&str] = &[
     "argc", "arg_byte", "str_len", "str_byte", "popcount", "clz", "ctz", "bswap", "rotl",
     "mulhi", "abs", "sign", "min", "max", "clamp", "pow", "gcd", "lcm", "isqrt", "rotr",
     "str_eq", "str_cmp", "saturating_add", "saturating_sub", "saturating_mul",
-    "saturating_abs", "abs_diff", "saturating_div", "str_chr",
+    "saturating_abs", "abs_diff", "saturating_div", "str_chr", "str_str",
 ];
 
 /// Whether evaluating an expression can be observed: it calls a builtin or function that
@@ -4939,6 +4939,77 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.label(&absent);
                 self.assembler.mov_imm64("rax", -1);
                 self.assembler.label(&end);
+                return;
+            }
+            "str_str" => {
+                // Substring search inline: rax walks the text, rcx starts as
+                // the sub pointer and ends holding the sub length, r9 keeps
+                // the text start and r8 the sub start so the found branch
+                // answers the index, and the text terminator answers -1
+                // (sublen >= 1 there, so the terminator position cannot
+                // match). rsi and rdi are variable homes, so they are saved
+                // here and restored on the single exit path.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.push("rdi");
+                self.assembler.push("rsi");
+                self.depth += 16;
+                let sublen_scan = self.fresh("str_str.sublen_scan");
+                let sublen_done = self.fresh("str_str.sublen_done");
+                let outer = self.fresh("str_str.outer");
+                let mismatch = self.fresh("str_str.mismatch");
+                let found = self.fresh("str_str.found");
+                let absent = self.fresh("str_str.absent");
+                let empty = self.fresh("str_str.empty");
+                let end = self.fresh("str_str.end");
+                self.assembler.mov_reg_reg("r9", "rax");
+                self.assembler.mov_reg_reg("r8", "rcx");
+                // Sub length: walk the sub with rcx until the terminator;
+                // rcx ends one past it, so the compare reloads r8.
+                self.assembler.xor_zero("rdx");
+                self.assembler.label(&sublen_scan);
+                self.assembler.movzx_load8("rsi", "rcx");
+                self.assembler.test("rsi");
+                self.assembler.jcc("z", &sublen_done);
+                self.assembler.step("rcx", false);
+                self.assembler.step("rdx", false);
+                self.assembler.jmp(&sublen_scan);
+                self.assembler.label(&sublen_done);
+                // An empty sub answers 0 before any scanning.
+                self.assembler.test("rdx");
+                self.assembler.jcc("z", &empty);
+                self.assembler.label(&outer);
+                self.assembler.movzx_load8("rsi", "rax");
+                self.assembler.test("rsi");
+                self.assembler.jcc("z", &absent);
+                // repz cmpsb compares rdx bytes of text[rax..] against the
+                // sub; the direction flag is always clear in this codebase.
+                self.assembler.mov_reg_reg("rsi", "rax");
+                self.assembler.mov_reg_reg("rdi", "r8");
+                self.assembler.mov_reg_reg("rcx", "rdx");
+                self.assembler.repz_cmpsb();
+                self.assembler.jcc("ne", &mismatch);
+                self.assembler.jmp(&found);
+                self.assembler.label(&mismatch);
+                self.assembler.step("rax", false);
+                self.assembler.jmp(&outer);
+                self.assembler.label(&found);
+                self.assembler.binary(0x29, "rax", "r9");
+                self.assembler.jmp(&end);
+                self.assembler.label(&absent);
+                self.assembler.mov_imm64("rax", -1);
+                self.assembler.jmp(&end);
+                self.assembler.label(&empty);
+                self.assembler.xor_zero("rax");
+                self.assembler.label(&end);
+                self.assembler.pop("rsi");
+                self.assembler.pop("rdi");
+                self.depth -= 16;
                 return;
             }
             "rotr" => {

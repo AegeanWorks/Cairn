@@ -204,6 +204,7 @@ a[i] = expr;   store into element i
 | rotr(x, n) | `x` rotated right by `n`, whose count masks to six bits like a shift, emitted as one ROR instruction (baseline x86-64) |
 | str_cmp(a, b) | Lexicographic byte order of two NUL-terminated texts: -1, 0 or 1, decided by the first unequal byte or by the shared terminator (baseline x86-64) |
 | str_chr(text, byte) | The 0-based index of the first byte equal to `byte & 255` in the NUL-terminated text, -1 when absent; a zero `byte` finds the terminator, so it answers the text's length (baseline x86-64) |
+| str_str(text, sub) | The 0-based index of the first occurrence of the NUL-terminated `sub` in the text, 0 for an empty `sub`, -1 when absent (baseline x86-64) |
 | saturating_add(a, b) | `a + b` clamped to `i64.max` or `i64.min` on overflow, selected by one CMOVO |
 | saturating_sub(a, b) | `a - b` clamped to `i64.max` or `i64.min` on overflow |
 | saturating_mul(a, b) | `a * b` clamped to `i64.max` or `i64.min` when the 128-bit product does not fit |
@@ -276,6 +277,7 @@ prints one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
 - rotr(x: i64, n: i64) -> i64 - `x` rotated right by `n` (the count masks to 63).
 - str_cmp(a: i64, b: i64) -> i64 - -1, 0 or 1 for the lexicographic order of two NUL-terminated texts.
 - str_chr(text: i64, byte: i64) -> i64 - the first occurrence's index of `byte & 255`, or -1; a zero byte answers the length.
+| str_str(text, sub) | The 0-based index of the first occurrence of the NUL-terminated `sub` in the text, 0 for an empty `sub`, -1 when absent (baseline x86-64) |
 - saturating_add(a: i64, b: i64) -> i64 - `a + b` clamped at the i64 bounds.
 - saturating_sub(a: i64, b: i64) -> i64 - `a - b` clamped at the i64 bounds.
 - saturating_mul(a: i64, b: i64) -> i64 - `a * b` clamped at the i64 bounds.

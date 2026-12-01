@@ -151,6 +151,8 @@ CASES: Tuple[Case, ...] = (
          "benchmarks/abs_diff.rs", "benchmarks/abs_diff.cpp", 50_000_000, "values"),
     Case("str_chr", "benchmarks/str_chr.crn", "benchmarks/str_chr.c",
          "benchmarks/str_chr.rs", "benchmarks/str_chr.cpp", 50_000_000, "values"),
+    Case("str_str", "benchmarks/str_str.crn", "benchmarks/str_str.c",
+         "benchmarks/str_str.rs", "benchmarks/str_str.cpp", 50_000_000, "values"),
     Case("sign", "benchmarks/sign.crn", "benchmarks/sign.c",
          "benchmarks/sign.rs", "benchmarks/sign.cpp", 50_000_000, "values"),
     Case("min", "benchmarks/min.crn", "benchmarks/min.c",
