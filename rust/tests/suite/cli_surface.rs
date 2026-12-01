@@ -508,6 +508,30 @@ fn main() -> i64 {
                "str_cmp produced the wrong order");
 }
 
+/// str_len measures a variable-held text with the inline repne walk; a
+/// literal argument folds away, so the test must hold the text in a variable.
+#[test]
+fn str_len_measures_variable_texts() {
+    let text = run_source("str-len-variable", "\
+fn main() -> i64 {
+    var s: i64 = \"the quick brown fox\";
+    var empty: i64 = \"\";
+    print(str_len(s));
+    print(str_len(empty));
+    var total: i64 = 0;
+    var i: i64 = 0;
+    while i < 3 {
+        total = total + str_len(s);
+        i = i + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "19\n0\n57",
+               "str_len produced the wrong length");
+}
+
 /// str_eq and str_cmp save and restore the rdi home in push order: a live
 /// variable homed in rdi must survive the calls untouched.
 #[test]

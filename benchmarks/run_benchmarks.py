@@ -129,6 +129,8 @@ CASES: Tuple[Case, ...] = (
          (bytes(i for i in range(256) if i != 0x1A) * 16_500)[:4_194_304]),
     Case("str_scan", "benchmarks/str_scan.crn", "benchmarks/str_scan.c",
          "benchmarks/str_scan.rs", "benchmarks/str_scan.cpp", 12_800_000, "reads"),
+    Case("str_len", "benchmarks/str_len.crn", "benchmarks/str_len.c",
+         "benchmarks/str_len.rs", "benchmarks/str_len.cpp", 50_000_000, "calls"),
     Case("array_sum", "benchmarks/array_sum.crn", "benchmarks/array_sum.c",
          "benchmarks/array_sum.rs", "benchmarks/array_sum.cpp", 6_619_136, "elements"),
     Case("sieve", "benchmarks/sieve.crn", "benchmarks/sieve.c",

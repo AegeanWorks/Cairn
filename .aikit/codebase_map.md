@@ -10,11 +10,11 @@
 - **Total Classes**: `1`
 - **Total Top-Level Functions**: `43`
 - **Total Class Methods**: `0`
-- **Total Source Lines**: `1201`
+- **Total Source Lines**: `1203`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`4` module(s))
-- **Not indexed by this map**: cpp (`78` file(s)), rust (`82` file(s))
+- **Not indexed by this map**: cpp (`80` file(s)), rust (`83` file(s))
 
 > Only Python symbols are catalogued. A language above is reported as not indexed, never as verified by this map.
 
@@ -66,7 +66,7 @@
 ### [`benchmarks/run_benchmarks.py`](benchmarks/run_benchmarks.py)
 > *Benchmark harness: measure Cairn executables and, when one exists, C, C++ and Rust baselines.*
 
-**Size**: `842` lines
+**Size**: `844` lines
 
 **Classes:**
 - `class Case` - *One benchmark: a Cairn source, equivalent C, C++ and Rust sources, and its unit.*

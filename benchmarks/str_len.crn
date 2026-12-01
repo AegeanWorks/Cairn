@@ -1,0 +1,12 @@
+// String-length runtime, Cairn twin of str_len.c, str_len.cpp and str_len.rs:
+// 50 million str_len() calls over a 43-byte rodata literal held in a variable,
+// so no call folds away. All four twins print the identical total.
+fn main() -> i64 {
+    var s: i64 = "the quick brown fox jumps over the lazy dog";
+    var acc: i64 = 0;
+    for i in 0..50000000 {
+        acc = acc + str_len(s);
+    }
+    print(acc);
+    return 0;
+}

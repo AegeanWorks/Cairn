@@ -1,98 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796152202.50662,
-    "completed_head": "9ef964a2af555a3c1728fbe53b3b0f8a7caacdc9",
-    "completed_tree": "8ef7786723ba5b2d76aabb24c482818bc9fca251",
+    "completed_at": 1796154810.92198,
+    "completed_head": "3acb4aa2ce7093c43e406cfff1b179b6bb8a010f",
+    "completed_tree": "a3e541bf24890f968e14ea52cd4b35a6fee7d3e3",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796152202.50662,
+      "at": 1796154810.92198,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "verification",
-    "lease_until": 1796159401.96265,
+    "lease_until": 1796162010.42205,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-repz-compares",
-    "updated_at": 1796152201.96265
+    "task_id": "cairn-inline-str-len",
+    "updated_at": 1796154810.42205
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "description": "[1/2] plan: stop pre-lowering in compile_source so the pipeline's lower-for stage performs the single lowering pass, keeping an explicit lowering only for --no-optimize builds",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "about 10 percent less CPU on loop-heavy builds and one lowering path for every entry point",
-        "mitigation": "lower only in the else branch, require all 591 golden hashes to re-derive unchanged, and run the full suite, differential sweep and twin gate",
-        "risks": "contract: --no-optimize must still lower; lower_for_loops must be idempotent for images to stay identical; dependency: none; concurrency: none; state: none expected",
-        "why": "the optimized build lowered for-loops twice, once before the pipeline and once inside it, paying a redundant full-tree walk on every build and making build diverge from check and codegen, which already lower only inside the pipeline"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "fe0e0a9b66751dee1781a99262594e7b5cf838dcf8aa852924d1692ca865189d",
-      "status": "in_progress",
-      "task_id": "cairn-single-lowering",
-      "timestamp": 1795858115.33428,
-      "timestamp_str": "2026-11-28 12:28:35",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:goal",
-      "checklists": "passed",
-      "description": "[2/2] landed: compile_source lowers for-loops only when optimizing is off; the pipeline's lower-for is the single pass otherwise (loops4000 203-234 to 188-219 ms CPU, big4000 62-78 to 47-62); all 591 golden hashes re-derive unchanged so images and counters are identical; full suite, 1000-seed differential and twin parity pass; checklists: passed",
-      "files_affected": [
-        "rust/src/builder.rs",
-        ".aikit/decisions.md"
-      ],
-      "measurements": [
-        {
-          "artifact": "ADR-236",
-          "baseline": 219.0,
-          "candidate": 203.0,
-          "command": "runcpu.exe ADR-235 vs current cairn-rs build loops4000.crn",
-          "metric": "loops4000 build CPU time",
-          "qualified": "no",
-          "unit": "ms",
-          "workload": "process CPU time, 5 interleaved builds, medians 219 vs 203"
-        }
-      ],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-single-lowering",
-      "timestamp": 1795858134.17069,
-      "timestamp_str": "2026-11-28 12:28:54",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:goal",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-single-lowering' completed successfully.",
-      "head": "1e5ca55b5c45f17744e2c745a70566926276a5ac",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-single-lowering",
-      "timestamp": 1795858254.78351,
-      "timestamp_str": "2026-11-28 12:30:54"
-    },
     {
       "agent": "kilo:goal",
       "description": "[1/2] plan: fold the pipeline's program in place instead of cloning it first, and build the folded statement list in one allocation",
@@ -412,6 +338,53 @@
       "task_id": "cairn-repz-compares",
       "timestamp": 1796152202.50662,
       "timestamp_str": "2026-12-01 22:10:02"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Plan the inline str_len lowering: repne scasb walk replacing the runtime call, new str_len benchmark twins registered in the harness",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Median measured 1.485x to 0.399x of the C twin over 11 interleaved rounds; the benchmark gap in the harness for the text family closes with four new twins.",
+        "mitigation": "contract: a new cli test pins variable-held texts since literals fold away, and the failure delta was diffed check by check before refreshing the two str_scan hashes; dependency: the refreshed hashes cover only image shape, no runjson output changed; concurrency: none; state: none.",
+        "risks": "contract: the walk must answer len for every text including empty, and must save and restore the rdi home in push order after the crossed-pop miscompile ADR-329 recorded; dependency: a codegen shape change refreshes frozen buildimage and codegen hashes for affected golden programs; concurrency: none; state: none.",
+        "why": "str_len was the last text builtin dispatched through a runtime helper, paying call overhead plus a byte scan per query; the goal is faster builtin lowerings behind unchanged contracts."
+      },
+      "phase": "planning",
+      "phase_num": 2,
+      "plan_digest": "6623f6977acaf8454e28f2812d669310715be8d8ff5ff785837fe88c5dae4d68",
+      "status": "in_progress",
+      "task_id": "cairn-inline-str-len",
+      "timestamp": 1796154804.6399,
+      "timestamp_str": "2026-12-01 22:53:24"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "str_len inline landed: 193 suite tests pass with only the documented 174 of 591 parity failure; the 1000+-program release sweep passes in 872 s; median 0.399x of C; ADR-330 written",
+      "files_affected": [],
+      "phase": "verification",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-inline-str-len",
+      "timestamp": 1796154810.42205,
+      "timestamp_str": "2026-12-01 22:53:30"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-inline-str-len' completed successfully.",
+      "head": "3acb4aa2ce7093c43e406cfff1b179b6bb8a010f",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-inline-str-len",
+      "timestamp": 1796154810.92198,
+      "timestamp_str": "2026-12-01 22:53:30"
     }
   ],
   "version": 1

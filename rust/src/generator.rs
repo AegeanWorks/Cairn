@@ -4338,8 +4338,21 @@ impl<'a> CodeGenerator<'a> {
                 return;
             }
             "str_len" => {
+                // repne scasb measures the length inline: rdi walks the text
+                // with al zero and rcx from -1, so NOT rcx recovers len+1 and
+                // rdi ends one past the terminator. rdi is a variable home,
+                // saved and restored around the walk.
                 self.emit_expression(&arguments[0], homes);
-                self.call_site(crate::runtime::STR_LEN_LABEL);
+                self.assembler.push("rdi");
+                self.depth += 8;
+                self.assembler.mov_reg_reg("rdi", "rax");
+                self.assembler.xor_zero("rax");
+                self.assembler.mov_imm64("rcx", -1);
+                self.assembler.repne_scasb();
+                self.assembler.unary(2, "rcx");
+                self.assembler.lea_imm("rax", "rcx", -1);
+                self.assembler.pop("rdi");
+                self.depth -= 8;
                 return;
             }
             "arg_byte" => {
