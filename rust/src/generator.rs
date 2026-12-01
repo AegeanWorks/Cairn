@@ -4782,9 +4782,13 @@ impl<'a> CodeGenerator<'a> {
                 return;
             }
             "str_eq" => {
-                // Byte scan inline: rcx and rdx hold the two pointers. A
-                // difference answers 0; reaching the shared terminator
-                // answers 1. Only programs that call it carry the scan.
+                // rep-string equality: repne scasb measures a's length into
+                // rcx (rcx ends at -1 - (len+1), so NOT rcx recovers len+1),
+                // rdi rewinds to a's start, and one repz cmpsb compares
+                // len+1 bytes against b; ZF then answers directly. rax is
+                // zeroed so the setcc helper's widening movzx is safe. rsi
+                // and rdi are variable homes, saved and restored on the
+                // single exit path.
                 self.emit_expression(&arguments[0], homes);
                 self.assembler.push("rax");
                 self.depth += 8;
@@ -4792,33 +4796,39 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.mov_reg_reg("rdx", "rax");
                 self.assembler.pop("rax");
                 self.depth -= 8;
-                self.assembler.mov_reg_reg("rcx", "rax");
-                let scan = self.fresh("str_eq.scan");
-                let diff = self.fresh("str_eq.diff");
-                let same = self.fresh("str_eq.same");
+                self.assembler.push("rsi");
+                self.assembler.push("rdi");
+                self.depth += 16;
                 let end = self.fresh("str_eq.end");
-                self.assembler.label(&scan);
-                self.assembler.movzx_load8("rax", "rcx");
-                self.assembler.movzx_load8("r8", "rdx");
-                self.assembler.cmp_reg_reg("rax", "r8");
-                self.assembler.jcc("ne", &diff);
-                self.assembler.test("rax");
-                self.assembler.jcc("z", &same);
-                self.assembler.add_imm("rcx", 1);
-                self.assembler.add_imm("rdx", 1);
-                self.assembler.jmp(&scan);
-                self.assembler.label(&same);
-                self.assembler.mov_imm32("rax", 1);
-                self.assembler.jmp(&end);
-                self.assembler.label(&diff);
+                self.assembler.mov_reg_reg("rdi", "rax");
                 self.assembler.xor_zero("rax");
+                self.assembler.mov_imm64("rcx", -1);
+                self.assembler.repne_scasb();
+                // rcx ends at -1 - (len+1), so NOT rcx recovers len+1.
+                self.assembler.unary(2, "rcx");
+                // repne scasb left rdi one past a's terminator; rewind it
+                // to a's start, or the compare would read past a.
+                self.assembler.binary(0x29, "rdi", "rcx");
+                self.assembler.mov_reg_reg("rsi", "rdx");
+                self.assembler.repz_cmpsb();
+                self.assembler.setcc("z");
                 self.assembler.label(&end);
+                self.assembler.pop("rdi");
+                self.assembler.pop("rsi");
+                self.depth -= 16;
                 return;
             }
             "str_cmp" => {
-                // Lexicographic byte compare: -1, 0 or 1. The first unequal
-                // byte decides by unsigned order; a shared terminator is 0.
-                // SETB plus LEA turns the carry into -1/1 without branches.
+                // Lexicographic byte compare: -1, 0 or 1. One repz cmpsb
+                // over a's length (terminator included) does the walking; a
+                // mismatch leaves both pointers one past the differing
+                // bytes, so they step back and the unsigned byte order
+                // decides: rax loads a's byte from rdi, r8 b's byte from
+                // rsi, so the cmp matches the byte-loop's operand order and
+                // SETAE plus LEA turns the carry into -1/1 without branches.
+                // A shared terminator sets ZF and answers 0; a prefix
+                // answers -1 because its terminator 0 loses. rsi and rdi
+                // are variable homes, saved and restored on the single exit.
                 self.emit_expression(&arguments[0], homes);
                 self.assembler.push("rax");
                 self.depth += 8;
@@ -4826,28 +4836,37 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.mov_reg_reg("rdx", "rax");
                 self.assembler.pop("rax");
                 self.depth -= 8;
-                self.assembler.mov_reg_reg("rcx", "rax");
-                let scan = self.fresh("str_cmp.scan");
-                let diff = self.fresh("str_cmp.diff");
+                self.assembler.push("rsi");
+                self.assembler.push("rdi");
+                self.depth += 16;
                 let equal = self.fresh("str_cmp.equal");
                 let end = self.fresh("str_cmp.end");
-                self.assembler.label(&scan);
-                self.assembler.movzx_load8("rax", "rcx");
-                self.assembler.movzx_load8("r8", "rdx");
-                self.assembler.cmp_reg_reg("rax", "r8");
-                self.assembler.jcc("ne", &diff);
-                self.assembler.test("rax");
+                self.assembler.mov_reg_reg("rdi", "rax");
+                self.assembler.xor_zero("rax");
+                self.assembler.mov_imm64("rcx", -1);
+                self.assembler.repne_scasb();
+                // rcx ends at -1 - (len+1), so NOT rcx recovers len+1.
+                self.assembler.unary(2, "rcx");
+                // repne scasb left rdi one past a's terminator; rewind it
+                // to a's start, or the compare would read past a.
+                self.assembler.binary(0x29, "rdi", "rcx");
+                self.assembler.mov_reg_reg("rsi", "rdx");
+                self.assembler.repz_cmpsb();
                 self.assembler.jcc("z", &equal);
-                self.assembler.add_imm("rcx", 1);
-                self.assembler.add_imm("rdx", 1);
-                self.assembler.jmp(&scan);
-                self.assembler.label(&diff);
+                self.assembler.step("rsi", true);
+                self.assembler.step("rdi", true);
+                self.assembler.movzx_load8("rax", "rdi");
+                self.assembler.movzx_load8("r8", "rsi");
+                self.assembler.cmp_reg_reg("rax", "r8");
                 self.assembler.setcc("ae");
                 self.assembler.lea_scale("rax", "rax", "rax", 0, -1);
                 self.assembler.jmp(&end);
                 self.assembler.label(&equal);
                 self.assembler.xor_zero("rax");
                 self.assembler.label(&end);
+                self.assembler.pop("rdi");
+                self.assembler.pop("rsi");
+                self.depth -= 16;
                 return;
             }
             "str_chr" => {

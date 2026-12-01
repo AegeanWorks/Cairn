@@ -10,7 +10,7 @@
 - **Total Classes**: `1`
 - **Total Top-Level Functions**: `43`
 - **Total Class Methods**: `0`
-- **Total Source Lines**: `1199`
+- **Total Source Lines**: `1201`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`4` module(s))
@@ -66,7 +66,7 @@
 ### [`benchmarks/run_benchmarks.py`](benchmarks/run_benchmarks.py)
 > *Benchmark harness: measure Cairn executables and, when one exists, C, C++ and Rust baselines.*
 
-**Size**: `840` lines
+**Size**: `842` lines
 
 **Classes:**
 - `class Case` - *One benchmark: a Cairn source, equivalent C, C++ and Rust sources, and its unit.*

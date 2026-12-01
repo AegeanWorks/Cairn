@@ -919,6 +919,11 @@ impl Assembler {
         self.emit([0xF3, 0xA6]);
     }
 
+    /// repne_scasb: scan [rdi] for the byte in al, up to rcx bytes.
+    pub fn repne_scasb(&mut self) {
+        self.emit([0xF2, 0xAE]);
+    }
+
     pub fn popcnt(&mut self, destination: &str, source: &str) {
         let dst = register(destination);
         let src = register(source);

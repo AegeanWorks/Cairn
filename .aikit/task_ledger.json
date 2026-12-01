@@ -1,101 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796149160.44614,
-    "completed_head": "2aaf6436be85fe875c176773d31341e3c0365cf9",
-    "completed_tree": "69d3c5cd30b1fad4bb30494bcf8433b9bb5810df",
+    "completed_at": 1796152202.50662,
+    "completed_head": "9ef964a2af555a3c1728fbe53b3b0f8a7caacdc9",
+    "completed_tree": "8ef7786723ba5b2d76aabb24c482818bc9fca251",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796149160.44614,
+      "at": 1796152202.50662,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "verification",
-    "lease_until": 1796156359.86142,
+    "lease_until": 1796159401.96265,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-str-str",
-    "updated_at": 1796149159.86142
+    "task_id": "cairn-repz-compares",
+    "updated_at": 1796152201.96265
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "description": "[1/2] plan: let the pipeline own and report its folding so builder.rs and cli.rs stop folding a discarded clone just to produce the folded statistic",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "one definition and one execution of folding per build; 10-14 percent less CPU on generated programs; the reported counter describes the code that was emitted",
-        "mitigation": "count the pipeline's real folds, drop the rehearsal block, and require all 591 golden hashes plus old-vs-new check envelopes across the corpus, examples and constant probes to match exactly",
-        "risks": "contract: the folded number is user-visible in check --json and build --json, so it must be re-verified against the old compiler; dependency: Stage::apply gains a StageOutcome return; concurrency: none; state: none expected if the numbers coincide",
-        "why": "the folded statistic came from folding and inlining a full clone that was thrown away, about 15 ms of CPU per 4,000-statement build plus an extra clone, while the real pipeline folded the actual program and counted nothing"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "eed17965322c345ee1dd053e8a8c5f9946d5b1226d9def9f0de99d7b00f726dd",
-      "status": "in_progress",
-      "task_id": "cairn-pipeline-fold-count",
-      "timestamp": 1795857059.38929,
-      "timestamp_str": "2026-11-28 12:10:59",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:goal",
-      "checklists": "passed",
-      "description": "[2/2] landed: Pipeline owns folding and reports StageOutcome{changed,folded}, builder.rs and cli.rs dropped their discarded clone rehearsal and read Pipeline::folded (4000 statements 109 to 94 ms CPU, 4000 loops 375 to 328); all 591 golden hashes and every old-vs-new check envelope match byte for byte including the folded values; full suite, 1000-seed differential and twin parity pass; checklists: passed",
-      "files_affected": [
-        "rust/src/pipeline.rs",
-        "rust/src/builder.rs",
-        "rust/src/cli.rs",
-        "README.md",
-        ".aikit/decisions.md"
-      ],
-      "measurements": [
-        {
-          "artifact": "ADR-235",
-          "baseline": 109.0,
-          "candidate": 94.0,
-          "command": "runcpu.exe old vs new cairn-rs build big4000.crn",
-          "metric": "big4000 build CPU time",
-          "qualified": "no",
-          "unit": "ms",
-          "workload": "process CPU time, median of 5, host at 97 pct load so wall time unusable"
-        }
-      ],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-pipeline-fold-count",
-      "timestamp": 1795857111.20965,
-      "timestamp_str": "2026-11-28 12:11:51",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:goal",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-pipeline-fold-count' completed successfully.",
-      "head": "aa03e5721b2cec26afbb71c7fd9c27322bdbc604",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-pipeline-fold-count",
-      "timestamp": 1795857193.71965,
-      "timestamp_str": "2026-11-28 12:13:13"
-    },
     {
       "agent": "kilo:goal",
       "description": "[1/2] plan: stop pre-lowering in compile_source so the pipeline's lower-for stage performs the single lowering pass, keeping an explicit lowering only for --no-optimize builds",
@@ -442,6 +365,53 @@
       "task_id": "cairn-str-str",
       "timestamp": 1796149160.44614,
       "timestamp_str": "2026-12-01 21:19:20"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Plan the rep-string conversion of str_eq and str_cmp to repne scasb plus one repz cmpsb, keeping the byte loop's exact semantics",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Both compares answer in one rep-string pass; the measured median lands at 0.735x of the C twin on the str_cmp benchmark; the benchmark twins that were never registered in the harness get their CASES entry.",
+        "mitigation": "contract: the cli suite pins ten orderings plus prefix and empty cases, and a new regression test pins a live rdi-homed variable across both calls; dependency: the encoder is a two-byte fixed pattern verified in the disassembly; concurrency: none; state: none.",
+        "risks": "contract: the mismatch path must reproduce the byte loop's operand order or every ordering answer inverts; dependency: new repne_scasb encoder bytes must be exact; concurrency: none; state: none.",
+        "why": "The text compares walked one byte per step with two loads each; the repz cmpsb primitive added for str_str can do the walking, and the goal is faster builtin lowerings behind unchanged contracts."
+      },
+      "phase": "planning",
+      "phase_num": 2,
+      "plan_digest": "aee7e454b6e20dc2af5eb680940df1d1c7aef21abbded1576ac30d8361a23b91",
+      "status": "in_progress",
+      "task_id": "cairn-repz-compares",
+      "timestamp": 1796152197.25047,
+      "timestamp_str": "2026-12-01 22:09:57"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "Repz compares landed with the crossed-pop miscompile fixed: 192 suite tests pass with only the documented 174 of 591 parity failure, the 1000+-program release sweep passes in 721 s, str_cmp median 0.735x of C, ADR-329 written",
+      "files_affected": [],
+      "phase": "verification",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-repz-compares",
+      "timestamp": 1796152201.96265,
+      "timestamp_str": "2026-12-01 22:10:01"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-repz-compares' completed successfully.",
+      "head": "9ef964a2af555a3c1728fbe53b3b0f8a7caacdc9",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-repz-compares",
+      "timestamp": 1796152202.50662,
+      "timestamp_str": "2026-12-01 22:10:02"
     }
   ],
   "version": 1

@@ -508,6 +508,38 @@ fn main() -> i64 {
                "str_cmp produced the wrong order");
 }
 
+/// str_eq and str_cmp save and restore the rdi home in push order: a live
+/// variable homed in rdi must survive the calls untouched.
+#[test]
+fn str_compares_keep_rdi_homes_alive() {
+    let text = run_source("str-eq-cmp-rdi", "\
+fn main() -> i64 {
+    var a: i64 = 1;
+    var b: i64 = 2;
+    var c: i64 = 3;
+    var d: i64 = 4;
+    var e: i64 = 5;
+    var victim: i64 = 66;
+    a = a + 1;
+    b = b + 1;
+    c = c + 1;
+    d = d + 1;
+    e = e + 1;
+    var r: i64 = str_eq(\"x\", \"x\");
+    print(victim);
+    print(a);
+    print(b);
+    print(c);
+    print(d);
+    print(e);
+    print(str_cmp(\"ab\", \"b\"));
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "66\n2\n3\n4\n5\n6\n-1",
+               "a home register was corrupted across a str_eq or str_cmp call");
+}
+
 /// Saturating arithmetic clamps at the i64 bounds instead of wrapping.
 #[test]
 fn saturating_arithmetic_clamps_at_the_bounds() {
