@@ -150,6 +150,12 @@ fn bit_builtins_have_their_arities() {
     assert!(parse("fn main() -> i64 { return saturating_abs(-5); }", "<source>").is_ok());
     assert_eq!(codes("fn main() -> i64 { saturating_abs(1, 2); return 0; }"), vec!["E3004"]);
     assert_eq!(codes("fn main() -> i64 { saturating_abs(); return 0; }"), vec!["E3004"]);
+    assert!(parse("fn main() -> i64 { return abs_diff(-5, 3); }", "<source>").is_ok());
+    assert_eq!(codes("fn main() -> i64 { abs_diff(1); return 0; }"), vec!["E3004"]);
+    assert_eq!(codes("fn main() -> i64 { abs_diff(); return 0; }"), vec!["E3004"]);
+    assert!(parse("fn main() -> i64 { return saturating_div(-5, 3); }", "<source>").is_ok());
+    assert_eq!(codes("fn main() -> i64 { saturating_div(1); return 0; }"), vec!["E3004"]);
+    assert_eq!(codes("fn main() -> i64 { saturating_div(); return 0; }"), vec!["E3004"]);
     let mut program = parse("fn main() -> i64 { rotl(255, 4); return 0; }", "<source>").unwrap();
     analyze(&mut program, "<source>").unwrap();
 }

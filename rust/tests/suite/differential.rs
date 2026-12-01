@@ -53,7 +53,7 @@ const BINARY: &[&str] = &["+", "-", "*", "&", "|", "^", "<<", ">>", "/", "%",
 const UNARY: &[&str] = &["-", "~", "!"];
 const BUILTIN: &[&str] = &["popcount", "clz", "ctz", "bswap", "rotl", "mulhi", "abs", "sign", "min", "max", "clamp", "pow", "gcd", "lcm", "isqrt", "rotr",
               "saturating_add", "saturating_sub", "saturating_mul",
-              "saturating_abs"];
+              "saturating_abs", "abs_diff", "saturating_div"];
 
 /// The scope a generated body may read and write.
 struct Scope {
@@ -103,7 +103,8 @@ fn expression(rng: &mut Rng, scope: &Scope, depth: u32) -> Expr {
             let arity = match name {
                 "clamp" => 3,
                 "rotl" | "rotr" | "mulhi" | "min" | "max" | "pow" | "gcd" | "lcm"
-                | "saturating_add" | "saturating_sub" | "saturating_mul" => 2,
+                | "saturating_add" | "saturating_sub" | "saturating_mul"
+                | "abs_diff" | "saturating_div" => 2,
                 "saturating_abs" => 1,
                 _ => 1,
             };
@@ -426,6 +427,18 @@ impl Machine<'_> {
                     "saturating_mul" => {
                         let y = self.eval(&arguments[1], vars, arr) as i64;
                         (x as i64).saturating_mul(y) as i64
+                    }
+                    "abs_diff" => {
+                        let y = self.eval(&arguments[1], vars, arr);
+                        (x as i64).abs_diff(y) as i64
+                    }
+                    "saturating_div" => {
+                        let y = self.eval(&arguments[1], vars, arr) as i64;
+                        if y == 0 {
+                            0
+                        } else {
+                            (x as i64).saturating_div(y) as i64
+                        }
                     }
                     "rotr" => {
                         let n = self.eval(&arguments[1], vars, arr);

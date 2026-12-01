@@ -2704,3 +2704,24 @@ external compiler and was verified end to end.
 - **Context**: After ADR-318's PXOR fix, fresh pinned windows re-measured the isqrt benchmark to confirm the first window was not an outlier.
 - **Decision**: Measure again rather than adding code. isqrt's best of 9 is 15.8 ms against C 16.7 (0.94 ratio).
 - **Consequences**: The wave holds: isqrt is at parity with C and ahead of C++ and Rust. No code change in this entry; it records the confirmed measurement for the next reader.
+
+### ADR-321: add abs_diff, the wrap-safe magnitude of a difference
+- **Date**: 2026-12-01
+- **Status**: Accepted
+- **Context**: `abs(a - b)` wraps whenever the difference leaves the i64 range, so distance code had to widen by hand; the language had no form for the exact magnitude of a difference.
+- **Decision**: Add the two-argument builtin `abs_diff(a, b)`. The exact difference always fits in 64 unsigned bits, so the wrapping `a - b` IS `|a - b|` whenever `a >= b`, and `b - a` takes over otherwise: one signed CMP decides and CMOVL picks, with the compare placed after both subtractions so the CMOV reads the compare's flags and not the second subtraction's. The only case that cannot fit in i64, `abs_diff(i64.min, i64.max)`, answers the u64 pattern `-1`. Register the name in BUILTINS/builtin_arity, add arity and execution tests plus differential evaluation, add a 50,000,000-pair benchmark with C, C++ and Rust twins, and refresh the capabilities hash.
+- **Consequences**: `abs_diff(5,3)`, `abs_diff(3,5)` and `abs_diff(-5,-3)` are 2; `abs_diff(0,0)` is 0; `abs_diff(i64.min, i64.max)` is `-1`. The first draft put the signed compare before the second subtraction and CMOVL read the subtraction's flags, answering -2 for `abs_diff(5,3)`; the execution test caught it before landing. All four twins print 3028020545849133494 on the benchmark. A first pinned cycle window (21 interleaved rounds, QueryProcessCycleTime) put Cairn at 186.5M minimum cycles against 183.6M for C (1.016) and 194.2M against 198.0M at the median (1.002): a tie at the median, no verdict claimed.
+
+### ADR-322: add saturating_div, division that never traps
+- **Date**: 2026-12-01
+- **Status**: Accepted
+- **Context**: The `/` operator traps on a zero divisor and hardware IDIV faults on `i64.min / -1`, so the saturating family covered add, sub, mul and abs but not division; every division site still carried the trap edge.
+- **Decision**: Add the two-argument builtin `saturating_div(a, b)`: like `/` but never traps or overflows. A zero divisor answers 0 — the family's contract is the safe variant of the operator, and a non-trapping definition is what the differential harness can model. A `-1` divisor becomes one NEG whose OF is set exactly for `i64.min`, and CMOVO takes `i64.max`; every other divisor takes a plain CQO/IDIV, whose faulting edges the two checks removed. Register the name in BUILTINS/builtin_arity, add arity and execution tests plus differential evaluation, and refresh the capabilities hash. No benchmark: the quotient path is the machine divide the `/` operator already pays, so a twin race would measure IDIV, not the builtin.
+- **Consequences**: `saturating_div(7,2)`, `saturating_div(-7,2)` and `saturating_div(7,-2)` are 3, -3 and -3 (truncating); `saturating_div(i64.min,-1)` is `i64.max`; `saturating_div(i64.min,2)` is -4611686018427387904; `saturating_div(5,0)` and `saturating_div(0,5)` are 0. This contract differs from Rust's `saturating_div`, which panics on a zero divisor; Cairn has no panics to mirror.
+
+### ADR-323: the pure builtins reorder freely
+- **Date**: 2026-12-01
+- **Status**: Accepted
+- **Context**: PURE_BUILTINS still listed only the ten builtins that predate the inline campaign, so `abs`, `sign`, `min`, `max`, `clamp`, `pow`, `gcd`, `lcm`, `isqrt`, `rotr`, `str_eq`, `str_cmp`, the four saturating forms and the two new builtins were treated as observable: their arguments could not be reordered even though none of them writes output, consumes input, stops the program or traps.
+- **Decision**: Register the whole inline math and string-comparison family in PURE_BUILTINS. Division-bearing `/` and `%` stay observable through their own Binary arm.
+- **Consequences**: A direct baseline-versus-candidate A/B over the 508 golden sources present in both trees reports 0 differences — no corpus source calls these builtins, so no golden hash moved. Reordering freedom now applies to their call sites in user programs.

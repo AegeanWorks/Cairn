@@ -557,6 +557,52 @@ fn main() -> i64 {
                "saturating_abs produced the wrong magnitude");
 }
 
+/// abs_diff answers |a - b| without wrapping at the i64 edges; the one case
+/// that cannot fit in i64, |MIN - MAX|, answers the u64 pattern -1.
+#[test]
+fn abs_diff_answers_the_exact_magnitude() {
+    let text = run_source("abs-diff", "\
+fn main() -> i64 {
+    print(abs_diff(5, 3));
+    print(abs_diff(3, 5));
+    print(abs_diff(-5, -3));
+    print(abs_diff(0, 0));
+    print(abs_diff(-9223372036854775808, 9223372036854775807));
+    var i: i64 = 1;
+    var total: i64 = 0;
+    while i < 6 {
+        total = total + abs_diff(i, 3);
+        i = i + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "2\n2\n2\n0\n-1\n6",
+               "abs_diff produced the wrong magnitude");
+}
+
+/// saturating_div never traps: a zero divisor answers 0 and MIN / -1 answers
+/// MAX; every other pair agrees with the truncating `/`.
+#[test]
+fn saturating_div_never_traps_or_overflows() {
+    let text = run_source("saturating-div", "\
+fn main() -> i64 {
+    print(saturating_div(7, 2));
+    print(saturating_div(-7, 2));
+    print(saturating_div(7, -2));
+    print(saturating_div(-9223372036854775808, -1));
+    print(saturating_div(-9223372036854775808, 2));
+    print(saturating_div(9223372036854775807, -1));
+    print(saturating_div(5, 0));
+    print(saturating_div(0, 5));
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "3\n-3\n-3\n9223372036854775807\n-4611686018427387904\n-9223372036854775807\n0\n0",
+               "saturating_div produced the wrong quotient");
+}
+
 #[test]
 fn a_loop_with_a_break_still_exits_at_the_right_iteration() {
     let text = run_source("break-guard", "\

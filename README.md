@@ -116,7 +116,10 @@ fn main() -> i64 {
   `str_cmp(a, b)` orders two NUL-terminated texts lexicographically: -1, 0 or 1.
   `saturating_add(a, b)`, `saturating_sub(a, b)` and `saturating_mul(a, b)` clamp at
   `i64.min` or `i64.max` instead of wrapping; `saturating_abs(x)` answers `i64.max`
-  for `i64.min` where plain `abs` wraps.
+  for `i64.min` where plain `abs` wraps; `saturating_div(a, b)` divides without
+  trapping, answering 0 for a zero divisor and `i64.max` for `i64.min / -1`.
+  `abs_diff(a, b)` returns `|a - b|` as an unsigned 64-bit magnitude
+  (`i64.min` against `i64.max` reads as `-1`).
   mulhi(a, b) returns the signed high 64 bits of the 128-bit product a * b
   (the same value as ((i128)a * (i128)b) >> 64), emitted as one IMUL.
   Input: `argc()` is the token count with the program path included (the C convention);
@@ -327,14 +330,11 @@ Cairn emits direct machine code with no interpreter loop, no bounds checks and n
 integer subset it implements, the generated code is one instruction per operation; the first six
 slots stay in registers, and only the rest are loaded and stored. `benchmarks/run_benchmarks.py`
 reproduces every number below and adds baseline columns whenever a compiler for them is already
-on `PATH`: a C baseline for `gcc`, `clang` or `cl`, a C++ baseline for `g++`, `clang++` or `cl`
-(compiling the same .c benchmark sources as C++), and a Rust baseline when `rustc` is; when
-none is found the relevant line reports `baseline: unavailable` rather than inventing a
-comparison.
+on `PATH`: a C baseline for `gcc`/`clang`/`cl`, a C++ baseline for `g++`/`clang++`/`cl`, and a Rust
+baseline when `rustc` is; when none is found the line reports `baseline: unavailable`.
 
-Measured on the development machine (Windows x86-64) with the Rust release build of the
-compiler, against MinGW GCC 16.2.0 (WinLibs UCRT), MinGW G++ 16.2.0 (`-O2`) and rustc
-1.100.0 (pc-windows-gnu). The numbers come from the newest clean record in
+Measured on Windows x86-64 with the Rust release build of the compiler, against MinGW
+GCC/G++ 16.2.0 (`-O2`, WinLibs UCRT) and rustc 1.100.0 (pc-windows-gnu). The numbers come from the newest clean record in
 `.aikit/benchmark_history.jsonl`, captured at commit `18331c7` with the harness and every
 program pinned to one CPU (quiet-window probe 14.0 ms, seven rounds per case, best time
 kept). Independent runs drift by about 10 percent, so a gap smaller than that band reads as
@@ -387,30 +387,27 @@ than the band implies:
 
 The size column is the linked executable's image size. Every program carries the runtime
 (argv arena, 64 KiB stdin state, printers, divide trap) and an 8 MiB stack reserve (ADR-068)
-that costs nothing on disk, so most images share the same 136,704-byte base; the rest differ
-from each other only in their `.text` and `.rdata` sizes.
+that costs nothing on disk, so most images share the same base size.
 
 `mulhi` is the 128-bit multiply-high case: one IMUL plus a move. In three pinned best-of-9 runs it led all three baselines.
 
-`abs` is the magnitude case: one NEG plus one CMOVS. Wall-clock windows put it at parity with C (Cairn 84.9-94.2 ms against C 84.9-93.7) and within about four percent of C++ and Rust; the load-independent interleaved process-cycle runs put Cairn at about 198M median cycles against about 200M for C and C++ and 203-204M for Rust.
+`abs` is the magnitude case: one NEG plus one CMOVS. The load-independent interleaved process-cycle runs put Cairn at about 198M median cycles against about 200M for C and C++ and 203-204M for Rust, at parity with C on wall clock.
 
-`sign` is the three-way sign case, lowered branchlessly. Two pinned 41-round cycle windows put Cairn at 258-260M median cycles against 268-271M for C and C++ (4.0-4.4 percent fewer) and 251-254M for Rust (3.0-3.3 percent more); wall clock was 108.9 ms against C 126.5, C++ 112.1 and Rust 102.2.
+`sign` is the three-way sign case, lowered branchlessly. Two pinned 41-round cycle windows put Cairn at 258-260M median cycles against 268-271M for C and C++ (4.0-4.4 percent fewer) and 251-254M for Rust (3.0-3.3 percent more).
 
-`min` is the signed-minimum case: one compare and one CMOVG. Two pinned 41-round cycle windows put Cairn at 196-200M median cycles against 202-208M for C and C++ (3.0-3.4 percent fewer) and 209-216M for Rust (6.1-6.4 percent fewer); wall-clock bests sat inside the band of all three twins.
+`min` and `max` are one compare plus one CMOV each (CMOVG and CMOVL). Two pinned 41-round cycle windows put each at 196-200M median cycles against 202-208M for C and C++ (3.0-3.4 percent fewer) and 209-216M for Rust (6.0-6.4 percent fewer), with wall clock inside the band.
 
-`max` is the mirror case, one compare and one CMOVL. Two pinned 41-round cycle windows put Cairn at 196M median cycles against 202M for C and C++ (3.0-3.1 percent fewer) and 209M for Rust (6.0-6.1 percent fewer); wall clock favored Cairn against all three twins.
+`clamp` is `min(max(x, lo), hi)` emitted directly in ten instructions. Two pinned 41-round cycle windows put Cairn at 200.0M median cycles against 202.4M for C and 202.5M for C++ (1.2 percent fewer, a tie against the band). The Rust twin's `i64::max/min` lowered to two unpredictable branches (224.5 ms, 546M cycles); that number measures the std lowering, not a branch-free clamp.
 
-`clamp` is `min(max(x, lo), hi)` emitted directly in ten instructions. Two pinned 41-round cycle windows put Cairn at 200.0M median cycles against 202.4M for C and 202.5M for C++ (1.2 percent fewer, a tie against the band); wall-clock bests were 85.6 ms against C 85.7 and C++ 85.8. The Rust twin's `i64::max/min` lowered to two unpredictable branches (224.5 ms, 546M cycles); that number measures the std lowering, not a branch-free clamp.
+`pow` is exponentiation by squaring, with a wrapping multiply, the exponent bit picked by CMOV. Two pinned 41-round cycle windows put Cairn at 0.93-0.97B median cycles against 1.78-1.81B for C, 1.80-1.82B for C++ and 1.81-1.83B for Rust (about 48-49 percent fewer); wall clock: 332.9 ms against 784-898.
 
-`pow` is exponentiation by squaring, with a wrapping multiply, the exponent bit picked by CMOV. Two pinned 41-round cycle windows put Cairn at 0.93-0.97B median cycles against 1.78-1.81B for C, 1.80-1.82B for C++ and 1.81-1.83B for Rust (about 48-49 percent fewer); wall-clock bests were 332.9 ms against C 794.6, C++ 784.2 and Rust 898.0.
+`gcd` takes the magnitudes with the in-place SAR-mask XOR-SUB chain (ADR-319) and then runs an unsigned Euclidean remainder loop. Two pinned 41-round cycle windows put Cairn at 748-750M median cycles against 777-779M for C and 775-776M for C++ (3.4-3.8 percent fewer), while Rust was 10-12 percent faster at 668-672M.
 
-`gcd` takes the magnitudes with the in-place SAR-mask XOR-SUB chain (ADR-319) and then runs an unsigned Euclidean remainder loop. Two pinned 41-round cycle windows put Cairn at 748-750M median cycles against 777-779M for C and 775-776M for C++ (3.4-3.8 percent fewer), while Rust was 10-12 percent faster at 668-672M; wall-clock bests were 295.7 ms against C 293.7, C++ 302.0 and Rust 272.4.
-
-`lcm` reuses the same magnitude and Euclidean steps, then divides one magnitude by the GCD and multiplies by the other. Two pinned 31-round cycle windows put Cairn at 733-744M median cycles against 764-783M for C (4.0-5.1 percent fewer) and 765-785M for C++ (4.1-5.3 percent fewer), while Rust was 8.8-10.1 percent faster at 666-684M; wall-clock bests were 291.1 ms against C 287.1, C++ 287.6 and Rust 255.7.
+`lcm` reuses the same magnitude and Euclidean steps, then divides one magnitude by the GCD and multiplies by the other. Two pinned 31-round cycle windows put Cairn at 733-744M median cycles against 764-783M for C (4.0-5.1 percent fewer) and 765-785M for C++ (4.1-5.3 percent fewer), while Rust was 8.8-10.1 percent faster at 666-684M.
 
 `isqrt` converts to double, takes SSE2 `sqrtsd`, truncates, and corrects by at most one in each direction branchlessly; a `PXOR xmm0, xmm0` before the conversion breaks the loop-carried SSE dependency (ADR-318). The first draft measured 76.4M median cycles against 36.6M for C (about 2.1x); after the PXOR fix, a fresh pinned window measured the best of 9 at 15.8 ms against C 16.7 (0.94 ratio), parity with C and ahead of C++ and Rust.
 
-`rotr` mirrors `rotl` with one ROR, sharing the same rcx-first fast path and the same 63-bit count mask. A pinned 31-round cycle window put Cairn at 17.2M median cycles against 26.3M for C and C++ (34.8 percent fewer) and 21.6M for Rust (20.5 percent fewer); wall-clock bests were 11.7 ms against C 13.4, C++ 13.5 and Rust 11.9.
+`rotr` mirrors `rotl` with one ROR, sharing the same rcx-first fast path and the same 63-bit count mask. A pinned 31-round cycle window put Cairn at 17.2M median cycles against 26.3M for C and C++ (34.8 percent fewer) and 21.6M for Rust (20.5 percent fewer).
 
 `popcount`, `clz`, `ctz` and `bswap` are the single-instruction bit cases (ADR-101 to
 ADR-111, ADR-213): each lowers to one x86-64 instruction, with popcount emitted inline
@@ -453,17 +450,14 @@ margins are `hex_io` at about 140x, `popcount` and `char_stream` at about 20x, a
 closest wins are `call_chain` at 0.938 and `fib30` at 0.898.
 The twin-parity check (`cargo test --manifest-path rust/Cargo.toml --test twin_parity`)
 rebuilds every benchmark with the Rust compiler and compares its stdout digest with
-`parity/twin_expected.sha256`, which holds each C twin's total frozen once after all four
-twins printed identical text, so a standing cannot be earned against a twin that computes
-something else. `argv_walk` is excluded by design: its checksum folds its own build path, as
+`parity/twin_expected.sha256`, each C twin's total frozen after all four twins printed
+identical text, so a standing cannot be earned against a twin that computes something else. `argv_walk` is excluded by design: its checksum folds its own build path, as
 its source says.
 
 Run-to-run spread is about 10 percent: use `python benchmarks/run_benchmarks.py --save --compare`
 to append one JSONL record (including the ADR-069 quiet-window probe) and diff against the newest
-saved record; a Cairn regression beyond the band exits nonzero. A run where any language's best
-for a case jumps by more than half against a quiet record is refused instead of saved, because
-the unchanged twins prove a disturbed window (ADR-208); a run is also refused when its own
-quiet-window probe is loaded or drifts past 1.25 times the newest quiet record's probe (ADR-215).
+saved record; a Cairn regression beyond the band exits nonzero. A disturbed window is refused instead of saved: the unchanged twins must agree and the
+quiet-window probe must stay inside its recorded band (ADR-208, ADR-215).
 `--pin CORE` pins the harness and every child it spawns to one CPU, so a busy machine still
 yields usable best times. Cases are scored on
 whole-process time; `--floors` prints a compute-adjusted diagnostic.
@@ -530,6 +524,10 @@ cairn/
 │   ├── abs.cpp
 │   ├── abs.crn
 │   ├── abs.rs
+│   ├── abs_diff.c
+│   ├── abs_diff.cpp
+│   ├── abs_diff.crn
+│   ├── abs_diff.rs
 │   ├── ackermann.c
 │   ├── ackermann.cpp
 │   ├── ackermann.crn

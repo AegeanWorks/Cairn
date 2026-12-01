@@ -436,7 +436,9 @@ fn home_for<'a>(slot: i64, homes: &'a [(i64, &'a str)]) -> Option<&'a str> {
 /// Builtins that neither write output, consume input, stop the program nor trap.
 const PURE_BUILTINS: &[&str] = &[
     "argc", "arg_byte", "str_len", "str_byte", "popcount", "clz", "ctz", "bswap", "rotl",
-    "mulhi",
+    "mulhi", "abs", "sign", "min", "max", "clamp", "pow", "gcd", "lcm", "isqrt", "rotr",
+    "str_eq", "str_cmp", "saturating_add", "saturating_sub", "saturating_mul",
+    "saturating_abs", "abs_diff", "saturating_div",
 ];
 
 /// Whether evaluating an expression can be observed: it calls a builtin or function that
@@ -4272,6 +4274,61 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.binary(0x31, "r8", "r9");
                 self.assembler.imul_high("rcx");
                 self.assembler.cmov("o", "rax", "r8");
+                return;
+            }
+            "abs_diff" => {
+                // |a - b| without the wrap: the exact difference always fits
+                // in 64 unsigned bits, so the wrapping a-b IS |a-b| whenever
+                // a >= b, and b-a takes over otherwise. The signed compare
+                // decides; r8 and r9 are scratch and never a variable home.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.mov_reg_reg("r8", "rax");
+                self.assembler.binary(0x29, "rax", "rcx");
+                self.assembler.mov_reg_reg("r9", "rcx");
+                self.assembler.binary(0x29, "r9", "r8");
+                // The signed compare is the last flag write, so the CMOV
+                // reads a-b's sign and not the second subtraction's.
+                self.assembler.cmp_reg_reg("r8", "rcx");
+                self.assembler.cmov("l", "rax", "r9");
+                return;
+            }
+            "saturating_div" => {
+                // Like `/` but never traps or overflows: a zero divisor
+                // answers 0 and i64::MIN / -1 answers MAX. A -1 divisor
+                // becomes one NEG whose OF is set exactly for MIN, so CMOVO
+                // picks MAX; every other divisor takes the plain IDIV, whose
+                // only faulting edges the two checks above already removed.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                let normal = self.fresh("satdiv.normal");
+                let zero = self.fresh("satdiv.zero");
+                let done = self.fresh("satdiv.done");
+                self.assembler.test("rcx");
+                self.assembler.jcc("z", &zero);
+                self.assembler.cmp_imm("rcx", -1);
+                self.assembler.jcc("ne", &normal);
+                self.assembler.mov_imm64("r8", i64::MAX);
+                self.assembler.unary(3, "rax");
+                self.assembler.cmov("o", "rax", "r8");
+                self.assembler.jmp(&done);
+                self.assembler.label(&normal);
+                self.assembler.cqo();
+                self.assembler.divide("rcx", true);
+                self.assembler.jmp(&done);
+                self.assembler.label(&zero);
+                self.assembler.xor_zero("rax");
+                self.assembler.label(&done);
                 return;
             }
             "min" => {

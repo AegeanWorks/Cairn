@@ -207,6 +207,8 @@ a[i] = expr;   store into element i
 | saturating_sub(a, b) | `a - b` clamped to `i64.max` or `i64.min` on overflow |
 | saturating_mul(a, b) | `a * b` clamped to `i64.max` or `i64.min` when the 128-bit product does not fit |
 | saturating_abs(x) | `abs(x)` with `i64.max` for `i64.min`, where the plain magnitude would wrap |
+| abs_diff(a, b) | `|a - b|` as a 64-bit unsigned magnitude: the wrapping `a - b` IS the answer when `a >= b`, and `b - a` takes over otherwise, picked by one signed CMP and CMOVL; `abs_diff(i64.min, i64.max)` is the u64 pattern `-1` (baseline x86-64) |
+| saturating_div(a, b) | Like `/` but never traps or overflows: a zero divisor answers 0 and `i64.min / -1` answers `i64.max`; a `-1` divisor is one NEG whose OF selects MAX by CMOVO, every other divisor is a plain IDIV (baseline x86-64) |
 | mulhi(a, b) | The signed high 64 bits of the 128-bit product a * b, emitted as one one-operand IMUL (baseline x86-64); equivalent to ((i128)a * (i128)b) >> 64 |
 | Right shift | Arithmetic (`>>` keeps the sign); shift counts mask to 63 in folding and hardware |
 | Uninitialised reads | Impossible: initializers are mandatory and every frame slot is zeroed on entry |
@@ -276,6 +278,8 @@ prints one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
 - saturating_sub(a: i64, b: i64) -> i64 - `a - b` clamped at the i64 bounds.
 - saturating_mul(a: i64, b: i64) -> i64 - `a * b` clamped at the i64 bounds.
 - saturating_abs(x: i64) -> i64 - `abs(x)`, answering `i64.max` for `i64.min`.
+- abs_diff(a: i64, b: i64) -> i64 - `|a - b|` as the 64-bit unsigned magnitude; `abs_diff(i64.min, i64.max)` is the u64 pattern `-1`.
+- saturating_div(a: i64, b: i64) -> i64 - truncating division that never traps: `b = 0` answers 0, `i64.min / -1` answers `i64.max`.
 - mulhi(a: i64, b: i64) -> i64 - the signed high 64 bits of the 128-bit product a * b.
 - Comments: `//` to end of line.
 - Limits: 8 parameters (the first four in registers, the rest in the caller's outgoing

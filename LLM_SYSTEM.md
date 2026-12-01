@@ -69,6 +69,8 @@ bytes written; `popcount(x)` set-bit count of the unsigned 64-bit reading;
  `str_cmp(a, b)` answers -1, 0 or 1 for the lexicographic order of two NUL-terminated texts.
  `saturating_add/sub/mul(a, b)` clamp at `i64.min`/`i64.max` instead of wrapping.
  `saturating_abs(x)` is `abs(x)` with `i64.max` for `i64.min`.
+ `abs_diff(a, b)` is `|a - b|` as a 64-bit unsigned magnitude; `abs_diff(i64.min, i64.max)` reads as `-1`.
+ `saturating_div(a, b)` divides without trapping: `b = 0` answers 0, `i64.min / -1` answers `i64.max`.
  mulhi(a, b) is the signed high 64 bits of the 128-bit product, one IMUL.
 
 Printers share one 64 KiB stdout buffer (drained on exit, on `main`'s return,
