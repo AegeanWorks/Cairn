@@ -107,9 +107,9 @@ fn main() -> i64 {
   `min(a, b)` returns the signed smaller of `a` and `b`.
   `max(a, b)` returns the signed larger of `a` and `b`.
   `clamp(x, lo, hi)` bounds `x` to `[lo, hi]`; when `lo > hi` the outer bound wins, so the result is `hi`.
-  `str_eq(a, b)` returns 1 when the two NUL-terminated texts are identical and 0 otherwise.
+  `str_eq(a, b)` answers 1 for identical NUL-terminated texts, else 0.
   `str_cmp(a, b)` orders two NUL-terminated texts lexicographically: -1, 0 or 1.
-  `gcd(a, b)` and `lcm(a, b)` are the non-negative gcd and lcm of the magnitudes.
+  `gcd` and `lcm` are the non-negative gcd and lcm of the magnitudes.
   `pow(b, e)` is `b` to the `e`; a negative `e` answers 0.
   `isqrt(x)` is the floor square root; a negative `x` answers 0.
   `rotr(x, n)` rotates right by `n` (the count masks to 63).
@@ -118,7 +118,7 @@ fn main() -> i64 {
   `saturating_add`, `saturating_sub`, `saturating_mul` and `saturating_div` clamp
   at the i64 bounds (a zero divisor answers 0, `i64.min` / -1 answers `i64.max`);
   `saturating_abs(i64.min)` answers `i64.max`.
-  `abs_diff(a, b)` is `|a - b|`; `i64.min` vs `i64.max` reads as `-1`.
+  `abs_diff(a, b)` is `|a - b|` as an unsigned magnitude.
   mulhi(a, b) is the signed high 64 bits of the product, one IMUL.
   Input: `argc()` is the token count with the program path included (the C
   convention); `arg_byte(i, j)` is argument `i`'s byte `j`, quotes stripped, -1 past the token; `read_char()` is the next stdin byte, or -1 at
@@ -680,6 +680,10 @@ cairn/
 │   ├── cmath.cpp
 │   ├── cmath.crn
 │   ├── cmath.rs
+│   ├── cbits.c
+│   ├── cbits.cpp
+│   ├── cbits.crn
+│   ├── cbits.rs
 │   ├── tak.c
 │   ├── tak.cpp
 │   ├── tak.crn

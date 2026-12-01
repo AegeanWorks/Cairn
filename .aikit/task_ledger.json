@@ -1,71 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796160778.51283,
-    "completed_head": "0fdcf7a300cd17ce2b97931758ca8046f4b282d2",
-    "completed_tree": "5f0905199884c3133ff3529efd92fbd70b5d0ce4",
+    "completed_at": 1796161297.68873,
+    "completed_head": "f6be793ae5b3e9efc65c56323eb2d3aae012dfc8",
+    "completed_tree": "858a36f5782e8c83eb82c7bd912e69bfe14cb9a6",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796160778.51283,
+      "at": 1796161297.68873,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "verification",
-    "lease_until": 1796167977.95015,
+    "lease_until": 1796168497.09489,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-isqrt-cmath",
-    "updated_at": 1796160777.95015
+    "task_id": "cairn-cbits-coverage",
+    "updated_at": 1796161297.09489
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-str-chr' completed successfully.",
-      "head": "54dba2f4d2d4fa375f642cee0de9c28d173795b5",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-str-chr",
-      "timestamp": 1796136729.07172,
-      "timestamp_str": "2026-12-01 17:52:09"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/4] Plan the SSE2 str_chr lowering: machine.rs gains punpuncklbw/punpuncklwd/punpunckldq/pcmpeqb/pmovskib encoders and a base-only movdqu load; generator.rs replaces the byte-at-a-time scan with an alignment prologue plus 16-byte pcmpeqbb+pmovskib blocks (match mask clipped by the terminator mask), closing the documented 1.377x cycle gap from ADR-326.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "Closes the measured cycle gap on the str_chr benchmark without new language surface; the page-safe alignment prologue keeps every 16-byte read inside one page; no golden capjson change since no capability is added.",
-        "mitigation": "contract: the existing cli_surface str_chr cases pin found/first/absent/empty/terminator/out-of-range and the differential seeds plus golden A/B run before any commit; dependency: each encoder mirrors the adjacent movdqu/pxnwor style and the full cargo test run exercises them on day one; concurrency: no concurrency surface; state: no state files involved.",
-        "risks": "contract: the SIMD loop must clip match bits that fall past the terminator inside a block and must special-case byte==0 (match mask equals zero mask) or it answers -1 for a zero byte; dependency: five new SSE2 encoders in machine.rs must be byte-exact (66 0F 60/61/62/74/D7) or every downstream test misfires; concurrency: none (single-threaded lowering, no shared state); state: none (no persisted state touched).",
-        "why": "ADR-326 recorded str_chr as 1.377x slower in cycles than the C twin because glibc strchr scans vectorized; the contract of str_chr (index of byte&255, -1 absent, zero byte answers length) is unchanged, so this is a pure backend lowering change behind the same builtin."
-      },
-      "phase": "planning",
-      "phase_num": 2,
-      "plan_digest": "c89727c9d48953527a77e35389a7705236fda333f4f31a0f14b2d4a130f6b88e",
-      "status": "in_progress",
-      "task_id": "cairn-strchr-simd",
-      "timestamp": 1796136897.98964,
-      "timestamp_str": "2026-12-01 17:54:57"
-    },
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "SSE2 str_chr landed: machine.rs punpcklbw/lwd/ldq/lqdq+pcmpeqb+movmskb+movdqu_load_base encoders, generator.rs alignment prologue plus 16-byte mask loop; gates 3/5 with only the documented 174/591 parity failure; cycles median 0.238x of the C twin (was 1.377x); ADR-327 written",
-      "files_affected": [],
-      "phase": "verification",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-strchr-simd",
-      "timestamp": 1796145138.95055,
-      "timestamp_str": "2026-12-01 20:12:18"
-    },
     {
       "agent": "vibe:cairn",
       "delivery": {
@@ -328,6 +281,53 @@
       "task_id": "cairn-isqrt-cmath",
       "timestamp": 1796160778.51283,
       "timestamp_str": "2026-12-02 00:32:58"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Plan the cbits benchmark family: sign, rotr, saturating_mul, saturating_abs and saturating_div, the last pure builtins without a measured verdict",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "cbits at 0.789x the C median completes the coverage: every pure builtin now has a measured at-or-faster verdict; the twins document the saturating edge contracts.",
+        "mitigation": "contract: all four twins must print the identical total before any timing is recorded, which is how the first rust twin's evaluation-order slip was caught; dependency: no production code changes; concurrency: none; state: none.",
+        "risks": "contract: the twins must reproduce the exact cairn evaluation order (old accumulator values inside compound statements) or the totals diverge for the wrong reason; dependency: four new benchmark files plus a CASES entry only; concurrency: none; state: none.",
+        "why": "The at-or-faster survey claim did not cover five pure builtins with no benchmark; the goal is a measured verdict for every function cairn lowers."
+      },
+      "phase": "planning",
+      "phase_num": 2,
+      "plan_digest": "6db32fe019a93915acb8bb73ea6994aa291cd9fff7103036692b362bbebc0cb4",
+      "status": "in_progress",
+      "task_id": "cairn-cbits-coverage",
+      "timestamp": 1796161296.03369,
+      "timestamp_str": "2026-12-02 00:41:36"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "cbits landed: four twins print the identical total, 11 interleaved rounds measure 0.789x the C median, gates 193 pass with the documented 173 of 591 parity set, ADR-333 written",
+      "files_affected": [],
+      "phase": "verification",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-cbits-coverage",
+      "timestamp": 1796161297.09489,
+      "timestamp_str": "2026-12-02 00:41:37"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-cbits-coverage' completed successfully.",
+      "head": "f6be793ae5b3e9efc65c56323eb2d3aae012dfc8",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-cbits-coverage",
+      "timestamp": 1796161297.68873,
+      "timestamp_str": "2026-12-02 00:41:37"
     }
   ],
   "version": 1

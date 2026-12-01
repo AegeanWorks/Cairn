@@ -1,0 +1,18 @@
+// Bit-twiddle and saturating edge builtins: Cairn twin of cbits.c,
+// cbits.cpp and cbits.rs. 12.8M rounds over the state chain so no rotate
+// or compare folds away; the saturating edge cases trip on real overflow.
+// All four twins print the identical total.
+fn main() -> i64 {
+    var state: i64 = 81985529216486895;
+    var acc: i64 = 0;
+    for i in 0..12800000 {
+        state = state * 6364136223846793005 + 1442695040888963407;
+        acc = acc + sign(state) + rotr(state, acc & 63);
+        acc = acc + saturating_mul(state, acc | 3);
+        acc = acc + saturating_abs(state);
+        acc = acc + saturating_div(state, (acc & 15) - 8);
+        state = state ^ (acc & 63);
+    }
+    print(acc);
+    return 0;
+}
