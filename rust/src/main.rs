@@ -145,9 +145,11 @@ fn execute(exe: &Path, timeout_secs: u64) -> (i64, bool, Vec<u8>, Vec<u8>) {
                 + std::time::Duration::from_secs(timeout_secs);
             let mut done = None;
             while std::time::Instant::now() < deadline {
+                // hygiene: allow the run timeout must kill after a deadline and std has no
+                // event-driven timed kill; the 10 ms poll bounds latency to the timeout.
                 match child.try_wait() {
                     Ok(Some(status)) => { done = Some(status); break; }
-                    Ok(None) => std::thread::sleep(std::time::Duration::from_millis(10)),
+                    Ok(None) => std::thread::sleep(std::time::Duration::from_millis(10)), // hygiene: allow same timeout loop
                     Err(_) => break,
                 }
             }

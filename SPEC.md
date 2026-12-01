@@ -191,6 +191,22 @@ a[i] = expr;   store into element i
 | `ctz(x)` | The number of trailing zeros in `x`'s unsigned 64-bit reading (64 for zero), emitted as one TZCNT instruction; requires an x86-64 CPU with BMI1 (all such CPUs since 2013) |
 | `bswap(x)` | The value of `x` with its eight bytes reversed, emitted as one BSWAP instruction (baseline x86-64) |
 | `rotl(x, n)` | `x` rotated left by `n`, whose count masks to six bits like a shift, emitted as one ROL instruction (baseline x86-64) |
+| abs(x) | The magnitude of `x`: `-x` when `x` is negative, emitted as NEG plus one CMOVS (baseline x86-64); `abs(i64.min)` stays `i64.min` because the machine negate wraps |
+| sign(x) | `-1` when `x` is negative, `0` when `x` is zero and `1` when `x` is positive, emitted branchlessly with SAR/TEST/SETG/OR (baseline x86-64) |
+| min(a, b) | The signed smaller of `a` and `b`, emitted as CMP plus one CMOVG (baseline x86-64) |
+| max(a, b) | The signed larger of `a` and `b`, emitted as CMP plus one CMOVL (baseline x86-64) |
+| clamp(x, lo, hi) | `x` bounded to `[lo, hi]`, equal to `min(max(x, lo), hi)`; when `lo > hi` the result is `hi`, emitted as two CMP/CMOV pairs (baseline x86-64) |
+| pow(b, e) | `b` raised to `e` by repeated squaring, with the bit test selecting the multiplier by CMOV; multiplies wrap, a negative `e` answers 0 and `0^0` is 1 (baseline x86-64) |
+| gcd(a, b) | The non-negative greatest common divisor of the magnitudes, computed by an unsigned Euclidean remainder loop; `gcd(i64.min, 0)` is `i64.min` because magnitude wraps |
+| str_eq(a, b) | 1 when the two NUL-terminated texts are byte-identical and 0 otherwise, compared until the first difference or the shared terminator (baseline x86-64) |
+| lcm(a, b) | The non-negative least common multiple of the magnitudes, `|a| / gcd(|a|,|b|) * |b|` with wrapping multiply; `lcm(0, 0)` is 0 |
+| isqrt(x) | The floor of the square root for `x >= 0`, emitted as SSE2 CVTSI2SD/SQRTSD/CVTTSD2SI plus a one-step correction; a negative `x` answers 0 |
+| rotr(x, n) | `x` rotated right by `n`, whose count masks to six bits like a shift, emitted as one ROR instruction (baseline x86-64) |
+| str_cmp(a, b) | Lexicographic byte order of two NUL-terminated texts: -1, 0 or 1, decided by the first unequal byte or by the shared terminator (baseline x86-64) |
+| saturating_add(a, b) | `a + b` clamped to `i64.max` or `i64.min` on overflow, selected by one CMOVO |
+| saturating_sub(a, b) | `a - b` clamped to `i64.max` or `i64.min` on overflow |
+| saturating_mul(a, b) | `a * b` clamped to `i64.max` or `i64.min` when the 128-bit product does not fit |
+| saturating_abs(x) | `abs(x)` with `i64.max` for `i64.min`, where the plain magnitude would wrap |
 | mulhi(a, b) | The signed high 64 bits of the 128-bit product a * b, emitted as one one-operand IMUL (baseline x86-64); equivalent to ((i128)a * (i128)b) >> 64 |
 | Right shift | Arithmetic (`>>` keeps the sign); shift counts mask to 63 in folding and hardware |
 | Uninitialised reads | Impossible: initializers are mandatory and every frame slot is zeroed on entry |
@@ -244,6 +260,22 @@ prints one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
 - `ctz(x: i64) -> i64` - trailing-zero count of the unsigned 64-bit reading of `x` (64 for zero).
 - `bswap(x: i64) -> i64` - the value with its eight bytes reversed.
 - `rotl(x: i64, n: i64) -> i64` - `x` rotated left by `n` (the count masks to 63).
+- abs(x: i64) -> i64 - the magnitude of `x`; `abs(i64.min)` wraps to `i64.min`.
+- sign(x: i64) -> i64 - `-1`, `0` or `1` for a negative, zero or positive `x`.
+- min(a: i64, b: i64) -> i64 - the signed smaller of `a` and `b`.
+- max(a: i64, b: i64) -> i64 - the signed larger of `a` and `b`.
+- clamp(x: i64, lo: i64, hi: i64) -> i64 - `x` bounded to `[lo, hi]`; `hi` wins when `lo > hi`.
+- pow(b: i64, e: i64) -> i64 - `b` raised to `e` by squaring; negative `e` is 0 and `0^0` is 1.
+- gcd(a: i64, b: i64) -> i64 - the non-negative GCD of the magnitudes; `gcd(i64.min, 0)` is `i64.min`.
+- str_eq(a: i64, b: i64) -> i64 - 1 when the NUL-terminated texts are identical, 0 otherwise.
+- lcm(a: i64, b: i64) -> i64 - the non-negative LCM of the magnitudes; `lcm(0, 0)` is 0.
+- isqrt(x: i64) -> i64 - floor of the square root; a negative `x` answers 0.
+- rotr(x: i64, n: i64) -> i64 - `x` rotated right by `n` (the count masks to 63).
+- str_cmp(a: i64, b: i64) -> i64 - -1, 0 or 1 for the lexicographic order of two NUL-terminated texts.
+- saturating_add(a: i64, b: i64) -> i64 - `a + b` clamped at the i64 bounds.
+- saturating_sub(a: i64, b: i64) -> i64 - `a - b` clamped at the i64 bounds.
+- saturating_mul(a: i64, b: i64) -> i64 - `a * b` clamped at the i64 bounds.
+- saturating_abs(x: i64) -> i64 - `abs(x)`, answering `i64.max` for `i64.min`.
 - mulhi(a: i64, b: i64) -> i64 - the signed high 64 bits of the 128-bit product a * b.
 - Comments: `//` to end of line.
 - Limits: 8 parameters (the first four in registers, the rest in the caller's outgoing

@@ -1,0 +1,14 @@
+// str_cmp throughput: 200 passes x 66-byte NUL-terminated literals, first
+// difference found by the scan. Twin of str_cmp.c, str_cmp.cpp and str_cmp.rs.
+fn main() -> i64 {
+    var total: i64 = 0;
+    var i: i64 = 0;
+    while i < 200 {
+        total = total + str_cmp("the quick brown fox jumps over the lazy dog",
+                                "the quick brown fox jumps over the lazy hog");
+        total = total + str_cmp("alphabetical", "alphabetical");
+        i = i + 1;
+    }
+    print(total);
+    return 0;
+}

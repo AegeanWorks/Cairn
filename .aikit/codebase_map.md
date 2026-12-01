@@ -1,20 +1,20 @@
 # Codebase Map & Symbol Catalog 🗺️
 
-> **AUTO-GENERATED & VERIFIED BY `scripts/update_knowledge_base.py`**
-> This document catalogues Python modules, classes, and exported functions. See Map Coverage for any stack it does not index.
+> **AUTO-GENERATED & VERIFIED BY `aikit update-kb`**
+> This document catalogues source modules, types, and exported functions. See Map Coverage for any stack it does not index.
 
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `3`
+- **Total Python Modules**: `4`
 - **Total Classes**: `1`
-- **Total Top-Level Functions**: `35`
+- **Total Top-Level Functions**: `43`
 - **Total Class Methods**: `0`
-- **Total Source Lines**: `987`
+- **Total Source Lines**: `1193`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`3` module(s))
-- **Not indexed by this map**: cpp (`48` file(s)), rust (`65` file(s))
+- **Indexed**: python (`4` module(s))
+- **Not indexed by this map**: cpp (`72` file(s)), rust (`79` file(s))
 
 > Only Python symbols are catalogued. A language above is reported as not indexed, never as verified by this map.
 
@@ -26,6 +26,23 @@
 > *Benchmarks for Cairn: case sources and the harness that measures them.*
 
 **Size**: `1` lines
+
+---
+
+### [`benchmarks/cycles.py`](benchmarks/cycles.py)
+> *Cycle-count evidence for the benchmark registry, resistant to window drift.*
+
+**Size**: `184` lines
+
+**Functions:**
+- `def open_for_query(pid)` - *A queryable handle to a live child, independent of subprocess internals.*
+- `def close_handle(handle)`
+- `def cycles_of(executable, stdin)` - *Process cycle time of one run, in cycles (Windows only).*
+- `def interleave(timers, rounds)` - *Sample every timer in alternating order across the same rounds.*
+- `def band(samples, fraction)` - *The central 80 percent of an identical-binary control run.*
+- `def verdict(ratio, control)` - *A win only when the ratio is outside the identical-binary band.*
+- `def measure(case, folder, rounds)` - *Control band and Cairn/C ratios for one case, or None without a twin.*
+- `def main(argv)`
 
 ---
 
@@ -49,7 +66,7 @@
 ### [`benchmarks/run_benchmarks.py`](benchmarks/run_benchmarks.py)
 > *Benchmark harness: measure Cairn executables and, when one exists, C, C++ and Rust baselines.*
 
-**Size**: `812` lines
+**Size**: `834` lines
 
 **Classes:**
 - `class Case` - *One benchmark: a Cairn source, equivalent C, C++ and Rust sources, and its unit.*

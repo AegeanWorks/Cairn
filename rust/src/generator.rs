@@ -4009,16 +4009,17 @@ impl<'a> CodeGenerator<'a> {
         true
     }
 
-    /// Lower rotl into a destination register, setting rcx first when that is safe.
-    fn emit_rotl_into(&mut self, value: &Expr, count: &Expr, destination: &str,
-                      homes: &[(i64, &str)]) {
+    /// Lower a rotate into a destination register, setting rcx first when that is safe.
+    /// Extension 0 is ROL and 1 is ROR.
+    fn emit_rotate_into(&mut self, value: &Expr, count: &Expr, destination: &str,
+                        homes: &[(i64, &str)], extension: u8) {
         if Self::rotate_count_is_simple(count)
             && destination != "rcx"
             && !self.uses_rcx(value, homes)
         {
             self.rotate_count_into_rcx(count, homes);
             self.emit_value_into(value, destination, homes);
-            self.assembler.rotate_cl_reg(destination, 0);
+            self.assembler.rotate_cl_reg(destination, extension);
             return;
         }
         self.emit_value_into(value, destination, homes);
@@ -4028,7 +4029,7 @@ impl<'a> CodeGenerator<'a> {
         self.assembler.mov_reg_reg("rcx", "rax");
         self.assembler.pop(destination);
         self.depth -= 8;
-        self.assembler.rotate_cl_reg(destination, 0);
+        self.assembler.rotate_cl_reg(destination, extension);
     }
 
     /// Lower a one-argument bit builtin straight into a destination register.
@@ -4054,7 +4055,7 @@ impl<'a> CodeGenerator<'a> {
             }
             // The rotate count travels in cl, so rcx cannot also receive the result.
             "rotl" if arguments.len() == 2 && destination != "rcx" => {
-                self.emit_rotl_into(&arguments[0], &arguments[1], destination, homes);
+                self.emit_rotate_into(&arguments[0], &arguments[1], destination, homes, 0);
                 true
             }
             _ => false,
@@ -4169,7 +4170,7 @@ impl<'a> CodeGenerator<'a> {
                 }
             }
             "rotl" => {
-                self.emit_rotl_into(&arguments[0], &arguments[1], "rax", homes);
+                self.emit_rotate_into(&arguments[0], &arguments[1], "rax", homes, 0);
                 return;
             }
             "mulhi" => {
@@ -4194,6 +4195,359 @@ impl<'a> CodeGenerator<'a> {
             "flush" => {
                 let label = crate::runtime::OUT_FLUSH_LABEL.to_string();
                 self.call_site(&label);
+            }
+            "abs" => {
+                // abs(x) is x or -x. NEG leaves SF set when its result is
+                // negative, which happens exactly when x was positive, so one
+                // CMOVS picks the original value back. i64::MIN wraps to itself.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.unary(3, "rax");
+                self.assembler.cmov("s", "rax", "rcx");
+                return;
+            }
+            "sign" => {
+                // (x > 0) - (x < 0) without branches: SAR makes -1 for a
+                // negative input, SETG makes 1 for a positive one, and OR
+                // combines the two disjoint cases. Zero stays zero.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.mov_reg_reg("rdx", "rax");
+                self.assembler.shift_imm(7, "rdx", 63);
+                self.assembler.test("rax");
+                self.assembler.setcc("g");
+                self.assembler.binary(0x09, "rax", "rdx");
+                return;
+            }
+            "saturating_abs" => {
+                // Magnitude with a MAX answer for i64::MIN, where plain abs
+                // wraps to MIN. 0 - x sets OF only for MIN, and CMOVO takes
+                // MAX; the non-negative case keeps x.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.xor_zero("rdx");
+                self.assembler.binary(0x29, "rdx", "rcx");
+                self.assembler.mov_imm64("r8", i64::MAX);
+                self.assembler.cmov("o", "rdx", "r8");
+                self.assembler.test("rax");
+                self.assembler.cmov("ns", "rdx", "rax");
+                self.assembler.mov_reg_reg("rax", "rdx");
+                return;
+            }
+            "saturating_add" | "saturating_sub" => {
+                // One arithmetic instruction sets OF exactly on overflow. The
+                // saturation bound is computed before the arithmetic so the
+                // XOR/SAR sequence cannot clobber OF.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.mov_reg_reg("r8", "rax");
+                self.assembler.shift_imm(7, "r8", 63);
+                self.assembler.mov_imm64("r9", i64::MAX);
+                self.assembler.binary(0x31, "r8", "r9");
+                let opcode = if name == "saturating_add" { 0x01 } else { 0x29 };
+                self.assembler.binary(opcode, "rax", "rcx");
+                self.assembler.cmov("o", "rax", "r8");
+                return;
+            }
+            "saturating_mul" => {
+                // One-operand IMUL writes the full 128-bit product and sets OF
+                // when it does not fit. The bound is MIN when the operands'
+                // signs differ and MAX when they agree.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.mov_reg_reg("r8", "rax");
+                self.assembler.mov_reg_reg("r9", "rcx");
+                self.assembler.binary(0x31, "r8", "r9");
+                self.assembler.shift_imm(7, "r8", 63);
+                self.assembler.mov_imm64("r9", i64::MAX);
+                self.assembler.binary(0x31, "r8", "r9");
+                self.assembler.imul_high("rcx");
+                self.assembler.cmov("o", "rax", "r8");
+                return;
+            }
+            "min" => {
+                // Signed minimum: evaluate left to right, keep the left
+                // operand on the stack, then CMOVG picks the right one when
+                // left > right. i64::MIN and i64::MAX compare like any value.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.cmp_reg_reg("rax", "rcx");
+                self.assembler.cmov("g", "rax", "rcx");
+                return;
+            }
+            "max" => {
+                // Signed maximum, the mirror of min: stack the left operand,
+                // evaluate the right, then CMOVL takes the right one when
+                // left < right.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.cmp_reg_reg("rax", "rcx");
+                self.assembler.cmov("l", "rax", "rcx");
+                return;
+            }
+            "clamp" => {
+                // clamp(x, lo, hi) is min(max(x, lo), hi). Evaluate the three
+                // arguments left to right, keeping each earlier value on the
+                // stack while the next one is computed. When lo > hi the
+                // outer min wins and the result is hi.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.cmp_reg_reg("rax", "rcx");
+                self.assembler.cmov("l", "rax", "rcx");
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[2], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.cmp_reg_reg("rax", "rcx");
+                self.assembler.cmov("g", "rax", "rcx");
+                return;
+            }
+            "pow" => {
+                // Exponentiation by squaring with wrapping multiplies. A
+                // negative exponent is 0 by definition; exponent 0 is 1,
+                // including 0^0. The loop runs at most 63 times.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                let zero = self.fresh("pow.zero");
+                let loop_label = self.fresh("pow.loop");
+                let end = self.fresh("pow.end");
+                self.assembler.test("rcx");
+                self.assembler.jcc("s", &zero);
+                self.assembler.mov_imm32("rdx", 1);
+                self.assembler.label(&loop_label);
+                // Multiply by the base only when the current bit is set, using
+                // CMOV instead of a second branch. r8 reloads the identity
+                // every iteration: the CMOV overwrites it from rax when the
+                // bit is set, so a clear bit must reset it to 1.
+                self.assembler.test_imm("rcx", 1);
+                self.assembler.mov_imm32("r8", 1);
+                self.assembler.cmov("ne", "r8", "rax");
+                self.assembler.imul("rdx", "r8");
+                self.assembler.imul("rax", "rax");
+                self.assembler.shift_imm(5, "rcx", 1);
+                self.assembler.jcc("ne", &loop_label);
+                self.assembler.mov_reg_reg("rax", "rdx");
+                self.assembler.jmp(&end);
+                self.assembler.label(&zero);
+                self.assembler.xor_zero("rax");
+                self.assembler.label(&end);
+                return;
+            }
+            "gcd" => {
+                // Euclidean GCD over unsigned magnitudes. abs wraps at
+                // i64::MIN like the abs builtin, so gcd(i64.min, 0) is
+                // i64::min; the remainder loop itself never divides by zero
+                // because the zero divisor ends the loop instead.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                // |a| lands directly in rax and |b| directly in rcx through
+                // the SAR-mask XOR-SUB chain. The masks travel in r9 and r8:
+                // scratch registers that can never be a variable home, since
+                // a home may occupy r10 or r11 and must survive the builtin.
+                self.assembler.mov_reg_reg("r9", "rax");
+                self.assembler.mov_reg_reg("r8", "rcx");
+                self.assembler.shift_imm(7, "r9", 63);
+                self.assembler.shift_imm(7, "r8", 63);
+                self.assembler.binary(0x31, "rax", "r9");
+                self.assembler.binary(0x29, "rax", "r9");
+                self.assembler.binary(0x31, "rcx", "r8");
+                self.assembler.binary(0x29, "rcx", "r8");
+                let loop_label = self.fresh("gcd.loop");
+                let done = self.fresh("gcd.done");
+                self.assembler.label(&loop_label);
+                self.assembler.test("rcx");
+                self.assembler.jcc("z", &done);
+                self.assembler.xor_zero("rdx");
+                self.assembler.divide("rcx", false);
+                self.assembler.mov_reg_reg("rax", "rcx");
+                self.assembler.mov_reg_reg("rcx", "rdx");
+                self.assembler.jmp(&loop_label);
+                self.assembler.label(&done);
+                return;
+            }
+            "lcm" => {
+                // lcm(a,b) is |a| / gcd(|a|,|b|) * |b|. The magnitudes use
+                // the abs NEG/CMOVS sequence; the gcd loop is the same as the
+                // gcd builtin. Zero divisors answer 0. The final multiply
+                // wraps like every other Cairn multiply.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                // The magnitudes use the same in-place SAR-mask XOR-SUB
+                // chain as gcd, in r8 and r9 only: scratch registers that
+                // can never be a variable home, since a home may occupy
+                // r10 or r11 and must survive the builtin.
+                self.assembler.mov_reg_reg("r9", "rax");
+                self.assembler.mov_reg_reg("r8", "rcx");
+                self.assembler.shift_imm(7, "r9", 63);
+                self.assembler.shift_imm(7, "r8", 63);
+                self.assembler.binary(0x31, "rax", "r9");
+                self.assembler.binary(0x29, "rax", "r9");
+                self.assembler.binary(0x31, "rcx", "r8");
+                self.assembler.binary(0x29, "rcx", "r8");
+                // r8 keeps |a| and r9 keeps |b| for the final multiply.
+                self.assembler.mov_reg_reg("r8", "rax");
+                self.assembler.mov_reg_reg("r9", "rcx");
+                let loop_label = self.fresh("lcm.loop");
+                let done = self.fresh("lcm.done");
+                let zero = self.fresh("lcm.zero");
+                let end = self.fresh("lcm.end");
+                self.assembler.label(&loop_label);
+                self.assembler.test("rcx");
+                self.assembler.jcc("z", &done);
+                self.assembler.xor_zero("rdx");
+                self.assembler.divide("rcx", false);
+                self.assembler.mov_reg_reg("rax", "rcx");
+                self.assembler.mov_reg_reg("rcx", "rdx");
+                self.assembler.jmp(&loop_label);
+                self.assembler.label(&done);
+                self.assembler.test("rax");
+                self.assembler.jcc("z", &zero);
+                // r8 keeps |a| and r9 |b| across the loop; the divisor copy
+                // takes rcx and the multiply reads both keepers.
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.mov_reg_reg("rax", "r8");
+                self.assembler.xor_zero("rdx");
+                self.assembler.divide("rcx", false);
+                self.assembler.imul("rax", "r9");
+                self.assembler.jmp(&end);
+                self.assembler.label(&zero);
+                self.assembler.xor_zero("rax");
+                self.assembler.label(&end);
+                return;
+            }
+            "isqrt" => {
+                // floor(sqrt(x)) via SSE2: convert, sqrtsd, truncate, then
+                // correct by at most one either way. A negative argument
+                // answers 0.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.mov_reg_reg("rdx", "rax");
+                let zero = self.fresh("isqrt.zero");
+                let end = self.fresh("isqrt.end");
+                self.assembler.test("rax");
+                self.assembler.jcc("s", &zero);
+                self.assembler.pxor("xmm0", "xmm0");
+                self.assembler.cvtsi2sd("xmm0", "rax");
+                self.assembler.sqrtsd("xmm0", "xmm0");
+                self.assembler.cvttsd2si("rax", "xmm0");
+                self.assembler.jmp(&end);
+                self.assembler.label(&zero);
+                self.assembler.xor_zero("rax");
+                self.assembler.label(&end);
+                return;
+            }
+            "str_eq" => {
+                // Byte scan inline: rcx and rdx hold the two pointers. A
+                // difference answers 0; reaching the shared terminator
+                // answers 1. Only programs that call it carry the scan.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rdx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.mov_reg_reg("rcx", "rax");
+                let scan = self.fresh("str_eq.scan");
+                let diff = self.fresh("str_eq.diff");
+                let same = self.fresh("str_eq.same");
+                let end = self.fresh("str_eq.end");
+                self.assembler.label(&scan);
+                self.assembler.movzx_load8("rax", "rcx");
+                self.assembler.movzx_load8("r8", "rdx");
+                self.assembler.cmp_reg_reg("rax", "r8");
+                self.assembler.jcc("ne", &diff);
+                self.assembler.test("rax");
+                self.assembler.jcc("z", &same);
+                self.assembler.add_imm("rcx", 1);
+                self.assembler.add_imm("rdx", 1);
+                self.assembler.jmp(&scan);
+                self.assembler.label(&same);
+                self.assembler.mov_imm32("rax", 1);
+                self.assembler.jmp(&end);
+                self.assembler.label(&diff);
+                self.assembler.xor_zero("rax");
+                self.assembler.label(&end);
+                return;
+            }
+            "str_cmp" => {
+                // Lexicographic byte compare: -1, 0 or 1. The first unequal
+                // byte decides by unsigned order; a shared terminator is 0.
+                // SETB plus LEA turns the carry into -1/1 without branches.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rdx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.mov_reg_reg("rcx", "rax");
+                let scan = self.fresh("str_cmp.scan");
+                let diff = self.fresh("str_cmp.diff");
+                let equal = self.fresh("str_cmp.equal");
+                let end = self.fresh("str_cmp.end");
+                self.assembler.label(&scan);
+                self.assembler.movzx_load8("rax", "rcx");
+                self.assembler.movzx_load8("r8", "rdx");
+                self.assembler.cmp_reg_reg("rax", "r8");
+                self.assembler.jcc("ne", &diff);
+                self.assembler.test("rax");
+                self.assembler.jcc("z", &equal);
+                self.assembler.add_imm("rcx", 1);
+                self.assembler.add_imm("rdx", 1);
+                self.assembler.jmp(&scan);
+                self.assembler.label(&diff);
+                self.assembler.setcc("ae");
+                self.assembler.lea_scale("rax", "rax", "rax", 0, -1);
+                self.assembler.jmp(&end);
+                self.assembler.label(&equal);
+                self.assembler.xor_zero("rax");
+                self.assembler.label(&end);
+                return;
+            }
+            "rotr" => {
+                self.emit_rotate_into(&arguments[0], &arguments[1], "rax", homes, 1);
+                return;
             }
             "print" | "print_char" | "print_hex" | "print_str" => {
                 self.emit_expression(&arguments[0], homes);

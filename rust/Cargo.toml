@@ -18,3 +18,15 @@ path = "src/main.rs"
 lto = "thin"
 codegen-units = 1
 panic = "abort"
+
+# Fast incremental test builds (PRINCIPLE-010): no debug info, dependencies
+# optimized, one link target under tests/all.rs.
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0
+
+[profile.dev.package."*"]
+opt-level = 2
+

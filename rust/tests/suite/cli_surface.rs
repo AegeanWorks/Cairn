@@ -188,6 +188,375 @@ fn main() -> i64 {
     assert_eq!(text.trim(), "1\n-1\n-1\n0", "mulhi produced the wrong high half");
 }
 
+/// abs returns the magnitude and wraps at i64::MIN like the machine NEG does.
+#[test]
+fn abs_returns_the_magnitude() {
+    let text = run_source("abs-magnitude", "\
+fn main() -> i64 {
+    print(abs(-7));
+    print(abs(7));
+    print(abs(0));
+    print(abs(-9223372036854775808));
+    var x: i64 = -3;
+    var total: i64 = 0;
+    while x < 4 {
+        total = total + abs(x);
+        x = x + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "7\n7\n0\n-9223372036854775808\n12",
+               "abs produced the wrong magnitude");
+}
+
+/// sign returns -1, 0 or 1 for a negative, zero or positive value.
+#[test]
+fn sign_returns_negative_zero_or_positive() {
+    let text = run_source("sign-three-way", "\
+fn main() -> i64 {
+    print(sign(-5));
+    print(sign(0));
+    print(sign(5));
+    print(sign(-9223372036854775808));
+    var x: i64 = -2;
+    var total: i64 = 0;
+    while x < 3 {
+        total = total * 10 + sign(x) + 2;
+        x = x + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "-1\n0\n1\n-1\n11233",
+               "sign produced the wrong three-way answer");
+}
+
+/// min picks the signed smaller of two values, including the i64 bounds.
+#[test]
+fn min_returns_the_signed_smaller() {
+    let text = run_source("min-smaller", "\
+fn main() -> i64 {
+    print(min(3, 5));
+    print(min(5, 3));
+    print(min(-2, 2));
+    print(min(2, -2));
+    print(min(-9223372036854775808, 0));
+    print(min(0, 9223372036854775807));
+    var a: i64 = 9;
+    var b: i64 = 4;
+    var total: i64 = 0;
+    while b > 0 {
+        total = total + min(a, b);
+        a = a - 2;
+        b = b - 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "3\n3\n-2\n-2\n-9223372036854775808\n0\n10",
+               "min produced the wrong smaller value");
+}
+
+/// max picks the signed larger of two values, including the i64 bounds.
+#[test]
+fn max_returns_the_signed_larger() {
+    let text = run_source("max-larger", "\
+fn main() -> i64 {
+    print(max(3, 5));
+    print(max(5, 3));
+    print(max(-2, 2));
+    print(max(2, -2));
+    print(max(-9223372036854775808, 0));
+    print(max(0, 9223372036854775807));
+    var a: i64 = 1;
+    var b: i64 = 4;
+    var total: i64 = 0;
+    while b > 0 {
+        total = total + max(a, b);
+        a = a + 2;
+        b = b - 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "5\n5\n2\n2\n0\n9223372036854775807\n19",
+               "max produced the wrong larger value");
+}
+
+/// clamp bounds a value on both sides and lets the outer bound win when lo > hi.
+#[test]
+fn clamp_bounds_both_sides() {
+    let text = run_source("clamp-bounds", "\
+fn main() -> i64 {
+    print(clamp(-5, 0, 10));
+    print(clamp(5, 0, 10));
+    print(clamp(50, 0, 10));
+    print(clamp(-9223372036854775808, -1, 1));
+    print(clamp(9223372036854775807, -1, 1));
+    print(clamp(7, 10, 0));
+    var x: i64 = -3;
+    var total: i64 = 0;
+    while x < 4 {
+        total = total + clamp(x, 0, 4);
+        x = x + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "0\n5\n10\n-1\n1\n0\n6",
+               "clamp produced the wrong bounded value");
+}
+
+/// pow is exponentiation by squaring with wrapping multiplies.
+#[test]
+fn pow_raises_to_integer_powers() {
+    let text = run_source("pow-powers", "\
+fn main() -> i64 {
+    print(pow(2, 10));
+    print(pow(2, 0));
+    print(pow(0, 0));
+    print(pow(0, 5));
+    print(pow(-2, 3));
+    print(pow(-2, 4));
+    print(pow(3, -1));
+    print(pow(2, 63));
+    var e: i64 = 0;
+    var total: i64 = 0;
+    while e < 5 {
+        total = total + pow(2, e);
+        e = e + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "1024\n1\n1\n0\n-8\n16\n0\n-9223372036854775808\n31",
+               "pow produced the wrong power");
+}
+
+/// gcd returns the non-negative greatest common divisor of the magnitudes.
+#[test]
+fn gcd_returns_the_greatest_common_divisor() {
+    let text = run_source("gcd-divisor", "\
+fn main() -> i64 {
+    print(gcd(12, 18));
+    print(gcd(18, 12));
+    print(gcd(0, 5));
+    print(gcd(5, 0));
+    print(gcd(0, 0));
+    print(gcd(-12, 18));
+    print(gcd(-12, -18));
+    print(gcd(-9223372036854775808, 0));
+    var i: i64 = 1;
+    var total: i64 = 0;
+    while i < 7 {
+        total = total + gcd(i, 12);
+        i = i + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "6\n6\n5\n5\n0\n6\n6\n-9223372036854775808\n17",
+               "gcd produced the wrong divisor");
+}
+
+/// str_eq compares NUL-terminated literals byte for byte.
+#[test]
+fn str_eq_compares_terminated_texts() {
+    let text = run_source("str_eq-compare", "\
+fn main() -> i64 {
+    print(str_eq(\"abc\", \"abc\"));
+    print(str_eq(\"abc\", \"abd\"));
+    print(str_eq(\"\", \"\"));
+    print(str_eq(\"\", \"a\"));
+    print(str_eq(\"a\", \"ab\"));
+    print(str_eq(\"ab\", \"a\"));
+    print(str_eq(\"hello world\", \"hello world\"));
+    var hits: i64 = 0;
+    var i: i64 = 0;
+    while i < 5 {
+        if str_eq(\"node\", \"node\") {
+            hits = hits + 1;
+        }
+        i = i + 1;
+    }
+    print(hits);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "1\n0\n1\n0\n0\n0\n1\n5",
+               "str_eq produced the wrong answer");
+}
+
+/// lcm returns the non-negative least common multiple of the magnitudes.
+#[test]
+fn lcm_returns_the_least_common_multiple() {
+    let text = run_source("lcm-multiple", "\
+fn main() -> i64 {
+    print(lcm(4, 6));
+    print(lcm(6, 4));
+    print(lcm(0, 5));
+    print(lcm(5, 0));
+    print(lcm(0, 0));
+    print(lcm(-4, 6));
+    print(lcm(-4, -6));
+    print(lcm(-9223372036854775808, 0));
+    print(lcm(-9223372036854775808, 1));
+    var i: i64 = 1;
+    var total: i64 = 0;
+    while i < 7 {
+        total = total + lcm(i, 6);
+        i = i + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "12\n12\n0\n0\n0\n12\n12\n0\n-9223372036854775808\n66",
+               "lcm produced the wrong multiple");
+}
+
+/// isqrt returns the floor of the integer square root.
+#[test]
+fn isqrt_returns_the_floor_square_root() {
+    let text = run_source("isqrt-floor", "\
+fn main() -> i64 {
+    print(isqrt(0));
+    print(isqrt(1));
+    print(isqrt(2));
+    print(isqrt(3));
+    print(isqrt(4));
+    print(isqrt(15));
+    print(isqrt(16));
+    print(isqrt(17));
+    print(isqrt(1000000000000));
+    print(isqrt(9223372036854775807));
+    print(isqrt(-1));
+    print(isqrt(-9223372036854775808));
+    var i: i64 = 1;
+    var total: i64 = 0;
+    while i < 10 {
+        total = total + isqrt(i);
+        i = i + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "0\n1\n1\n1\n2\n3\n4\n4\n1000000\n3037000499\n0\n0\n16",
+               "isqrt produced the wrong root");
+}
+
+/// rotr rotates right, masking the count to six bits.
+#[test]
+fn rotr_rotates_right_and_masks_the_count() {
+    let text = run_source("rotr-right", "\
+fn main() -> i64 {
+    print(rotr(1, 1));
+    print(rotr(1, 4));
+    print(rotr(6, 3));
+    print(rotr(12345, 0));
+    print(rotr(12345, 64));
+    print(rotr(-1, 7));
+    var i: i64 = 0;
+    var total: i64 = 0;
+    while i < 5 {
+        total = total + rotr(1, i);
+        i = i + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "-9223372036854775808\n1152921504606846976\n-4611686018427387904\n12345\n12345\n-1\n-1152921504606846975",
+               "rotr produced the wrong rotation");
+}
+
+/// str_cmp orders NUL-terminated literals byte by byte.
+#[test]
+fn str_cmp_orders_terminated_texts() {
+    let text = run_source("str_cmp-order", "\
+fn main() -> i64 {
+    print(str_cmp(\"abc\", \"abc\"));
+    print(str_cmp(\"abc\", \"abd\"));
+    print(str_cmp(\"abd\", \"abc\"));
+    print(str_cmp(\"\", \"\"));
+    print(str_cmp(\"\", \"a\"));
+    print(str_cmp(\"a\", \"\"));
+    print(str_cmp(\"a\", \"ab\"));
+    print(str_cmp(\"ab\", \"a\"));
+    print(str_cmp(\"A\", \"a\"));
+    print(str_cmp(\"z\", \"a\"));
+    var i: i64 = 0;
+    var total: i64 = 0;
+    while i < 3 {
+        total = total + str_cmp(\"b\", \"a\");
+        i = i + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "0\n-1\n1\n0\n-1\n1\n-1\n1\n-1\n1\n3",
+               "str_cmp produced the wrong order");
+}
+
+/// Saturating arithmetic clamps at the i64 bounds instead of wrapping.
+#[test]
+fn saturating_arithmetic_clamps_at_the_bounds() {
+    let text = run_source("saturating-bounds", "\
+fn main() -> i64 {
+    print(saturating_add(9223372036854775807, 1));
+    print(saturating_add(-9223372036854775808, -1));
+    print(saturating_add(2, 3));
+    print(saturating_add(-2, -3));
+    print(saturating_sub(-9223372036854775808, 1));
+    print(saturating_sub(9223372036854775807, -1));
+    print(saturating_sub(2, 3));
+    print(saturating_sub(-2, -3));
+    print(saturating_mul(9223372036854775807, 2));
+    print(saturating_mul(-9223372036854775808, 2));
+    print(saturating_mul(-9223372036854775808, -1));
+    print(saturating_mul(6, 7));
+    print(saturating_mul(-6, 7));
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "9223372036854775807\n-9223372036854775808\n5\n-5\n-9223372036854775808\n9223372036854775807\n-1\n1\n9223372036854775807\n-9223372036854775808\n9223372036854775807\n42\n-42",
+               "saturating arithmetic produced the wrong bound");
+}
+
+/// saturating_abs answers MAX for i64::MIN, where abs wraps to MIN.
+#[test]
+fn saturating_abs_clamps_the_minimum() {
+    let text = run_source("saturating-abs", "\
+fn main() -> i64 {
+    print(saturating_abs(0));
+    print(saturating_abs(5));
+    print(saturating_abs(-5));
+    print(saturating_abs(-9223372036854775808));
+    print(saturating_abs(9223372036854775807));
+    var i: i64 = -3;
+    var total: i64 = 0;
+    while i < 4 {
+        total = total + saturating_abs(i);
+        i = i + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "0\n5\n5\n9223372036854775807\n9223372036854775807\n12",
+               "saturating_abs produced the wrong magnitude");
+}
+
 #[test]
 fn a_loop_with_a_break_still_exits_at_the_right_iteration() {
     let text = run_source("break-guard", "\

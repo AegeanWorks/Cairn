@@ -5,9 +5,7 @@
 //! every canonical dump with the Rust binary and compares SHA-256 digests; no Python
 //! process is involved in ongoing verification.
 
-mod common;
-
-use common::sha256;
+use crate::common::sha256;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

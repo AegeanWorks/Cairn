@@ -61,7 +61,7 @@ pub fn cmov_condition(name: &str) -> u8 {
     match name {
         "e" => 0x40, "ne" => 0x45, "l" => 0x4C, "le" => 0x4E,
         "g" => 0x4F, "ge" => 0x4D, "s" => 0x48, "ns" => 0x49,
-        "c" => 0x42, "nc" => 0x43,
+        "c" => 0x42, "nc" => 0x43, "o" => 0x40, "no" => 0x41,
         other => panic!("unknown cmov condition {}", other),
     }
 }
@@ -802,6 +802,36 @@ impl Assembler {
         let dst = xmm_register(destination);
         let src = register(source);
         self.emit([0x66, rex(true, 0, 0, src >> 3), 0x0F, 0x6E, 0xC0 | (dst << 3) | (src & 7)]);
+    }
+
+    /// pxor: zero (or xor) a pair of xmm registers, breaking merge dependencies.
+    pub fn pxor(&mut self, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0x66, 0x0F, 0xEF, modrm_byte(3, dst, src)]);
+    }
+
+    /// cvtsi2sd: signed 64-bit integer to scalar double.
+    pub fn cvtsi2sd(&mut self, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = register(source);
+        self.emit([0xF2, rex(true, dst >> 3, 0, src >> 3), 0x0F, 0x2A,
+                   modrm_byte(3, dst, src)]);
+    }
+
+    /// sqrtsd: scalar double square root.
+    pub fn sqrtsd(&mut self, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0xF2, 0x0F, 0x51, modrm_byte(3, dst, src)]);
+    }
+
+    /// cvttsd2si: scalar double to signed 64-bit integer, truncating.
+    pub fn cvttsd2si(&mut self, destination: &str, source: &str) {
+        let dst = register(destination);
+        let src = xmm_register(source);
+        self.emit([0xF2, rex(true, dst >> 3, 0, 0), 0x0F, 0x2C,
+                   modrm_byte(3, dst, src)]);
     }
 
     pub fn punpcklqdq(&mut self, destination: &str, source: &str) {

@@ -51,7 +51,9 @@ enum Stmt {
 const BINARY: &[&str] = &["+", "-", "*", "&", "|", "^", "<<", ">>", "/", "%",
                           "==", "!=", "<", "<=", ">", ">=", "&&", "||"];
 const UNARY: &[&str] = &["-", "~", "!"];
-const BUILTIN: &[&str] = &["popcount", "clz", "ctz", "bswap", "rotl", "mulhi"];
+const BUILTIN: &[&str] = &["popcount", "clz", "ctz", "bswap", "rotl", "mulhi", "abs", "sign", "min", "max", "clamp", "pow", "gcd", "lcm", "isqrt", "rotr",
+              "saturating_add", "saturating_sub", "saturating_mul",
+              "saturating_abs"];
 
 /// The scope a generated body may read and write.
 struct Scope {
@@ -98,7 +100,14 @@ fn expression(rng: &mut Rng, scope: &Scope, depth: u32) -> Expr {
         4 => {
             let name = BUILTIN[rng.below(BUILTIN.len() as u64) as usize];
             let mut arguments = vec![expression(rng, scope, depth - 1)];
-            if name == "rotl" || name == "mulhi" {
+            let arity = match name {
+                "clamp" => 3,
+                "rotl" | "rotr" | "mulhi" | "min" | "max" | "pow" | "gcd" | "lcm"
+                | "saturating_add" | "saturating_sub" | "saturating_mul" => 2,
+                "saturating_abs" => 1,
+                _ => 1,
+            };
+            for _ in 1..arity {
                 arguments.push(expression(rng, scope, depth - 1));
             }
             Expr::Builtin(name, arguments)
@@ -395,6 +404,100 @@ impl Machine<'_> {
                     "clz" => x.leading_zeros() as i64,
                     "ctz" => x.trailing_zeros() as i64,
                     "bswap" => x.swap_bytes() as i64,
+                    "abs" => (x as i64).wrapping_abs() as i64,
+                    "sign" => (x as i64).signum() as i64,
+                    "min" => {
+                        let y = self.eval(&arguments[1], vars, arr);
+                        (x as i64).min(y as i64) as i64
+                    }
+                    "max" => {
+                        let y = self.eval(&arguments[1], vars, arr);
+                        (x as i64).max(y as i64) as i64
+                    }
+                    "saturating_abs" => (x as i64).saturating_abs() as i64,
+                    "saturating_add" => {
+                        let y = self.eval(&arguments[1], vars, arr) as i64;
+                        (x as i64).saturating_add(y) as i64
+                    }
+                    "saturating_sub" => {
+                        let y = self.eval(&arguments[1], vars, arr) as i64;
+                        (x as i64).saturating_sub(y) as i64
+                    }
+                    "saturating_mul" => {
+                        let y = self.eval(&arguments[1], vars, arr) as i64;
+                        (x as i64).saturating_mul(y) as i64
+                    }
+                    "rotr" => {
+                        let n = self.eval(&arguments[1], vars, arr);
+                        x.rotate_right((n & 63) as u32) as i64
+                    }
+                    "isqrt" => {
+                        let v = x as i64;
+                        if v < 0 {
+                            0
+                        } else {
+                            let mut r = (v as f64).sqrt() as i64;
+                            while r > 0 && (r as i128) * (r as i128) > v as i128 {
+                                r -= 1;
+                            }
+                            while ((r + 1) as i128) * ((r + 1) as i128) <= v as i128 {
+                                r += 1;
+                            }
+                            r
+                        }
+                    }
+                    "lcm" => {
+                        let y = self.eval(&arguments[1], vars, arr) as i64;
+                        let mut a = (x as i64).unsigned_abs();
+                        let b = y.unsigned_abs();
+                        let mut c = a;
+                        let mut d = b;
+                        while d != 0 {
+                            let t = c % d;
+                            c = d;
+                            d = t;
+                        }
+                        if c == 0 {
+                            0
+                        } else {
+                            a /= c;
+                            a.wrapping_mul(b) as i64
+                        }
+                    }
+                    "gcd" => {
+                        let y = self.eval(&arguments[1], vars, arr) as i64;
+                        let mut a = (x as i64).unsigned_abs();
+                        let mut b = y.unsigned_abs();
+                        while b != 0 {
+                            let t = a % b;
+                            a = b;
+                            b = t;
+                        }
+                        a as i64
+                    }
+                    "pow" => {
+                        // Match Cairn's full-width i64 exponent, not just u32.
+                        let mut e = self.eval(&arguments[1], vars, arr) as i64;
+                        if e < 0 {
+                            0
+                        } else {
+                            let mut base = x as i64;
+                            let mut result: i64 = 1;
+                            while e > 0 {
+                                if e & 1 == 1 {
+                                    result = result.wrapping_mul(base);
+                                }
+                                base = base.wrapping_mul(base);
+                                e >>= 1;
+                            }
+                            result
+                        }
+                    }
+                    "clamp" => {
+                        let lo = self.eval(&arguments[1], vars, arr);
+                        let hi = self.eval(&arguments[2], vars, arr);
+                        (x as i64).max(lo as i64).min(hi as i64) as i64
+                    }
                     "mulhi" => {
                         let y = self.eval(&arguments[1], vars, arr);
                         (((x as i64 as i128) * (y as i128)) >> 64) as i64

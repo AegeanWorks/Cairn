@@ -1,0 +1,17 @@
+//! The suite modules, one per former top-level test binary.
+
+pub mod array_store;
+pub mod backend;
+pub mod cli_surface;
+pub mod differential;
+pub mod front_end;
+pub mod golden_parity;
+pub mod hoist_direct;
+pub mod leaf_pad;
+pub mod machine;
+pub mod optimize;
+pub mod runtime;
+pub mod sema;
+pub mod twin_parity;
+pub mod values;
+pub mod vec_wide;

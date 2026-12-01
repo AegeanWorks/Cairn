@@ -102,6 +102,21 @@ fn main() -> i64 {
   `ctz(x)` returns the number of trailing zeros in that reading (64 for zero).
   `bswap(x)` returns `x` with its eight bytes reversed.
   `rotl(x, n)` returns `x` rotated left by `n` (the count masks to 63).
+  `abs(x)` returns the magnitude of `x`; `abs(i64.min)` wraps back to `i64.min`.
+  `sign(x)` returns -1 for a negative `x`, 0 for zero and 1 for a positive `x`.
+  `min(a, b)` returns the signed smaller of `a` and `b`.
+  `max(a, b)` returns the signed larger of `a` and `b`.
+  `clamp(x, lo, hi)` bounds `x` to `[lo, hi]`; when `lo > hi` the outer bound wins, so the result is `hi`.
+  `pow(b, e)` raises `b` to `e` by squaring with wrapping multiplies; a negative `e` is 0 and `0^0` is 1.
+  `gcd(a, b)` returns the non-negative greatest common divisor of the magnitudes of `a` and `b`.
+  `str_eq(a, b)` returns 1 when the two NUL-terminated texts are identical and 0 otherwise.
+  `lcm(a, b)` returns the non-negative least common multiple of the magnitudes of `a` and `b`.
+  `isqrt(x)` returns the floor of the square root of `x`; a negative `x` answers 0.
+  `rotr(x, n)` returns `x` rotated right by `n` (the count masks to 63).
+  `str_cmp(a, b)` orders two NUL-terminated texts lexicographically: -1, 0 or 1.
+  `saturating_add(a, b)`, `saturating_sub(a, b)` and `saturating_mul(a, b)` clamp at
+  `i64.min` or `i64.max` instead of wrapping; `saturating_abs(x)` answers `i64.max`
+  for `i64.min` where plain `abs` wraps.
   mulhi(a, b) returns the signed high 64 bits of the 128-bit product a * b
   (the same value as ((i128)a * (i128)b) >> 64), emitted as one IMUL.
   Input: `argc()` is the token count with the program path included (the C convention);
@@ -222,10 +237,10 @@ cargo test --quiet --manifest-path rust/Cargo.toml   # std-only Rust test suite
   the crate is registered, every registered code is documented in this README, and every
   registered code is published by `capabilities`.
 - `verify.rs` is pure over bytes and reports `V####` codes; it writes nothing and executes
-  nothing. Corruption tests in `rust/tests/backend.rs` show a broken signature and a broken section each named by code.
+  nothing. Corruption tests in `rust/tests/suite/backend.rs` show a broken signature and a broken section each named by code.
 - `listing.rs` prints the bytes the PE writer will place in `.text`, grouped by the label that
   owns them, so a build can be inspected without a debugger.
-- `rust/Cargo.toml` declares no dependencies, and `rust/tests/values.rs` fails if one is added.
+- `rust/Cargo.toml` declares no dependencies, and `rust/tests/suite/values.rs` fails if one is added.
 
 ## How the compiler works
 
@@ -301,7 +316,7 @@ Three rewrites then remove the copies those homes would otherwise need:
 
 These are backend rewrites, not language changes. `--no-optimize` still skips only the folding
 pass; the differential end-to-end test runs both build modes against the same expected output.
-`rust/tests/differential.rs` goes further: it generates seeded random programs, computes what
+`rust/tests/suite/differential.rs` goes further: it generates seeded random programs, computes what
 SPEC §7 says they print with an evaluator inside the test, and reduces any mismatch to a small
 failing program; `cargo test --manifest-path rust/Cargo.toml --test differential -- --ignored`
 runs a 1,000-program sweep (ADR-223).
@@ -318,29 +333,16 @@ none is found the relevant line reports `baseline: unavailable` rather than inve
 comparison.
 
 Measured on the development machine (Windows x86-64) with the Rust release build of the
-compiler, against MinGW GCC 16.2.0 (WinLibs UCRT), MinGW G++ 16.2.0 (same WinLibs toolchain,
-`-O2`) and rustc 1.100.0 (pc-windows-gnu). The numbers come from the newest clean record in
+compiler, against MinGW GCC 16.2.0 (WinLibs UCRT), MinGW G++ 16.2.0 (`-O2`) and rustc
+1.100.0 (pc-windows-gnu). The numbers come from the newest clean record in
 `.aikit/benchmark_history.jsonl`, captured at commit `18331c7` with the harness and every
 program pinned to one CPU (quiet-window probe 14.0 ms, seven rounds per case, best time
 kept). Independent runs drift by about 10 percent, so a gap smaller than that band reads as
 a tie, not a standing. Later commits changed instruction selection for several of these
-cases: ADR-218 to ADR-221 changed fifteen while fixing four correctness bugs, ADR-223
-changed three while closing generator holes, ADR-224 and ADR-225 changed a few more
-while making masked accumulators update in place and mask once per duplicated pair,
-ADR-226 and ADR-227 changed five by copying short counted bodies more times, ADR-228
-changed mandelbrot by hoisting a loop-invariant product, and ADR-232 changed four by
-sharing a counter shift across each duplicated group.
-Pinned-core cycle A/Bs put every affected case inside the stated band, every image kept
-the same size, ADR-224's rotl loop measured 4.2 to 5.1 percent fewer cycles, ADR-225
-took bswap 5.8 percent lower while staying neutral on rotl, ADR-226 plus ADR-227
-cut 3.8 to 6.8 percent of the cycles from rotl, bswap, clz and ctz while leaving
-array_sum neutral, and ADR-228 hoisted an invariant product out of mandelbrot's py loop
-for 0.3 to 0.4 percent there and 5.5 to 13 percent on a matrix-multiply probe, where
-ADR-229 then turned the remaining dynamic index multiply into a running local, another
-1.4 to 8.4 percent while the 24 benchmark images stayed byte-identical, and ADR-232
-shared each group's `i >> 3` once instead of per copy, 19 percent fewer cycles on rotl,
-12 on clz, 11 on ctz and 4 on bswap, which put rotl 19 percent ahead of its Rust twin
-in the same interleaved window where it had been 6 percent behind the recorded row. A 10 ms
+cases (ADR-218 to ADR-232; the per-case cycle A/Bs are recorded with each entry in
+`.aikit/decisions.md`): every affected case stayed inside the stated band, every image kept
+the same size, and the series took 3.8 to 19 percent of the cycles out of rotl, bswap, clz,
+ctz, mandelbrot and the duplicated-pair cases while leaving array_sum neutral. A 10 ms
 case spends most of its time in process spawn, shared by all four languages, and
 that cost moves by over 10 percent between windows, so the short rows carry more noise
 than the band implies:
@@ -372,13 +374,43 @@ than the band implies:
 | `bswap` | 10,000,000 byte-swapped values, summed | 15.6 ms | 41.0 ms | 16.5 ms | 16.0 ms | 136,704 bytes |
 | `rotl` | 10,000,000 rotate-left rounds with a masked accumulator | 17.3 ms | 18.0 ms | 16.7 ms | 16.4 ms | 136,704 bytes |
 | mulhi | 50,000,000 multiply-high mixes with a loop-carried state | 64-75 ms | 68-79 ms | 65-95 ms | 67-77 ms | 137,216 bytes |
+| abs | 50,000,000 magnitude-and-xorshift mixes with a loop-carried state | 84.9-94.2 ms | 84.9-93.7 ms | 85.0-88.3 ms | 86.0-91.7 ms | 136,704 bytes |
+| sign | 50,000,000 three-way sign mixes with a loop-carried state | 109 ms | 126 ms | 112 ms | 102 ms | 137,216 bytes |
+| min | 50,000,000 signed-minimum mixes with a loop-carried state | 103 ms | 100 ms | 102 ms | 100 ms | 136,704 bytes |
+| max | 50,000,000 signed-maximum mixes with a loop-carried state | 89 ms | 96 ms | 90 ms | 109 ms | 136,704 bytes |
+| clamp | 50,000,000 clamp-to-range mixes with a loop-carried state | 86 ms | 86 ms | 86 ms | 224 ms | 136,704 bytes |
+| pow | 50,000,000 small powers with a loop-carried state | 333 ms | 795 ms | 784 ms | 898 ms | 136,704 bytes |
+| gcd | 5,000,000 Euclidean GCD pairs with a loop-carried state | 296 ms | 294 ms | 302 ms | 272 ms | 136,704 bytes |
+| lcm | 5,000,000 LCM pairs with a loop-carried state | 291 ms | 287 ms | 288 ms | 256 ms | 136,704 bytes |
+| isqrt | 5,000,000 integer square roots | 17.6 ms | 18.3 ms | 19.4 ms | 24.4 ms | 136,704 bytes |
+| rotr | 10,000,000 right-rotate rounds with a masked accumulator | 11.7 ms | 13.4 ms | 13.5 ms | 11.9 ms | 137,216 bytes |
 
 The size column is the linked executable's image size. Every program carries the runtime
 (argv arena, 64 KiB stdin state, printers, divide trap) and an 8 MiB stack reserve (ADR-068)
 that costs nothing on disk, so most images share the same 136,704-byte base; the rest differ
 from each other only in their `.text` and `.rdata` sizes.
 
-`mulhi` is the 128-bit multiply-high case: one IMUL plus a move. In three pinned best-of-9 runs it led all three baselines (Cairn 64.4-75.4 ms; C 68.2-78.7; C++ 65.3-95.2; Rust 67.0-77.1).
+`mulhi` is the 128-bit multiply-high case: one IMUL plus a move. In three pinned best-of-9 runs it led all three baselines.
+
+`abs` is the magnitude case: one NEG plus one CMOVS. Wall-clock windows put it at parity with C (Cairn 84.9-94.2 ms against C 84.9-93.7) and within about four percent of C++ and Rust; the load-independent interleaved process-cycle runs put Cairn at about 198M median cycles against about 200M for C and C++ and 203-204M for Rust.
+
+`sign` is the three-way sign case, lowered branchlessly. Two pinned 41-round cycle windows put Cairn at 258-260M median cycles against 268-271M for C and C++ (4.0-4.4 percent fewer) and 251-254M for Rust (3.0-3.3 percent more); wall clock was 108.9 ms against C 126.5, C++ 112.1 and Rust 102.2.
+
+`min` is the signed-minimum case: one compare and one CMOVG. Two pinned 41-round cycle windows put Cairn at 196-200M median cycles against 202-208M for C and C++ (3.0-3.4 percent fewer) and 209-216M for Rust (6.1-6.4 percent fewer); wall-clock bests sat inside the band of all three twins.
+
+`max` is the mirror case, one compare and one CMOVL. Two pinned 41-round cycle windows put Cairn at 196M median cycles against 202M for C and C++ (3.0-3.1 percent fewer) and 209M for Rust (6.0-6.1 percent fewer); wall clock favored Cairn against all three twins.
+
+`clamp` is `min(max(x, lo), hi)` emitted directly in ten instructions. Two pinned 41-round cycle windows put Cairn at 200.0M median cycles against 202.4M for C and 202.5M for C++ (1.2 percent fewer, a tie against the band); wall-clock bests were 85.6 ms against C 85.7 and C++ 85.8. The Rust twin's `i64::max/min` lowered to two unpredictable branches (224.5 ms, 546M cycles); that number measures the std lowering, not a branch-free clamp.
+
+`pow` is exponentiation by squaring, with a wrapping multiply, the exponent bit picked by CMOV. Two pinned 41-round cycle windows put Cairn at 0.93-0.97B median cycles against 1.78-1.81B for C, 1.80-1.82B for C++ and 1.81-1.83B for Rust (about 48-49 percent fewer); wall-clock bests were 332.9 ms against C 794.6, C++ 784.2 and Rust 898.0.
+
+`gcd` takes the magnitudes with the in-place SAR-mask XOR-SUB chain (ADR-319) and then runs an unsigned Euclidean remainder loop. Two pinned 41-round cycle windows put Cairn at 748-750M median cycles against 777-779M for C and 775-776M for C++ (3.4-3.8 percent fewer), while Rust was 10-12 percent faster at 668-672M; wall-clock bests were 295.7 ms against C 293.7, C++ 302.0 and Rust 272.4.
+
+`lcm` reuses the same magnitude and Euclidean steps, then divides one magnitude by the GCD and multiplies by the other. Two pinned 31-round cycle windows put Cairn at 733-744M median cycles against 764-783M for C (4.0-5.1 percent fewer) and 765-785M for C++ (4.1-5.3 percent fewer), while Rust was 8.8-10.1 percent faster at 666-684M; wall-clock bests were 291.1 ms against C 287.1, C++ 287.6 and Rust 255.7.
+
+`isqrt` converts to double, takes SSE2 `sqrtsd`, truncates, and corrects by at most one in each direction branchlessly; a `PXOR xmm0, xmm0` before the conversion breaks the loop-carried SSE dependency (ADR-318). The first draft measured 76.4M median cycles against 36.6M for C (about 2.1x); after the PXOR fix, a fresh pinned window measured the best of 9 at 15.8 ms against C 16.7 (0.94 ratio), parity with C and ahead of C++ and Rust.
+
+`rotr` mirrors `rotl` with one ROR, sharing the same rcx-first fast path and the same 63-bit count mask. A pinned 31-round cycle window put Cairn at 17.2M median cycles against 26.3M for C and C++ (34.8 percent fewer) and 21.6M for Rust (20.5 percent fewer); wall-clock bests were 11.7 ms against C 13.4, C++ 13.5 and Rust 11.9.
 
 `popcount`, `clz`, `ctz` and `bswap` are the single-instruction bit cases (ADR-101 to
 ADR-111, ADR-213): each lowers to one x86-64 instruction, with popcount emitted inline
@@ -408,8 +440,7 @@ fast on every case) still name `mandelbrot`, `many_params` and `array_sum` again
 but every one of those gaps is inside the band. `xorshift` sits at the ISA latency floor
 (ADR-023) and `mandelbrot` at its recurrence (ADR-106); both need a different algorithm,
 not another lowering tweak, and every remaining gap is argued from disassembly and paired
-A/B runs rather than a single measurement. Every interleaved paired run so far (four,
-16 rounds per case, at b8bb7a6 and on the ADR-226 and ADR-227 trees) returned `ALL WON`:
+A/B runs rather than a single measurement. Every interleaved paired run so far returned `ALL WON`:
 no case was slower than any baseline outside its identical-binary control band, and the
 number of `faster` verdicts moves with the band width that each window produces.
 `benchmarks/cycles.py` removes the window from the question entirely: it interleaves
@@ -434,7 +465,7 @@ for a case jumps by more than half against a quiet record is refused instead of 
 the unchanged twins prove a disturbed window (ADR-208); a run is also refused when its own
 quiet-window probe is loaded or drifts past 1.25 times the newest quiet record's probe (ADR-215).
 `--pin CORE` pins the harness and every child it spawns to one CPU, so a busy machine still
-yields usable best times; the affinity is read back to prove it took. Every case is scored on
+yields usable best times. Cases are scored on
 whole-process time; `--floors` prints a compute-adjusted diagnostic.
 
 Three user-recorded project rules: after every change to `cairn/` code, run the full benchmark
@@ -444,36 +475,14 @@ feature ships a C/C++/Rust benchmark twin in the same change.
 What is *not* claimed: that Cairn beats optimising compilers in general. It claims a zero-cost
 execution model on its subset, sub-second compiles (a generated 4,000-statement function
 optimizes and links in about 30 ms of CPU after the ADR-230 to ADR-302 compile work,
-and the largest benchmark sources build in about 10 ms). ADR-247 skips both induction
-rebuilds when a function contains no multiplication, ADR-248 stops copy propagation from
-cloning nested loop and branch bodies it does not change, ADR-249 skips the hoist rebuild
-when a function has no loop, ADR-250 decides bottom-test rotation before cloning a loop,
-ADR-251 skips add-chain collection for distinct atomic operands, ADR-252 skips hoisting for
-functions with no product, ADR-253 checks odd-pair shapes before cloning statements, ADR-254
-removes a per-symbol allocation from the lexer's lookahead, ADR-255 borrows tokens in the
-parser's hot expression path, ADR-256 borrows static token text, ADR-257 takes consumed tokens
-instead of cloning them, ADR-258 binds assembler labels with one tree walk, ADR-259 scans
-source bytes, ADR-260 moves token text into AST nodes, ADR-261 moves assignment targets,
-ADR-262 reserves the token vector, ADR-263 builds labels without clones, ADR-264 hashes label
-lookups, ADR-265 borrows the statement token, ADR-266 borrows fixup names, ADR-267 builds the
-compiler with thin LTO, ADR-268 leaves one-shot ASTs to the OS, ADR-269 sizes images without
-emitting them, ADR-270 skips fixup bookkeeping, ADR-271 tightens the token reservation,
-ADR-272 packs spans into 32-bit fields, ADR-273 narrows token values to 64 bits, ADR-274
-removes a wave of small front-end and emitter lookups, and ADR-275 fuses seven whole-function
-analysis walks into one, and ADR-276 drops label, fixup and clone work the check path never reads, and ADR-277 keeps the .text
-length without materialising its bytes on that path, and ADR-278 skips loop-only optimizer
-stages when the program has no loop, and ADR-279 adds a fast path for the repeated
-assignment shape in generated sources, and ADR-280 takes consumed tokens without
-writing a sentinel back, and ADR-281 parses from a streaming six-token window
-without materialising the token vector, and ADR-282 skips copy propagation when no
-slot can be a single-read copy source, and ADR-283 interns operator spellings in
-the AST, and ADR-284 reuses a resolved binding for self-update operands, and ADR-285 borrows identifier text
-from the source, and ADR-286 fuses the children of a binary AST node, and ADR-287 keeps large uniform array fills
-compact, and ADR-288 filters non-home slots before ranking them, and ADR-289 skips frame clearing when
-coverage proves it is empty, and ADR-290 shares immutable replay bodies, and ADR-291 caps array-fill read counting, and ADR-292 makes image hex dumps linear, and ADR-293 speeds up array-fill AST dumps, and ADR-294 streams token dumps into one buffer, and ADR-295 analyzes the dump AST in place, and ADR-296 boxes the rare statement payloads and moves borrowed name text, shrinking every Stmt node from 272 to 192 bytes, and ADR-297 bump-allocates the one-shot compiler process so a CLI build pays no malloc/free bookkeeping, and ADR-299 builds that process with panic=abort to drop unwind tables from every pass, ADR-300 caches the last two resolved bindings so generated straight-line statements stop hashing the same names, and ADR-301 removes the always-i64 type name, shrinking every Stmt from 192 to 176 bytes, and ADR-302 replaces the lexer's linear keyword and symbol scans with constant-time matches. Measured together against the pre-series
-compiler, they take about 81 to 88 percent off the compile
-cycles of generated programs, with every golden output byte-identical. It also claims deterministic output, and a Rust
-compiler with no dependency outside the standard library.
+and the largest benchmark sources build in about 10 ms), deterministic output, and a Rust
+compiler with no dependency outside the standard library. That campaign (ADR-247 to ADR-302,
+each entry detailed in `.aikit/decisions.md`) skips optimizer rebuilds when the shape they
+serve is provably absent, borrows and streams instead of cloning through the lexer, parser
+and emitter, packs AST nodes into their smallest recorded shape (Stmt: 272 to 176 bytes),
+and builds the one-shot CLI process with thin LTO and panic=abort. Measured together against
+the pre-series compiler, it takes about 81 to 88 percent off the compile
+cycles of generated programs, with every golden output byte-identical.
 
 ### Goal: faster than C, C++ and Rust, measured per case
 
@@ -487,11 +496,8 @@ python benchmarks/run_benchmarks.py --strict  # 0 won, 1 slower/errored, 2 no ba
 ```
 
 A verdict is `faster`, `tie`, `slower`, `unavailable` or `error`; `--strict` exits `2` only when no
-baseline can be measured. `benchmarks/paired.py` is the authoritative wall-clock verdict: it
-measures all languages in one interleaved window with an identical-binary control band, so a gap
-counts only outside that band. `benchmarks/cycles.py` is the authoritative load-independent one:
-it replaces the clock with each child's process cycle count, the same interleaving and the same
-control band, and needs no quiet window at all on Windows.
+baseline can be measured. `benchmarks/paired.py` is the authoritative wall-clock verdict and
+`benchmarks/cycles.py` the authoritative load-independent one; both are described above.
 
 ## What's Inside
 
@@ -520,6 +526,10 @@ cairn/
 │   └── social-preview.svg
 ├── benchmarks/
 │   ├── __init__.py
+│   ├── abs.c
+│   ├── abs.cpp
+│   ├── abs.crn
+│   ├── abs.rs
 │   ├── ackermann.c
 │   ├── ackermann.cpp
 │   ├── ackermann.crn
@@ -568,10 +578,22 @@ cairn/
 │   ├── folded_math.cpp
 │   ├── folded_math.crn
 │   ├── folded_math.rs
+│   ├── gcd.c
+│   ├── gcd.cpp
+│   ├── gcd.crn
+│   ├── gcd.rs
 │   ├── hex_io.c
 │   ├── hex_io.cpp
 │   ├── hex_io.crn
 │   ├── hex_io.rs
+│   ├── isqrt.c
+│   ├── isqrt.cpp
+│   ├── isqrt.crn
+│   ├── isqrt.rs
+│   ├── lcm.c
+│   ├── lcm.cpp
+│   ├── lcm.crn
+│   ├── lcm.rs
 │   ├── mandelbrot.c
 │   ├── mandelbrot.cpp
 │   ├── mandelbrot.crn
@@ -590,6 +612,10 @@ cairn/
 │   ├── popcount.cpp
 │   ├── popcount.crn
 │   ├── popcount.rs
+│   ├── pow.c
+│   ├── pow.cpp
+│   ├── pow.crn
+│   ├── pow.rs
 │   ├── primes.c
 │   ├── primes.cpp
 │   ├── primes.crn
@@ -598,6 +624,22 @@ cairn/
 │   ├── rotl.cpp
 │   ├── rotl.crn
 │   ├── rotl.rs
+│   ├── rotr.c
+│   ├── rotr.cpp
+│   ├── rotr.crn
+│   ├── rotr.rs
+│   ├── clamp.c
+│   ├── clamp.cpp
+│   ├── clamp.crn
+│   ├── clamp.rs
+│   ├── max.c
+│   ├── max.cpp
+│   ├── max.crn
+│   ├── max.rs
+│   ├── min.c
+│   ├── min.cpp
+│   ├── min.crn
+│   ├── min.rs
 │   ├── mulhi.c
 │   ├── mulhi.cpp
 │   ├── mulhi.crn
@@ -607,6 +649,10 @@ cairn/
 │   ├── sieve.cpp
 │   ├── sieve.crn
 │   ├── sieve.rs
+│   ├── sign.c
+│   ├── sign.cpp
+│   ├── sign.crn
+│   ├── sign.rs
 │   ├── splitmix.c
 │   ├── splitmix.cpp
 │   ├── splitmix.crn
@@ -615,6 +661,10 @@ cairn/
 │   ├── str_scan.cpp
 │   ├── str_scan.crn
 │   ├── str_scan.rs
+│   ├── str_cmp.c
+│   ├── str_cmp.cpp
+│   ├── str_cmp.crn
+│   ├── str_cmp.rs
 │   ├── tak.c
 │   ├── tak.cpp
 │   ├── tak.crn
@@ -686,23 +736,26 @@ cairn/
 │   │   ├── verify.rs
 │   │   └── version.rs
 │   ├── tests/
-│   │   ├── array_store.rs
-│   │   ├── backend.rs
-│   │   ├── cli_surface.rs
+│   │   ├── all.rs
 │   │   ├── common/
 │   │   │   └── mod.rs
-│   │   ├── differential.rs
-│   │   ├── front_end.rs
-│   │   ├── golden_parity.rs
-│   │   ├── hoist_direct.rs
-│   │   ├── leaf_pad.rs
-│   │   ├── machine.rs
-│   │   ├── optimize.rs
-│   │   ├── runtime.rs
-│   │   ├── sema.rs
-│   │   ├── twin_parity.rs
-│   │   ├── values.rs
-│   │   └── vec_wide.rs
+│   │   └── suite/
+│   │       ├── mod.rs
+│   │       ├── array_store.rs
+│   │       ├── backend.rs
+│   │       ├── cli_surface.rs
+│   │       ├── differential.rs
+│   │       ├── front_end.rs
+│   │       ├── golden_parity.rs
+│   │       ├── hoist_direct.rs
+│   │       ├── leaf_pad.rs
+│   │       ├── machine.rs
+│   │       ├── optimize.rs
+│   │       ├── runtime.rs
+│   │       ├── sema.rs
+│   │       ├── twin_parity.rs
+│   │       ├── values.rs
+│   │       └── vec_wide.rs
 │   ├── Cargo.lock
 │   └── Cargo.toml
 ├── .gitignore

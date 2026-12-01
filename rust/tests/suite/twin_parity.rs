@@ -9,9 +9,7 @@
 //! argv_walk is excluded by design: its checksum folds the program's own path
 //! bytes, so the four twins differ per build path (see benchmarks/argv_walk.c).
 
-mod common;
-
-use common::sha256;
+use crate::common::sha256;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

@@ -30,6 +30,22 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("bswap", 1),
     ("rotl", 2),
     ("mulhi", 2),
+    ("abs", 1),
+    ("sign", 1),
+    ("min", 2),
+    ("max", 2),
+    ("clamp", 3),
+    ("pow", 2),
+    ("gcd", 2),
+    ("lcm", 2),
+    ("isqrt", 1),
+    ("rotr", 2),
+    ("str_eq", 2),
+    ("str_cmp", 2),
+    ("saturating_add", 2),
+    ("saturating_sub", 2),
+    ("saturating_mul", 2),
+    ("saturating_abs", 1),
 ];
 
 /// `exit(code)` stops the program, so it has no value and may only stand as its own statement.
@@ -47,9 +63,13 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
     // Called for every name and call during semantic analysis.
     match name {
         "print" | "print_char" | "print_hex" | "exit" | "print_str" | "str_len"
-        | "popcount" | "clz" | "ctz" | "bswap" => Some(1),
+        | "popcount" | "clz" | "ctz" | "bswap" | "abs" | "sign" | "isqrt"
+        | "saturating_abs" => Some(1),
         "argc" | "read_char" | "flush" => Some(0),
-        "arg_byte" | "str_byte" | "rotl" | "mulhi" => Some(2),
+        "clamp" => Some(3),
+        "arg_byte" | "str_byte" | "rotl" | "mulhi" | "min" | "max" | "pow" | "gcd"
+        | "lcm" | "rotr" | "str_eq" | "str_cmp" | "saturating_add" | "saturating_sub"
+        | "saturating_mul" => Some(2),
         _ => None,
     }
 }

@@ -28,7 +28,7 @@ fn prologue(text: &str, label: &str) -> String {
 fn a_leaf_function_skips_the_alignment_pad() {
     // mix3 uses four callee-saved homes (even) but makes no call, so it must
     // not carry the sub rsp,8 / add rsp,8 alignment pair.
-    let text = listing(include_str!("../../benchmarks/call_chain.crn"), "call_chain");
+    let text = listing(include_str!("../../../benchmarks/call_chain.crn"), "call_chain");
     let prologue = prologue(&text, "<fn.mix3>");
     assert!(!prologue.contains("48 81 ec 08"), "leaf still pads: {prologue}");
 }
@@ -36,7 +36,7 @@ fn a_leaf_function_skips_the_alignment_pad() {
 #[test]
 fn a_calling_function_keeps_the_alignment_pad() {
     // ack is recursive and must keep the stack 16-byte aligned at its call sites.
-    let text = listing(include_str!("../../benchmarks/ackermann.crn"), "ackermann");
+    let text = listing(include_str!("../../../benchmarks/ackermann.crn"), "ackermann");
     let prologue = prologue(&text, "<fn.ack>");
     assert!(prologue.contains("48 81 ec 08"), "caller lost its pad: {prologue}");
 }

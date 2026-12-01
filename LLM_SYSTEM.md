@@ -55,6 +55,20 @@ bytes written; `popcount(x)` set-bit count of the unsigned 64-bit reading;
 `ctz(x)` trailing-zero count of the unsigned 64-bit reading;
  `bswap(x)` reverses the eight bytes of the i64 reading;
  `rotl(x, n)` rotates the i64 reading left by `n`, whose count masks to 63.
+ `abs(x)` returns the magnitude of `x` (NEG plus CMOVS); `abs(i64.min)` stays `i64.min`.
+ `sign(x)` returns -1, 0 or 1 for a negative, zero or positive `x`, branchlessly.
+ `min(a, b)` is the signed smaller of the two values, one CMP plus CMOVG.
+ `max(a, b)` is the signed larger of the two values, one CMP plus CMOVL.
+ `clamp(x, lo, hi)` is `min(max(x, lo), hi)`; if `lo > hi` the result is `hi`.
+ `pow(b, e)` raises `b` to `e` by squaring, wrapping; negative `e` is 0 and `0^0` is 1.
+ `gcd(a, b)` is the non-negative GCD of the magnitudes; `gcd(i64.min, 0)` is `i64.min`.
+ `str_eq(a, b)` answers 1 when the two NUL-terminated texts are byte-identical, 0 otherwise.
+ `lcm(a, b)` is the non-negative LCM of the magnitudes; `lcm(0, 0)` is 0.
+ `isqrt(x)` is floor(sqrt(x)); a negative `x` answers 0.
+ `rotr(x, n)` rotates the i64 reading right by `n`, whose count masks to 63.
+ `str_cmp(a, b)` answers -1, 0 or 1 for the lexicographic order of two NUL-terminated texts.
+ `saturating_add/sub/mul(a, b)` clamp at `i64.min`/`i64.max` instead of wrapping.
+ `saturating_abs(x)` is `abs(x)` with `i64.max` for `i64.min`.
  mulhi(a, b) is the signed high 64 bits of the 128-bit product, one IMUL.
 
 Printers share one 64 KiB stdout buffer (drained on exit, on `main`'s return,
