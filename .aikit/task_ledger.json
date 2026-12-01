@@ -1,41 +1,22 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1796161297.68873,
-    "completed_head": "f6be793ae5b3e9efc65c56323eb2d3aae012dfc8",
-    "completed_tree": "858a36f5782e8c83eb82c7bd912e69bfe14cb9a6",
+    "active_phase": 2,
     "continuations": [],
-    "forced_completion": {
-      "agent": "vibe:cairn",
-      "at": 1796161297.68873,
-      "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
+    "impact_assessment": {
+      "benefits": "The rdi-home crossing class of bug becomes seed-visible; the six text builtins get the same shrink-and-minimize loop as the numeric ones; future speed waves can land with the same evidence as the numeric waves.",
+      "mitigation": "contract: the six cli tests already pin each builtin's documented contract and the oracle must reproduce them verbatim before the seeds run; dependency: the generator only substitutes string vars for first arguments and for eq and cmp pairs, leaving every other expression path untouched; concurrency: none; state: none.",
+      "risks": "contract: the interpreter's builtin semantics must match the documented contracts exactly (empty sub answers 0 for str_str and 1 for str_eq, a zero chr byte answers the length, byte masks to 255) or valid lowerings will look wrong; dependency: the renderer and shrink paths must keep string expressions out of helper signatures and array stores, which stay i64; concurrency: none; state: none.",
+      "why": "The differential harness is numeric-only, which is exactly how the crossed-pop rdi miscompile in the repz compares stayed invisible; every future builtin lowering change needs the seeds to exercise the text family against the interpreter oracle."
     },
-    "last_phase": "verification",
-    "lease_until": 1796168497.09489,
+    "last_phase": "planning",
+    "lease_until": 1796168571.485,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
-    "status": "completed",
-    "task_id": "cairn-cbits-coverage",
-    "updated_at": 1796161297.09489
+    "status": "in_progress",
+    "task_id": "cairn-differential-strings",
+    "updated_at": 1796161371.485
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-strchr-simd' completed successfully.",
-      "head": "c59eff76ae8f559c9157b1c38767475cc0005c63",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-strchr-simd",
-      "timestamp": 1796145143.76412,
-      "timestamp_str": "2026-12-01 20:12:23"
-    },
     {
       "agent": "vibe:cairn",
       "description": "[1/4] Plan the str_str builtin: first-occurrence substring search, str_str(text, sub) answers the index of the first match or -1, an empty sub answers 0; sema registration, an inline two-loop byte lowering reusing the str_chr and str_cmp patterns, PURE_BUILTINS registration, cli_surface and sema tests, four-language benchmark twins, capjson refresh and docs.",
@@ -328,6 +309,24 @@
       "task_id": "cairn-cbits-coverage",
       "timestamp": 1796161297.68873,
       "timestamp_str": "2026-12-02 00:41:37"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/3] Plan text builtins in the differential harness: the generator gains a string-literal pool and string-typed variables, the oracle interpreter implements str_len, str_byte, str_eq, str_cmp, str_chr and str_str over byte slices, and the renderer emits them only in main so helper signatures stay i64",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "The rdi-home crossing class of bug becomes seed-visible; the six text builtins get the same shrink-and-minimize loop as the numeric ones; future speed waves can land with the same evidence as the numeric waves.",
+        "mitigation": "contract: the six cli tests already pin each builtin's documented contract and the oracle must reproduce them verbatim before the seeds run; dependency: the generator only substitutes string vars for first arguments and for eq and cmp pairs, leaving every other expression path untouched; concurrency: none; state: none.",
+        "risks": "contract: the interpreter's builtin semantics must match the documented contracts exactly (empty sub answers 0 for str_str and 1 for str_eq, a zero chr byte answers the length, byte masks to 255) or valid lowerings will look wrong; dependency: the renderer and shrink paths must keep string expressions out of helper signatures and array stores, which stay i64; concurrency: none; state: none.",
+        "why": "The differential harness is numeric-only, which is exactly how the crossed-pop rdi miscompile in the repz compares stayed invisible; every future builtin lowering change needs the seeds to exercise the text family against the interpreter oracle."
+      },
+      "phase": "planning",
+      "phase_num": 2,
+      "plan_digest": "7c596d15b4a1949e8ae65b6e7398122f091c184e0c3c2f656f2119f5eb51c575",
+      "status": "in_progress",
+      "task_id": "cairn-differential-strings",
+      "timestamp": 1796161371.485,
+      "timestamp_str": "2026-12-02 00:42:51"
     }
   ],
   "version": 1

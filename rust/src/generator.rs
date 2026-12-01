@@ -4431,6 +4431,21 @@ impl<'a> CodeGenerator<'a> {
                         return;
                     }
                 }
+                // Any other shape (a computed index, or an operand without a
+                // register home) takes the runtime helper: rcx = text,
+                // rdx = index. Evaluate both operands for real: rax was NOT
+                // guaranteed to hold the text here (a preceding call in the
+                // same statement leaves its return value in rax), which the
+                // differential seeds caught as a NULL-text crash.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rdx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.call_site(crate::runtime::STR_BYTE_LABEL);
             }
             "rotl" => {
                 self.emit_rotate_into(&arguments[0], &arguments[1], "rax", homes, 0);

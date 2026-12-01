@@ -53,7 +53,26 @@ const BINARY: &[&str] = &["+", "-", "*", "&", "|", "^", "<<", ">>", "/", "%",
 const UNARY: &[&str] = &["-", "~", "!"];
 const BUILTIN: &[&str] = &["popcount", "clz", "ctz", "bswap", "rotl", "mulhi", "abs", "sign", "min", "max", "clamp", "pow", "gcd", "lcm", "isqrt", "rotr",
               "saturating_add", "saturating_sub", "saturating_mul",
-              "saturating_abs", "abs_diff", "saturating_div"];
+              "saturating_abs", "abs_diff", "saturating_div",
+              "str_len", "str_byte", "str_eq", "str_cmp", "str_chr", "str_str"];
+
+/// Varied texts the string pool draws from: different lengths, one with
+/// repeated letters, one pangram-like, one single letter.
+const TEXTS: &[&str] = &[
+    "",
+    "a",
+    "hello",
+    "banana",
+    "mississippi",
+    "abc",
+    "the quick brown fox jumps over the lazy dog",
+    "xyz",
+];
+
+/// Does this builtin take a string variable as its first argument?
+fn text_builtin(name: &str) -> bool {
+    matches!(name, "str_len" | "str_byte" | "str_eq" | "str_cmp" | "str_chr" | "str_str")
+}
 
 /// The scope a generated body may read and write.
 struct Scope {
@@ -64,6 +83,10 @@ struct Scope {
     has_array: bool,
     has_helper: bool,
     helper_params: usize,
+    /// How many pooled string variables main declares (slots after the counters).
+    strings: usize,
+    /// The pooled text of each string slot, aligned with the trailing slots.
+    texts: Vec<&'static str>,
     /// Inside a helper branch, where an early `return` is legal and reachable-safe.
     allow_return: bool,
     in_branch: bool,
@@ -85,7 +108,10 @@ fn expression(rng: &mut Rng, scope: &Scope, depth: u32) -> Expr {
         return if rng.chance(35) {
             Expr::Lit(literal(rng))
         } else {
-            Expr::Var(rng.below(scope.names.len() as u64) as usize)
+            // A bare variable read is numeric; string slots are read only
+            // through the text builtins.
+            let numeric = scope.names.len() - scope.strings;
+            Expr::Var(rng.below(numeric as u64) as usize)
         };
     }
     fn child(rng: &mut Rng, scope: &Scope, depth: u32) -> Box<Expr> {
@@ -97,8 +123,58 @@ fn expression(rng: &mut Rng, scope: &Scope, depth: u32) -> Expr {
             let op = UNARY[rng.below(UNARY.len() as u64) as usize];
             Expr::Unary(op, child(rng, scope, depth))
         }
+        4 if scope.strings > 0 && rng.chance(30) => {
+            // A text builtin: its string arguments are pooled variables and
+            // its numeric arguments ordinary expressions. The generator knows
+            // the pooled text, so str_chr's byte sometimes comes from the text
+            // itself and matches occur; str_byte's index is bounded by the
+            // chosen text's length because the lowering reads the byte
+            // directly and past-the-terminator reads are not observable from
+            // the oracle.
+            let string_base = scope.names.len() - scope.strings;
+            let slot = string_base + rng.below(scope.strings as u64) as usize;
+            let first = Expr::Var(slot);
+            let names = ["str_len", "str_byte", "str_eq", "str_cmp", "str_chr", "str_str"];
+            let name = names[rng.below(6) as usize];
+            let arguments = match name {
+                "str_len" => vec![first],
+                // The index stays within the text: a literal-bound modulo the
+                // renderer will not rewrap (literal divisors 1..=15 pass
+                // through), so every read is observable.
+                "str_byte" => {
+                    let bound = (scope.texts[slot - string_base].len() as i64 + 1).min(15);
+                    vec![first, Expr::Binary("%", child(rng, scope, depth),
+                                             Box::new(Expr::Lit(bound)))]
+                }
+                // Bias the byte: half the time a byte from the text itself,
+                // so matches occur; the zero byte answers the length.
+                "str_chr" => {
+                    let bytes = scope.texts[slot - string_base].as_bytes();
+                    let second = if !bytes.is_empty() && rng.chance(50) {
+                        Expr::Lit(bytes[rng.below(bytes.len() as u64) as usize] as i64)
+                    } else {
+                        *child(rng, scope, depth)
+                    };
+                    vec![first, second]
+                }
+                _ => {
+                    let other = string_base + rng.below(scope.strings as u64) as usize;
+                    vec![first, Expr::Var(other)]
+                }
+            };
+            Expr::Builtin(name, arguments)
+        }
+        0..=1 if scope.has_array => Expr::Elem(child(rng, scope, depth)),
+        2..=3 => {
+            let op = UNARY[rng.below(UNARY.len() as u64) as usize];
+            Expr::Unary(op, child(rng, scope, depth))
+        }
         4 => {
-            let name = BUILTIN[rng.below(BUILTIN.len() as u64) as usize];
+            // The generic arm builds numeric arguments only; the text
+            // builtins shape their own arguments in the arm above.
+            let numeric: Vec<&'static str> = BUILTIN.iter().copied()
+                .filter(|name| !text_builtin(name)).collect();
+            let name = numeric[rng.below(numeric.len() as u64) as usize];
             let mut arguments = vec![expression(rng, scope, depth - 1)];
             let arity = match name {
                 "clamp" => 3,
@@ -126,7 +202,7 @@ fn expression(rng: &mut Rng, scope: &Scope, depth: u32) -> Expr {
 fn block(rng: &mut Rng, scope: &mut Scope, length: u64, depth: u32) -> Vec<Stmt> {
     let mut statements = Vec::new();
     for _ in 0..length {
-        let writable: Vec<usize> = (0..scope.names.len())
+        let writable: Vec<usize> = (0..scope.names.len() - scope.strings)
             .filter(|slot| !scope.counters.contains(slot) && !scope.free_counters.contains(slot))
             .collect();
         let roll = rng.below(10);
@@ -178,6 +254,8 @@ struct Program {
     params: usize,
     main_names: Vec<String>,
     main_inits: Vec<i64>,
+    /// Pooled texts for the trailing string variables s0.., one per entry.
+    main_strings: Vec<&'static str>,
     main_body: Vec<Stmt>,
     array: bool,
 }
@@ -194,7 +272,8 @@ fn generate(seed: u64) -> Program {
         names.extend((0..locals).map(|i| format!("l{i}")));
         let mut scope = Scope { names, counters: vec![], free_counters: vec![],
                                 has_array: false, has_helper: false, helper_params: params,
-                                allow_return: true, in_branch: false };
+                                strings: 0, texts: vec![], allow_return: true,
+                                in_branch: false };
         let length = 2 + rng.below(4);
         let body = block(&mut rng, &mut scope, length, 2);
         let result = expression(&mut rng, &scope, 3);
@@ -204,18 +283,26 @@ fn generate(seed: u64) -> Program {
     };
     let variables = 2 + rng.below(9) as usize;
     let counters = 2usize;
+    // Zero to two pooled strings, declared after the counters; the seeds may
+    // read them only through the text builtins.
+    let string_count = if rng.chance(45) { 1 + rng.below(2) as usize } else { 0 };
+    let main_strings: Vec<&'static str> = (0..string_count)
+        .map(|_| TEXTS[rng.below(TEXTS.len() as u64) as usize]).collect();
     let mut names: Vec<String> = (0..variables).map(|i| format!("v{i}")).collect();
     names.extend((0..counters).map(|i| format!("k{i}")));
+    names.extend((0..string_count).map(|i| format!("s{i}")));
     let main_inits = (0..variables + counters).map(|_| literal(&mut rng)).collect();
     let array = rng.chance(70);
     let mut scope = Scope {
         free_counters: (variables..variables + counters).collect(),
         names: names.clone(), counters: vec![], has_array: array, has_helper,
-        helper_params: params, allow_return: false, in_branch: false,
+        helper_params: params, strings: string_count, texts: main_strings.clone(),
+        allow_return: false, in_branch: false,
     };
     let length = 4 + rng.below(6);
     let main_body = block(&mut rng, &mut scope, length, 3);
-    Program { helper, params, main_names: names, main_inits, main_body, array }
+    Program { helper, params, main_names: names, main_inits, main_strings,
+              main_body, array }
 }
 
 // ---- rendering --------------------------------------------------------------------------
@@ -240,6 +327,15 @@ fn render_expr(expr: &Expr, names: &[String], out: &mut String) {
             write!(out, " {op} ").unwrap();
             if matches!(*op, "/" | "%") {
                 // A divisor in 1..=16 never traps and never meets i64::MIN / -1.
+                // A literal divisor in 1..=15 is already such a divisor: leave
+                // it, so generated str_byte bounds survive rendering.
+                if let Expr::Lit(value) = right.as_ref() {
+                    if (1..=15).contains(value) {
+                        render_expr(right, names, out);
+                        out.push(')');
+                        return;
+                    }
+                }
                 out.push_str("(((");
                 render_expr(right, names, out);
                 out.push_str(") & 15) + 1)");
@@ -336,9 +432,16 @@ fn render(program: &Program) -> String {
     if program.array {
         out.push_str("    var arr: [8]i64 = [0; 8];\n");
     }
+    for (index, text) in program.main_strings.iter().enumerate() {
+        writeln!(out, "    var s{index}: i64 = \"{text}\";").unwrap();
+    }
     render_block(&program.main_body, &program.main_names, 4, &mut out);
-    for name in &program.main_names {
+    let numeric = program.main_names.len() - program.main_strings.len();
+    for name in &program.main_names[..numeric] {
         writeln!(out, "    print({name});").unwrap();
+    }
+    for index in 0..program.main_strings.len() {
+        writeln!(out, "    print(str_len(s{index}));").unwrap();
     }
     if program.array {
         for index in 0..8 {
@@ -379,6 +482,13 @@ impl Machine<'_> {
                     return (a != 0 || self.eval(right, vars, arr) != 0) as i64;
                 }
                 let b = self.eval(right, vars, arr);
+                // The renderer leaves a literal divisor in 1..=15 untouched;
+                // every other divisor is wrapped into 1..=16. The oracle must
+                // divide by exactly what the rendered program divides by.
+                let wrapped = match right.as_ref() {
+                    Expr::Lit(value) if (1..=15).contains(value) => *value,
+                    _ => (b & 15) + 1,
+                };
                 match *op {
                     "+" => a.wrapping_add(b),
                     "-" => a.wrapping_sub(b),
@@ -388,8 +498,8 @@ impl Machine<'_> {
                     "^" => a ^ b,
                     "<<" => a.wrapping_shl((b & 63) as u32),
                     ">>" => a.wrapping_shr((b & 63) as u32),
-                    "/" => a / ((b & 15) + 1),
-                    "%" => a % ((b & 15) + 1),
+                    "/" => a / wrapped,
+                    "%" => a % wrapped,
                     "==" => (a == b) as i64,
                     "!=" => (a != b) as i64,
                     "<" => (a < b) as i64,
@@ -399,6 +509,55 @@ impl Machine<'_> {
                 }
             }
             Expr::Builtin(name, arguments) => {
+                // The text builtins read pooled strings; their slot sits past
+                // the numeric vars, and the pool is per program.
+                if text_builtin(name) {
+                    let base = self.program.main_names.len()
+                        - self.program.main_strings.len();
+                    let Expr::Var(text_slot) = &arguments[0] else { unreachable!() };
+                    let bytes = self.program.main_strings[text_slot - base].as_bytes();
+                    match *name {
+                        "str_len" => return bytes.len() as i64,
+                        "str_byte" => {
+                            let j = self.eval(&arguments[1], vars, arr);
+                            if j < 0 { return -1; }
+                            return bytes.get(j as usize)
+                                .map(|byte| *byte as i64).unwrap_or(-1);
+                        }
+                        "str_eq" => {
+                            let Expr::Var(other) = &arguments[1] else { unreachable!() };
+                            let other = self.program.main_strings[other - base].as_bytes();
+                            return (bytes == other) as i64;
+                        }
+                        "str_cmp" => {
+                            let Expr::Var(other) = &arguments[1] else { unreachable!() };
+                            let other = self.program.main_strings[other - base].as_bytes();
+                            return match bytes.cmp(other) {
+                                std::cmp::Ordering::Less => -1,
+                                std::cmp::Ordering::Equal => 0,
+                                std::cmp::Ordering::Greater => 1,
+                            };
+                        }
+                        "str_chr" => {
+                            let byte = (self.eval(&arguments[1], vars, arr) & 255) as u8;
+                            if byte == 0 {
+                                return bytes.len() as i64;
+                            }
+                            return bytes.iter().position(|probe| *probe == byte)
+                                .map(|at| at as i64).unwrap_or(-1);
+                        }
+                        _ => {
+                            let Expr::Var(other) = &arguments[1] else { unreachable!() };
+                            let other = self.program.main_strings[other - base].as_bytes();
+                            if other.is_empty() {
+                                return 0;
+                            }
+                            return bytes.windows(other.len())
+                                .position(|window| window == other)
+                                .map(|at| at as i64).unwrap_or(-1);
+                        }
+                    }
+                }
                 let x = self.eval(&arguments[0], vars, arr) as u64;
                 match *name {
                     "popcount" => x.count_ones() as i64,
@@ -583,6 +742,10 @@ fn expected(program: &Program) -> String {
     machine.run(&program.main_body, &mut vars, &mut arr);
     let mut output = machine.output;
     output.extend(&vars);
+    // The rendered tail prints str_len for each string variable.
+    for text in &program.main_strings {
+        output.push(text.len() as i64);
+    }
     if program.array {
         output.extend(arr);
     }
@@ -657,6 +820,14 @@ fn shrink_statement(statements: &mut Vec<Stmt>, n: &mut usize, inline: bool) -> 
 
 /// Replace the `n`-th expression node with a child (`variant` > 0) or the literal 0.
 fn shrink_expr(expr: &mut Expr, n: &mut usize, variant: usize) -> bool {
+    // A text builtin's arguments are shape-locked: the first is always a
+    // pooled string variable, and shrinking could swap in a numeric
+    // expression the oracle cannot interpret.
+    if let Expr::Builtin(name, _) = expr {
+        if text_builtin(name) {
+            return false;
+        }
+    }
     if *n == 0 {
         let children: Vec<Expr> = match expr {
             Expr::Elem(inner) | Expr::Unary(_, inner) => vec![(**inner).clone()],
