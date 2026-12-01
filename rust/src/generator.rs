@@ -215,6 +215,27 @@ fn shift_through_shape(expression: &Expr) -> Option<(&Expr, u8)> {
     Some((crate::optimize::peel_parens(Some(operand)).unwrap(), count as u8))
 }
 
+/// A Binary that lowers into a scratch register without touching rax: a name
+/// or literal operand combined with a literal by one arithmetic, logic or
+/// shift instruction, with the literal's order respected for `-`.
+fn leaf_binary_shape(expression: &Expr) -> bool {
+    let Expr::Binary { op, children, .. } = expression else { return false };
+    let crate::syntax::ExprPair { left, right } = &**children;
+    let l = crate::optimize::peel_parens(Some(left)).unwrap();
+    let r = crate::optimize::peel_parens(Some(right)).unwrap();
+    let nameish = |e: &Expr| matches!(e, Expr::Name { .. } | Expr::IntLiteral { .. });
+    match op.as_str() {
+        "+" | "&" | "|" | "^" =>
+            (nameish(l) && matches!(r, Expr::IntLiteral { .. }))
+            || (matches!(l, Expr::IntLiteral { .. }) && nameish(r)),
+        "-" =>
+            (nameish(l) && matches!(r, Expr::IntLiteral { .. }))
+            || (matches!(l, Expr::IntLiteral { .. }) && matches!(r, Expr::Name { .. })),
+        "<<" | ">>" => nameish(l) && matches!(r, Expr::IntLiteral { .. }),
+        _ => false,
+    }
+}
+
 fn logical_shift_shape(expression: &Expr) -> Option<(&Expr, u8)> {
     let Expr::Binary {op, children, ..} = expression else { return None };
         let crate::syntax::ExprPair { left: left, right: right } = &**children;
@@ -1796,7 +1817,16 @@ impl<'a> CodeGenerator<'a> {
                         return true;
                     }
                 }
-                self.emit_expression(right, homes);
+                // A builtin call on the right lowers through the
+                // destination-aware path when it can: identical code for the
+                // bit builtins, and no push/pop pair for the CMOV family.
+                if let Expr::Call { name, arguments, .. } = right {
+                    if !self.try_emit_builtin_into(name, arguments, "rax", homes) {
+                        self.emit_expression(right, homes);
+                    }
+                } else {
+                    self.emit_expression(right, homes);
+                }
                 self.assembler.binary(opcode, destination, "rax");
                 return true;
             }
@@ -1846,6 +1876,15 @@ impl<'a> CodeGenerator<'a> {
         if let Expr::Name { slot: other_slot, .. } = other {
             if let Some(home) = home_for(*other_slot, homes) {
                 self.assembler.binary_store_rbp(opcode, offset, home);
+                return true;
+            }
+        }
+        // A builtin call value lowers through the destination-aware path when
+        // it can: identical code for the bit builtins, and no push/pop pair
+        // for the CMOV family.
+        if let Expr::Call { name, arguments, .. } = other {
+            if self.try_emit_builtin_into(name, arguments, "rax", homes) {
+                self.assembler.binary_store_rbp(opcode, offset, "rax");
                 return true;
             }
         }
@@ -1916,6 +1955,20 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.binary(opcode.unwrap(), home, &hoisted);
             }
             return true;
+        }
+        // A builtin call value lowers through the destination-aware path when
+        // it can: identical code for the bit builtins, and no push/pop pair
+        // for the CMOV family.
+        // A builtin call value lowers through the destination-aware path when
+        // it can: identical code for the bit builtins, and no push/pop pair
+        // for the CMOV family.
+        if op != "*" {
+            if let Expr::Call { name, arguments, .. } = other {
+                if self.try_emit_builtin_into(name, arguments, "rax", homes) {
+                    self.assembler.binary(opcode.unwrap(), home, "rax");
+                    return true;
+                }
+            }
         }
         self.emit_expression(other, homes);
         if op == "*" {
@@ -3678,6 +3731,83 @@ impl<'a> CodeGenerator<'a> {
     }
 
     /// Copy a copy-free callee into this call site instead of emitting a machine call.
+    /// Whether a call to `name` here is guaranteed to inline: the same refusal
+    /// conditions `try_emit_foreign_inline` applies, checked without emitting.
+    /// The caller-side argument binding skips an aliased parameter only when
+    /// this answers true, so a refused inline can never leave an argument
+    /// register holding garbage.
+    fn foreign_inline_possible(&self, name: &str, arguments: &[Expr],
+                               homes: &[(i64, &str)]) -> bool {
+        if self.inline_depth >= 7 || name == self.current_name {
+            return false;
+        }
+        let Some(callee) = self.functions.iter().find(|function| function.name == name)
+            else { return false };
+        let parameters = callee.parameters.len();
+        if parameters == 0 || parameters > 4
+            || callee.slots > crate::codegen::HOME_REGISTERS.len() {
+            return false;
+        }
+        if !body_is_copy_free(&callee.body) {
+            return false;
+        }
+        let caller_homes: Vec<&str> = homes.iter().map(|(_, register)| *register).collect();
+        let reserved: std::collections::BTreeSet<&str> = caller_homes.iter().copied()
+            .chain(self.hoist_homes.iter().map(String::as_str))
+            .collect();
+        self.foreign_inline_registers(callee, &caller_homes, &reserved).is_some()
+    }
+
+    /// The register plan for inlining `callee` at this call site: whether the
+    /// body rebinds a parameter, each slot's guest home, the caller homes that
+    /// must be spilled, and the parameters relocated out of the scratch
+    /// argument registers. `None` refuses the inline. Shared by the emitter
+    /// and by `foreign_inline_possible`, so the two cannot drift.
+    fn foreign_inline_registers<'g>(&self, callee: &crate::syntax::Function,
+                                caller_homes: &[&'g str],
+                                reserved: &std::collections::BTreeSet<&str>)
+        -> Option<(bool, Vec<&'g str>, Vec<&'g str>, Vec<(usize, &'g str)>)> {
+        let parameters = callee.parameters.len();
+        let rebinds = rebinds_parameters(&callee.body, parameters);
+        let mut guest: Vec<&str>;
+        let mut spill: Vec<&str> = Vec::new();
+        // Parameters moved out of a scratch argument register into a spare home.
+        let mut relocated: Vec<(usize, &str)> = Vec::new();
+        if rebinds {
+            let free: Vec<&str> = crate::codegen::HOME_REGISTERS.iter()
+                .filter(|register| !reserved.iter().any(|found| *found == **register)).copied().collect();
+            let mut pool = free;
+            pool.extend(caller_homes.iter().copied());
+            guest = pool.into_iter().take(callee.slots).collect();
+            spill = caller_homes.iter().copied().filter(|home| guest.contains(home)).collect();
+        } else {
+            let entry: Vec<&str> = crate::codegen::ARGUMENT_REGISTERS
+                .iter().take(parameters).copied().collect();
+            let mut spare: Vec<&str> = crate::codegen::HOME_REGISTERS.iter()
+                .filter(|register| !reserved.iter().any(|found| *found == **register)
+                    && !entry.contains(register))
+                .copied().collect();
+            let locals = callee.slots - parameters;
+            if spare.len() < locals {
+                return None;
+            }
+            let after_locals = spare.split_off(locals);
+            guest = entry;
+            guest.extend(spare);
+            // rcx and rdx are lowering scratch (a parked operand, a shift count, an array
+            // fill), so a parameter must not live in them across the copy (ADR-223).
+            let mut relocations = after_locals.into_iter();
+            for index in 0..parameters.min(2) {
+                let Some(register) = relocations.next() else { return None };
+                relocated.push((index, register));
+            }
+        }
+        if guest.len() < callee.slots {
+            return None;
+        }
+        Some((rebinds, guest, spill, relocated))
+    }
+
     fn try_emit_foreign_inline(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)]) -> bool {
         if self.inline_depth >= 7 || name == self.current_name {
             return false;
@@ -3691,46 +3821,13 @@ impl<'a> CodeGenerator<'a> {
         if !body_is_copy_free(&callee.body) {
             return false;
         }
-        let rebinds = rebinds_parameters(&callee.body, parameters);
         let caller_homes: Vec<&str> = homes.iter().map(|(_, register)| *register).collect();
         let reserved: std::collections::BTreeSet<&str> = caller_homes.iter().copied()
             .chain(self.hoist_homes.iter().map(String::as_str))
             .collect();
-        let mut guest: Vec<&str>;
-        let mut spill: Vec<&str> = Vec::new();
-        // Parameters moved out of a scratch argument register into a spare home.
-        let mut relocated: Vec<(usize, &str)> = Vec::new();
-        if rebinds {
-            let free: Vec<&str> = crate::codegen::HOME_REGISTERS.iter()
-                .filter(|register| !reserved.contains(**register)).copied().collect();
-            let mut pool = free;
-            pool.extend(caller_homes.iter().copied());
-            guest = pool.into_iter().take(callee.slots).collect();
-            spill = caller_homes.iter().copied().filter(|home| guest.contains(home)).collect();
-        } else {
-            let entry: Vec<&str> = crate::codegen::ARGUMENT_REGISTERS
-                .iter().take(parameters).copied().collect();
-            let mut spare: Vec<&str> = crate::codegen::HOME_REGISTERS.iter()
-                .filter(|register| !reserved.contains(**register) && !entry.contains(register))
-                .copied().collect();
-            let locals = callee.slots - parameters;
-            if spare.len() < locals {
-                return false;
-            }
-            let after_locals = spare.split_off(locals);
-            guest = entry;
-            guest.extend(spare);
-            // rcx and rdx are lowering scratch (a parked operand, a shift count, an array
-            // fill), so a parameter must not live in them across the copy (ADR-223).
-            let mut relocations = after_locals.into_iter();
-            for index in 0..parameters.min(2) {
-                let Some(register) = relocations.next() else { return false };
-                relocated.push((index, register));
-            }
-        }
-        if guest.len() < callee.slots {
-            return false;
-        }
+        let Some((rebinds, mut guest, spill, mut relocated)) =
+            self.foreign_inline_registers(&callee, &caller_homes, &reserved)
+            else { return false };
         let copy_home = self.copy_home.clone();
         let copy_return = if !rebinds
             && callee.body.statements.last().is_some_and(|s| matches!(s, Stmt::Return { .. }))
@@ -3995,6 +4092,69 @@ impl<'a> CodeGenerator<'a> {
         matches!(peeled, Expr::Name { .. } | Expr::IntLiteral { .. })
     }
 
+    /// Lower a `leaf_binary_shape` into the destination register, leaving rax
+    /// untouched so it can hold the other operand of a builtin's fast path.
+    fn emit_leaf_binary_into(&mut self, expression: &Expr, destination: &str,
+                             homes: &[(i64, &str)]) -> bool {
+        let Expr::Binary { op, children, .. } = expression else { return false };
+        let crate::syntax::ExprPair { left, right } = &**children;
+        let l = crate::optimize::peel_parens(Some(left)).unwrap();
+        let r = crate::optimize::peel_parens(Some(right)).unwrap();
+        let opcode = match op.as_str() {
+            "+" => 0x01, "-" => 0x29, "&" => 0x21, "|" => 0x09, "^" => 0x31,
+            _ => return false,
+        };
+        let (first, second, reversed) = if matches!(r, Expr::IntLiteral { .. }) {
+            (l, r, false)
+        } else if matches!(l, Expr::IntLiteral { .. }) {
+            (r, l, true)
+        } else {
+            return false;
+        };
+        let Expr::IntLiteral { value, .. } = second else { return false };
+        if op.as_str() == "-" && reversed {
+            // K - x: the literal becomes the destination's first value.
+            self.emit_literal(*value, destination);
+            if let Expr::Name { slot, .. } = first {
+                if let Some(home) = home_for(*slot, homes) {
+                    self.assembler.binary(0x29, destination, home);
+                    return true;
+                }
+            }
+            return false;
+        }
+        if reversed && opcode == 0x29 {
+            return false;
+        }
+        if !self.emit_left_into(first, destination, homes) {
+            return false;
+        }
+        match op.as_str() {
+            "<<" => {
+                if !(0..=63).contains(value) { return false; }
+                self.assembler.shift_imm(4, destination, *value as u8);
+            }
+            ">>" => {
+                if !(0..=63).contains(value) { return false; }
+                self.assembler.shift_imm(7, destination, *value as u8);
+            }
+            _ => {
+                if (-0x80000000..=0x7FFFFFFF).contains(value) {
+                    let ext = match opcode {
+                        0x01 => 0, 0x29 => 5, 0x21 => 4, 0x09 => 1, _ => 6,
+                    };
+                    self.assembler.arith_imm(ext, destination, *value as i64);
+                } else if opcode != 0x29 {
+                    self.assembler.mov_imm64("r9", *value as i64);
+                    self.assembler.binary(opcode, destination, "r9");
+                } else {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
     /// Evaluate one value into the requested register: rax keeps the plain
     /// expression path, any other register uses the in-place lowering.
     fn emit_value_into(&mut self, value: &Expr, destination: &str,
@@ -4058,6 +4218,94 @@ impl<'a> CodeGenerator<'a> {
             // The rotate count travels in cl, so rcx cannot also receive the result.
             "rotl" if arguments.len() == 2 && destination != "rcx" => {
                 self.emit_rotate_into(&arguments[0], &arguments[1], destination, homes, 0);
+                true
+            }
+            // abs and saturating_abs evaluate their one argument, then fold in
+            // place; rcx (abs's copy) and rdx/r8 (the saturating bound) are
+            // scratch and never the destination.
+            "abs" | "saturating_abs" if arguments.len() == 1 && destination != "rcx" => {
+                self.emit_value_into(&arguments[0], destination, homes);
+                if name == "abs" {
+                    self.assembler.mov_reg_reg("rcx", destination);
+                    self.assembler.unary(3, destination);
+                    self.assembler.cmov("s", destination, "rcx");
+                } else {
+                    self.assembler.xor_zero("rdx");
+                    self.assembler.binary(0x29, "rdx", destination);
+                    self.assembler.mov_imm64("r8", i64::MAX);
+                    self.assembler.cmov("o", "rdx", "r8");
+                    self.assembler.test(destination);
+                    self.assembler.cmov("ns", "rdx", destination);
+                    self.assembler.mov_reg_reg(destination, "rdx");
+                }
+                true
+            }
+            // Two-argument CMOV forms. A home destination takes both operands
+            // through rax and rcx; an rax destination (a call on the right of
+            // an add chain) still skips the push/pop pair when the second
+            // operand lands in rcx without touching rax, so it must be a name
+            // or a literal.
+            "min" | "max" | "abs_diff" | "saturating_add" | "saturating_sub"
+            if arguments.len() == 2 => {
+                let second = crate::optimize::peel_parens(Some(&arguments[1])).unwrap();
+                if destination == "rax" {
+                    let ok = matches!(second, Expr::Name { .. } | Expr::IntLiteral { .. })
+                        || (matches!(second, Expr::Binary { .. }) && leaf_binary_shape(second));
+                    if !ok {
+                        return false;
+                    }
+                } else if !crate::codegen::HOME_REGISTERS.contains(&destination)
+                    // The destination is written first, so a later argument
+                    // that reads its slot would read the new value, not the
+                    // old one (the same rule try_emit_binary_into applies).
+                    || arguments.iter().skip(1)
+                        .any(|argument| Self::reads_slot_in_home(argument, destination, homes))
+                    || !matches!(crate::optimize::peel_parens(Some(&arguments[0])).unwrap(),
+                        Expr::Name { .. } | Expr::IntLiteral { .. } | Expr::Binary { .. })
+                    || !matches!(second,
+                        Expr::Name { .. } | Expr::IntLiteral { .. } | Expr::Binary { .. }) {
+                    return false;
+                }
+                self.emit_value_into(&arguments[0], destination, homes);
+                // A Binary second operand lowers leaf-shaped straight into
+                // rcx; anything else (a division, a nested call) takes the
+                // generic path, which evaluates through rax — safe for a home
+                // destination, refused by the guard for rax.
+                if matches!(second, Expr::Binary { .. })
+                    && !self.emit_leaf_binary_into(second, "rcx", homes) {
+                    self.emit_value_into(&arguments[1], "rcx", homes);
+                } else if !matches!(second, Expr::Binary { .. }) {
+                    self.emit_value_into(&arguments[1], "rcx", homes);
+                }
+                match name {
+                    "min" => {
+                        self.assembler.cmp_reg_reg(destination, "rcx");
+                        self.assembler.cmov("g", destination, "rcx");
+                    }
+                    "max" => {
+                        self.assembler.cmp_reg_reg(destination, "rcx");
+                        self.assembler.cmov("l", destination, "rcx");
+                    }
+                    "abs_diff" => {
+                        self.assembler.mov_reg_reg("r8", destination);
+                        self.assembler.binary(0x29, destination, "rcx");
+                        self.assembler.mov_reg_reg("r9", "rcx");
+                        self.assembler.binary(0x29, "r9", "r8");
+                        // The signed compare is the last flag write, so the
+                        // CMOV reads a-b's sign, not the subtraction's.
+                        self.assembler.cmp_reg_reg("r8", "rcx");
+                        self.assembler.cmov("l", destination, "r9");
+                    }
+                    _ => {
+                        self.assembler.mov_reg_reg("r8", destination);
+                        self.assembler.shift_imm(7, "r8", 63);
+                        self.assembler.mov_imm64("r9", i64::MAX);
+                        self.assembler.binary(0x31, "r8", "r9");
+                        let opcode = if name == "saturating_add" { 0x01 } else { 0x29 };
+                        self.assembler.binary(opcode, destination, "rcx");
+                        self.assembler.cmov("o", destination, "r8");
+                    }
+                }
                 true
             }
             _ => false,
@@ -4653,7 +4901,15 @@ impl<'a> CodeGenerator<'a> {
                     self.emit_ordered_call(name, arguments, homes);
                     return;
                 }
-                let skips = self.shift_through_skips(name, arguments, homes);
+                // A skipped argument relies on the inline reading the caller's
+                // home (an alias) or fusing its shift; when the inline is
+                // refused the real call would read an unloaded register, so
+                // nothing is skipped unless inlining is guaranteed.
+                let skips = if self.foreign_inline_possible(name, arguments, homes) {
+                    self.shift_through_skips(name, arguments, homes)
+                } else {
+                    std::collections::BTreeSet::new()
+                };
                 // Arguments bind in reverse order so a later evaluation cannot disturb an
                 // earlier binding. An argument whose lowering writes rcx/rdx/r8/r9 (a call, a
                 // division or a variable shift) clobbers registers that may already hold a
