@@ -459,7 +459,7 @@ const PURE_BUILTINS: &[&str] = &[
     "argc", "arg_byte", "str_len", "str_byte", "popcount", "clz", "ctz", "bswap", "rotl",
     "mulhi", "abs", "sign", "min", "max", "clamp", "pow", "gcd", "lcm", "isqrt", "rotr",
     "str_eq", "str_cmp", "saturating_add", "saturating_sub", "saturating_mul",
-    "saturating_abs", "abs_diff", "saturating_div",
+    "saturating_abs", "abs_diff", "saturating_div", "str_chr",
 ];
 
 /// Whether evaluating an expression can be observed: it calls a builtin or function that
@@ -4847,6 +4847,41 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.jmp(&end);
                 self.assembler.label(&equal);
                 self.assembler.xor_zero("rax");
+                self.assembler.label(&end);
+                return;
+            }
+            "str_chr" => {
+                // Byte scan inline: rax walks the text, rcx holds the search
+                // byte masked to 0-255 (print_char's convention), r9 keeps the
+                // start so the found branch answers the index, and the
+                // terminator answers -1. r8 and r9 are scratch registers that
+                // can never be a variable home.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.arith_imm(4, "rcx", 255);
+                self.assembler.mov_reg_reg("r9", "rax");
+                let scan = self.fresh("str_chr.scan");
+                let found = self.fresh("str_chr.found");
+                let absent = self.fresh("str_chr.absent");
+                let end = self.fresh("str_chr.end");
+                self.assembler.label(&scan);
+                self.assembler.movzx_load8("r8", "rax");
+                self.assembler.cmp_reg_reg("r8", "rcx");
+                self.assembler.jcc("e", &found);
+                self.assembler.test("r8");
+                self.assembler.jcc("z", &absent);
+                self.assembler.add_imm("rax", 1);
+                self.assembler.jmp(&scan);
+                self.assembler.label(&found);
+                self.assembler.binary(0x29, "rax", "r9");
+                self.assembler.jmp(&end);
+                self.assembler.label(&absent);
+                self.assembler.mov_imm64("rax", -1);
                 self.assembler.label(&end);
                 return;
             }

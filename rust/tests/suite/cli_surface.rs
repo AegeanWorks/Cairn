@@ -603,6 +603,32 @@ fn main() -> i64 {
                "saturating_div produced the wrong quotient");
 }
 
+/// str_chr answers the first occurrence's index, -1 when absent; a NUL search
+/// byte finds the terminator and the byte masks to 0-255.
+#[test]
+fn str_chr_finds_the_first_occurrence() {
+    let text = run_source("str-chr", "\
+fn main() -> i64 {
+    print(str_chr(\"hello\", 108));
+    print(str_chr(\"hello\", 104));
+    print(str_chr(\"hello\", 120));
+    print(str_chr(\"\", 104));
+    print(str_chr(\"hello\", 0));
+    print(str_chr(\"hello\", 356));
+    var i: i64 = 0;
+    var total: i64 = 0;
+    while i < 8 {
+        total = total + str_chr(\"banana\", 97 + (i & 1));
+        i = i + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "2\n0\n-1\n-1\n5\n-1\n4",
+               "str_chr produced the wrong index");
+}
+
 #[test]
 fn a_loop_with_a_break_still_exits_at_the_right_iteration() {
     let text = run_source("break-guard", "\

@@ -156,6 +156,9 @@ fn bit_builtins_have_their_arities() {
     assert!(parse("fn main() -> i64 { return saturating_div(-5, 3); }", "<source>").is_ok());
     assert_eq!(codes("fn main() -> i64 { saturating_div(1); return 0; }"), vec!["E3004"]);
     assert_eq!(codes("fn main() -> i64 { saturating_div(); return 0; }"), vec!["E3004"]);
+    assert!(parse("fn main() -> i64 { return str_chr(\"a\", 97); }", "<source>").is_ok());
+    assert_eq!(codes("fn main() -> i64 { str_chr(\"a\"); return 0; }"), vec!["E3004"]);
+    assert_eq!(codes("fn main() -> i64 { str_chr(); return 0; }"), vec!["E3004"]);
     let mut program = parse("fn main() -> i64 { rotl(255, 4); return 0; }", "<source>").unwrap();
     analyze(&mut program, "<source>").unwrap();
 }

@@ -107,21 +107,21 @@ fn main() -> i64 {
   `min(a, b)` returns the signed smaller of `a` and `b`.
   `max(a, b)` returns the signed larger of `a` and `b`.
   `clamp(x, lo, hi)` bounds `x` to `[lo, hi]`; when `lo > hi` the outer bound wins, so the result is `hi`.
-  `pow(b, e)` raises `b` to `e` by squaring with wrapping multiplies; a negative `e` is 0 and `0^0` is 1.
+  `pow(b, e)` raises `b` to `e` by squaring; a negative `e` is 0 and `0^0` is 1.
   `gcd(a, b)` returns the non-negative greatest common divisor of the magnitudes of `a` and `b`.
   `str_eq(a, b)` returns 1 when the two NUL-terminated texts are identical and 0 otherwise.
   `lcm(a, b)` returns the non-negative least common multiple of the magnitudes of `a` and `b`.
   `isqrt(x)` returns the floor of the square root of `x`; a negative `x` answers 0.
   `rotr(x, n)` returns `x` rotated right by `n` (the count masks to 63).
   `str_cmp(a, b)` orders two NUL-terminated texts lexicographically: -1, 0 or 1.
-  `saturating_add(a, b)`, `saturating_sub(a, b)` and `saturating_mul(a, b)` clamp at
-  `i64.min` or `i64.max` instead of wrapping; `saturating_abs(x)` answers `i64.max`
-  for `i64.min` where plain `abs` wraps; `saturating_div(a, b)` divides without
-  trapping, answering 0 for a zero divisor and `i64.max` for `i64.min / -1`.
-  `abs_diff(a, b)` returns `|a - b|` as an unsigned 64-bit magnitude
-  (`i64.min` against `i64.max` reads as `-1`).
-  mulhi(a, b) returns the signed high 64 bits of the 128-bit product a * b
-  (the same value as ((i128)a * (i128)b) >> 64), emitted as one IMUL.
+  `str_chr(text, byte)` finds the first occurrence of a byte: its index, or -1;
+  a zero `byte` finds the terminator, so it answers the text's length.
+  `saturating_add`, `saturating_sub`, `saturating_mul` and `saturating_div` clamp
+  at `i64.min`/`i64.max` instead of wrapping (a zero divisor answers 0, `i64.min`
+  divided by -1 answers `i64.max`); `saturating_abs(i64.min)` answers `i64.max`;
+  `abs_diff(a, b)` is `|a - b|` (`i64.min` against `i64.max` reads as `-1`).
+  mulhi(a, b) is the signed high 64 bits of the 128-bit product a * b
+  (as `((i128)a * (i128)b) >> 64`), one IMUL.
   Input: `argc()` is the token count with the program path included (the C convention);
   `arg_byte(i, j)` is byte `j` (zero-indexed) of argument `i`'s content with quotes
   stripped, or -1 past the token; `read_char()` is the next stdin byte, or -1 at end
@@ -663,6 +663,10 @@ cairn/
 │   ├── str_cmp.cpp
 │   ├── str_cmp.crn
 │   ├── str_cmp.rs
+│   ├── str_chr.c
+│   ├── str_chr.cpp
+│   ├── str_chr.crn
+│   ├── str_chr.rs
 │   ├── tak.c
 │   ├── tak.cpp
 │   ├── tak.crn
