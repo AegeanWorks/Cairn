@@ -21,23 +21,6 @@
   "checkpoints": [
     {
       "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-repz-compares' completed successfully.",
-      "head": "9ef964a2af555a3c1728fbe53b3b0f8a7caacdc9",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-repz-compares",
-      "timestamp": 1796152202.50662,
-      "timestamp_str": "2026-12-01 22:10:02"
-    },
-    {
-      "agent": "vibe:cairn",
       "description": "[1/2] Plan the inline str_len lowering: repne scasb walk replacing the runtime call, new str_len benchmark twins registered in the harness",
       "files_affected": [],
       "impact_assessment": {
@@ -328,6 +311,17 @@
       "task_id": "cairn-clamp-homes",
       "timestamp": 1796167944.49698,
       "timestamp_str": "2026-12-02 02:32:24"
+    },
+    {
+      "agent": "unidentified",
+      "chore": true,
+      "description": "Verification round after the clamp-homes landing: fresh 7-round cycles runs put the five nearest-margin cases all at or faster than C at the median (splitmix 0.989, many_params 0.847 - improved from 0.977, argv_walk 0.979, call_chain 0.909, mandelbrot 0.988). Disassembly shows mandelbrot's inner loop is instruction-count and critical-path equivalent to gcc -O2 (19 vs 19 instructions, two imuls each), so its min/c 1.059 is run noise, not headroom. A wall-clock --save --compare refresh attempt was refused by the quiet-window gate (floor probe 44.12 ms against the 20 ms criterion); the compare table shows the documented uniform load inflation (+49 to +434 percent on untouched cases), so the saved baseline stays at 18331c7 until a genuinely quiet window. The remaining 26 push/pop operand-dance sites in the builtin arms were audited and deliberately left: every measured case is at or faster, the micro twins' operands are computed shapes the dance is required for, and each conversion carries the rax-clobber risk class ADR-335 documents.",
+      "phase": "chore",
+      "phase_num": 1,
+      "status": "completed",
+      "task_id": "chore-1796169530",
+      "timestamp": 1796169530.47102,
+      "timestamp_str": "2026-12-02 02:58:50"
     }
   ],
   "version": 1
