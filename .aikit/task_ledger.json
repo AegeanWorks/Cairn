@@ -1,87 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796157548.97109,
-    "completed_head": "167dbb7239b2113ed225e050a5f90445a371592d",
-    "completed_tree": "8a6e79acdd17839402fa13f0c06a68b922cd1075",
+    "completed_at": 1796160778.51283,
+    "completed_head": "0fdcf7a300cd17ce2b97931758ca8046f4b282d2",
+    "completed_tree": "5f0905199884c3133ff3529efd92fbd70b5d0ce4",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796157548.97109,
+      "at": 1796160778.51283,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "verification",
-    "lease_until": 1796164748.30275,
+    "lease_until": 1796167977.95015,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-sse2-str-str",
-    "updated_at": 1796157548.30275
+    "task_id": "cairn-isqrt-cmath",
+    "updated_at": 1796160777.95015
   },
   "checkpoints": [
-    {
-      "agent": "kilo:goal",
-      "checklists": "passed",
-      "description": "[2/2] landed: lower_for_loops_mut plus a contains_for pre-scan; the pipeline lowers in place and for-free programs are scanned once, never rebuilt (big16000 416M to 380M cycles at the median, big4000 108M to 102M, loops4000 375M to 344M); all 591 golden hashes re-derive unchanged; full suite, 1000-seed differential and twin parity pass; checklists: passed",
-      "files_affected": [
-        "rust/src/optimize.rs",
-        "rust/src/pipeline.rs",
-        ".aikit/decisions.md"
-      ],
-      "measurements": [
-        {
-          "artifact": "ADR-238",
-          "baseline": 415670114.0,
-          "candidate": 380109111.0,
-          "command": "runcpu.exe ADR-237 vs in-place build big16000.crn",
-          "drift": "11 interleaved rounds, medians, host loaded",
-          "metric": "big16000 build process cycles",
-          "qualified": "no",
-          "unit": "cycles"
-        }
-      ],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-inplace-lowering",
-      "timestamp": 1795861612.079,
-      "timestamp_str": "2026-11-28 13:26:52",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:goal",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-inplace-lowering' completed successfully.",
-      "head": "ff0c8ca20be04ac36be3adafb10ba9b22e5412f8",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-inplace-lowering",
-      "timestamp": 1795861795.90089,
-      "timestamp_str": "2026-11-28 13:29:55"
-    },
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "str_chr landed: sema registration, inline lowering, PURE_BUILTINS, cli_surface+sema tests, 4-language benchmark twins, golden capjson refreshed, SPEC/README/LLM_SYSTEM/ADR-326 updated; gates 3/5 with only the documented 174/591 golden parity failure; 508-command A/B 0 differences",
-      "files_affected": [],
-      "phase": "verification",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-str-chr",
-      "timestamp": 1796136724.76147,
-      "timestamp_str": "2026-12-01 17:52:04"
-    },
     {
       "agent": "vibe:cairn",
       "delivery": {
@@ -344,6 +281,53 @@
       "task_id": "chore-1796158961",
       "timestamp": 1796158961.39303,
       "timestamp_str": "2026-12-02 00:02:41"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Plan the isqrt correction and the math-builtin benchmarks",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Floor sqrt correctness on every input; cminmax and cmath micro benchmark families join the harness with verdicts 0.797 and 0.957 of the C medians.",
+        "mitigation": "contract: the extended cli test pins the probes, the i64 maximum and the guard boundary against python's math.isqrt; the cmath twins exercise large values so a wrong correction flips the twin total; dependency: the twins are committed in the same change; concurrency: none; state: none.",
+        "risks": "contract: the correction must keep small-value and edge answers unchanged, and the up step must not overflow its square; dependency: none beyond the one lowering; concurrency: none; state: none.",
+        "why": "Designing benchmarks for the unmeasured math builtins exposed that isqrt never emitted its promised correction and answers one too high near integer squares; the goal is measured, correct builtin speeds."
+      },
+      "phase": "planning",
+      "phase_num": 2,
+      "plan_digest": "79f6a055294e4aaa3292c8f50b0e183704699873d74031820c8eb76f716a88d6",
+      "status": "in_progress",
+      "task_id": "cairn-isqrt-cmath",
+      "timestamp": 1796160763.95455,
+      "timestamp_str": "2026-12-02 00:32:43"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "isqrt corrected and both math benchmark families landed: 193 suite tests pass, parity steady at 173 of 591, wide release sweep ok in 727 s, cmath 0.957x and cminmax 0.797x of the C medians; ADR-332 written",
+      "files_affected": [],
+      "phase": "verification",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-isqrt-cmath",
+      "timestamp": 1796160777.95015,
+      "timestamp_str": "2026-12-02 00:32:57"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-isqrt-cmath' completed successfully.",
+      "head": "0fdcf7a300cd17ce2b97931758ca8046f4b282d2",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-isqrt-cmath",
+      "timestamp": 1796160778.51283,
+      "timestamp_str": "2026-12-02 00:32:58"
     }
   ],
   "version": 1

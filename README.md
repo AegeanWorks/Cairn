@@ -114,22 +114,19 @@ fn main() -> i64 {
   `isqrt(x)` is the floor square root; a negative `x` answers 0.
   `rotr(x, n)` rotates right by `n` (the count masks to 63).
   `str_chr(text, byte)` is a byte's index, or -1; `str_str(text, sub)` a
-  substring's; an empty `sub` answers 0; a zero `byte` finds the terminator, the
-  text's length.
-  a zero `byte` finds the terminator, so it answers the text's length.
+  substring's; an empty `sub` answers 0; a zero `byte` answers the length.
   `saturating_add`, `saturating_sub`, `saturating_mul` and `saturating_div` clamp
   at the i64 bounds (a zero divisor answers 0, `i64.min` / -1 answers `i64.max`);
-  `saturating_abs(i64.min)` answers `i64.max`;
-  `abs_diff(a, b)` is `|a - b|` (`i64.min` vs `i64.max` reads as `-1`).
+  `saturating_abs(i64.min)` answers `i64.max`.
+  `abs_diff(a, b)` is `|a - b|`; `i64.min` vs `i64.max` reads as `-1`.
   mulhi(a, b) is the signed high 64 bits of the product, one IMUL.
   Input: `argc()` is the token count with the program path included (the C
-  convention); `arg_byte(i, j)` is byte `j` of argument `i`'s content with quotes
-  stripped, or -1 past the token; `read_char()` is the next stdin byte, or -1 at
+  convention); `arg_byte(i, j)` is argument `i`'s byte `j`, quotes stripped, -1 past the token; `read_char()` is the next stdin byte, or -1 at
   end of stream. All three answer as an `i64`.
   Strings: `"text"` is a NUL-terminated literal in `.rodata`; `print_str(s)` writes it
-  raw (no newline) and returns `s`; `str_len(s)` is its byte count; `str_byte(s, j)` is
+  raw and returns `s`; `str_len(s)` is its byte count; `str_byte(s, j)` is
   byte `j`, or -1 for a negative or at-or-past-terminator index.
-  Control: `exit(code)` ends the process with `code` at once (statement only, never a value).
+  Control: `exit(code)` ends the process (statement only, never a value).
 - **Comments**: `//` to the end of the line.
 
 Defined semantics a C programmer would have to look up:
@@ -675,6 +672,14 @@ cairn/
 │   ├── str_len.cpp
 │   ├── str_len.crn
 │   ├── str_len.rs
+│   ├── cminmax.c
+│   ├── cminmax.cpp
+│   ├── cminmax.crn
+│   ├── cminmax.rs
+│   ├── cmath.c
+│   ├── cmath.cpp
+│   ├── cmath.crn
+│   ├── cmath.rs
 │   ├── tak.c
 │   ├── tak.cpp
 │   ├── tak.crn

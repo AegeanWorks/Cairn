@@ -438,6 +438,9 @@ fn main() -> i64 {
     print(isqrt(17));
     print(isqrt(1000000000000));
     print(isqrt(9223372036854775807));
+    print(isqrt(8999999994000000000));
+    print(isqrt(4503599761588224));
+    print(isqrt(3037000499 * 3037000499 - 1));
     print(isqrt(-1));
     print(isqrt(-9223372036854775808));
     var i: i64 = 1;
@@ -450,7 +453,7 @@ fn main() -> i64 {
     return 0;
 }
 ");
-    assert_eq!(text.trim(), "0\n1\n1\n1\n2\n3\n4\n4\n1000000\n3037000499\n0\n0\n16",
+    assert_eq!(text.trim(), "0\n1\n1\n1\n2\n3\n4\n4\n1000000\n3037000499\n2999999998\n67108864\n3037000498\n0\n0\n16",
                "isqrt produced the wrong root");
 }
 

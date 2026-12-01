@@ -1,0 +1,17 @@
+// Branchless compare builtins: Cairn twin of cminmax.c, cminmax.cpp and
+// cminmax.rs. 12.8M rounds, each builtin fed the state it just produced so
+// no compare folds away. All four twins print the identical total.
+fn main() -> i64 {
+    var state: i64 = 81985529216486895;
+    var acc: i64 = 0;
+    for i in 0..12800000 {
+        state = state * 6364136223846793005 + 1442695040888963407;
+        acc = acc + min(state, acc) + max(state, -acc);
+        acc = acc + clamp(state, -1000, 1000);
+        acc = acc + saturating_add(acc, state);
+        acc = acc + saturating_sub(state, acc);
+        state = state ^ (acc & 63);
+    }
+    print(acc);
+    return 0;
+}

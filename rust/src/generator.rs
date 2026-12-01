@@ -4776,11 +4776,15 @@ impl<'a> CodeGenerator<'a> {
             }
             "isqrt" => {
                 // floor(sqrt(x)) via SSE2: convert, sqrtsd, truncate, then
-                // correct by at most one either way. A negative argument
-                // answers 0.
+                // correct by at most one either way, since sqrtsd's nearest
+                // rounding can cross an integer boundary for large squares
+                // (x = k*k - 1 truncates to k). The down step squares t; the
+                // up step guards t+1 against 3037000499 so (t+1)^2 cannot
+                // overflow. A negative argument answers 0.
                 self.emit_expression(&arguments[0], homes);
                 self.assembler.mov_reg_reg("rdx", "rax");
                 let zero = self.fresh("isqrt.zero");
+                let up = self.fresh("isqrt.up");
                 let end = self.fresh("isqrt.end");
                 self.assembler.test("rax");
                 self.assembler.jcc("s", &zero);
@@ -4788,6 +4792,24 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.cvtsi2sd("xmm0", "rax");
                 self.assembler.sqrtsd("xmm0", "xmm0");
                 self.assembler.cvttsd2si("rax", "xmm0");
+                // Down: t squared above x means t came from a rounded-up
+                // square root of x = k*k - 1.
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.imul("rcx", "rcx");
+                self.assembler.cmp_reg_reg("rcx", "rdx");
+                self.assembler.jcc("le", &up);
+                self.assembler.step("rax", true);
+                // Up: a rounded-down square root truncates one low.
+                self.assembler.label(&up);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.step("rcx", false);
+                self.assembler.mov_imm64("r8", 3037000499);
+                self.assembler.cmp_reg_reg("rcx", "r8");
+                self.assembler.jcc("g", &end);
+                self.assembler.imul("rcx", "rcx");
+                self.assembler.cmp_reg_reg("rcx", "rdx");
+                self.assembler.jcc("g", &end);
+                self.assembler.step("rax", false);
                 self.assembler.jmp(&end);
                 self.assembler.label(&zero);
                 self.assembler.xor_zero("rax");

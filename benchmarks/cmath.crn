@@ -1,0 +1,18 @@
+// Mixed math builtins: Cairn twin of cmath.c, cmath.cpp and cmath.rs.
+// 12.8M rounds of pow, gcd, lcm and isqrt fed from the state chain, with
+// isqrt seeing large values where a double-precision square root needs its
+// one-step correction. All four twins print the identical total.
+fn main() -> i64 {
+    var state: i64 = 81985529216486895;
+    var acc: i64 = 0;
+    for i in 0..12800000 {
+        state = state * 6364136223846793005 + 1442695040888963407;
+        acc = acc + pow((state >> 40 & 7) + 2, (state >> 44) & 15);
+        acc = acc + gcd((state & 65535) + 1, (state >> 16 & 65535) + 1);
+        acc = acc + lcm((state & 255) + 1, (state >> 8 & 255) + 1);
+        acc = acc + isqrt(state & 4611686018427387903);
+        state = state ^ (acc & 63);
+    }
+    print(acc);
+    return 0;
+}
