@@ -21,24 +21,6 @@
   "checkpoints": [
     {
       "agent": "vibe:cairn",
-      "description": "[1/2] Plan direct bound loads for min, max and clamp: when a bound operand is a literal or a name with a register home, load it into the compare register through emit_into instead of the push rax / evaluate / pop dance, which costs two stack round trips per operand; the clamp twin's lo and hi bounds are exactly this shape and clamp is the one case the 42-case survey measured slower than C (1.060x med/c)",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "clamp joins min (0.929) and max (0.941) at or under C; every generated call with homed-name bounds sheds two stack round trips",
-        "mitigation": "contract: the differential seeds plus the cli cases run before measuring; dependency: only peel_parens and home_for, both proven helpers, decide the fast path and every other shape keeps the existing dance; concurrency: none; state: none",
-        "risks": "contract: min/max/clamp semantics are pinned by cli tests and the cminmax/cmath twins, and the bound load must not disturb rax, which holds the accumulated left operand; dependency: the change is confined to three dispatch arms in generator.rs with no new encodings; concurrency: none; state: none",
-        "why": "clamp is the only benchmark case slower than C at the median; its lowering pays two push/pop pairs per call for operands that are register homes"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "a3a91aa1f7cdfe80aa8723f54107f1481436db41683b91c5f21e424b37ce04a7",
-      "status": "in_progress",
-      "task_id": "cairn-clamp-homes",
-      "timestamp": 1796167771.04874,
-      "timestamp_str": "2026-12-02 02:29:31"
-    },
-    {
-      "agent": "vibe:cairn",
       "checklists": "passed",
       "description": "[2/2] Verify: the generated clamp call site is six instructions (two mov-home/cmp/cmov triples); full suite 193 passed with golden parity unchanged at 173 of 591; clamp 0.960x, min 0.965x, max 0.956x, cminmax 0.771x of the C medians over interleaved rounds; ADR-335",
       "files_affected": [],
@@ -315,6 +297,17 @@
       "task_id": "cairn-deep-nesting-stack",
       "timestamp": 1796173284.32901,
       "timestamp_str": "2026-12-02 04:01:24"
+    },
+    {
+      "agent": "unidentified",
+      "chore": true,
+      "description": "Two more wall-clock --save attempts (window probes 12.8 ms, quiet) were refused by the mid-run stall detector, both naming hex_io: the diagnosis is the C twin's own printf-through-pipe timing, not the machine - its best swung 5,508 ms in the f361350 record against 18,670 ms in both new runs (a 3.4x swing in an unchanged source; the 400k-line output drains through the capturing pipe, so the measurement includes reader jitter), while cairn's hex_io best sat steady at 24.3-24.4 ms across all three runs. The stall gate is therefore correctly refusing to write a baseline the C side cannot reproduce; the history stays at f361350 and the README's table keeps the 18331c7-era quiet run. This also explains why the campaign treats cycles.py (QueryProcessCycleTime, load- and drain-immune) as the instrument of record for output-heavy cases. No wall-clock claim changes; the compare tables again showed every case improved or within noise against the inflated f361350 reference, with zero regressions.",
+      "phase": "chore",
+      "phase_num": 1,
+      "status": "completed",
+      "task_id": "chore-1796174663",
+      "timestamp": 1796174663.01024,
+      "timestamp_str": "2026-12-02 04:24:23"
     }
   ],
   "version": 1
