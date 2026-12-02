@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796248861.33407,
+    "lease_until": 1796250333.80655,
     "owner": "vibe",
     "started_by": "vibe:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed",
-    "updated_at": 1796241661.33407,
+    "updated_at": 1796243133.80655,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,18 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[5/5] committed as dc8fcda: gates 3/5 with only the pre-existing golden_parity staleness (264/591, unchanged) and the pre-existing untracked .vscode/ at the AIKit root; quicksort family landed with its twin-parity gate entries",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-array-params",
-      "timestamp": 1796194496.25788,
-      "timestamp_str": "2026-12-02 09:54:56"
-    },
     {
       "agent": "vibe:cairn",
       "delivery": {
@@ -304,6 +292,23 @@
       "task_id": "cairn-speed",
       "timestamp": 1796241661.33407,
       "timestamp_str": "2026-12-02 23:01:01",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "vibe",
+      "description": "[8/8] wave 8: f64 arrays landed (ADR-368, commit 498624e). [N]f64 is a first-class array form: literal/fill initialisers, index loads, element stores (stack-parked index), f64 array parameters by the same element-0 reference as i64; sema fills a float fact on Index/Assign; new movsd_load/store_indexed SIB encoders; ordered-call float path keys on f64-scalar so array args keep the GP pointer route; strict element types at every bridge (E3020 both directions, E3018 at call sites), casts the only crossing. Fixed a caller bug found by the first end-to-end test (float array arg took the movq value path - garbage pointer, segfault). README updated and trimmed back under 40k. cargo test 215/0/1 both profiles; check cairn 5/5. Unblocks wave 9: float-loop vectorization.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed",
+      "timestamp": 1796243133.80655,
+      "timestamp_str": "2026-12-02 23:25:33",
       "workspaces": [
         {
           "name": "cairn",
