@@ -103,6 +103,9 @@ struct Binding {
 pub struct Analyzer {
     diagnostics: Vec<Diagnostic>,
     arities: HashMap<Cow<'static, str>, usize>,
+    /// Each function's parameter kinds: `Some(n)` for an `[n]i64` reference
+    /// parameter, `None` for a scalar, aligned with the parameter list.
+    param_arrays: HashMap<Cow<'static, str>, Vec<Option<usize>>>,
     bindings: HashMap<Cow<'static, str>, Binding>,
     binding_cache: [Option<(Cow<'static, str>, Binding)>; 2],
     binding_cache_slot: usize,
@@ -115,6 +118,7 @@ impl Analyzer {
         Self {
             diagnostics: Vec::new(),
             arities: HashMap::new(),
+            param_arrays: HashMap::new(),
             bindings: HashMap::new(),
             binding_cache: [None, None],
             binding_cache_slot: 0,
@@ -181,6 +185,10 @@ impl Analyzer {
                 );
             }
             self.arities.insert(function.name.clone(), function.parameters.len());
+            self.param_arrays.insert(
+                function.name.clone(),
+                function.parameters.iter().map(|p| p.array_size).collect(),
+            );
         }
     }
 
@@ -240,7 +248,10 @@ impl Analyzer {
                 Binding {
                     slot: parameter.slot,
                     mutable: true,
-                    array_size: None,
+                    // An `[N]i64` parameter is a reference: its slot holds the
+                    // caller array's element-0 address, so indexing and the
+                    // array-argument rules treat it exactly like an array.
+                    array_size: parameter.array_size,
                 },
             );
         }
@@ -811,8 +822,12 @@ impl Analyzer {
                 path,
             );
         }
-        for argument in arguments.iter_mut() {
-            self.check_expression(argument, path);
+        let kinds = self.param_arrays.get(name).cloned();
+        for (index, argument) in arguments.iter_mut().enumerate() {
+            match kinds.as_ref().and_then(|k| k.get(index)).copied().flatten() {
+                Some(want) => self.check_array_argument(argument, name, index, want, path),
+                None => self.check_expression(argument, path),
+            }
         }
         let expected = builtin_arity(name).or_else(|| self.arities.get(name).copied());
         match expected {
@@ -836,6 +851,55 @@ impl Analyzer {
                 path,
             ),
             Some(_) => {}
+        }
+    }
+
+    /// An array parameter's argument is an array name of the declared size,
+    /// never a value: the call passes the caller array's element-0 address.
+    fn check_array_argument(&mut self, expression: &mut Expr, callee: &str,
+                            position: usize, want: usize, path: &str) {
+        let mut current = expression;
+        while let Expr::Parens { inner, .. } = current {
+            current = &mut **inner;
+        }
+        let Expr::Name { span, name, slot } = current else {
+            self.report(
+                "E3018",
+                &format!(
+                    "argument {} of '{}' must be an array of {} element(s)",
+                    position + 1,
+                    callee,
+                    want
+                ),
+                "Pass a '[N]i64' array by name; arrays are shared by reference.",
+                current.span(),
+                path,
+            );
+            return;
+        };
+        match self.lookup_binding(name) {
+            None => self.report(
+                "E3007",
+                &format!("'{}' is not declared", name),
+                "Declare it with 'let a: [N]i64 = [...];' before this line.",
+                *span,
+                path,
+            ),
+            Some(binding) if binding.array_size == Some(want) => {
+                *slot = binding.slot;
+            }
+            Some(_) => self.report(
+                "E3018",
+                &format!(
+                    "argument {} of '{}' must be an array of {} element(s)",
+                    position + 1,
+                    callee,
+                    want
+                ),
+                "The array's element count must equal the parameter's.",
+                *span,
+                path,
+            ),
         }
     }
 }

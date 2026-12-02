@@ -46,6 +46,7 @@ pub const REGISTRY: &[Code] = &[
     Code::new("E3015", "semantics", "Indexed value is not an array"),
     Code::new("E3016", "semantics", "Array name used as a value (must be indexed)"),
     Code::new("E3017", "semantics", "Static array index is out of the declared range"),
+    Code::new("E3018", "semantics", "Call argument does not match an array parameter"),
     Code::new("V0001", "verify", "DOS or PE signature is missing"),
     Code::new("V0002", "verify", "COFF header does not describe an amd64 image"),
     Code::new("V0003", "verify", "Optional header is not PE32+ console"),

@@ -938,6 +938,8 @@ fn propagate_once(reads: &ReadCounts, block: &mut Block) -> bool {
             }
             Stmt::Let { value, slot, .. }
                 if !has_call(Some(value), &[]) && !may_trap(Some(value))
+                    && !matches!(peel_parens(Some(value)).unwrap(),
+                        Expr::ArrayLiteral { .. } | Expr::ArrayFill { .. })
                     && !mentions_slot_expr(value, *slot)
                     && reads.get(*slot).unwrap_or(0) == 1 =>
             {
@@ -1025,7 +1027,11 @@ fn substitute_once(reads: &ReadCounts, block: &mut Block) -> bool {
             }
             Stmt::Let { value, slot, .. } => {
                 let peel = peel_parens(Some(value)).unwrap();
-                let substitutable = !matches!(peel, Expr::Name { .. } | Expr::IntLiteral { .. })
+                // An array binding must stay a binding: its value lowered
+                // into an expression position would emit nothing, and the
+                // call argument that reads it would receive nothing.
+                let substitutable = !matches!(peel, Expr::Name { .. } | Expr::IntLiteral { .. }
+                    | Expr::ArrayLiteral { .. } | Expr::ArrayFill { .. })
                     && !has_call(Some(value), &[])
                     && !may_trap(Some(value))
                     && !contains_index(value)

@@ -247,17 +247,19 @@ impl Parser {
         })
     }
 
-    /// One `name: i64` parameter.
+    /// One `name: i64` or `name: [N]i64` parameter; an array parameter passes
+    /// the caller's array by reference.
     fn parse_parameter(&mut self) -> Result<Parameter, DiagnosticError> {
         let name = self.expect_ident("a parameter name")?;
         self.expect_symbol(":")?;
-        let (_size, type_name) = self.parse_type(false)?;
+        let (size, type_name) = self.parse_type(true)?;
         let previous = self.last_span;
         Ok(Parameter {
             span: Span::join(name.span, previous),
             name: name.text,
             type_name,
             slot: -1,
+            array_size: size,
         })
     }
 
@@ -280,7 +282,7 @@ impl Parser {
                 return Err(fail(
                     "E2002",
                     "an array type needs a local 'let' or 'var' binding",
-                    "Arrays bind only to locals; parameters and return types stay 'i64'.",
+                    "Arrays bind to locals and to parameters ('a: [N]i64' passes a reference); return types stay 'i64'.",
                     open_bracket.span,
                     &self.path,
                 ));

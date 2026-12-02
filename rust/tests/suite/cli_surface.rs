@@ -151,6 +151,18 @@ fn capabilities_publishes_the_manifest() {
     assert!(text.contains("\"commands\""), "manifest has no command list");
 }
 
+
+/// Compile one inline program, returning its first diagnostic.
+fn compile_error_of(source: &str) -> cairn_rs::diagnostics::Diagnostic {
+    match cairn_rs::parser::parse(source, "<source>")
+        .and_then(|mut program| cairn_rs::sema::analyze(&mut program, "<source>")
+            .map(|_| program))
+    {
+        Ok(_) => panic!("expected a diagnostic error"),
+        Err(error) => error.diagnostics[0].clone(),
+    }
+}
+
 /// Compile and run one inline program, returning its stdout.
 fn run_source(name: &str, source: &str) -> String {
     let folder = scratch(name);
@@ -888,6 +900,117 @@ fn main() -> i64 {
 ");
     assert_eq!(text.trim(), "1\n1\n1\n0\n0\n1\n0\n0\n4",
                "str_ends_with produced the wrong answer");
+}
+
+/// Array parameters pass the caller array by reference: the callee reads and
+/// writes the caller's elements, recursion shares one array, and a scalar
+/// argument or a size mismatch is refused (E3018).
+#[test]
+fn array_parameters_share_the_caller_array_by_reference() {
+    let text = run_source("array-params", "\
+
+fn fill(a: [4]i64, base: i64) -> i64 {
+    var i: i64 = 0;
+    while i < 4 {
+        a[i] = base + i;
+        i = i + 1;
+    }
+    return a[3];
+}
+
+fn total(a: [4]i64) -> i64 {
+    var i: i64 = 0;
+    var sum: i64 = 0;
+    while i < 4 {
+        sum = sum + a[i];
+        i = i + 1;
+    }
+    return sum;
+}
+
+fn recurse(a: [4]i64, depth: i64) -> i64 {
+    if depth > 0 {
+        a[depth - 1] = a[depth - 1] * 2;
+        recurse(a, depth - 1);
+    }
+    return 0;
+}
+
+fn main() -> i64 {
+    var a: [4]i64 = [0, 0, 0, 0];
+    print(fill(a, 10));
+    print(total(a));
+    recurse(a, 4);
+    print(total(a));
+    print(a[0]);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "13\n46\n92\n20",
+               "array parameters produced the wrong element values");
+}
+
+/// Recursive quicksort over a shared array - the workload ADR-355 proved
+/// unwritable before array parameters existed. The partition reorders the
+/// caller's elements across two levels of recursion and the final weighted
+/// total pins the sorted order.
+#[test]
+fn recursive_quicksort_shares_one_array_across_calls() {
+    let text = run_source("quicksort", "\
+fn partition(a: [8]i64, lo: i64, hi: i64) -> i64 {
+    var pivot: i64 = a[hi];
+    var i: i64 = lo - 1;
+    var j: i64 = lo;
+    while j < hi {
+        if a[j] <= pivot {
+            i = i + 1;
+            var t: i64 = a[i];
+            a[i] = a[j];
+            a[j] = t;
+        }
+        j = j + 1;
+    }
+    var t2: i64 = a[i + 1];
+    a[i + 1] = a[hi];
+    a[hi] = t2;
+    return i + 1;
+}
+
+fn quicksort(a: [8]i64, lo: i64, hi: i64) -> i64 {
+    if lo < hi {
+        var p: i64 = partition(a, lo, hi);
+        quicksort(a, lo, p - 1);
+        quicksort(a, p + 1, hi);
+    }
+    return 0;
+}
+
+fn main() -> i64 {
+    var a: [8]i64 = [5, 3, 8, 1, 7, 2, 6, 4];
+    quicksort(a, 0, 7);
+    var i: i64 = 0;
+    var total: i64 = 0;
+    while i < 8 {
+        total = total + a[i] * (i + 1);
+        i = i + 1;
+    }
+    print(total);
+    print(a[0] * 10 + a[7]);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "204\n18",
+               "quicksort over a shared array produced the wrong order");
+}
+
+#[test]
+fn array_parameter_arguments_are_checked() {
+    let source = "fn f(a: [2]i64) -> i64 { return a[0]; }\nfn main() -> i64 { var x: [3]i64 = [1, 2, 3]; return f(x); }";
+    let error = compile_error_of(source);
+    assert_eq!(error.code, "E3018", "a size mismatch must be refused");
+    let source = "fn f(a: [2]i64) -> i64 { return a[0]; }\nfn main() -> i64 { return f(7); }";
+    let error = compile_error_of(source);
+    assert_eq!(error.code, "E3018", "a scalar argument must be refused");
 }
 
 #[test]

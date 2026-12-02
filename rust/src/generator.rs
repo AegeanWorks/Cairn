@@ -648,6 +648,11 @@ pub struct CodeGenerator<'a> {
     current_name: Cow<'static, str>,
     current_body: std::rc::Rc<crate::syntax::Block>,
     arrays: Vec<(i64, usize)>,
+    /// The current function's `[N]i64` parameters: (slot holding the caller
+    /// array's element-0 address, element count). Element access through one
+    /// of these slots loads and stores through the pointer instead of the
+    /// frame, and every rbp-relative array fast path must check it first.
+    ref_arrays: Vec<(i64, usize)>,
     /// Per-loop invariant big-literal hoists, keyed by the While statement address.
     hoist_plans: std::collections::BTreeMap<usize, Vec<(i128, String)>>,
     /// Active value -> spare home map while a hoisted loop body lowers.
@@ -837,6 +842,7 @@ impl<'a> CodeGenerator<'a> {
                 statements: Vec::new(),
             }),
             arrays: Vec::new(),
+            ref_arrays: Vec::new(),
             hoist_plans: std::collections::BTreeMap::new(),
             hoist_imm: std::collections::BTreeMap::new(),
             hoist_homes: Vec::new(),
@@ -1267,6 +1273,9 @@ impl<'a> CodeGenerator<'a> {
             });
         }
         self.arrays = array_spans.clone();
+        self.ref_arrays = function.parameters.iter()
+            .filter_map(|p| p.array_size.map(|size| (p.slot, size)))
+            .collect();
         let callee_registers: Vec<&str> = homes[..callee_count]
             .iter()
             .map(|(_, register)| *register)
@@ -1482,9 +1491,40 @@ impl<'a> CodeGenerator<'a> {
         }
     }
 
+    /// Is this slot an `[N]i64` parameter (a reference, not a frame array)?
+    fn is_ref_array(&self, slot: i64) -> bool {
+        self.ref_arrays.iter().any(|(base, _)| *base == slot)
+    }
+
     /// Leave array element `a[index]` in `rax`, matching Python's `_emit_index_load`.
     fn emit_index_load(&mut self, index: &Expr, slot: i64, size: usize,
                        homes: &[(i64, &str)]) -> bool {
+        // A reference array reads through the pointer its slot holds; only the
+        // fast shapes take this path and the computed-index fallback stays with
+        // the general lowering. The scratch registers stay clear of rcx so the
+        // uses_rcx guards stay sound.
+        if self.is_ref_array(slot) {
+            match index {
+                Expr::IntLiteral { value, .. } => {
+                    self.load_slot(slot, "rax", homes);
+                    self.assembler.lea_imm("rax", "rax", 8 * *value as i64);
+                    self.assembler.mov_load("rax", "rax");
+                    return true;
+                }
+                Expr::Name { slot: index_slot, .. } => {
+                    if let Some(index_home) = home_for(*index_slot, homes) {
+                        self.load_slot(slot, "rdx", homes);
+                        self.assembler.mov_load_indexed("rax", "rdx", index_home, 3, 0);
+                        return true;
+                    }
+                }
+                Expr::Parens { inner, .. } => {
+                    return self.emit_index_load(inner, slot, size, homes);
+                }
+                _ => {}
+            }
+            return false;
+        }
         match index {
             Expr::IntLiteral { value, .. } => {
                 self.assembler.mov_load_rbp(
@@ -2168,14 +2208,16 @@ impl<'a> CodeGenerator<'a> {
             // store when their operands are not in homes; storing through the array's
             // base slot instead would drop the index (ADR-223).
             Stmt::Assign { slot, value, index: Some(index), array_size: Some(size), .. }
-                if register_store(index, value, homes).is_some() =>
+                if register_store(index, value, homes).is_some()
+                    && !self.ref_arrays.iter().any(|(s, _)| *s == *slot) =>
             {
                 let (index_home, value_home) = register_store(index, value, homes).unwrap();
                 let displacement = crate::codegen::array_element_base(*slot, *size as i64);
                 self.assembler.mov_store_indexed("rbp", index_home, 3, displacement, value_home);
             }
             Stmt::Assign { slot, value, index: Some(index), array_size: Some(size), .. }
-                if immediate_store(index, value, homes).is_some() =>
+                if immediate_store(index, value, homes).is_some()
+                    && !self.ref_arrays.iter().any(|(s, _)| *s == *slot) =>
             {
                 let (index_home, number) = immediate_store(index, value, homes).unwrap();
                 let displacement = crate::codegen::array_element_base(*slot, *size as i64);
@@ -2210,6 +2252,27 @@ impl<'a> CodeGenerator<'a> {
                     }
                 };
                 self.emit_expression(value, homes);
+                if self.ref_arrays.iter().any(|(s, _)| *s == *slot) {
+                    // A reference-array store: the pointer its slot holds is
+                    // the base, loaded after the value so a value that calls
+                    // cannot disturb it; rdx is never a register home.
+                    self.load_slot(*slot, "rdx", homes);
+                    match anchor {
+                        Anchor::Home(index_home) => self.assembler.mov_store_indexed(
+                            "rdx", index_home, 3, 0, "rax"),
+                        Anchor::Constant(constant) => {
+                            self.assembler.lea_imm("rdx", "rdx", 8 * constant as i64);
+                            self.assembler.mov_store_reg("rdx", "rax");
+                        }
+                        Anchor::Register(register) => self.assembler.mov_store_indexed(
+                            "rdx", register, 3, 0, "rax"),
+                        Anchor::Pushed => {
+                            self.assembler.pop("rcx");
+                            self.depth -= 8;
+                            self.assembler.mov_store_indexed("rdx", "rcx", 3, 0, "rax");
+                        }
+                    }
+                } else {
                 match anchor {
                     Anchor::Home(index_home) => self.assembler.mov_store_indexed(
                         "rbp", index_home, 3, displacement, "rax"),
@@ -2224,6 +2287,7 @@ impl<'a> CodeGenerator<'a> {
                         self.depth -= 8;
                         self.assembler.mov_store_indexed("rbp", "rcx", 3, displacement, "rax");
                     }
+                }
                 }
             }
             Stmt::Let { slot, value, .. } | Stmt::Assign { slot, value, .. } => {
@@ -2575,6 +2639,9 @@ impl<'a> CodeGenerator<'a> {
         let end = self.fresh("vec_rmw.end");
         let wide_start = self.fresh("vec_rmw.wide");
         let wide_done = self.fresh("vec_rmw.wide.done");
+        if self.ref_arrays.iter().any(|(s, _)| *s == *store_slot) {
+            return false;
+        }
         let displacement = crate::codegen::array_element_base(*store_slot, *array_size as i64);
         self.assembler.movq_from_reg("xmm1", addend_home);
         self.assembler.punpcklqdq("xmm1", "xmm1");
@@ -2998,7 +3065,9 @@ impl<'a> CodeGenerator<'a> {
     /// Reports false when the index shape or the immediate cannot take the fused form.
     fn emit_index_compare_imm(&mut self, array_slot: i64, size: usize, index: &Expr,
                               literal: i128, homes: &[(i64, &str)]) -> bool {
-        if !(-0x80000000..=0x7FFFFFFF).contains(&literal) {
+        if !(-0x80000000..=0x7FFFFFFF).contains(&literal)
+            || self.ref_arrays.iter().any(|(s, _)| *s == array_slot)
+        {
             return false;
         }
         let literal = literal as i64;
@@ -3189,6 +3258,16 @@ impl<'a> CodeGenerator<'a> {
             }
             Expr::Index { operand, index, slot: base, .. }
                 if matches!(operand.as_ref(), Expr::Name { .. })
+                    && matches!(index.as_ref(), Expr::IntLiteral { .. })
+                    && self.ref_arrays.iter().any(|(s, _)| *s == *base) =>
+            {
+                let Expr::IntLiteral { value, .. } = index.as_ref() else { unreachable!() };
+                self.load_slot(*base, "rax", homes);
+                self.assembler.lea_imm("rax", "rax", 8 * *value as i64);
+                self.assembler.mov_load("rax", "rax");
+            }
+            Expr::Index { operand, index, slot: base, .. }
+                if matches!(operand.as_ref(), Expr::Name { .. })
                     && matches!(index.as_ref(), Expr::IntLiteral { .. }) =>
             {
                 let Expr::IntLiteral { value, .. } = index.as_ref() else { unreachable!() };
@@ -3198,6 +3277,21 @@ impl<'a> CodeGenerator<'a> {
                     .unwrap_or(1);
                 self.assembler.mov_load_rbp(
                     "rax", crate::codegen::slot_offset(*base + size as i64 - 1 - *value as i64));
+            }
+            Expr::Index { index, slot, size, .. }
+                if matches!(index.as_ref(), Expr::Name { .. })
+                    && self.ref_arrays.iter().any(|(s, _)| *s == *slot) =>
+            {
+                let Expr::Name { slot: index_slot, .. } = index.as_ref() else { unreachable!() };
+                let index_home = match home_for(*index_slot, homes) {
+                    Some(home) => home,
+                    None => {
+                        self.load_slot(*index_slot, "rax", homes);
+                        "rax"
+                    }
+                };
+                self.load_slot(*slot, "rdx", homes);
+                self.assembler.mov_load_indexed("rax", "rdx", index_home, 3, 0);
             }
             Expr::Index { index, slot, size, .. }
                 if matches!(index.as_ref(), Expr::Name { .. }) =>
@@ -3213,6 +3307,15 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.mov_load_indexed(
                     "rax", "rbp", index_home, 3,
                     crate::codegen::array_element_base(*slot, *size as i64));
+            }
+            Expr::Index { index, slot, size, .. }
+                if self.ref_arrays.iter().any(|(s, _)| *s == *slot) =>
+            {
+                // A computed index into a reference array: evaluate it into
+                // rax, then load through the pointer with rdx as the base.
+                self.emit_expression(index, homes);
+                self.load_slot(*slot, "rdx", homes);
+                self.assembler.mov_load_indexed("rax", "rdx", "rax", 3, 0);
             }
             Expr::Index { index, slot, size, .. } => {
                 // Any computed index: evaluate it into rax, then load through it.
@@ -3855,6 +3958,11 @@ impl<'a> CodeGenerator<'a> {
         }
         let Some(callee) = self.functions.iter().find(|function| function.name == name).cloned()
             else { return false };
+        // An `[N]i64` parameter receives an address, not a value: the copy
+        // machinery moves argument values only, so such callees are not inlined.
+        if callee.parameters.iter().any(|p| p.array_size.is_some()) {
+            return false;
+        }
         let parameters = callee.parameters.len();
         if parameters == 0 || parameters > 4 || callee.slots > crate::codegen::HOME_REGISTERS.len() {
             return false;
@@ -3969,7 +4077,7 @@ impl<'a> CodeGenerator<'a> {
             self.hoist_plans.clone(), self.hoist_imm.clone(), self.hoist_homes.clone(),
             self.string_bounds.clone(), self.stdin_base.clone(), self.stdin_cursor.clone(),
             self.stdin_count.clone(), self.arrays.clone(), self.shift_through.clone(),
-            self.copy_return.clone(),
+            self.copy_return.clone(), self.ref_arrays.clone(),
         );
         self.current_name = callee.name.clone();
         self.current_body = std::rc::Rc::new(callee.body.clone());
@@ -3985,6 +4093,7 @@ impl<'a> CodeGenerator<'a> {
         self.stdin_cursor = None;
         self.stdin_count = None;
         self.arrays.clear();
+        self.ref_arrays.clear();
         collect_arrays(&callee.body, &mut self.arrays);
         self.shift_through = shift_plan.clone();
         self.copy_return = copy_return;
@@ -4038,6 +4147,7 @@ impl<'a> CodeGenerator<'a> {
         self.arrays = saved.13;
         self.shift_through = saved.14;
         self.copy_return = saved.15;
+        self.ref_arrays = saved.16;
         true
     }
 
@@ -5728,7 +5838,7 @@ impl<'a> CodeGenerator<'a> {
                         && self.uses_rcx(&arguments[*index], homes))
                     .collect();
                 for index in (0..parkable.len()).rev() {
-                    self.emit_expression(&arguments[parkable[index]], homes);
+                    self.emit_call_argument(&arguments[parkable[index]], homes);
                     self.assembler.push("rax");
                     self.depth += 8;
                 }
@@ -5742,7 +5852,14 @@ impl<'a> CodeGenerator<'a> {
                         if let Expr::IntLiteral { value, .. } = argument {
                             self.assembler.mov_imm64(register, *value as i64);
                         } else if let Expr::Name { slot, .. } = argument {
-                            if let Some(home) = home_for(*slot, homes) {
+                            if let Some((base, size)) =
+                                self.arrays.iter().find(|(b, _)| *b == *slot)
+                            {
+                                // An array argument lowers to its element-0
+                                // address: the reference the callee receives.
+                                self.assembler.lea_rbp(register,
+                                    crate::codegen::array_element_base(*base, *size as i64));
+                            } else if let Some(home) = home_for(*slot, homes) {
                                 if *slot == self.delta_slot && self.delta_value != 0 {
                                     self.assembler.lea_imm(register, home, -self.delta_value);
                                 } else {
@@ -5805,7 +5922,7 @@ impl<'a> CodeGenerator<'a> {
         }
         let mut parked = 0i64;
         for (index, argument) in arguments.iter().enumerate() {
-            self.emit_expression(argument, homes);
+            self.emit_call_argument(argument, homes);
             if index < 4 {
                 self.assembler.push("rax");
                 self.depth += 8;
@@ -5834,6 +5951,24 @@ impl<'a> CodeGenerator<'a> {
             self.assembler.pop(home);
             self.depth -= 8;
         }
+    }
+
+    /// One call argument: a local array name lowers to its element-0 address
+    /// (the reference an `[N]i64` parameter receives); everything else lowers
+    /// to its value, which for a reference parameter already is the pointer.
+    fn emit_call_argument(&mut self, argument: &Expr, homes: &[(i64, &str)]) {
+        if let Expr::Name { slot, .. } =
+            crate::optimize::peel_parens(Some(argument)).unwrap()
+        {
+            if let Some((base, size)) =
+                self.arrays.iter().find(|(b, _)| *b == *slot)
+            {
+                self.assembler.lea_rbp(
+                    "rax", crate::codegen::array_element_base(*base, *size as i64));
+                return;
+            }
+        }
+        self.emit_expression(argument, homes);
     }
 
     /// Emit the entry stub, every function, then the runtime helpers.

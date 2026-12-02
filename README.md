@@ -88,7 +88,9 @@ fn main() -> i64 {
 - **One type**: `i64`. Every value is a signed 64-bit integer; comparisons yield `0` or `1`.
 - **One binding form per intent**: `let` is immutable, `var` is assignable. No shadowing.
 - **One function form**: `fn name(a: i64, b: i64) -> i64 { ... }`, up to eight parameters:
-  four in registers, the rest through the caller's outgoing stack area. `main` is the entry point,
+  four in registers, the rest through the caller's outgoing stack area. An `[N]i64` parameter
+  passes the caller array by reference: the callee's `a[i]` reads and writes the caller's
+  elements, and the argument must be an array of exactly `N` elements. `main` is the entry point,
   and its return value is the exit code.
 - **Statements**: `let`, `var`, assignment, `if`/`else`, `while`, `for i in a..b` (or `a..=b`;
   the loop variable is scoped to the loop and `continue` still steps it), `return`, `break`,
@@ -201,6 +203,7 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3015 | Indexed a scalar instead of an array |
 | E3016 | A whole array used as a value instead of an indexed element |
 | E3017 | Static index literal outside `0 .. N-1`; dynamic bounds are undefined |
+| E3018 | A call argument does not match an array parameter's element count or kind |
 
 `E1002` and `E3002` are reserved for future stages and must not be reused.
 
@@ -338,13 +341,11 @@ GCC/G++ 16.2.0 (`-O2`, WinLibs UCRT) and rustc 1.100.0 (pc-windows-gnu). The num
 `.aikit/benchmark_history.jsonl`, captured at commit `86b54cd` with the harness and every
 program pinned to one CPU (quiet-window probe 11.8 ms, nine rounds per case, best time
 kept; measured runs drain to the null device since this record — the pipe capture the
-earlier records used added reader jitter that made the C hex_io twin swing 3.4x between
-runs). Independent runs drift by about 10 percent, so a gap smaller than that band reads as
-a tie, not a standing. The table reflects that newest record; each case's lowering
-history and its cycle A/Bs live with its entry in `.aikit/decisions.md`. A 10 ms
-case spends most of its time in process spawn, shared by all four languages, and
-that cost moves by over 10 percent between windows, so the short rows carry more noise
-than the band implies:
+earlier records used made the C hex_io twin swing 3.4x between runs). Independent runs
+drift by about 10 percent, so a smaller gap reads as a tie, not a standing. Each case's
+lowering history and its cycle A/Bs live with its entry in `.aikit/decisions.md`. A 10 ms
+case spends most of its time in process spawn, shared by all four languages and moving
+over 10 percent between windows, so the short rows carry more noise than the band implies:
 
 | Case | Work | Cairn | C | C++ | Rust | Cairn image |
 |---|---|---|---|---|---|---|
@@ -423,20 +424,18 @@ iteration instead of 9.5, about 19 percent fewer cycles than before ADR-232 and 
 percent less than the loop that produced the table row. In this record's run rotl was 4
 percent behind C and 6 percent behind Rust, both inside the band; after ADR-232 an
 interleaved same-window run put it 19 percent ahead of Rust and 28 percent ahead of
-C and C++. `binary_gcd` shifts two bits per test after
-ADR-207 and here beats C, C++ and Rust by 22, 22 and 11 percent. `mandelbrot`'s inner loop
-runs 19 instructions per iteration after the cqo division change (ADR-212), the same count
-GCC emits.
+C and C++. `binary_gcd` shifts two bits per test after ADR-207 and here beats C, C++ and
+Rust by 22, 22 and 11 percent. `mandelbrot`'s inner loop runs 19 instructions per iteration
+after the cqo division change (ADR-212), the same count GCC emits.
 
-This is the first record with no loss outside the 10 percent band against any baseline:
-12 wins, 12 ties and no losses against C; 10 wins, 14 ties and no losses against C++; 15
-wins, 9 ties and no losses against Rust. The harness's strict lines (Cairn at least as fast
-on every case) name `mandelbrot`, `many_params` and `array_sum` against C,
-`xorshift`, `mandelbrot` and `rotl` against C++, and `xorshift` and `rotl` against Rust,
-but every one of those gaps is inside the band. `xorshift` sits at the ISA latency floor
+The record has no loss outside the 10 percent band: against C 12 wins and 12 ties, against
+C++ 10 wins and 14 ties, against Rust 15 wins and 9 ties. The strict lines (Cairn at least
+as fast on every case) name `mandelbrot`, `many_params` and `array_sum` against C,
+`xorshift`, `mandelbrot` and `rotl` against C++, and `xorshift` and `rotl` against Rust —
+every one of those gaps inside the band. `xorshift` sits at the ISA latency floor
 (ADR-023) and `mandelbrot` at its recurrence (ADR-106); both need a different algorithm,
-not a lowering tweak; every remaining gap is argued from disassembly and paired A/B runs,
-not single measurements. The post-campaign authoritative paired runs
+not a lowering tweak; every remaining gap is argued from disassembly and paired A/B runs.
+The post-campaign paired runs
 (ADR-343, re-run after ADR-347 through ADR-351, 16 devnull rounds each) returned `ALL WON`
 against C and C++, no loss outside their bands: 21 wins each. Over Rust only three
 text and math micro families now read behind - str_len (a Rust `&str` carries its
@@ -453,19 +452,19 @@ closest wins are `call_chain` at 0.938 and `fib30` at 0.898.
 The twin-parity check (`cargo test --manifest-path rust/Cargo.toml --test twin_parity`)
 rebuilds every benchmark with the Rust compiler and compares its stdout digest with
 `parity/twin_expected.sha256`, each C twin's total frozen after all four twins printed
-identical text, so a standing cannot be earned against a twin computing something else. `argv_walk` is excluded: its checksum folds its own build path.
+identical text, so a standing cannot be earned against a twin computing something else.
+`argv_walk` is excluded: its checksum folds its build path.
 
 Run-to-run spread is about 10 percent: use `python benchmarks/run_benchmarks.py --save --compare`
 to append one JSONL record (including the ADR-069 quiet-window probe) and diff against the newest
-saved record; a Cairn regression beyond the band exits nonzero. A disturbed window is refused instead of saved: the unchanged twins must agree and the
-quiet-window probe must stay inside its recorded band (ADR-208, ADR-215).
-`--pin CORE` pins the harness and every child it spawns to one CPU, so a busy machine still
-yields usable best times. Cases are scored on
-whole-process time; `--floors` prints a compute-adjusted diagnostic.
+saved record; a Cairn regression beyond the band exits nonzero. A disturbed window is refused:
+the twins must agree and the quiet-window probe must stay inside its band (ADR-208, ADR-215).
+`--pin CORE` pins the harness and every child to one CPU. Cases are scored on whole-process
+time; `--floors` prints a compute-adjusted diagnostic.
 
 Three user-recorded project rules: after every change to `cairn/` code, run the full benchmark
-suite and compare; every new language feature ships its own tests in the same change; every new
-feature ships a C/C++/Rust benchmark twin in the same change.
+suite and compare; every new language feature ships its own tests, and a C/C++/Rust benchmark
+twin, in the same change.
 
 What is *not* claimed: that Cairn beats optimising compilers in general. It claims a zero-cost
 execution model on its subset, sub-second compiles (a generated 4,000-statement function
@@ -644,6 +643,10 @@ cairn/
 │   ├── mulhi.crn
 │   ├── mulhi.rs
 │   ├── run_benchmarks.py
+│   ├── quicksort.c
+│   ├── quicksort.cpp
+│   ├── quicksort.crn
+│   ├── quicksort.rs
 │   ├── sieve.c
 │   ├── sieve.cpp
 │   ├── sieve.crn

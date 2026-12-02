@@ -217,13 +217,15 @@ impl Stmt {
     }
 }
 
-/// One parameter: a name and its declared type.
+/// One parameter: a name and its declared type. An `[N]i64` parameter is an
+/// array reference: its slot holds the address of the caller's element 0.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parameter {
     pub span: Span,
     pub name: Cow<'static, str>,
     pub type_name: String,
     pub slot: i64,
+    pub array_size: Option<usize>,
 }
 
 /// A top-level function; `slots` is the number of 8-byte frame slots it needs.

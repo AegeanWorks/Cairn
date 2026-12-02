@@ -53,7 +53,7 @@ fn as_int(expression: &Expr) -> i128 {
 
 #[test]
 fn every_registered_code_has_a_stage_and_a_summary() {
-    assert_eq!(codes::REGISTRY.len(), 35);
+    assert_eq!(codes::REGISTRY.len(), 36);
     for entry in codes::REGISTRY {
         assert!(!entry.code.is_empty());
         assert!(!entry.stage.is_empty());
@@ -534,9 +534,12 @@ fn fill_counts_must_be_integer_literals() {
 }
 
 #[test]
-fn array_types_stay_local_bindings() {
+fn array_return_types_stay_refused() {
+    // Array parameters are legal since the reference-parameter feature
+    // (ADR-357): they pass the caller array by reference. A return type
+    // still has no owner, so it stays refused.
     assert_eq!(
-        error_of(parse("fn f(a: [2]i64) -> i64 { return a[0]; }", "<source>")).code,
+        error_of(parse("fn f() -> [2]i64 { return 0; }", "<source>")).code,
         "E2002"
     );
 }

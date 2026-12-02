@@ -143,6 +143,8 @@ CASES: Tuple[Case, ...] = (
          "benchmarks/sieve.rs", "benchmarks/sieve.cpp", 65_536, "candidates"),
     Case("sort", "benchmarks/sort.crn", "benchmarks/sort.c",
          "benchmarks/sort.rs", "benchmarks/sort.cpp", 60_000, "elements"),
+    Case("quicksort", "benchmarks/quicksort.crn", "benchmarks/quicksort.c",
+         "benchmarks/quicksort.rs", "benchmarks/quicksort.cpp", 819_200, "elements"),
     Case("popcount", "benchmarks/popcount.crn", "benchmarks/popcount.c",
          "benchmarks/popcount.rs", "benchmarks/popcount.cpp", 10_000_000, "values"),
     Case("clz", "benchmarks/clz.crn", "benchmarks/clz.c",
