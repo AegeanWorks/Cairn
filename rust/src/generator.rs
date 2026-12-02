@@ -5528,21 +5528,30 @@ impl<'a> CodeGenerator<'a> {
                 return;
             }
             "str_len" => {
-                // repne scasb measures the length inline: rdi walks the text
-                // with al zero and rcx from -1, so NOT rcx recovers len+1 and
-                // rdi ends one past the terminator. rdi is a variable home,
-                // saved and restored around the walk.
+                // SSE2 scan inline: the same chunk shape as str_chr's
+                // terminator loop. rax walks the text in 16-byte chunks;
+                // pcmpeqb against a zero broadcast produces the terminator
+                // mask and tzcnt its position, so the length answers one
+                // pass over 16 bytes per step instead of one byte at a
+                // time. Only rax rcx rdx r9, xmm1 and xmm2 are touched, all
+                // scratch that can never be a variable home.
                 self.emit_expression(&arguments[0], homes);
-                self.assembler.push("rdi");
-                self.depth += 8;
-                self.assembler.mov_reg_reg("rdi", "rax");
-                self.assembler.xor_zero("rax");
-                self.assembler.mov_imm64("rcx", -1);
-                self.assembler.repne_scasb();
-                self.assembler.unary(2, "rcx");
-                self.assembler.lea_imm("rax", "rcx", -1);
-                self.assembler.pop("rdi");
-                self.depth -= 8;
+                self.assembler.mov_reg_reg("r9", "rax");
+                self.assembler.pxor("xmm2", "xmm2");
+                let simd = self.fresh("str_len.simd");
+                let done = self.fresh("str_len.done");
+                self.assembler.label(&simd);
+                self.assembler.movdqu_load_base("xmm1", "rax");
+                self.assembler.pcmpeqb("xmm1", "xmm2");
+                self.assembler.movmskb("rdx", "xmm1");
+                self.assembler.test("rdx");
+                self.assembler.jcc("nz", &done);
+                self.assembler.add_imm("rax", 16);
+                self.assembler.jmp(&simd);
+                self.assembler.label(&done);
+                self.assembler.tzcnt("rcx", "rdx");
+                self.assembler.lea_scale("rax", "rax", "rcx", 0, 0);
+                self.assembler.binary(0x29, "rax", "r9");
                 return;
             }
             "arg_byte" => {
