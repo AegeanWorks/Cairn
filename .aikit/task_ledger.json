@@ -1,65 +1,22 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1796202928.16559,
-    "completed_head": "4775ac05645752eb94625fdb9251f54afcb10be8",
-    "completed_tree": "62f48fbe15e1c6defff622e03ada41c3ea6e64bd",
+    "active_phase": 4,
     "continuations": [],
+    "impact_assessment": {
+      "benefits": "commit authorized",
+      "mitigation": "none",
+      "risks": "none",
+      "why": "PRINCIPLE-001 R8 requires the gate outcome on the checkpoint"
+    },
     "last_phase": "in_progress",
-    "lease_until": 1796210029.26585,
+    "lease_until": 1796215226.66842,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
-    "status": "completed",
-    "task_id": "cairn-golden-refresh",
-    "updated_at": 1796202829.26585
+    "status": "in_progress",
+    "task_id": "cairn-f64",
+    "updated_at": 1796208026.66842
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-index-compare-store' completed successfully.",
-      "head": "477b04136c8278fd1e9a2ffcdadcaf6032d4bb76",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-index-compare-store",
-      "timestamp": 1796184873.61275,
-      "timestamp_str": "2026-12-02 07:14:33"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/1] Plan: promote the ADR-353 sort probe to a permanent registry family - four twins, registry row, README tree",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "the cycle-time instrument reads the new family at 1.000x/1.019x vs C; the wall-clock row lands at the next quiet save",
-        "mitigation": "output equality checked across all four; the save refusals recorded in ADR-354; update-kb verifies the tree",
-        "risks": "twin divergence (all four verified 40916), scoreboard saved from a disturbed window (refused twice by the record discipline)",
-        "why": "a workload class that exposed a 3x gap once guards it forever only in the instruments"
-      },
-      "phase": "in_progress",
-      "phase_num": 1,
-      "status": "in_progress",
-      "task_id": "cairn-sort-family",
-      "timestamp": 1796187163.38568,
-      "timestamp_str": "2026-12-02 07:52:43"
-    },
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[1/1] Verify: four sort twins print 40916; registered as 60,000 elements; README tree + paired paragraph pass update-kb at 39,998 chars; cycles 1.000x/1.019x vs C; suite 198 passed; scoreboard save correctly refused twice; ADR-354",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-sort-family",
-      "timestamp": 1796187163.56459,
-      "timestamp_str": "2026-12-02 07:52:43"
-    },
     {
       "agent": "vibe:cairn",
       "delivery": {
@@ -325,6 +282,58 @@
       "task_id": "cairn-golden-refresh",
       "timestamp": 1796202928.16559,
       "timestamp_str": "2026-12-02 12:15:28"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/6] Planning the f64 type: float literals, xmm0-3 argument ABI by position, xmm0 returns, frame-slot float locals, SSE2 scalar encoders, dedicated FBinary/FLit/Cast syntax nodes so no integer peephole ever sees a float, i64<->f64 only via explicit 'as', and a fixed-format runtime float printer",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "float arithmetic and comparisons at C speed; the plan's Phase 1 lands; a new mandelbrot_f benchmark family",
+        "mitigation": "float ops isolated in new syntax nodes no integer peephole matches; NaN comparison semantics via the parity-aware setcc pattern; probes verified against Python-computed values; twin family verified against C/Rust/C++; golden manifest refreshed with the same semantic gate as ADR-359",
+        "risks": "contract: every expression now carries a type - sema must type-check mixing and the call/return ABI must track per-position xmm registers; state: float locals take frame slots (xmm are caller-saved, no float register homes in v1); dependency: none new; concurrency: none",
+        "why": "the one-type i64 wall is the language's biggest measured deficit: no numeric computing, no mandelbrot twin, the cmath family unwritable"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "82359168719d75db5e2fa4e7abc1b326a0ce0c3a6bdf5b6fe453b046694c6338",
+      "status": "in_progress",
+      "task_id": "cairn-f64",
+      "timestamp": 1796203362.14839,
+      "timestamp_str": "2026-12-02 12:22:42"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[2/6] f64 implemented end to end: lexer/parser/sema/generator/runtime + float_ops suite + mandelbrot_f twin + README + ADR-360; suite 213/0/1; golden re-frozen; mandelbrot_f 3.5x behind C (stack-park v1)",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "float milestone committable; twin manifest and golden current",
+        "mitigation": "float_ops suite both modes; twin parity; golden semantic gate",
+        "risks": "contract: xmm ABI positional; state: float slots frame-resident; dependency: none; concurrency: none",
+        "why": "milestone gate before commit"
+      },
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-f64",
+      "timestamp": 1796207817.36488,
+      "timestamp_str": "2026-12-02 13:36:57"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "checklists: passed - aikit check cairn 5/5 gates (hygiene, guidelines, secrets, test 213/0/1, front-end-parity) before the f64 commit",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "commit authorized",
+        "mitigation": "none",
+        "risks": "none",
+        "why": "PRINCIPLE-001 R8 requires the gate outcome on the checkpoint"
+      },
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-f64",
+      "timestamp": 1796208026.66842,
+      "timestamp_str": "2026-12-02 13:40:26"
     }
   ],
   "version": 1
