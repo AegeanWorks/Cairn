@@ -3614,30 +3614,33 @@ impl<'a> CodeGenerator<'a> {
         // ucomisd xmm1, xmm0 describes xmm1 (left) against xmm0 (right).
         self.assembler.ucomisd("xmm1", "xmm0");
         match op {
+            // The ordered combines stay inside rax (al with ah, the REX-less
+            // high-byte form): a scratch write to cl would corrupt an outer
+            // operation's operand parked in rcx across this evaluation.
             ">" => self.assembler.setcc("a"),
             ">=" => self.assembler.setcc("ae"),
             "<" => {
                 self.assembler.setcc_reg("b", "al");
-                self.assembler.setcc_reg("np", "cl");
-                self.assembler.and8("al", "cl");
+                self.assembler.setcc_ah("np");
+                self.assembler.and_al_ah();
                 self.assembler.movzx_from_al("rax");
             }
             "<=" => {
                 self.assembler.setcc_reg("be", "al");
-                self.assembler.setcc_reg("np", "cl");
-                self.assembler.and8("al", "cl");
+                self.assembler.setcc_ah("np");
+                self.assembler.and_al_ah();
                 self.assembler.movzx_from_al("rax");
             }
             "==" => {
                 self.assembler.setcc_reg("e", "al");
-                self.assembler.setcc_reg("np", "cl");
-                self.assembler.and8("al", "cl");
+                self.assembler.setcc_ah("np");
+                self.assembler.and_al_ah();
                 self.assembler.movzx_from_al("rax");
             }
             "!=" => {
                 self.assembler.setcc_reg("ne", "al");
-                self.assembler.setcc_reg("p", "cl");
-                self.assembler.or8("al", "cl");
+                self.assembler.setcc_ah("p");
+                self.assembler.or_al_ah();
                 self.assembler.movzx_from_al("rax");
             }
             other => unreachable!("float comparison {other} is not an operator"),

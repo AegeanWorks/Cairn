@@ -893,6 +893,24 @@ impl Assembler {
         self.emit([0x20, modrm_byte(3, src, dst)]);
     }
 
+    /// setcc into ah, the REX-less high-byte form (rm=100 without a REX
+    /// prefix is ah; with one it would be spl). The ordered float comparison
+    /// keeps its whole combine inside rax, so no parked operand register
+    /// (cl included) is disturbed while an outer operation evaluates it.
+    pub fn setcc_ah(&mut self, cond: &str) {
+        self.emit([0x0F, 0x90 | condition(cond), 0xC4]);
+    }
+
+    /// `and al, ah`, REX-less: ah's only valid encoding in 64-bit mode.
+    pub fn and_al_ah(&mut self) {
+        self.emit([0x22, 0xC4]);
+    }
+
+    /// `or al, ah`, REX-less: the unordered-true combine for `!=`.
+    pub fn or_al_ah(&mut self) {
+        self.emit([0x0A, 0xC4]);
+    }
+
     /// or r8, r8: combine two setcc results when either may hold.
     pub fn or8(&mut self, destination: &str, source: &str) {
         let dst = eight_bit(destination);

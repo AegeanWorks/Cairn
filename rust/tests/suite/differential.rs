@@ -34,11 +34,27 @@ enum Expr {
     Binary(&'static str, Box<Expr>, Box<Expr>),
     Builtin(&'static str, Vec<Expr>),
     Helper(Vec<Expr>),
+    /// A float literal on the 0.25 grid: exact in binary, so the oracle and
+    /// the compiled program compute bit-identical values for + - *.
+    FLit(f64),
+    /// Float arithmetic over f64 operands; never mixed with the integer ops.
+    FBinary(&'static str, Box<Expr>, Box<Expr>),
+    /// A float comparison yielding 0 or 1, legal wherever an i64 is.
+    FCmp(&'static str, Box<Expr>, Box<Expr>),
 }
+
+/// The float arithmetic operators; division renders with a zero guard.
+const FBINARY: &[&str] = &["+", "-", "*", "/"];
+/// The float comparison operators, all six ordered forms.
+const FCMP: &[&str] = &["==", "!=", "<", "<=", ">", ">="];
 
 #[derive(Clone)]
 enum Stmt {
     Assign(usize, Expr),
+    /// An assignment to an f64 slot; renders like an integer assignment.
+    AssignF(usize, Expr),
+    /// `print_float(expr)`: the six-decimal fixed figure.
+    PrintFloat(Expr),
     Store(Expr, Expr),
     If(Expr, Vec<Stmt>, Vec<Stmt>),
     /// `counter = start; while counter < start + trips { body; counter = counter + 1; }`
@@ -87,6 +103,9 @@ struct Scope {
     helper_params: usize,
     /// How many pooled string variables main declares (slots after the counters).
     strings: usize,
+    /// How many f64 variables main declares; their slots sit between the
+    /// counters and the string pool, so the string base is unchanged.
+    floats: usize,
     /// The pooled text of each string slot, aligned with the trailing slots.
     texts: Vec<&'static str>,
     /// Inside a helper branch, where an early `return` is legal and reachable-safe.
@@ -110,9 +129,10 @@ fn expression(rng: &mut Rng, scope: &Scope, depth: u32) -> Expr {
         return if rng.chance(35) {
             Expr::Lit(literal(rng))
         } else {
-            // A bare variable read is numeric; string slots are read only
-            // through the text builtins.
-            let numeric = scope.names.len() - scope.strings;
+            // A bare variable read is numeric; float slots feed only float
+            // expressions and string slots are read only through the text
+            // builtins.
+            let numeric = scope.names.len() - scope.strings - scope.floats;
             Expr::Var(rng.below(numeric as u64) as usize)
         };
     }
@@ -194,6 +214,13 @@ fn expression(rng: &mut Rng, scope: &Scope, depth: u32) -> Expr {
         }
         5 if scope.has_helper => Expr::Helper((0..scope.helper_params).map(|_| expression(rng, scope, depth - 1))
                                               .collect()),
+        6 if scope.floats > 0 => {
+            // A float comparison is an i64 value: legal in every integer
+            // position, including conditions, prints and helper arguments.
+            let op = FCMP[rng.below(FCMP.len() as u64) as usize];
+            Expr::FCmp(op, Box::new(expression_f(rng, scope, depth - 1)),
+                       Box::new(expression_f(rng, scope, depth - 1)))
+        }
         _ => {
             let op = BINARY[rng.below(BINARY.len() as u64) as usize];
             let left = child(rng, scope, depth);
@@ -202,10 +229,46 @@ fn expression(rng: &mut Rng, scope: &Scope, depth: u32) -> Expr {
     }
 }
 
+/// A float literal on the 0.25 grid, 0.00 through 9.75: every value is
+/// exactly representable, so addition and multiplication stay exact and the
+/// oracle and the compiled program cannot drift.
+fn flit(rng: &mut Rng) -> f64 {
+    (rng.below(40) as f64) * 0.25
+}
+
+/// The first float slot of a scope: past the integer variables and counters,
+/// before the string pool.
+fn float_base(scope: &Scope) -> usize {
+    scope.names.len() - scope.strings - scope.floats
+}
+
+/// A float expression: literals, float slots, unary minus and + - * /.
+/// Never mixed with an integer expression, so no cast is ever needed.
+fn expression_f(rng: &mut Rng, scope: &Scope, depth: u32) -> Expr {
+    if depth == 0 || rng.chance(25) {
+        return if rng.chance(40) {
+            Expr::FLit(flit(rng))
+        } else {
+            let base = float_base(scope);
+            Expr::Var(base + rng.below(scope.floats as u64) as usize)
+        };
+    }
+    match rng.below(8) {
+        0..=1 => Expr::FLit(flit(rng)),
+        2 => Expr::Unary("-", Box::new(expression_f(rng, scope, depth - 1))),
+        _ => {
+            let op = FBINARY[rng.below(FBINARY.len() as u64) as usize];
+            Expr::FBinary(op, Box::new(expression_f(rng, scope, depth - 1)),
+                          Box::new(expression_f(rng, scope, depth - 1)))
+        }
+    }
+}
+
 fn block(rng: &mut Rng, scope: &mut Scope, length: u64, depth: u32) -> Vec<Stmt> {
     let mut statements = Vec::new();
     for _ in 0..length {
-        let writable: Vec<usize> = (0..scope.names.len() - scope.strings)
+        let int_count = scope.names.len() - scope.strings - scope.floats;
+        let writable: Vec<usize> = (0..int_count)
             .filter(|slot| !scope.counters.contains(slot) && !scope.free_counters.contains(slot))
             .collect();
         let roll = rng.below(10);
@@ -221,8 +284,25 @@ fn block(rng: &mut Rng, scope: &mut Scope, length: u64, depth: u32) -> Vec<Stmt>
             Stmt::Assign(target, value)
         } else if roll == 5 && scope.has_array {
             Stmt::Store(expression(rng, scope, 2), expression(rng, scope, 3))
+        } else if roll == 5 && scope.floats > 0 {
+            // A float store: self-updates exercise the frame-store paths; the
+            // target is any float slot (floats never take a register home).
+            let base = float_base(scope);
+            let target = base + rng.below(scope.floats as u64) as usize;
+            let value = if rng.chance(40) {
+                let op = FBINARY[rng.below(3) as usize];
+                Expr::FBinary(op, Box::new(Expr::Var(target)),
+                              Box::new(expression_f(rng, scope, 2)))
+            } else {
+                expression_f(rng, scope, 3)
+            };
+            Stmt::AssignF(target, value)
         } else if roll == 6 {
-            Stmt::Print(expression(rng, scope, 3))
+            if scope.floats > 0 && rng.chance(40) {
+                Stmt::PrintFloat(expression_f(rng, scope, 3))
+            } else {
+                Stmt::Print(expression(rng, scope, 3))
+            }
         } else if roll == 7 && scope.allow_return && scope.in_branch && rng.chance(50) {
             Stmt::Return(expression(rng, scope, 3))
         } else if roll < 9 || scope.free_counters.is_empty() {
@@ -257,6 +337,8 @@ struct Program {
     params: usize,
     main_names: Vec<String>,
     main_inits: Vec<i64>,
+    /// The f64 variables' initial values, one per float slot.
+    main_float_inits: Vec<f64>,
     /// Pooled texts for the trailing string variables s0.., one per entry.
     main_strings: Vec<&'static str>,
     main_body: Vec<Stmt>,
@@ -285,7 +367,7 @@ fn generate(seed: u64) -> Program {
         names.extend((0..locals).map(|i| format!("l{i}")));
         let mut scope = Scope { names, counters: vec![], free_counters: vec![],
                                 has_array: helper_array, has_helper: false, helper_params: params,
-                                strings: 0, texts: vec![], allow_return: true,
+                                strings: 0, floats: 0, texts: vec![], allow_return: true,
                                 in_branch: false };
         let length = 2 + rng.below(4);
         let body = block(&mut rng, &mut scope, length, 2);
@@ -296,6 +378,11 @@ fn generate(seed: u64) -> Program {
     };
     let variables = 2 + rng.below(9) as usize;
     let counters = 2usize;
+    // Zero to three float variables, declared between the counters and the
+    // string pool; when present they feed float expressions, float stores
+    // and print_float.
+    let float_count = if rng.chance(60) { 1 + rng.below(3) as usize } else { 0 };
+    let main_float_inits: Vec<f64> = (0..float_count).map(|_| flit(&mut rng)).collect();
     // Zero to two pooled strings, declared after the counters; the seeds may
     // read them only through the text builtins.
     let string_count = if rng.chance(45) { 1 + rng.below(2) as usize } else { 0 };
@@ -303,18 +390,19 @@ fn generate(seed: u64) -> Program {
         .map(|_| TEXTS[rng.below(TEXTS.len() as u64) as usize]).collect();
     let mut names: Vec<String> = (0..variables).map(|i| format!("v{i}")).collect();
     names.extend((0..counters).map(|i| format!("k{i}")));
+    names.extend((0..float_count).map(|i| format!("f{i}")));
     names.extend((0..string_count).map(|i| format!("s{i}")));
     let main_inits = (0..variables + counters).map(|_| literal(&mut rng)).collect();
     let mut scope = Scope {
         free_counters: (variables..variables + counters).collect(),
         names: names.clone(), counters: vec![], has_array: array, has_helper,
-        helper_params: params, strings: string_count, texts: main_strings.clone(),
-        allow_return: false, in_branch: false,
+        helper_params: params, strings: string_count, floats: float_count,
+        texts: main_strings.clone(), allow_return: false, in_branch: false,
     };
     let length = 4 + rng.below(6);
     let main_body = block(&mut rng, &mut scope, length, 3);
-    Program { helper, params, main_names: names, main_inits, main_strings,
-              main_body, array, helper_array }
+    Program { helper, params, main_names: names, main_inits, main_float_inits,
+              main_strings, main_body, array, helper_array }
 }
 
 // ---- rendering --------------------------------------------------------------------------
@@ -357,6 +445,32 @@ fn render_expr(expr: &Expr, names: &[String], array_name: &str,
             }
             out.push(')');
         }
+        Expr::FLit(value) => write!(out, "{value:.2}").unwrap(),
+        Expr::FBinary(op, left, right) => {
+            out.push('(');
+            render_expr(left, names, array_name, helper_array, out);
+            write!(out, " {op} ").unwrap();
+            if *op == "/" {
+                // The divisor never vanishes: it gains one exactly when it
+                // reads zero (including -0.00), and adding +0.00 to any other
+                // f64 leaves it bit for bit.
+                out.push_str("((");
+                render_expr(right, names, array_name, helper_array, out);
+                out.push_str(") + (((");
+                render_expr(right, names, array_name, helper_array, out);
+                out.push_str(") == 0.00) as f64))");
+            } else {
+                render_expr(right, names, array_name, helper_array, out);
+            }
+            out.push(')');
+        }
+        Expr::FCmp(op, left, right) => {
+            out.push_str("((");
+            render_expr(left, names, array_name, helper_array, out);
+            write!(out, " {op} ").unwrap();
+            render_expr(right, names, array_name, helper_array, out);
+            out.push_str("))");
+        }
         Expr::Builtin(_, arguments) | Expr::Helper(arguments) => {
             let name = if let Expr::Builtin(name, _) = expr { name } else { "helper" };
             write!(out, "{name}(").unwrap();
@@ -384,6 +498,18 @@ fn render_block(statements: &[Stmt], names: &[String], array_name: &str,
                 write!(out, "{pad}{} = ", names[*slot]).unwrap();
                 render_expr(value, names, array_name, helper_array, out);
                 out.push_str(";
+");
+            }
+            Stmt::AssignF(slot, value) => {
+                write!(out, "{pad}{} = ", names[*slot]).unwrap();
+                render_expr(value, names, array_name, helper_array, out);
+                out.push_str(";
+");
+            }
+            Stmt::PrintFloat(value) => {
+                write!(out, "{pad}print_float(").unwrap();
+                render_expr(value, names, array_name, helper_array, out);
+                out.push_str(");
 ");
             }
             Stmt::Store(index, value) => {
@@ -453,6 +579,11 @@ fn render(program: &Program) -> String {
     for (name, value) in program.main_names.iter().zip(&program.main_inits) {
         writeln!(out, "    var {name}: i64 = {value};").unwrap();
     }
+    let float_count = program.main_float_inits.len();
+    let float_base = program.main_names.len() - program.main_strings.len() - float_count;
+    for (index, value) in program.main_float_inits.iter().enumerate() {
+        writeln!(out, "    var {}: f64 = {value:.2};", program.main_names[float_base + index]).unwrap();
+    }
     if program.array {
         out.push_str("    var arr: [8]i64 = [0; 8];\n");
     }
@@ -461,9 +592,12 @@ fn render(program: &Program) -> String {
     }
     render_block(&program.main_body, &program.main_names, "arr",
                  program.helper_array, 4, &mut out);
-    let numeric = program.main_names.len() - program.main_strings.len();
+    let numeric = program.main_names.len() - program.main_strings.len() - float_count;
     for name in &program.main_names[..numeric] {
         writeln!(out, "    print({name});").unwrap();
+    }
+    for index in 0..float_count {
+        writeln!(out, "    print_float({});", program.main_names[float_base + index]).unwrap();
     }
     for index in 0..program.main_strings.len() {
         writeln!(out, "    print(str_len(s{index}));").unwrap();
@@ -481,17 +615,65 @@ fn render(program: &Program) -> String {
 
 struct Machine<'a> {
     program: &'a Program,
-    output: Vec<i64>,
+    output: Vec<String>,
+}
+
+/// The float printer's algorithm, bit for bit: scale by 10^6 in f64, truncate
+/// toward zero, then lay out sign, integer part and six digits.
+fn format_float(value: f64) -> String {
+    let scaled = (value * 1e6) as i64;
+    let negative = scaled < 0;
+    let magnitude = scaled.unsigned_abs();
+    let integer = magnitude / 1_000_000;
+    let fraction = magnitude % 1_000_000;
+    format!("{}{integer}.{fraction:06}", if negative { "-" } else { "" })
 }
 
 impl Machine<'_> {
-    fn eval(&mut self, expr: &Expr, vars: &[i64], arr: &mut [i64; 8]) -> i64 {
+    /// Evaluates a float expression; float expressions are pure, so the
+    /// double rendering of the division guard cannot change any observation.
+    fn eval_f(&mut self, expr: &Expr, vars: &[i64], fvars: &[f64],
+              arr: &mut [i64; 8]) -> f64 {
+        match expr {
+            Expr::FLit(value) => *value,
+            Expr::Var(slot) => fvars[*slot - (self.program.main_names.len()
+                - self.program.main_strings.len() - fvars.len())],
+            Expr::Unary("-", operand) => -self.eval_f(operand, vars, fvars, arr),
+            Expr::FBinary(op, left, right) => {
+                let a = self.eval_f(left, vars, fvars, arr);
+                let b = self.eval_f(right, vars, fvars, arr);
+                match *op {
+                    "+" => a + b,
+                    "-" => a - b,
+                    "*" => a * b,
+                    _ => a / if b == 0.0 { 1.0 } else { b },
+                }
+            }
+            other => unreachable!("an integer expression in float position"),
+        }
+    }
+
+    fn eval(&mut self, expr: &Expr, vars: &[i64], fvars: &[f64], arr: &mut [i64; 8]) -> i64 {
         match expr {
             Expr::Lit(value) => *value,
             Expr::Var(slot) => vars[*slot],
-            Expr::Elem(index) => arr[(self.eval(index, vars, arr) & 7) as usize],
+            Expr::FLit(_) => unreachable!("a float literal in an integer expression"),
+            Expr::FBinary(..) => unreachable!("float arithmetic in an integer expression"),
+            Expr::FCmp(op, left, right) => {
+                let a = self.eval_f(left, vars, fvars, arr);
+                let b = self.eval_f(right, vars, fvars, arr);
+                match *op {
+                    "==" => (a == b) as i64,
+                    "!=" => (a != b) as i64,
+                    "<" => (a < b) as i64,
+                    "<=" => (a <= b) as i64,
+                    ">" => (a > b) as i64,
+                    _ => (a >= b) as i64,
+                }
+            }
+            Expr::Elem(index) => arr[(self.eval(index, vars, fvars, arr) & 7) as usize],
             Expr::Unary(op, operand) => {
-                let value = self.eval(operand, vars, arr);
+                let value = self.eval(operand, vars, fvars, arr);
                 match *op {
                     "-" => value.wrapping_neg(),
                     "~" => !value,
@@ -499,14 +681,14 @@ impl Machine<'_> {
                 }
             }
             Expr::Binary(op, left, right) => {
-                let a = self.eval(left, vars, arr);
+                let a = self.eval(left, vars, fvars, arr);
                 if *op == "&&" {
-                    return (a != 0 && self.eval(right, vars, arr) != 0) as i64;
+                    return (a != 0 && self.eval(right, vars, fvars, arr) != 0) as i64;
                 }
                 if *op == "||" {
-                    return (a != 0 || self.eval(right, vars, arr) != 0) as i64;
+                    return (a != 0 || self.eval(right, vars, fvars, arr) != 0) as i64;
                 }
-                let b = self.eval(right, vars, arr);
+                let b = self.eval(right, vars, fvars, arr);
                 // The renderer leaves a literal divisor in 1..=15 untouched;
                 // every other divisor is wrapped into 1..=16. The oracle must
                 // divide by exactly what the rendered program divides by.
@@ -544,7 +726,7 @@ impl Machine<'_> {
                     match *name {
                         "str_len" => return bytes.len() as i64,
                         "str_byte" => {
-                            let j = self.eval(&arguments[1], vars, arr);
+                            let j = self.eval(&arguments[1], vars, fvars, arr);
                             if j < 0 { return -1; }
                             return bytes.get(j as usize)
                                 .map(|byte| *byte as i64).unwrap_or(-1);
@@ -564,7 +746,7 @@ impl Machine<'_> {
                             };
                         }
                         "str_chr" => {
-                            let byte = (self.eval(&arguments[1], vars, arr) & 255) as u8;
+                            let byte = (self.eval(&arguments[1], vars, fvars, arr) & 255) as u8;
                             if byte == 0 {
                                 return bytes.len() as i64;
                             }
@@ -572,7 +754,7 @@ impl Machine<'_> {
                                 .map(|at| at as i64).unwrap_or(-1);
                         }
                         "str_rchr" => {
-                            let byte = (self.eval(&arguments[1], vars, arr) & 255) as u8;
+                            let byte = (self.eval(&arguments[1], vars, fvars, arr) & 255) as u8;
                             if byte == 0 {
                                 return bytes.len() as i64;
                             }
@@ -601,7 +783,7 @@ impl Machine<'_> {
                         }
                     }
                 }
-                let x = self.eval(&arguments[0], vars, arr) as u64;
+                let x = self.eval(&arguments[0], vars, fvars, arr) as u64;
                 match *name {
                     "popcount" => x.count_ones() as i64,
                     "clz" => x.leading_zeros() as i64,
@@ -610,32 +792,32 @@ impl Machine<'_> {
                     "abs" => (x as i64).wrapping_abs() as i64,
                     "sign" => (x as i64).signum() as i64,
                     "min" => {
-                        let y = self.eval(&arguments[1], vars, arr);
+                        let y = self.eval(&arguments[1], vars, fvars, arr);
                         (x as i64).min(y as i64) as i64
                     }
                     "max" => {
-                        let y = self.eval(&arguments[1], vars, arr);
+                        let y = self.eval(&arguments[1], vars, fvars, arr);
                         (x as i64).max(y as i64) as i64
                     }
                     "saturating_abs" => (x as i64).saturating_abs() as i64,
                     "saturating_add" => {
-                        let y = self.eval(&arguments[1], vars, arr) as i64;
+                        let y = self.eval(&arguments[1], vars, fvars, arr) as i64;
                         (x as i64).saturating_add(y) as i64
                     }
                     "saturating_sub" => {
-                        let y = self.eval(&arguments[1], vars, arr) as i64;
+                        let y = self.eval(&arguments[1], vars, fvars, arr) as i64;
                         (x as i64).saturating_sub(y) as i64
                     }
                     "saturating_mul" => {
-                        let y = self.eval(&arguments[1], vars, arr) as i64;
+                        let y = self.eval(&arguments[1], vars, fvars, arr) as i64;
                         (x as i64).saturating_mul(y) as i64
                     }
                     "abs_diff" => {
-                        let y = self.eval(&arguments[1], vars, arr);
+                        let y = self.eval(&arguments[1], vars, fvars, arr);
                         (x as i64).abs_diff(y) as i64
                     }
                     "saturating_div" => {
-                        let y = self.eval(&arguments[1], vars, arr) as i64;
+                        let y = self.eval(&arguments[1], vars, fvars, arr) as i64;
                         if y == 0 {
                             0
                         } else {
@@ -643,7 +825,7 @@ impl Machine<'_> {
                         }
                     }
                     "rotr" => {
-                        let n = self.eval(&arguments[1], vars, arr);
+                        let n = self.eval(&arguments[1], vars, fvars, arr);
                         x.rotate_right((n & 63) as u32) as i64
                     }
                     "isqrt" => {
@@ -662,7 +844,7 @@ impl Machine<'_> {
                         }
                     }
                     "lcm" => {
-                        let y = self.eval(&arguments[1], vars, arr) as i64;
+                        let y = self.eval(&arguments[1], vars, fvars, arr) as i64;
                         let mut a = (x as i64).unsigned_abs();
                         let b = y.unsigned_abs();
                         let mut c = a;
@@ -680,7 +862,7 @@ impl Machine<'_> {
                         }
                     }
                     "gcd" => {
-                        let y = self.eval(&arguments[1], vars, arr) as i64;
+                        let y = self.eval(&arguments[1], vars, fvars, arr) as i64;
                         let mut a = (x as i64).unsigned_abs();
                         let mut b = y.unsigned_abs();
                         while b != 0 {
@@ -692,7 +874,7 @@ impl Machine<'_> {
                     }
                     "pow" => {
                         // Match Cairn's full-width i64 exponent, not just u32.
-                        let mut e = self.eval(&arguments[1], vars, arr) as i64;
+                        let mut e = self.eval(&arguments[1], vars, fvars, arr) as i64;
                         if e < 0 {
                             0
                         } else {
@@ -709,23 +891,23 @@ impl Machine<'_> {
                         }
                     }
                     "clamp" => {
-                        let lo = self.eval(&arguments[1], vars, arr);
-                        let hi = self.eval(&arguments[2], vars, arr);
+                        let lo = self.eval(&arguments[1], vars, fvars, arr);
+                        let hi = self.eval(&arguments[2], vars, fvars, arr);
                         (x as i64).max(lo as i64).min(hi as i64) as i64
                     }
                     "mulhi" => {
-                        let y = self.eval(&arguments[1], vars, arr);
+                        let y = self.eval(&arguments[1], vars, fvars, arr);
                         (((x as i64 as i128) * (y as i128)) >> 64) as i64
                     }
                     _ => {
-                        let n = self.eval(&arguments[1], vars, arr);
+                        let n = self.eval(&arguments[1], vars, fvars, arr);
                         x.rotate_left((n & 63) as u32) as i64
                     }
                 }
             }
             Expr::Helper(arguments) => {
                 let values: Vec<i64> =
-                    arguments.iter().map(|argument| self.eval(argument, vars, arr)).collect();
+                    arguments.iter().map(|argument| self.eval(argument, vars, fvars, arr)).collect();
                 let (body, result, locals) = self.program.helper.as_ref().unwrap();
                 // The q parameter aliases the caller array, so the helper's
                 // element writes persist after the call (reference semantics).
@@ -733,16 +915,19 @@ impl Machine<'_> {
                 // slots are the scalars p0.. then the locals l0..
                 let mut frame = values.clone();
                 frame.extend((0..*locals).map(|index| values[index % values.len()]));
+                // The helper is int-only (its scope carries no float slots),
+                // so its float frame is always empty.
+                let mut no_floats: Vec<f64> = Vec::new();
                 if self.program.helper_array {
-                    match self.run(body, &mut frame, arr) {
+                    match self.run(body, &mut frame, &mut no_floats, arr) {
                         Some(early) => early,
-                        None => self.eval(result, &frame, arr),
+                        None => self.eval(result, &frame, &no_floats, arr),
                     }
                 } else {
                     let mut scratch = [0i64; 8];
-                    match self.run(body, &mut frame, &mut scratch) {
+                    match self.run(body, &mut frame, &mut no_floats, &mut scratch) {
                         Some(early) => early,
-                        None => self.eval(result, &frame, &mut scratch),
+                        None => self.eval(result, &frame, &no_floats, &mut scratch),
                     }
                 }
             }
@@ -750,34 +935,43 @@ impl Machine<'_> {
     }
 
     /// Runs statements; `Some(value)` when a `return` ended the function early.
-    fn run(&mut self, statements: &[Stmt], vars: &mut Vec<i64>, arr: &mut [i64; 8])
-        -> Option<i64> {
+    fn run(&mut self, statements: &[Stmt], vars: &mut Vec<i64>, fvars: &mut Vec<f64>,
+           arr: &mut [i64; 8]) -> Option<i64> {
         for statement in statements {
             match statement {
-                Stmt::Assign(slot, value) => vars[*slot] = self.eval(value, vars, arr),
+                Stmt::Assign(slot, value) => vars[*slot] = self.eval(value, vars, fvars, arr),
+                Stmt::AssignF(slot, value) => {
+                    let base = self.program.main_names.len()
+                        - self.program.main_strings.len() - fvars.len();
+                    fvars[*slot - base] = self.eval_f(value, vars, fvars, arr);
+                }
                 Stmt::Store(index, value) => {
-                    let at = (self.eval(index, vars, arr) & 7) as usize;
-                    arr[at] = self.eval(value, vars, arr);
+                    let at = (self.eval(index, vars, fvars, arr) & 7) as usize;
+                    arr[at] = self.eval(value, vars, fvars, arr);
                 }
                 Stmt::Print(value) => {
-                    let value = self.eval(value, vars, arr);
-                    self.output.push(value);
+                    let value = self.eval(value, vars, fvars, arr);
+                    self.output.push(value.to_string());
                 }
-                Stmt::Return(value) => return Some(self.eval(value, vars, arr)),
+                Stmt::PrintFloat(value) => {
+                    let value = self.eval_f(value, vars, fvars, arr);
+                    self.output.push(format_float(value));
+                }
+                Stmt::Return(value) => return Some(self.eval(value, vars, fvars, arr)),
                 Stmt::If(condition, then_block, else_block) => {
-                    let taken = if self.eval(condition, vars, arr) != 0 {
+                    let taken = if self.eval(condition, vars, fvars, arr) != 0 {
                         then_block
                     } else {
                         else_block
                     };
-                    if let Some(early) = self.run(taken, vars, arr) {
+                    if let Some(early) = self.run(taken, vars, fvars, arr) {
                         return Some(early);
                     }
                 }
                 Stmt::Counted(counter, start, trips, body) => {
                     vars[*counter] = *start;
                     while vars[*counter] < start + trips {
-                        if let Some(early) = self.run(body, vars, arr) {
+                        if let Some(early) = self.run(body, vars, fvars, arr) {
                             return Some(early);
                         }
                         vars[*counter] += 1;
@@ -792,18 +986,23 @@ impl Machine<'_> {
 fn expected(program: &Program) -> String {
     let mut machine = Machine { program, output: Vec::new() };
     let mut vars = program.main_inits.clone();
+    let mut fvars = program.main_float_inits.clone();
     let mut arr = [0i64; 8];
-    machine.run(&program.main_body, &mut vars, &mut arr);
+    machine.run(&program.main_body, &mut vars, &mut fvars, &mut arr);
     let mut output = machine.output;
-    output.extend(&vars);
+    output.extend(vars.iter().map(|value| value.to_string()));
+    // The rendered tail prints print_float for each float variable.
+    for value in &fvars {
+        output.push(format_float(*value));
+    }
     // The rendered tail prints str_len for each string variable.
     for text in &program.main_strings {
-        output.push(text.len() as i64);
+        output.push(text.len().to_string());
     }
     if program.array {
-        output.extend(arr);
+        output.extend(arr.iter().map(|value| value.to_string()));
     }
-    output.iter().map(i64::to_string).collect::<Vec<_>>().join(" ")
+    output.join(" ")
 }
 
 // ---- driver -----------------------------------------------------------------------------
@@ -872,8 +1071,12 @@ fn shrink_statement(statements: &mut Vec<Stmt>, n: &mut usize, inline: bool) -> 
     false
 }
 
-/// Replace the `n`-th expression node with a child (`variant` > 0) or the literal 0.
-fn shrink_expr(expr: &mut Expr, n: &mut usize, variant: usize) -> bool {
+/// Replace the `n`-th expression node with a child (`variant` > 0) or a zero
+/// literal. `fctx` says the expression sits in a float position, so the zero
+/// is `0.0` and every child stays float; in an integer position the zero is
+/// `0` and no float child may surface, which is why a comparison (int-valued
+/// over float operands) offers no child replacement.
+fn shrink_expr(expr: &mut Expr, n: &mut usize, variant: usize, fctx: bool) -> bool {
     // A text builtin's arguments are shape-locked: the first is always a
     // pooled string variable, and shrinking could swap in a numeric
     // expression the oracle cannot interpret.
@@ -883,15 +1086,33 @@ fn shrink_expr(expr: &mut Expr, n: &mut usize, variant: usize) -> bool {
         }
     }
     if *n == 0 {
-        let children: Vec<Expr> = match expr {
-            Expr::Elem(inner) | Expr::Unary(_, inner) => vec![(**inner).clone()],
-            Expr::Binary(_, left, right) => vec![(**left).clone(), (**right).clone()],
-            Expr::Builtin(_, arguments) | Expr::Helper(arguments) => arguments.clone(),
+        // A float position shrinks to the float zero; an integer position to
+        // the integer zero, so every candidate keeps the program type-correct.
+        let int_zero = || if fctx { Expr::FLit(0.0) } else { Expr::Lit(0) };
+        let (children, zero) = match expr {
+            Expr::Elem(inner) => (vec![(**inner).clone()], Expr::Lit(0)),
+            // Unary is polymorphic: its child and its zero share its context.
+            Expr::Unary(_, inner) => (vec![(**inner).clone()], int_zero()),
+            Expr::Binary(_, left, right) => {
+                (vec![(**left).clone(), (**right).clone()], Expr::Lit(0))
+            }
+            Expr::FBinary(_, left, right) => {
+                (vec![(**left).clone(), (**right).clone()], Expr::FLit(0.0))
+            }
+            // The comparison's children are float: replacing the comparison
+            // with one would strand a float in an integer position.
+            Expr::FCmp(..) => (vec![], Expr::Lit(0)),
+            Expr::Builtin(_, arguments) | Expr::Helper(arguments) => {
+                (arguments.clone(), Expr::Lit(0))
+            }
             Expr::Lit(0) => return false,
-            _ => vec![],
+            Expr::FLit(value) if *value == 0.0 => return false,
+            Expr::FLit(_) => (vec![], Expr::FLit(0.0)),
+            // A bare variable read or a nonzero literal shrinks to zero.
+            Expr::Lit(_) | Expr::Var(_) => (vec![], int_zero()),
         };
         *expr = if variant == 0 {
-            Expr::Lit(0)
+            zero
         } else if let Some(child) = children.into_iter().nth(variant - 1) {
             child
         } else {
@@ -901,12 +1122,19 @@ fn shrink_expr(expr: &mut Expr, n: &mut usize, variant: usize) -> bool {
     }
     *n -= 1;
     match expr {
-        Expr::Elem(inner) | Expr::Unary(_, inner) => shrink_expr(inner, n, variant),
+        Expr::Elem(inner) => shrink_expr(inner, n, variant, false),
+        Expr::Unary(_, inner) => shrink_expr(inner, n, variant, fctx),
         Expr::Binary(_, left, right) => {
-            shrink_expr(left, n, variant) || shrink_expr(right, n, variant)
+            shrink_expr(left, n, variant, false) || shrink_expr(right, n, variant, false)
+        }
+        Expr::FBinary(_, left, right) => {
+            shrink_expr(left, n, variant, true) || shrink_expr(right, n, variant, true)
+        }
+        Expr::FCmp(_, left, right) => {
+            shrink_expr(left, n, variant, true) || shrink_expr(right, n, variant, true)
         }
         Expr::Builtin(_, arguments) | Expr::Helper(arguments) => {
-            arguments.iter_mut().any(|argument| shrink_expr(argument, n, variant))
+            arguments.iter_mut().any(|argument| shrink_expr(argument, n, variant, false))
         }
         _ => false,
     }
@@ -916,13 +1144,17 @@ fn shrink_block_exprs(statements: &mut [Stmt], n: &mut usize, variant: usize) ->
     for statement in statements {
         let done = match statement {
             Stmt::Assign(_, value) | Stmt::Print(value) | Stmt::Return(value) => {
-                shrink_expr(value, n, variant)
+                shrink_expr(value, n, variant, false)
+            }
+            // Float statements root their expressions in float positions.
+            Stmt::AssignF(_, value) | Stmt::PrintFloat(value) => {
+                shrink_expr(value, n, variant, true)
             }
             Stmt::Store(index, value) => {
-                shrink_expr(index, n, variant) || shrink_expr(value, n, variant)
+                shrink_expr(index, n, variant, false) || shrink_expr(value, n, variant, false)
             }
             Stmt::If(condition, then_block, else_block) => {
-                shrink_expr(condition, n, variant)
+                shrink_expr(condition, n, variant, false)
                     || shrink_block_exprs(then_block, n, variant)
                     || shrink_block_exprs(else_block, n, variant)
             }
@@ -949,7 +1181,7 @@ fn candidate(program: &Program, kind: usize, n: usize) -> Option<Program> {
             shrink_block_exprs(&mut next.main_body, &mut left, variant)
                 || next.helper.as_mut().is_some_and(|(body, result, _)| {
                     shrink_block_exprs(body, &mut left, variant)
-                        || shrink_expr(result, &mut left, variant)
+                        || shrink_expr(result, &mut left, variant, false)
                 })
         }
     };
@@ -970,6 +1202,9 @@ fn count_expr(expr: &Expr) -> usize {
     1 + match expr {
         Expr::Elem(inner) | Expr::Unary(_, inner) => count_expr(inner),
         Expr::Binary(_, left, right) => count_expr(left) + count_expr(right),
+        Expr::FBinary(_, left, right) | Expr::FCmp(_, left, right) => {
+            count_expr(left) + count_expr(right)
+        }
         Expr::Builtin(_, arguments) | Expr::Helper(arguments) => arguments.iter().map(count_expr).sum(),
         _ => 0,
     }
@@ -978,6 +1213,7 @@ fn count_expr(expr: &Expr) -> usize {
 fn count_block_exprs(statements: &[Stmt]) -> usize {
     statements.iter().map(|statement| match statement {
         Stmt::Assign(_, value) | Stmt::Print(value) | Stmt::Return(value) => count_expr(value),
+        Stmt::AssignF(_, value) | Stmt::PrintFloat(value) => count_expr(value),
         Stmt::Store(index, value) => count_expr(index) + count_expr(value),
         Stmt::If(condition, then_block, else_block) => {
             count_expr(condition) + count_block_exprs(then_block) + count_block_exprs(else_block)

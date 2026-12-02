@@ -205,3 +205,39 @@ fn sema_refuses_every_uncast_bridge_between_i64_and_f64() {
         "E3020"
     );
 }
+
+#[test]
+fn float_comparisons_survive_register_pressure_without_clobbering_rcx() {
+    // A float comparison's ordered combine once wrote its parity scratch to
+    // cl, corrupting an outer integer operation's left operand parked in rcx
+    // whenever enough live variables pushed the parking onto rcx. Eleven
+    // live integer variables reproduce that pressure; every combine arm
+    // (ordered `<`, `<=`, `==` and unordered `!=`) reads as an operand.
+    let source = r#"fn main() -> i64 {
+    var v0: i64 = 0;
+    var v1: i64 = 3543275296254761624;
+    var v2: i64 = 0;
+    var v3: i64 = 0;
+    var v4: i64 = 2;
+    var v5: i64 = 2147483649;
+    var v6: i64 = 2;
+    var v7: i64 = 9;
+    var v8: i64 = 1395734960153118298;
+    var k0: i64 = 6;
+    var k1: i64 = 4178344577966583059;
+    var f0: f64 = 7.00;
+    v2 = (0 <= (0.00 < 0.00));
+    v3 = (0 < (0.00 == 0.00));
+    v4 = (5 == (0.00 != 0.00));
+    v5 = (0 != (0.00 <= 0.00));
+    print(v0);
+    print(v1);
+    print(v2);
+    print(v3);
+    print(v4);
+    print(v5);
+    return 0;
+}
+"#;
+    run_both(source, "pressure", "0\n3543275296254761624\n1\n1\n0\n1\n");
+}
