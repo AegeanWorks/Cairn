@@ -1,33 +1,19 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1796210098.71447,
+    "completed_head": "154d8ef19628253971172557c4a9e030cea8abd5",
+    "completed_tree": "3e0422497f6bbafea9404446fd4481758783d8b1",
     "continuations": [],
     "last_phase": "in_progress",
     "lease_until": 1796217177.90169,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-f64",
     "updated_at": 1796209977.90169
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/3] Plan: add str_rchr, str_starts_with and str_ends_with - the string builtins the surface lacks; user-directed language addition goal",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "three new i64 builtins with inline lowerings, differential oracle coverage, README documentation",
-        "mitigation": "BSR modeled on the tzcnt encoder; candidate parked on the tracked stack like every other park; differential seeds over the eight-text pool plus the wide sweep; suite and gates before any commit",
-        "risks": "str_rchr's last-match tracking needs a BSR encoder and a stack-held candidate; ends_with must restore the rsi/rdi homes; the zero-byte and empty-argument contracts must match the oracle exactly",
-        "why": "the string surface stops at str_chr/str_str: last-occurrence search and prefix/suffix tests are standard and reuse the SIMD and park machinery"
-      },
-      "phase": "in_progress",
-      "phase_num": 1,
-      "status": "in_progress",
-      "task_id": "cairn-string-wave2",
-      "timestamp": 1796190744.73933,
-      "timestamp_str": "2026-12-02 08:52:24"
-    },
     {
       "agent": "vibe:cairn",
       "description": "[4/4] checklists: passed - gates 3/5; test + front-end-parity fail only on the pre-existing golden_parity frozen-hash drift (198 passed, 1 pre-existing failure); probe 18/18, differential narrow + wide sweep green, 3 CLI-surface tests added, README documented at 39,993/40,000",
@@ -322,6 +308,23 @@
       "task_id": "cairn-f64",
       "timestamp": 1796209977.90169,
       "timestamp_str": "2026-12-02 14:12:57"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-f64' completed successfully.",
+      "head": "154d8ef19628253971172557c4a9e030cea8abd5",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-f64",
+      "timestamp": 1796210098.71447,
+      "timestamp_str": "2026-12-02 14:14:58"
     }
   ],
   "version": 1
