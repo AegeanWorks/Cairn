@@ -394,7 +394,7 @@ that costs nothing on disk, so most images share the same base size.
 
 `min` and `max` are one compare plus one CMOV each (CMOVG and CMOVL). Two pinned 41-round cycle windows put each at 196-200M median cycles against 202-208M for C and C++ (3.0-3.4 percent fewer) and 209-216M for Rust (6.0-6.4 percent fewer), with wall clock inside the band.
 
-`clamp` is `min(max(x, lo), hi)` emitted directly in ten instructions. Two pinned 41-round cycle windows put Cairn at 200.0M median cycles against 202.4M for C and 202.5M for C++ (1.2 percent fewer, a tie against the band). The Rust twin's `i64::max/min` lowered to two unpredictable branches (224.5 ms, 546M cycles); that number measures the std lowering, not a branch-free clamp.
+`clamp` is `min(max(x, lo), hi)` emitted directly. When a bound is a literal or a name with a register home it loads straight into the compare register, so the twin's call site is six instructions: two `mov`-home/`cmp`/`cmov` triples, the same shape gcc emits for inlined `min64(max64(x, lo), hi)` (ADR-335; earlier lowerings paid a two-round-trip stack dance per bound and measured 1.060x of C at the median). A 7-round interleaved cycle run puts Cairn at 0.960x the C median (0.941x at the minimum); the Rust twin's `i64::max/min` still lowers to two unpredictable branches (224.5 ms, 546M cycles), a number that measures the std lowering, not a branch-free clamp.
 
 `pow` is exponentiation by squaring, with a wrapping multiply, the exponent bit picked by CMOV. Two pinned 41-round cycle windows put Cairn at 0.93-0.97B median cycles against 1.78-1.81B for C, 1.80-1.82B for C++ and 1.81-1.83B for Rust (about 48-49 percent fewer); wall clock: 332.9 ms against 784-898.
 
