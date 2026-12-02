@@ -3,32 +3,14 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1796242339.80645,
+    "lease_until": 1796244067.72959,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed",
-    "updated_at": 1796235139.80645
+    "updated_at": 1796236867.72959
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/5] Planning array parameters: '[N]i64' parameters pass a reference to the caller's array",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "recursive sharing of mutable arrays; unlocks the quicksort benchmark class; aligns parameter surface with C array decay semantics",
-        "mitigation": "per-function ref-array table in the generator instead of AST changes; guard peepholes and the inliner; probes verified against C twins; full suite + differential + gates before commit",
-        "risks": "contract: Index lowering and its peepholes assume rbp-relative frame arrays, so every site must distinguish reference arrays; concurrency: none (single-threaded); state: callee writes mutate the caller's array by design (aliasing); dependency: no new deps",
-        "why": "ADR-355 proved recursive divide-and-conquer over a shared array is unwritable in-language: arrays are local bindings, so quicksort-style twins are impossible. Array parameters close that gap."
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "de545ff3a88ec64c08012bbf47bf002dc34af556a0c8fb27fc28945b05cd69b0",
-      "status": "in_progress",
-      "task_id": "cairn-array-params",
-      "timestamp": 1796192744.12957,
-      "timestamp_str": "2026-12-02 09:25:44"
-    },
     {
       "agent": "vibe:cairn",
       "description": "[2/5] Front end lands: [N]i64 parameters parse, bind as array references (E3018 checks call arguments by name and element count); release build clean, existing probes unchanged",
@@ -323,6 +305,17 @@
       "task_id": "cairn-speed",
       "timestamp": 1796235139.80645,
       "timestamp_str": "2026-12-02 21:12:19"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[3/4] Phase 4: float hoist pool (innermost-first, xmm12-15) + movapd rule for all reg-reg float moves (merging movsd built false dependence chains - A/B verified); mandelbrot_f 42.6ms vs C 35.5 (1.20x, from 3.15x); suite 214/0/1 both profiles; wide sweep green; checklists: passed",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed",
+      "timestamp": 1796236867.72959,
+      "timestamp_str": "2026-12-02 21:41:07"
     }
   ],
   "version": 1
