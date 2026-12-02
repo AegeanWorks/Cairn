@@ -3,31 +3,14 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1796244067.72959,
+    "lease_until": 1796246895.81214,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed",
-    "updated_at": 1796236867.72959
+    "updated_at": 1796239695.81214
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "description": "[2/5] Front end lands: [N]i64 parameters parse, bind as array references (E3018 checks call arguments by name and element count); release build clean, existing probes unchanged",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "call-site correctness enforced in sema; reference semantics fixed at one place",
-        "mitigation": "guarded param_arrays lookup by index; full suite before the backend milestone",
-        "risks": "state: ref params share the caller's array by design; contract: arity-mismatch calls fall back to scalar checks (error still reported)",
-        "why": "the language must accept and type-check array parameters before the backend can lower them"
-      },
-      "phase": "in_progress",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-array-params",
-      "timestamp": 1796192888.39613,
-      "timestamp_str": "2026-12-02 09:28:08"
-    },
     {
       "agent": "vibe:cairn",
       "description": "[3/5] Backend lands: element load/store/compare through reference parameters (rax/rdx scratch paths), call sites pass local arrays by lea, inliner refuses array callees, and two substitution passes may no longer move array bindings into expression positions - the guard that fixed the garbage-argument segfault; quicksort probe 1360/15 correct, suite 201 + pre-existing only, wide sweep green",
@@ -316,6 +299,17 @@
       "task_id": "cairn-speed",
       "timestamp": 1796236867.72959,
       "timestamp_str": "2026-12-02 21:41:07"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[4/4] Phase 4: ordered float comparisons branch once via swapped ucomisd; mandelbrot_f 41.6 vs C 37.7 (1.10x, from 3.15x); suite 214/0/1 both profiles; wide sweep green; checklists: passed",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed",
+      "timestamp": 1796239695.81214,
+      "timestamp_str": "2026-12-02 22:28:15"
     }
   ],
   "version": 1
