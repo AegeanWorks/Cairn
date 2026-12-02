@@ -938,6 +938,14 @@ impl Assembler {
                    modrm_byte(3, dst, src)]);
     }
 
+    /// bsr: the index of the highest set bit; the zero flag clears when the source is zero.
+    pub fn bsr(&mut self, destination: &str, source: &str) {
+        let dst = register(destination);
+        let src = register(source);
+        self.emit([rex(true, dst >> 3, 0, src >> 3), 0x0F, 0xBD,
+                   modrm_byte(3, dst, src)]);
+    }
+
     pub fn tzcnt(&mut self, destination: &str, source: &str) {
         let dst = register(destination);
         let src = register(source);

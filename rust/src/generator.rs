@@ -5478,6 +5478,199 @@ impl<'a> CodeGenerator<'a> {
                 self.depth -= 8;
                 self.assembler.pop("rax");
             }
+            "str_rchr" => {
+                // The SIMD forward scan remembers the last match: each
+                // chunk's match mask updates a candidate held at [rsp], and
+                // the scan runs to the terminator. The zero byte matches the
+                // terminator itself, so it answers the length exactly as
+                // str_chr does; bytes past the terminator can never win
+                // because the terminator chunk's mask clips to the
+                // terminator bit inclusive.
+                if !self.uses_rcx(&arguments[0], homes) {
+                    if !self.bind_second_into_rcx(&arguments[1], homes) {
+                        self.emit_value_into(&arguments[1], "rcx", homes);
+                    }
+                    self.emit_expression(&arguments[0], homes);
+                } else {
+                    self.emit_expression(&arguments[0], homes);
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[1], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
+                self.assembler.mov_reg_reg("r9", "rax");
+                self.assembler.arith_imm(4, "rcx", 255);
+                self.assembler.movq_from_reg("xmm0", "rcx");
+                self.assembler.punpcklbw("xmm0", "xmm0");
+                self.assembler.punpcklwd("xmm0", "xmm0");
+                self.assembler.punpckldq("xmm0", "xmm0");
+                self.assembler.punpcklqdq("xmm0", "xmm0");
+                self.assembler.pxor("xmm2", "xmm2");
+                let simd = self.fresh("str_rchr.simd");
+                let advance = self.fresh("str_rchr.advance");
+                let no_terminator = self.fresh("str_rchr.no_term");
+                let end = self.fresh("str_rchr.end");
+                // The candidate starts absent and lives at [rsp].
+                self.assembler.mov_imm64("rax", -1);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.assembler.mov_reg_reg("rax", "r9");
+                self.assembler.label(&simd);
+                self.assembler.movdqu_load_base("xmm1", "rax");
+                self.assembler.pcmpeqb("xmm1", "xmm0");
+                self.assembler.movmskb("rdx", "xmm1");
+                self.assembler.movdqu_load_base("xmm1", "rax");
+                self.assembler.pcmpeqb("xmm1", "xmm2");
+                self.assembler.movmskb("r8", "xmm1");
+                self.assembler.test("rdx");
+                self.assembler.jcc("z", &advance);
+                self.assembler.test("r8");
+                self.assembler.jcc("z", &no_terminator);
+                // The terminator is in this chunk: keep the match bits at or
+                // below it (at = the zero search byte's own match) and drop
+                // the past-the-terminator bytes the 16-byte load read.
+                self.assembler.tzcnt("rcx", "r8");
+                self.assembler.mov_imm32("r8", 2);
+                self.assembler.shift_cl_reg("r8", 4);
+                self.assembler.sub_imm("r8", 1);
+                self.assembler.binary(0x21, "rdx", "r8");
+                self.assembler.test("rdx");
+                self.assembler.jcc("z", &end);
+                self.assembler.bsr("rcx", "rdx");
+                self.assembler.lea_scale("rcx", "rcx", "rax", 0, 0);
+                self.assembler.binary(0x29, "rcx", "r9");
+                self.assembler.mov_store_rsp("rcx");
+                self.assembler.jmp(&end);
+                self.assembler.label(&no_terminator);
+                self.assembler.bsr("rcx", "rdx");
+                self.assembler.lea_scale("rcx", "rcx", "rax", 0, 0);
+                self.assembler.binary(0x29, "rcx", "r9");
+                self.assembler.mov_store_rsp("rcx");
+                self.assembler.label(&advance);
+                self.assembler.test("r8");
+                self.assembler.jcc("nz", &end);
+                self.assembler.add_imm("rax", 16);
+                self.assembler.jmp(&simd);
+                self.assembler.label(&end);
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                return;
+            }
+            "str_starts_with" => {
+                // Byte loop: the prefix answers 1 at its own terminator, so
+                // an exhausted prefix wins before any compare; a text that
+                // ends first fails the compare (its zero byte differs from
+                // the prefix's nonzero byte).
+                if !self.uses_rcx(&arguments[0], homes) {
+                    if !self.bind_second_into_rcx(&arguments[1], homes) {
+                        self.emit_value_into(&arguments[1], "rcx", homes);
+                    }
+                    self.emit_expression(&arguments[0], homes);
+                } else {
+                    self.emit_expression(&arguments[0], homes);
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[1], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
+                let scan = self.fresh("str_starts.scan");
+                let matched = self.fresh("str_starts.matched");
+                let failed = self.fresh("str_starts.failed");
+                let end = self.fresh("str_starts.end");
+                self.assembler.label(&scan);
+                self.assembler.movzx_load8("rdx", "rax");
+                self.assembler.movzx_load8("r8", "rcx");
+                self.assembler.test("r8");
+                self.assembler.jcc("z", &matched);
+                self.assembler.cmp_reg_reg("rdx", "r8");
+                self.assembler.jcc("ne", &failed);
+                self.assembler.step("rax", false);
+                self.assembler.step("rcx", false);
+                self.assembler.jmp(&scan);
+                self.assembler.label(&matched);
+                self.assembler.mov_imm32("rax", 1);
+                self.assembler.jmp(&end);
+                self.assembler.label(&failed);
+                self.assembler.xor_zero("rax");
+                self.assembler.label(&end);
+                return;
+            }
+            "str_ends_with" => {
+                // Two repne scasb walks measure the suffix and the text; the
+                // tail then compares with one repz cmpsb. rsi and rdi are
+                // variable homes, saved and restored on the single exit
+                // path; an empty suffix answers 1 before the compare because
+                // a zero-count cmpsb leaves the flags untouched.
+                if !self.uses_rcx(&arguments[0], homes) {
+                    if !self.bind_second_into_rcx(&arguments[1], homes) {
+                        self.emit_value_into(&arguments[1], "rcx", homes);
+                    }
+                    self.emit_expression(&arguments[0], homes);
+                } else {
+                    self.emit_expression(&arguments[0], homes);
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[1], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
+                self.assembler.mov_reg_reg("r9", "rax");
+                self.assembler.mov_reg_reg("r8", "rcx");
+                self.assembler.push("rdi");
+                self.depth += 8;
+                self.assembler.mov_reg_reg("rdi", "r8");
+                self.assembler.xor_zero("rax");
+                self.assembler.mov_imm64("rcx", -1);
+                self.assembler.repne_scasb();
+                self.assembler.unary(2, "rcx");
+                self.assembler.lea_imm("rcx", "rcx", -1);
+                self.assembler.mov_reg_reg("rdx", "rcx");
+                self.assembler.mov_reg_reg("rdi", "r9");
+                self.assembler.xor_zero("rax");
+                self.assembler.mov_imm64("rcx", -1);
+                self.assembler.repne_scasb();
+                self.assembler.unary(2, "rcx");
+                self.assembler.lea_imm("rcx", "rcx", -1);
+                self.assembler.pop("rdi");
+                self.depth -= 8;
+                let longer = self.fresh("str_ends.longer");
+                let one = self.fresh("str_ends.one");
+                let end = self.fresh("str_ends.end");
+                self.assembler.cmp_reg_reg("rdx", "rcx");
+                self.assembler.jcc("g", &longer);
+                self.assembler.test("rdx");
+                self.assembler.jcc("z", &one);
+                // The tail: rsi = text start + len - suffix length.
+                self.assembler.push("rsi");
+                self.assembler.push("rdi");
+                self.depth += 16;
+                self.assembler.lea_scale("rsi", "r9", "rcx", 0, 0);
+                self.assembler.binary(0x29, "rsi", "rdx");
+                self.assembler.mov_reg_reg("rdi", "r8");
+                self.assembler.mov_reg_reg("rcx", "rdx");
+                // Zero the answer register before the compare: the xor sets
+                // the zero flag, so it must precede the repz cmpsb whose ZF
+                // the setcc reads (the str_eq lowering notes the same).
+                self.assembler.xor_zero("rax");
+                self.assembler.repz_cmpsb();
+                self.assembler.pop("rdi");
+                self.assembler.pop("rsi");
+                self.depth -= 16;
+                self.assembler.setcc("z");
+                self.assembler.jmp(&end);
+                self.assembler.label(&one);
+                self.assembler.mov_imm32("rax", 1);
+                self.assembler.jmp(&end);
+                self.assembler.label(&longer);
+                self.assembler.xor_zero("rax");
+                self.assembler.label(&end);
+                return;
+            }
             _ => {
                 if name == &self.current_name
                     && self.delta_slot >= 0

@@ -812,6 +812,83 @@ fn main() -> i64 {
     assert_eq!(text.trim(), "1\n0\n-1\n0\n-1\n0\n-1\n0\n140",
                "str_str produced the wrong index");
 }
+/// str_rchr answers the last occurrence's index, -1 when absent; a NUL search byte finds the terminator and answers the length; the byte masks to 0-255.
+#[test]
+fn str_rchr_finds_the_last_occurrence() {
+    let text = run_source("str-rchr", "\
+fn main() -> i64 {
+    print(str_rchr(\"hello\", 108));
+    print(str_rchr(\"hello\", 104));
+    print(str_rchr(\"hello\", 120));
+    print(str_rchr(\"\", 104));
+    print(str_rchr(\"hello\", 0));
+    print(str_rchr(\"hello\", 356));
+    var i: i64 = 0;
+    var total: i64 = 0;
+    while i < 4 {
+        total = total + str_rchr(\"banana\", 97 + (i & 1));
+        i = i + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "3\n0\n-1\n-1\n5\n-1\n10",
+               "str_rchr produced the wrong index");
+}
+
+/// str_starts_with answers 1 when the text begins with the prefix; an empty prefix always matches and a prefix longer than the text never does.
+#[test]
+fn str_starts_with_answers_the_prefix_check() {
+    let text = run_source("str-starts-with", "\
+fn main() -> i64 {
+    print(str_starts_with(\"hello\", \"hello\"));
+    print(str_starts_with(\"hello\", \"\"));
+    print(str_starts_with(\"hello\", \"he\"));
+    print(str_starts_with(\"hello\", \"hex\"));
+    print(str_starts_with(\"hello\", \"hello world\"));
+    print(str_starts_with(\"\", \"\"));
+    print(str_starts_with(\"\", \"a\"));
+    var i: i64 = 0;
+    var total: i64 = 0;
+    while i < 4 {
+        total = total + str_starts_with(\"mississippi\", \"miss\");
+        i = i + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "1\n1\n1\n0\n0\n1\n0\n4",
+               "str_starts_with produced the wrong answer");
+}
+
+/// str_ends_with answers 1 when the text ends with the suffix; an empty suffix always matches and a suffix longer than the text never does.
+#[test]
+fn str_ends_with_answers_the_suffix_check() {
+    let text = run_source("str-ends-with", "\
+fn main() -> i64 {
+    print(str_ends_with(\"hello\", \"hello\"));
+    print(str_ends_with(\"hello\", \"\"));
+    print(str_ends_with(\"hello\", \"llo\"));
+    print(str_ends_with(\"hello\", \"llox\"));
+    print(str_ends_with(\"hello\", \"hello world\"));
+    print(str_ends_with(\"\", \"\"));
+    print(str_ends_with(\"\", \"a\"));
+    print(str_ends_with(\"hello\", \"hell\"));
+    var i: i64 = 0;
+    var total: i64 = 0;
+    while i < 4 {
+        total = total + str_ends_with(\"mississippi\", \"ippi\");
+        i = i + 1;
+    }
+    print(total);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "1\n1\n1\n0\n0\n1\n0\n0\n4",
+               "str_ends_with produced the wrong answer");
+}
 
 #[test]
 fn a_loop_with_a_break_still_exits_at_the_right_iteration() {

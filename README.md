@@ -113,8 +113,10 @@ fn main() -> i64 {
   `pow(b, e)` is `b` to the `e`; a negative `e` answers 0.
   `isqrt(x)` is the floor square root; a negative `x` answers 0.
   `rotr(x, n)` rotates right by `n` (the count masks to 63).
-  `str_chr(text, byte)` is a byte's index, or -1; `str_str(text, sub)` a
-  substring's; an empty `sub` answers 0; a zero `byte` answers the length.
+  `str_chr(text, byte)` is a byte's first index, `str_rchr` its last, or -1; a
+  zero `byte` answers the length. `str_str(text, sub)` is a substring's index;
+  an empty `sub` answers 0. `str_starts_with(text, pre)` and
+  `str_ends_with(text, suf)` answer 1 for a matching prefix or suffix.
   `saturating_add`, `saturating_sub`, `saturating_mul` and `saturating_div` clamp
   at the i64 bounds (a zero divisor answers 0, `i64.min` / -1 answers `i64.max`);
   `saturating_abs(i64.min)` answers `i64.max`.
@@ -428,25 +430,22 @@ GCC emits.
 
 This is the first record with no loss outside the 10 percent band against any baseline:
 12 wins, 12 ties and no losses against C; 10 wins, 14 ties and no losses against C++; 15
-wins, 9 ties and no losses against Rust. The harness's own strict lines (Cairn at least as
-fast on every case) still name `mandelbrot`, `many_params` and `array_sum` against C,
+wins, 9 ties and no losses against Rust. The harness's strict lines (Cairn at least as fast
+on every case) name `mandelbrot`, `many_params` and `array_sum` against C,
 `xorshift`, `mandelbrot` and `rotl` against C++, and `xorshift` and `rotl` against Rust,
 but every one of those gaps is inside the band. `xorshift` sits at the ISA latency floor
 (ADR-023) and `mandelbrot` at its recurrence (ADR-106); both need a different algorithm,
-not another lowering tweak, and every remaining gap is argued from disassembly and paired
-A/B runs rather than a single measurement. The post-campaign authoritative paired runs
-(ADR-343, re-run after ADR-347 through ADR-351, 16 devnull rounds each) returned
-`ALL WON` against C and C++ outright, no loss outside their bands: 21 wins over
-each. Over Rust only three
+not a lowering tweak; every remaining gap is argued from disassembly and paired A/B runs,
+not single measurements. The post-campaign authoritative paired runs
+(ADR-343, re-run after ADR-347 through ADR-351, 16 devnull rounds each) returned `ALL WON`
+against C and C++, no loss outside their bands: 21 wins each. Over Rust only three
 text and math micro families now read behind - str_len (a Rust `&str` carries its
 length, O(1)), cmath and str_chr (std's search is memchr-class SIMD, now 1.7x against
-the SSE2 scan) - while `str_str` reached parity after its
-verify went to a masked qword compare - those verdicts measure string
-representation, not codegen. The registry gained a `sort` family.
-`benchmarks/cycles.py` removes the window from the question entirely: it interleaves
-each Cairn binary, a byte-identical copy of it and the C twin in one session and takes
-each child's process cycle time (`QueryProcessCycleTime`), so host load cancels in the
-ratios instead of distorting them. Its sweep of all 24 cases (21 interleaved rounds per
+the SSE2 scan) - while `str_str` reached parity after its verify went to a
+masked qword compare; those verdicts measure string representation, not codegen. The registry gained a `sort` family.
+`benchmarks/cycles.py` removes the window: it interleaves each Cairn binary, a
+byte-identical copy of it and the C twin in one session and takes each child's
+cycle time (`QueryProcessCycleTime`), so host load cancels in the ratios. Its 24-case sweep (21 interleaved rounds per
 case, `--pin 9`) put 21 cases faster than C at the median and 3 ties inside the control
 band (`xorshift` 0.999, `mandelbrot` 0.987, `argv_walk` 0.959), none slower. The largest
 margins are `hex_io` at about 140x, `popcount` and `char_stream` at about 20x, and the
@@ -454,8 +453,7 @@ closest wins are `call_chain` at 0.938 and `fib30` at 0.898.
 The twin-parity check (`cargo test --manifest-path rust/Cargo.toml --test twin_parity`)
 rebuilds every benchmark with the Rust compiler and compares its stdout digest with
 `parity/twin_expected.sha256`, each C twin's total frozen after all four twins printed
-identical text, so a standing cannot be earned against a twin that computes something else. `argv_walk` is excluded by design: its checksum folds its own build path, as
-its source says.
+identical text, so a standing cannot be earned against a twin computing something else. `argv_walk` is excluded: its checksum folds its own build path.
 
 Run-to-run spread is about 10 percent: use `python benchmarks/run_benchmarks.py --save --compare`
 to append one JSONL record (including the ADR-069 quiet-window probe) and diff against the newest

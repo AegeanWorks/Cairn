@@ -54,7 +54,8 @@ const UNARY: &[&str] = &["-", "~", "!"];
 const BUILTIN: &[&str] = &["popcount", "clz", "ctz", "bswap", "rotl", "mulhi", "abs", "sign", "min", "max", "clamp", "pow", "gcd", "lcm", "isqrt", "rotr",
               "saturating_add", "saturating_sub", "saturating_mul",
               "saturating_abs", "abs_diff", "saturating_div",
-              "str_len", "str_byte", "str_eq", "str_cmp", "str_chr", "str_str"];
+              "str_len", "str_byte", "str_eq", "str_cmp", "str_chr", "str_str",
+              "str_rchr", "str_starts_with", "str_ends_with"];
 
 /// Varied texts the string pool draws from: different lengths, one with
 /// repeated letters, one pangram-like, one single letter.
@@ -71,7 +72,8 @@ const TEXTS: &[&str] = &[
 
 /// Does this builtin take a string variable as its first argument?
 fn text_builtin(name: &str) -> bool {
-    matches!(name, "str_len" | "str_byte" | "str_eq" | "str_cmp" | "str_chr" | "str_str")
+    matches!(name, "str_len" | "str_byte" | "str_eq" | "str_cmp" | "str_chr" | "str_str"
+                | "str_rchr" | "str_starts_with" | "str_ends_with")
 }
 
 /// The scope a generated body may read and write.
@@ -134,8 +136,9 @@ fn expression(rng: &mut Rng, scope: &Scope, depth: u32) -> Expr {
             let string_base = scope.names.len() - scope.strings;
             let slot = string_base + rng.below(scope.strings as u64) as usize;
             let first = Expr::Var(slot);
-            let names = ["str_len", "str_byte", "str_eq", "str_cmp", "str_chr", "str_str"];
-            let name = names[rng.below(6) as usize];
+            let names = ["str_len", "str_byte", "str_eq", "str_cmp", "str_chr", "str_str",
+                         "str_rchr", "str_starts_with", "str_ends_with"];
+            let name = names[rng.below(9) as usize];
             let arguments = match name {
                 "str_len" => vec![first],
                 // The index stays within the text: a literal-bound modulo the
@@ -148,7 +151,7 @@ fn expression(rng: &mut Rng, scope: &Scope, depth: u32) -> Expr {
                 }
                 // Bias the byte: half the time a byte from the text itself,
                 // so matches occur; the zero byte answers the length.
-                "str_chr" => {
+                "str_chr" | "str_rchr" => {
                     let bytes = scope.texts[slot - string_base].as_bytes();
                     let second = if !bytes.is_empty() && rng.chance(50) {
                         Expr::Lit(bytes[rng.below(bytes.len() as u64) as usize] as i64)
@@ -545,6 +548,24 @@ impl Machine<'_> {
                             }
                             return bytes.iter().position(|probe| *probe == byte)
                                 .map(|at| at as i64).unwrap_or(-1);
+                        }
+                        "str_rchr" => {
+                            let byte = (self.eval(&arguments[1], vars, arr) & 255) as u8;
+                            if byte == 0 {
+                                return bytes.len() as i64;
+                            }
+                            return bytes.iter().rposition(|probe| *probe == byte)
+                                .map(|at| at as i64).unwrap_or(-1);
+                        }
+                        "str_starts_with" => {
+                            let Expr::Var(other) = &arguments[1] else { unreachable!() };
+                            let other = self.program.main_strings[other - base].as_bytes();
+                            return bytes.starts_with(other) as i64;
+                        }
+                        "str_ends_with" => {
+                            let Expr::Var(other) = &arguments[1] else { unreachable!() };
+                            let other = self.program.main_strings[other - base].as_bytes();
+                            return bytes.ends_with(other) as i64;
                         }
                         _ => {
                             let Expr::Var(other) = &arguments[1] else { unreachable!() };

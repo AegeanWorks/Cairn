@@ -1,53 +1,16 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1796187163.77155,
-    "completed_head": "e8d1cbf428f81776ddef2a80aac5824a81379c77",
-    "completed_tree": "2a624abd7ffc570884a72952c2663846ccf8f10f",
+    "active_phase": 4,
     "continuations": [],
-    "forced_completion": {
-      "agent": "vibe:cairn",
-      "at": 1796187163.77155,
-      "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
-    },
     "last_phase": "in_progress",
-    "lease_until": 1796194363.56459,
+    "lease_until": 1796198731.30717,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
-    "status": "completed",
-    "task_id": "cairn-sort-family",
-    "updated_at": 1796187163.56459
+    "status": "in_progress",
+    "task_id": "cairn-string-wave2",
+    "updated_at": 1796191531.30717
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Verify: str_len runtime scan now SIMD single-chunk (two-chunk form measured worse and reverted); the family's hot path is the inline repne scasb, verdict unchanged at 0.407-0.450 vs C; suite 198 passed, wide differential passes; ADR-348",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-strlen-simd",
-      "timestamp": 1796181080.04324,
-      "timestamp_str": "2026-12-02 06:11:20"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-strlen-simd' completed successfully.",
-      "head": "c942eb965665cfcdcc5c7dfcaed4bfdff76d2b72",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-strlen-simd",
-      "timestamp": 1796181080.51972,
-      "timestamp_str": "2026-12-02 06:11:20"
-    },
     {
       "agent": "vibe:cairn",
       "description": "[1/2] Plan: the general str_chr and str_str lowerings walk a byte-at-a-time alignment prologue before their SIMD loops; movdqu needs no alignment and the block loops cover offset 0, so the prologues are dead per-call overhead",
@@ -323,6 +286,34 @@
       "task_id": "cairn-sort-family",
       "timestamp": 1796187163.77155,
       "timestamp_str": "2026-12-02 07:52:43"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/3] Plan: add str_rchr, str_starts_with and str_ends_with - the string builtins the surface lacks; user-directed language addition goal",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "three new i64 builtins with inline lowerings, differential oracle coverage, README documentation",
+        "mitigation": "BSR modeled on the tzcnt encoder; candidate parked on the tracked stack like every other park; differential seeds over the eight-text pool plus the wide sweep; suite and gates before any commit",
+        "risks": "str_rchr's last-match tracking needs a BSR encoder and a stack-held candidate; ends_with must restore the rsi/rdi homes; the zero-byte and empty-argument contracts must match the oracle exactly",
+        "why": "the string surface stops at str_chr/str_str: last-occurrence search and prefix/suffix tests are standard and reuse the SIMD and park machinery"
+      },
+      "phase": "in_progress",
+      "phase_num": 1,
+      "status": "in_progress",
+      "task_id": "cairn-string-wave2",
+      "timestamp": 1796190744.73933,
+      "timestamp_str": "2026-12-02 08:52:24"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[4/4] checklists: passed - gates 3/5; test + front-end-parity fail only on the pre-existing golden_parity frozen-hash drift (198 passed, 1 pre-existing failure); probe 18/18, differential narrow + wide sweep green, 3 CLI-surface tests added, README documented at 39,993/40,000",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-string-wave2",
+      "timestamp": 1796191531.30717,
+      "timestamp_str": "2026-12-02 09:05:31"
     }
   ],
   "version": 1
