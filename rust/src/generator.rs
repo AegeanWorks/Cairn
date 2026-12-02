@@ -3994,35 +3994,51 @@ impl<'a> CodeGenerator<'a> {
     fn emit_float_compare_condition(&mut self, op: &str, left: &Expr, right: &Expr,
                                     target: &str, homes: &[(i64, &str)], when_true: bool) {
         self.park_float_operands(left, right, homes);
-        self.assembler.ucomisd("xmm1", "xmm0");
         match (op, when_true) {
-            (">", true) => self.assembler.jcc("a", target),
-            (">", false) => self.assembler.jcc("be", target),
-            (">=", true) => self.assembler.jcc("ae", target),
-            (">=", false) => self.assembler.jcc("b", target),
-            ("<", true) => {
-                let skipped = self.fresh("flt.cmp");
-                self.assembler.jcc("p", &skipped);
-                self.assembler.jcc("b", target);
-                let s = skipped.clone();
-                self.assembler.label(&s);
-            }
-            ("<", false) => {
-                self.assembler.jcc("p", target);
-                self.assembler.jcc("ae", target);
-            }
-            ("<=", true) => {
-                let skipped = self.fresh("flt.cmp");
-                self.assembler.jcc("p", &skipped);
-                self.assembler.jcc("be", target);
-                let s = skipped.clone();
-                self.assembler.label(&s);
-            }
-            ("<=", false) => {
-                self.assembler.jcc("p", target);
+            // xmm1 holds the left operand and xmm0 the right, so ucomisd
+            // xmm1, xmm0 describes left against right. For `>` and `>=` the
+            // unordered pair already answers the negative of the relation
+            // (CF=1, ZF=1), so one branch serves both polarities. For `<` and
+            // `<=` the swapped compare (ucomisd xmm0, xmm1: right against
+            // left) reaches the same single-branch shape: unordered reads as
+            // CF=1, ZF=1, which `ja`/`jae` refuse and `jb`/`jbe` take, the
+            // exact polarity the relation's falsity on NaN demands.
+            (">", true) => {
+                self.assembler.ucomisd("xmm1", "xmm0");
                 self.assembler.jcc("a", target);
             }
+            (">", false) => {
+                self.assembler.ucomisd("xmm1", "xmm0");
+                self.assembler.jcc("be", target);
+            }
+            (">=", true) => {
+                self.assembler.ucomisd("xmm1", "xmm0");
+                self.assembler.jcc("ae", target);
+            }
+            (">=", false) => {
+                self.assembler.ucomisd("xmm1", "xmm0");
+                self.assembler.jcc("b", target);
+            }
+            ("<", true) => {
+                self.assembler.ucomisd("xmm0", "xmm1");
+                self.assembler.jcc("a", target);
+            }
+            ("<", false) => {
+                self.assembler.ucomisd("xmm0", "xmm1");
+                self.assembler.jcc("be", target);
+            }
+            ("<=", true) => {
+                self.assembler.ucomisd("xmm0", "xmm1");
+                self.assembler.jcc("ae", target);
+            }
+            ("<=", false) => {
+                self.assembler.ucomisd("xmm0", "xmm1");
+                self.assembler.jcc("b", target);
+            }
+            // Equality has no single-cc shape: unordered sets ZF=1, so `je`
+            // and `jne` both need the parity filter.
             ("==", true) => {
+                self.assembler.ucomisd("xmm1", "xmm0");
                 let skipped = self.fresh("flt.cmp");
                 self.assembler.jcc("p", &skipped);
                 self.assembler.jcc("e", target);
@@ -4030,14 +4046,17 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.label(&s);
             }
             ("==", false) => {
+                self.assembler.ucomisd("xmm1", "xmm0");
                 self.assembler.jcc("p", target);
                 self.assembler.jcc("ne", target);
             }
             ("!=", true) => {
+                self.assembler.ucomisd("xmm1", "xmm0");
                 self.assembler.jcc("p", target);
                 self.assembler.jcc("ne", target);
             }
             ("!=", false) => {
+                self.assembler.ucomisd("xmm1", "xmm0");
                 let skipped = self.fresh("flt.cmp");
                 self.assembler.jcc("p", &skipped);
                 self.assembler.jcc("e", target);
