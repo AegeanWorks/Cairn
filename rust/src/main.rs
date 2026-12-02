@@ -141,6 +141,29 @@ fn execute(exe: &Path, timeout_secs: u64) -> (i64, bool, Vec<u8>, Vec<u8>) {
         .spawn();
     match child {
         Ok(mut child) => {
+            // Drain both pipes on threads while the child runs: without
+            // concurrent readers a program printing more than the pipe
+            // buffer blocks on WriteFile forever while the poll below
+            // waits for an exit that never comes, and the timeout kills
+            // a healthy program (found on hex_io's 400k-line output).
+            let mut stdout_pipe = child.stdout.take();
+            let mut stderr_pipe = child.stderr.take();
+            let out_reader = std::thread::spawn(move || {
+                let mut buffer = Vec::new();
+                if let Some(pipe) = stdout_pipe.as_mut() {
+                    use std::io::Read;
+                    let _ = pipe.read_to_end(&mut buffer);
+                }
+                buffer
+            });
+            let err_reader = std::thread::spawn(move || {
+                let mut buffer = Vec::new();
+                if let Some(pipe) = stderr_pipe.as_mut() {
+                    use std::io::Read;
+                    let _ = pipe.read_to_end(&mut buffer);
+                }
+                buffer
+            });
             let deadline = std::time::Instant::now()
                 + std::time::Duration::from_secs(timeout_secs);
             let mut done = None;
@@ -153,18 +176,14 @@ fn execute(exe: &Path, timeout_secs: u64) -> (i64, bool, Vec<u8>, Vec<u8>) {
                     Err(_) => break,
                 }
             }
-            match done {
-                Some(status) => {
-                    let output = child.wait_with_output().unwrap();
-                    (status.code().unwrap_or(-1) as u32 as i64,
-                     false, output.stdout, output.stderr)
-                }
-                None => {
-                    let _ = child.kill();
-                    let output = child.wait_with_output().unwrap();
-                    (-1, true, output.stdout, output.stderr)
-                }
+            if done.is_none() {
+                let _ = child.kill();
             }
+            let status = child.wait().unwrap();
+            let out = out_reader.join().unwrap_or_default();
+            let err = err_reader.join().unwrap_or_default();
+            (status.code().unwrap_or(-1) as u32 as i64,
+             done.is_none(), out, err)
         }
         Err(_) => (-1, false, Vec::new(), Vec::new()),
     }

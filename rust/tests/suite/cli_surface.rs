@@ -102,6 +102,18 @@ fn run_source(name: &str, source: &str) -> String {
 }
 
 #[test]
+fn run_captures_output_past_one_pipe_buffer() {
+    // 70,000 'A' bytes: more than the 64 KiB pipe buffer that once made
+    // run's poll loop wait for an exit the blocked child could never
+    // reach, so the 30 s timeout killed a healthy program (found on the
+    // hex_io twin's 400k-line output).
+    let source = "fn main() -> i64 {\n    var i: i64 = 0;\n    while i < 70000 {\n        print_char(65);\n        i = i + 1;\n    }\n    return 0;\n}\n";
+    let captured = run_source("big-output", source);
+    assert_eq!(captured.len(), 70000, "captured {} bytes", captured.len());
+    assert!(captured.bytes().all(|b| b == b'A'), "wrong bytes");
+}
+
+#[test]
 fn an_indexed_store_with_an_expression_writes_the_element() {
     let folder = scratch("indexed-store");
     let source = folder.join("store.crn");
