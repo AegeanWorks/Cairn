@@ -178,9 +178,11 @@ fn execute(exe: &Path, timeout_secs: u64) -> (i64, bool, Vec<u8>, Vec<u8>) {
                     Ok(Some(status)) => { done = Some(status); break; }
                     Ok(None) => {
                         let elapsed = started.elapsed();
-                        if elapsed >= std::time::Duration::from_millis(30) {
-                            std::thread::sleep(std::time::Duration::from_millis(
-                                if elapsed >= std::time::Duration::from_millis(500) { 10 } else { 1 }));
+                        let step = if elapsed >= std::time::Duration::from_millis(500) { 10 }
+                            else if elapsed >= std::time::Duration::from_millis(30) { 1 }
+                            else { 0 };
+                        if step > 0 {
+                            std::thread::sleep(std::time::Duration::from_millis(step)); // hygiene: allow std has no event-driven timed wait; the hot phase above covers short programs, this sleep only backs off for long ones
                         }
                     }
                     Err(_) => break,
