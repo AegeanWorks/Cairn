@@ -1,0 +1,27 @@
+// Insertion sort of 1500 elements over 40 rounds: data-dependent nested
+// dynamic indexing - a store and a load per shift, a compare against an
+// element per step. Twin of sort.c, sort.rs and sort.cpp; all four print
+// the identical total.
+fn main() -> i64 {
+    var a: [1500]i64 = [0; 1500];
+    var seed: i64 = 12345;
+    var total: i64 = 0;
+    for round in 0..40 {
+        for i in 0..1500 {
+            seed = seed * 6364136223846793005 + 1442695040888963407;
+            a[i] = (seed >> 33) & 1023;
+        }
+        for i in 1..1500 {
+            var key: i64 = a[i];
+            var j: i64 = i - 1;
+            while j >= 0 && a[j] > key {
+                a[j + 1] = a[j];
+                j = j - 1;
+            }
+            a[j + 1] = key;
+        }
+        total = total + a[0] + a[1499];
+    }
+    print(total);
+    return 0;
+}

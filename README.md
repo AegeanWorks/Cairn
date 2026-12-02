@@ -435,14 +435,14 @@ but every one of those gaps is inside the band. `xorshift` sits at the ISA laten
 (ADR-023) and `mandelbrot` at its recurrence (ADR-106); both need a different algorithm,
 not another lowering tweak, and every remaining gap is argued from disassembly and paired
 A/B runs rather than a single measurement. The post-campaign authoritative paired runs
-(ADR-343 at `86b54cd`; re-run after the literal-scan slices, ADR-347 through ADR-351,
-16 devnull rounds each) returned `ALL WON` against C and C++ outright and
-no loss outside their bands anywhere: 21 outright wins over each. Over Rust only three
+(ADR-343, re-run after ADR-347 through ADR-351, 16 devnull rounds each) returned
+`ALL WON` against C and C++ outright, no loss outside their bands: 21 wins over
+each. Over Rust only three
 text and math micro families now read behind - str_len (a Rust `&str` carries its
 length, O(1)), cmath and str_chr (std's search is memchr-class SIMD, now 1.7x against
-the SSE2 scan) - while `str_str` reached parity after the literal-needle verify went
-to a masked qword compare, so those verdicts measure the language's string
-representation, not the codegen.
+the SSE2 scan) - while `str_str` reached parity after its
+verify went to a masked qword compare - those verdicts measure string
+representation, not codegen. The registry gained a `sort` family.
 `benchmarks/cycles.py` removes the window from the question entirely: it interleaves
 each Cairn binary, a byte-identical copy of it and the C twin in one session and takes
 each child's process cycle time (`QueryProcessCycleTime`), so host load cancels in the
@@ -650,6 +650,10 @@ cairn/
 │   ├── sieve.cpp
 │   ├── sieve.crn
 │   ├── sieve.rs
+│   ├── sort.c
+│   ├── sort.cpp
+│   ├── sort.crn
+│   ├── sort.rs
 │   ├── sign.c
 │   ├── sign.cpp
 │   ├── sign.crn
