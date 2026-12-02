@@ -1,53 +1,16 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1796200992.32934,
-    "completed_head": "cfd98a17a50054efb48205a0b3ef719cbd045744",
-    "completed_tree": "e225d738e9a27971d331c48d851fc5f5683fec9e",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1796208146.69372,
+    "lease_until": 1796210029.26585,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
-    "status": "completed",
-    "task_id": "cairn-differential-refs",
-    "updated_at": 1796200946.69372
+    "status": "in_progress",
+    "task_id": "cairn-golden-refresh",
+    "updated_at": 1796202829.26585
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-strchr-ilp' completed successfully.",
-      "head": "b6117c812d2bc3ea1b2a76d3626d0acce85131dc",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-strchr-ilp",
-      "timestamp": 1796184078.79422,
-      "timestamp_str": "2026-12-02 07:01:18"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/2] Plan: a sort probe (insertion sort, 1500 elements, 40 rounds) measured 3.0x slower than gcc: the last-resort compare parks and double-copies a right operand whose value sits in a home, and the indexed store pushes the computed index though the value lowering may never write rcx",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "three general lowerings: home compare for a Name right operand, load_slot into rcx otherwise, and an rcx-anchored store index; helps every dynamic-index program, not just sorts",
-        "mitigation": "the shortcut applies only to peeled Name right operands (mov/lea only) and stores whose value fails uses_rcx; probe output matches the C twin; full suite plus release wide-differential; probe timing before/after",
-        "risks": "load_slot and emit_into write rcx only for Name/literal shapes; a complex right side or a value using rcx would be clobbered",
-        "why": "dynamic-index workloads are absent from the registry and the probe exposed a 3x gap: the inner loop spends 23 instructions and 3 stack ops per iteration where gcc spends 9"
-      },
-      "phase": "in_progress",
-      "phase_num": 1,
-      "status": "in_progress",
-      "task_id": "cairn-index-compare-store",
-      "timestamp": 1796184281.08256,
-      "timestamp_str": "2026-12-02 07:04:41"
-    },
     {
       "agent": "vibe:cairn",
       "checklists": "passed",
@@ -324,6 +287,36 @@
       "task_id": "cairn-differential-refs",
       "timestamp": 1796200992.32934,
       "timestamp_str": "2026-12-02 11:43:12"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Refresh parity/golden.sha256: re-freeze all 591 canonical dumps from the current Rust binary after per-entry semantic verification, restoring the gate signal the 264-entry staleness masked",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "gates return to 5/5; any future dump drift fails the build again",
+        "mitigation": "the semantic gate refused the refresh until every runjson entry verified; the twin manifest cross-check covers every benchmark's stdout",
+        "risks": "contract: the manifest re-freeze must not freeze wrong outputs - every runjson entry is checked for a consistent ok flag, an exit-code returncode, clean-run stderr, and benchmark stdout digests against the twin-verified manifest; dependency: none; concurrency: none; state: the manifest is a frozen artifact, refreshed deliberately under ADR-359",
+        "why": "the gate has failed since the codegen campaign began, so it can no longer catch new regressions in the programs it covers"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "b5d517e4ef88a35488283ebc572b7c63c8039a4b4d024fbffb3121a3d7b2e217",
+      "status": "in_progress",
+      "task_id": "cairn-golden-refresh",
+      "timestamp": 1796202828.97097,
+      "timestamp_str": "2026-12-02 12:13:48"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Done: 591/591 golden checks pass; suite 208 passed 0 failed 1 ignored; char_stream's envelope-normalized stdout is excluded from the twin cross-check because its raw bytes are already byte-verified by twin_parity, and parity/specs exit codes are main's return values by design",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-golden-refresh",
+      "timestamp": 1796202829.26585,
+      "timestamp_str": "2026-12-02 12:13:49"
     }
   ],
   "version": 1
