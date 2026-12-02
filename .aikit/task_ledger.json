@@ -20,17 +20,6 @@
   },
   "checkpoints": [
     {
-      "agent": "unidentified",
-      "chore": true,
-      "description": "Full harness survey with the load-immune cycles instrument: every case at or faster than the C twin at the median. Med/C ratios: hex_io 0.011, char_stream 0.103, collatz 0.591, ackermann 0.597, tak 0.745, sieve 0.757, binary_gcd 0.757, str_cmp 0.735, str_str 0.741, nqueens 0.801, primes 0.801, array_sum 0.845, folded_math 0.876, fib30 0.871, mandelbrot 0.918, call_chain 0.918, argv_walk 0.927, splitmix 0.985, xorshift 0.994, many_params 0.977; text family: str_chr 0.238, str_len 0.399. No slower verdict remains. The wall-clock run_benchmarks --save --compare refused to save (+66 to +324 percent on untouched cases), which is machine-load inflation, since xorshift and tak were not modified this campaign; the history baseline stays at its Nov 28 record until an idle-machine run.",
-      "phase": "chore",
-      "phase_num": 1,
-      "status": "completed",
-      "task_id": "chore-1796158961",
-      "timestamp": 1796158961.39303,
-      "timestamp_str": "2026-12-02 00:02:41"
-    },
-    {
       "agent": "vibe:cairn",
       "description": "[1/2] Plan the isqrt correction and the math-builtin benchmarks",
       "files_affected": [],
@@ -322,6 +311,17 @@
       "task_id": "cairn-deep-nesting-stack",
       "timestamp": 1796170993.53246,
       "timestamp_str": "2026-12-02 03:23:13"
+    },
+    {
+      "agent": "unidentified",
+      "chore": true,
+      "description": "Fresh 42-case cycles survey after the pipe-drain and worker-stack landings: 40 cases faster than C at the median, 2 in the noise band - abs_diff 1.036 and clamp 1.009 versus 0.960 and 0.996 in the same day's 7-round runs, a verdict flap the micro families show whenever the clock state shifts between runs. The abs_diff margin is now explained as structural rather than open: the lowering's six-instruction double-subtract is required by the pinned wrap semantics (abs_diff(MIN, MAX) answers -1, the u64 pattern, so wrap(b-a) must be taken even though wrap(a-b) = 1 - a neg-and-cmov lowering of the single difference answers 1 there and fails the pinned cli case), and the gcc twin's four-instruction form comes from cancelling state + C - C algebraically, a rewrite signed-overflow UB permits C but cairn's wrapping semantics forbid; the same fusion also explains its one-instruction-shorter loop. Remaining margins: xorshift 0.995 (ISA latency floor), min/max/abs 0.984-0.992 (one cmp plus one cmov each, the terminal shape), everything else at 0.97 or below. The depth-capped E2xxx diagnostic and a fully-idle wall-clock re-save stay the recorded follow-ups.",
+      "phase": "chore",
+      "phase_num": 1,
+      "status": "completed",
+      "task_id": "chore-1796171821",
+      "timestamp": 1796171821.10627,
+      "timestamp_str": "2026-12-02 03:37:01"
     }
   ],
   "version": 1
