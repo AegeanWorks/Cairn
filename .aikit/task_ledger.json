@@ -1,65 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796179264.2167,
-    "completed_head": "0e8cccfb859a7af31368fad97d6bd5d72bc8b641",
-    "completed_tree": "58de3db22dfcd9a8e97156b63b720cd1c80326ea",
+    "completed_at": 1796179959.67169,
+    "completed_head": "ab71b50849686242042670b069fd09eb0e7dc9da",
+    "completed_tree": "582a010ea5ea7d5370cc4669267f73df278a5cd3",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796179264.2167,
+      "at": 1796179959.67169,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "in_progress",
-    "lease_until": 1796186463.83392,
+    "lease_until": 1796187159.34074,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-math-park",
-    "updated_at": 1796179263.83392
+    "task_id": "cairn-bind-inplace",
+    "updated_at": 1796179959.34074
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Verify: golden_parity measures 4.00 s (was 12.24 s), the full suite 7.4-7.6 s in both profiles (was 16.0-17.6 s), the failure list is byte-identical at 173 of 591 in manifest order; ADR-339",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-parallel-golden",
-      "timestamp": 1796172568.9976,
-      "timestamp_str": "2026-12-02 03:49:28"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-parallel-golden' completed successfully.",
-      "head": "ed4759309daa8d481d039fb9bfcc4f4571d6de86",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-parallel-golden",
-      "timestamp": 1796172569.24693,
-      "timestamp_str": "2026-12-02 03:49:29"
-    },
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Verify: a 12,500-deep check answers E2006 with exit 1 in both profiles, the 10,000-deep pin still passes, a grammar error exits 1 where it once exited 0, the registry holds 35 codes with E2006 in README's table and capabilities, the suite passes at 197 with golden parity unchanged at 173 of 591; ADR-340",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-deep-nesting-stack",
-      "timestamp": 1796173284.0815,
-      "timestamp_str": "2026-12-02 04:01:24"
-    },
     {
       "agent": "vibe:cairn",
       "delivery": {
@@ -315,6 +274,52 @@
       "task_id": "cairn-math-park",
       "timestamp": 1796179264.2167,
       "timestamp_str": "2026-12-02 05:41:04"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Plan: the ten two-argument builtin binds still copy the second argument through rax; add bind_second_into_rcx, a narrow rcx-only in-place form for literal arithmetic and shift chains",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "binds emit 3-4 instruction chains fully in rcx; cmath gcd bind 57 -> 54 bytes",
+        "mitigation": "helper emits only mov_reg_reg/movzx-class load_slot/arith_imm/shift_imm into rcx; falls back to emit_value_into for any other shape; full suite plus release wide-differential; cycles on cmath, str_chr, min before/after",
+        "risks": "the helper must never write rax, rdx, r9 or a hoist home; a wrong ext or shift code would emit wrong bytes",
+        "why": "each bind wasted a register copy; strict instruction-count reduction on the builtin bind path"
+      },
+      "phase": "in_progress",
+      "phase_num": 1,
+      "status": "in_progress",
+      "task_id": "cairn-bind-inplace",
+      "timestamp": 1796179950.8603,
+      "timestamp_str": "2026-12-02 05:52:30"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Verify: bind_second_into_rcx emits only rcx-writing forms; cmath gcd bind 57 -> 54 bytes with the trailing copy gone; cycles: cmath 0.941, str_chr 0.234, min 0.923 all in band; suite 198 passed, wide differential passes; ADR-346",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-bind-inplace",
+      "timestamp": 1796179959.34074,
+      "timestamp_str": "2026-12-02 05:52:39"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-bind-inplace' completed successfully.",
+      "head": "ab71b50849686242042670b069fd09eb0e7dc9da",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-bind-inplace",
+      "timestamp": 1796179959.67169,
+      "timestamp_str": "2026-12-02 05:52:39"
     }
   ],
   "version": 1

@@ -4178,6 +4178,72 @@ impl<'a> CodeGenerator<'a> {
         true
     }
 
+    /// Bind a two-argument builtin's second argument in place into rcx using
+    /// only forms that write rcx: home copies, stack-slot loads, immediate
+    /// arithmetic and immediate shifts. Any other shape returns false and the
+    /// caller takes the generic bind, which evaluates through rax. rcx must be
+    /// free when this runs — it is, because a builtin lowering emits its bind
+    /// before anything else, and no hoist home is ever rcx.
+    fn bind_second_into_rcx(&mut self, expression: &Expr,
+                            homes: &[(i64, &str)]) -> bool {
+        let expr = crate::optimize::peel_parens(Some(expression)).unwrap();
+        match expr {
+            Expr::IntLiteral { value, .. } => {
+                self.emit_literal(*value, "rcx");
+                true
+            }
+            Expr::Name { slot, .. } => {
+                self.load_slot(*slot, "rcx", homes);
+                true
+            }
+            Expr::Binary { op, children, .. } => {
+                let crate::syntax::ExprPair { left, right } = &**children;
+                let l = crate::optimize::peel_parens(Some(left)).unwrap();
+                let r = crate::optimize::peel_parens(Some(right)).unwrap();
+                match op.as_str() {
+                    "+" | "-" | "&" | "|" | "^" => {
+                        let ext = match op.as_str() {
+                            "+" => 0, "-" => 5, "&" => 4, "|" => 1, _ => 6,
+                        };
+                        if let Expr::IntLiteral { value, .. } = r {
+                            if (-0x80000000..=0x7FFFFFFF).contains(value)
+                                && self.bind_second_into_rcx(l, homes) {
+                                self.assembler.arith_imm(ext, "rcx", *value as i64);
+                                return true;
+                            }
+                            return false;
+                        }
+                        // +, &, | and ^ are commutative, so a literal on the
+                        // left binds the same way.
+                        if op.as_str() != "-" {
+                            if let Expr::IntLiteral { value, .. } = l {
+                                if (-0x80000000..=0x7FFFFFFF).contains(value)
+                                    && self.bind_second_into_rcx(r, homes) {
+                                    self.assembler.arith_imm(ext, "rcx", *value as i64);
+                                    return true;
+                                }
+                            }
+                        }
+                        false
+                    }
+                    ">>" | "<<" => {
+                        if let Expr::IntLiteral { value, .. } = r {
+                            if (0..=63).contains(value)
+                                && self.bind_second_into_rcx(l, homes) {
+                                self.assembler.shift_imm(
+                                    if op == "<<" { 4 } else { 7 }, "rcx", *value as u8);
+                                return true;
+                            }
+                        }
+                        false
+                    }
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
     /// Lower a rotate into a destination register, setting rcx first when that is safe.
     /// Extension 0 is ROL and 1 is ROR.
     fn emit_rotate_into(&mut self, value: &Expr, count: &Expr, destination: &str,
@@ -4465,7 +4531,9 @@ impl<'a> CodeGenerator<'a> {
                 if !self.uses_rcx(&arguments[0], homes) {
                     // The base's own lowering never writes rcx, so bind the
                     // second argument in place first and skip the stack park.
-                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    if !self.bind_second_into_rcx(&arguments[1], homes) {
+                        self.emit_value_into(&arguments[1], "rcx", homes);
+                    }
                     self.emit_expression(&arguments[0], homes);
                 } else {
                     self.emit_expression(&arguments[0], homes);
@@ -4532,7 +4600,9 @@ impl<'a> CodeGenerator<'a> {
                 if !self.uses_rcx(&arguments[0], homes) {
                     // The base's own lowering never writes rcx, so bind the
                     // second argument in place first and skip the stack park.
-                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    if !self.bind_second_into_rcx(&arguments[1], homes) {
+                        self.emit_value_into(&arguments[1], "rcx", homes);
+                    }
                     self.emit_expression(&arguments[0], homes);
                 } else {
                     self.emit_expression(&arguments[0], homes);
@@ -4559,7 +4629,9 @@ impl<'a> CodeGenerator<'a> {
                 if !self.uses_rcx(&arguments[0], homes) {
                     // The base's own lowering never writes rcx, so bind the
                     // second argument in place first and skip the stack park.
-                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    if !self.bind_second_into_rcx(&arguments[1], homes) {
+                        self.emit_value_into(&arguments[1], "rcx", homes);
+                    }
                     self.emit_expression(&arguments[0], homes);
                 } else {
                     self.emit_expression(&arguments[0], homes);
@@ -4588,7 +4660,9 @@ impl<'a> CodeGenerator<'a> {
                 if !self.uses_rcx(&arguments[0], homes) {
                     // The base's own lowering never writes rcx, so bind the
                     // second argument in place first and skip the stack park.
-                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    if !self.bind_second_into_rcx(&arguments[1], homes) {
+                        self.emit_value_into(&arguments[1], "rcx", homes);
+                    }
                     self.emit_expression(&arguments[0], homes);
                 } else {
                     self.emit_expression(&arguments[0], homes);
@@ -4618,7 +4692,9 @@ impl<'a> CodeGenerator<'a> {
                 if !self.uses_rcx(&arguments[0], homes) {
                     // The base's own lowering never writes rcx, so bind the
                     // second argument in place first and skip the stack park.
-                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    if !self.bind_second_into_rcx(&arguments[1], homes) {
+                        self.emit_value_into(&arguments[1], "rcx", homes);
+                    }
                     self.emit_expression(&arguments[0], homes);
                 } else {
                     self.emit_expression(&arguments[0], homes);
@@ -4752,7 +4828,9 @@ impl<'a> CodeGenerator<'a> {
                 if !self.uses_rcx(&arguments[0], homes) {
                     // The base's own lowering never writes rcx, so bind the
                     // second argument in place first and skip the stack park.
-                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    if !self.bind_second_into_rcx(&arguments[1], homes) {
+                        self.emit_value_into(&arguments[1], "rcx", homes);
+                    }
                     self.emit_expression(&arguments[0], homes);
                 } else {
                     self.emit_expression(&arguments[0], homes);
@@ -4796,7 +4874,9 @@ impl<'a> CodeGenerator<'a> {
                 if !self.uses_rcx(&arguments[0], homes) {
                     // The base's own lowering never writes rcx, so bind the
                     // second argument in place first and skip the stack park.
-                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    if !self.bind_second_into_rcx(&arguments[1], homes) {
+                        self.emit_value_into(&arguments[1], "rcx", homes);
+                    }
                     self.emit_expression(&arguments[0], homes);
                 } else {
                     self.emit_expression(&arguments[0], homes);
@@ -4840,7 +4920,9 @@ impl<'a> CodeGenerator<'a> {
                 if !self.uses_rcx(&arguments[0], homes) {
                     // The base's own lowering never writes rcx, so bind the
                     // second argument in place first and skip the stack park.
-                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    if !self.bind_second_into_rcx(&arguments[1], homes) {
+                        self.emit_value_into(&arguments[1], "rcx", homes);
+                    }
                     self.emit_expression(&arguments[0], homes);
                 } else {
                     self.emit_expression(&arguments[0], homes);
@@ -5037,7 +5119,9 @@ impl<'a> CodeGenerator<'a> {
                 if !self.uses_rcx(&arguments[0], homes) {
                     // The base's own lowering never writes rcx, so bind the
                     // second argument in place first and skip the stack park.
-                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    if !self.bind_second_into_rcx(&arguments[1], homes) {
+                        self.emit_value_into(&arguments[1], "rcx", homes);
+                    }
                     self.emit_expression(&arguments[0], homes);
                 } else {
                     self.emit_expression(&arguments[0], homes);
@@ -5137,7 +5221,9 @@ impl<'a> CodeGenerator<'a> {
                 if !self.uses_rcx(&arguments[0], homes) {
                     // The base's own lowering never writes rcx, so bind the
                     // second argument in place first and skip the stack park.
-                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    if !self.bind_second_into_rcx(&arguments[1], homes) {
+                        self.emit_value_into(&arguments[1], "rcx", homes);
+                    }
                     self.emit_expression(&arguments[0], homes);
                 } else {
                     self.emit_expression(&arguments[0], homes);
