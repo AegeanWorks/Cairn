@@ -4253,11 +4253,15 @@ impl<'a> CodeGenerator<'a> {
         let r = crate::optimize::peel_parens(Some(right)).unwrap();
         let opcode = match op.as_str() {
             "+" => 0x01, "-" => 0x29, "&" => 0x21, "|" => 0x09, "^" => 0x31,
+            // A literal shift lowers in place below (the arms at the tail);
+            // it must never be reversed, since the shift count is the literal.
+            "<<" | ">>" => 0,
             _ => return false,
         };
         let (first, second, reversed) = if matches!(r, Expr::IntLiteral { .. }) {
             (l, r, false)
         } else if matches!(l, Expr::IntLiteral { .. }) {
+            if matches!(op.as_str(), "<<" | ">>") { return false; }
             (r, l, true)
         } else {
             return false;
@@ -4408,8 +4412,14 @@ impl<'a> CodeGenerator<'a> {
             self.assembler.rotate_cl_reg(destination, extension);
             return;
         }
-        self.emit_value_into(value, destination, homes);
-        self.assembler.push(destination);
+        // The value parks on the stack instead of living in the destination:
+        // writing the destination first would feed the count's read a clobbered
+        // slot whenever the count itself names the destination (rotl(x, d)
+        // assigned to d). The count's original value must survive the value's
+        // lowering, so the value only reaches the destination after the count
+        // is in rcx.
+        self.emit_expression(value, homes);
+        self.assembler.push("rax");
         self.depth += 8;
         self.emit_expression(count, homes);
         self.assembler.mov_reg_reg("rcx", "rax");

@@ -261,20 +261,30 @@ struct Program {
     main_strings: Vec<&'static str>,
     main_body: Vec<Stmt>,
     array: bool,
+    /// When set, the helper's first parameter is `q: [8]i64` and the call
+    /// passes `arr`: the helper reads and writes the caller's elements, so
+    /// the sweep covers the reference-parameter paths (ADR-357).
+    helper_array: bool,
 }
 
 fn generate(seed: u64) -> Program {
     let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let has_helper = rng.chance(70);
+    let array = rng.chance(70);
+    // Half the helpers over an existing array take it as their first
+    // parameter, exercising the reference paths in both build modes.
+    let helper_array = has_helper && array && rng.chance(50);
     // One to eight parameters: five and up use the stack-argument contract.
-    let params = 1 + rng.below(8) as usize;
+    // The array parameter is one more, so it caps the scalars at seven
+    // (eight parameters plus one would exceed the eight-parameter limit).
+    let params = 1 + rng.below(if helper_array { 7 } else { 8 }) as usize;
     let helper = if has_helper {
         // Parameters, then locals: more than six slots forces frame homes.
         let locals = 1 + rng.below(6) as usize;
         let mut names: Vec<String> = (0..params).map(|i| format!("p{i}")).collect();
         names.extend((0..locals).map(|i| format!("l{i}")));
         let mut scope = Scope { names, counters: vec![], free_counters: vec![],
-                                has_array: false, has_helper: false, helper_params: params,
+                                has_array: helper_array, has_helper: false, helper_params: params,
                                 strings: 0, texts: vec![], allow_return: true,
                                 in_branch: false };
         let length = 2 + rng.below(4);
@@ -295,7 +305,6 @@ fn generate(seed: u64) -> Program {
     names.extend((0..counters).map(|i| format!("k{i}")));
     names.extend((0..string_count).map(|i| format!("s{i}")));
     let main_inits = (0..variables + counters).map(|_| literal(&mut rng)).collect();
-    let array = rng.chance(70);
     let mut scope = Scope {
         free_counters: (variables..variables + counters).collect(),
         names: names.clone(), counters: vec![], has_array: array, has_helper,
@@ -305,28 +314,29 @@ fn generate(seed: u64) -> Program {
     let length = 4 + rng.below(6);
     let main_body = block(&mut rng, &mut scope, length, 3);
     Program { helper, params, main_names: names, main_inits, main_strings,
-              main_body, array }
+              main_body, array, helper_array }
 }
 
 // ---- rendering --------------------------------------------------------------------------
 
-fn render_expr(expr: &Expr, names: &[String], out: &mut String) {
+fn render_expr(expr: &Expr, names: &[String], array_name: &str,
+               helper_array: bool, out: &mut String) {
     match expr {
         Expr::Lit(value) => write!(out, "{value}").unwrap(),
         Expr::Var(slot) => out.push_str(&names[*slot]),
         Expr::Elem(index) => {
-            out.push_str("arr[(");
-            render_expr(index, names, out);
+            write!(out, "{array_name}[(").unwrap();
+            render_expr(index, names, array_name, helper_array, out);
             out.push_str(") & 7]");
         }
         Expr::Unary(op, operand) => {
             write!(out, "{op}(").unwrap();
-            render_expr(operand, names, out);
+            render_expr(operand, names, array_name, helper_array, out);
             out.push(')');
         }
         Expr::Binary(op, left, right) => {
             out.push('(');
-            render_expr(left, names, out);
+            render_expr(left, names, array_name, helper_array, out);
             write!(out, " {op} ").unwrap();
             if matches!(*op, "/" | "%") {
                 // A divisor in 1..=16 never traps and never meets i64::MIN / -1.
@@ -334,69 +344,79 @@ fn render_expr(expr: &Expr, names: &[String], out: &mut String) {
                 // it, so generated str_byte bounds survive rendering.
                 if let Expr::Lit(value) = right.as_ref() {
                     if (1..=15).contains(value) {
-                        render_expr(right, names, out);
+                        render_expr(right, names, array_name, helper_array, out);
                         out.push(')');
                         return;
                     }
                 }
                 out.push_str("(((");
-                render_expr(right, names, out);
+                render_expr(right, names, array_name, helper_array, out);
                 out.push_str(") & 15) + 1)");
             } else {
-                render_expr(right, names, out);
+                render_expr(right, names, array_name, helper_array, out);
             }
             out.push(')');
         }
         Expr::Builtin(_, arguments) | Expr::Helper(arguments) => {
             let name = if let Expr::Builtin(name, _) = expr { name } else { "helper" };
             write!(out, "{name}(").unwrap();
+            if matches!(expr, Expr::Helper(_)) && helper_array {
+                // The array argument is the caller's `arr`, passed by reference.
+                out.push_str("arr, ");
+            }
             for (index, argument) in arguments.iter().enumerate() {
                 if index > 0 {
                     out.push_str(", ");
                 }
-                render_expr(argument, names, out);
+                render_expr(argument, names, array_name, helper_array, out);
             }
             out.push(')');
         }
     }
 }
 
-fn render_block(statements: &[Stmt], names: &[String], indent: usize, out: &mut String) {
+fn render_block(statements: &[Stmt], names: &[String], array_name: &str,
+                helper_array: bool, indent: usize, out: &mut String) {
     let pad = " ".repeat(indent);
     for statement in statements {
         match statement {
             Stmt::Assign(slot, value) => {
                 write!(out, "{pad}{} = ", names[*slot]).unwrap();
-                render_expr(value, names, out);
-                out.push_str(";\n");
+                render_expr(value, names, array_name, helper_array, out);
+                out.push_str(";
+");
             }
             Stmt::Store(index, value) => {
-                write!(out, "{pad}arr[(").unwrap();
-                render_expr(index, names, out);
+                write!(out, "{pad}{}[(", array_name).unwrap();
+                render_expr(index, names, array_name, helper_array, out);
                 out.push_str(") & 7] = ");
-                render_expr(value, names, out);
-                out.push_str(";\n");
+                render_expr(value, names, array_name, helper_array, out);
+                out.push_str(";
+");
             }
             Stmt::Print(value) => {
                 write!(out, "{pad}print(").unwrap();
-                render_expr(value, names, out);
-                out.push_str(");\n");
+                render_expr(value, names, array_name, helper_array, out);
+                out.push_str(");
+");
             }
             Stmt::Return(value) => {
                 write!(out, "{pad}return ").unwrap();
-                render_expr(value, names, out);
-                out.push_str(";\n");
+                render_expr(value, names, array_name, helper_array, out);
+                out.push_str(";
+");
             }
             Stmt::If(condition, then_block, else_block) => {
                 write!(out, "{pad}if ").unwrap();
-                render_expr(condition, names, out);
-                out.push_str(" {\n");
-                render_block(then_block, names, indent + 4, out);
+                render_expr(condition, names, array_name, helper_array, out);
+                out.push_str(" {
+");
+                render_block(then_block, names, array_name, helper_array, indent + 4, out);
                 if else_block.is_empty() {
                     writeln!(out, "{pad}}}").unwrap();
                 } else {
                     writeln!(out, "{pad}}} else {{").unwrap();
-                    render_block(else_block, names, indent + 4, out);
+                    render_block(else_block, names, array_name, helper_array, indent + 4, out);
                     writeln!(out, "{pad}}}").unwrap();
                 }
             }
@@ -404,7 +424,7 @@ fn render_block(statements: &[Stmt], names: &[String], indent: usize, out: &mut 
                 let name = &names[*counter];
                 writeln!(out, "{pad}{name} = {start};").unwrap();
                 writeln!(out, "{pad}while {name} < {} {{", start + trips).unwrap();
-                render_block(body, names, indent + 4, out);
+                render_block(body, names, array_name, helper_array, indent + 4, out);
                 writeln!(out, "{pad}    {name} = {name} + 1;").unwrap();
                 writeln!(out, "{pad}}}").unwrap();
             }
@@ -418,14 +438,15 @@ fn render(program: &Program) -> String {
         let params = program.params;
         let mut names: Vec<String> = (0..params).map(|i| format!("p{i}")).collect();
         names.extend((0..*locals).map(|i| format!("l{i}")));
+        let q = if program.helper_array { "q: [8]i64, " } else { "" };
         let signature: Vec<String> = (0..params).map(|i| format!("p{i}: i64")).collect();
-        writeln!(out, "fn helper({}) -> i64 {{", signature.join(", ")).unwrap();
+        writeln!(out, "fn helper({}{}) -> i64 {{", q, signature.join(", ")).unwrap();
         for (index, name) in names.iter().enumerate().skip(params) {
             writeln!(out, "    var {name}: i64 = p{};", (index - params) % params).unwrap();
         }
-        render_block(body, &names, 4, &mut out);
+        render_block(body, &names, "q", program.helper_array, 4, &mut out);
         out.push_str("    return ");
-        render_expr(result, &names, &mut out);
+        render_expr(result, &names, "q", program.helper_array, &mut out);
         out.push_str(";\n}\n");
     }
     out.push_str("fn main() -> i64 {\n");
@@ -438,7 +459,8 @@ fn render(program: &Program) -> String {
     for (index, text) in program.main_strings.iter().enumerate() {
         writeln!(out, "    var s{index}: i64 = \"{text}\";").unwrap();
     }
-    render_block(&program.main_body, &program.main_names, 4, &mut out);
+    render_block(&program.main_body, &program.main_names, "arr",
+                 program.helper_array, 4, &mut out);
     let numeric = program.main_names.len() - program.main_strings.len();
     for name in &program.main_names[..numeric] {
         writeln!(out, "    print({name});").unwrap();
@@ -463,7 +485,7 @@ struct Machine<'a> {
 }
 
 impl Machine<'_> {
-    fn eval(&mut self, expr: &Expr, vars: &[i64], arr: &[i64; 8]) -> i64 {
+    fn eval(&mut self, expr: &Expr, vars: &[i64], arr: &mut [i64; 8]) -> i64 {
         match expr {
             Expr::Lit(value) => *value,
             Expr::Var(slot) => vars[*slot],
@@ -705,12 +727,23 @@ impl Machine<'_> {
                 let values: Vec<i64> =
                     arguments.iter().map(|argument| self.eval(argument, vars, arr)).collect();
                 let (body, result, locals) = self.program.helper.as_ref().unwrap();
+                // The q parameter aliases the caller array, so the helper's
+                // element writes persist after the call (reference semantics).
+                // q itself takes no frame slot: the generated helper's variable
+                // slots are the scalars p0.. then the locals l0..
                 let mut frame = values.clone();
                 frame.extend((0..*locals).map(|index| values[index % values.len()]));
-                let mut scratch = [0i64; 8];
-                match self.run(body, &mut frame, &mut scratch) {
-                    Some(early) => early,
-                    None => self.eval(result, &frame, &scratch),
+                if self.program.helper_array {
+                    match self.run(body, &mut frame, arr) {
+                        Some(early) => early,
+                        None => self.eval(result, &frame, arr),
+                    }
+                } else {
+                    let mut scratch = [0i64; 8];
+                    match self.run(body, &mut frame, &mut scratch) {
+                        Some(early) => early,
+                        None => self.eval(result, &frame, &mut scratch),
+                    }
                 }
             }
         }

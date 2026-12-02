@@ -1,65 +1,16 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1796194496.68081,
-    "completed_head": "dc8fcdac28cbb37878dbf6202b687d43e960ed54",
-    "completed_tree": "d613e1464df20a4094c2fb442f127b121b627219",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1796201696.25788,
+    "lease_until": 1796208146.69372,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
-    "status": "completed",
-    "task_id": "cairn-array-params",
-    "updated_at": 1796194496.25788
+    "status": "in_progress",
+    "task_id": "cairn-differential-refs",
+    "updated_at": 1796200946.69372
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Verify: literal needles of 1-8 bytes verify by masked qword compare, repz walk gone; str_str 0.509 -> 0.331 med vs C, 2.6x across the window; suite 198 passed, wide differential passes; ADR-351",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-strstr-verify",
-      "timestamp": 1796181836.66363,
-      "timestamp_str": "2026-12-02 06:23:56"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-strstr-verify' completed successfully.",
-      "head": "d0122694af7c9acd36dac7babdddea50ee358a6c",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-strstr-verify",
-      "timestamp": 1796181837.07036,
-      "timestamp_str": "2026-12-02 06:23:57"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/2] Plan: the unrolled str_chr literal scan tests its chunks sequentially; issue up to three chunk loads and compares in parallel with one combined decision chain, matching LLVM's unrolled shape",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "parallel chunk compares cut the scan chain roughly in half; cycles.py str_chr before/after is the verdict",
-        "mitigation": "one new disp8 encoder modeled on the existing base form; literals of more than 48 bytes keep the sequential unroll; full suite plus release wide-differential; cycles str_chr before/after",
-        "risks": "register pressure (masks need rdx, r8 and rcx with r9 as start), a disp8 movdqu encoder must be byte-exact, xmm clobber contract must stay xmm0-xmm3",
-        "why": "the 1.7x deficit to the Rust twin is the serial chunk-test chain, not vector width: each chunk waits for the previous test"
-      },
-      "phase": "in_progress",
-      "phase_num": 1,
-      "status": "in_progress",
-      "task_id": "cairn-strchr-ilp",
-      "timestamp": 1796183161.61763,
-      "timestamp_str": "2026-12-02 06:46:01"
-    },
     {
       "agent": "vibe:cairn",
       "checklists": "passed",
@@ -323,6 +274,48 @@
       "task_id": "cairn-array-params",
       "timestamp": 1796194496.68081,
       "timestamp_str": "2026-12-02 09:54:56"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Done: sweep caught two latent compiler bugs and both are fixed with regression tests - rotate slow path stored its value into the destination before reading a count naming that destination (rotl/rotr), and the two-operand builtin arm for an rax destination accepted a leaf-binary second operand the leaf lowering refused, clobbering rax (saturating_sub of a literal shift); listing gained --no-optimize; suite 207 + pre-existing golden_parity only, wide sweep green both modes, README 39,996/40,000, ADR-358 to follow in the same commit",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-differential-refs",
+      "timestamp": 1796200938.02641,
+      "timestamp_str": "2026-12-02 11:42:18"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Extend the differential: helpers take the caller array as a q: [8]i64 reference parameter in both build modes, per ADR-357's named follow-up",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "wide-sweep coverage of pointer-based element access and call-site addresses",
+        "mitigation": "narrow + wide sweeps in both build modes; full suite before commit",
+        "risks": "contract: the oracle frame layout must match the generated helper's slots; dependency: none new; concurrency: none (single-threaded); state: helper writes alias the caller array by design",
+        "why": "the random sweep must guard the reference paths, not just probes"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "d3bae241980b911d58a35e6e0d746c5d19264ea9392cd643477406a065bb0e42",
+      "status": "in_progress",
+      "task_id": "cairn-differential-refs",
+      "timestamp": 1796200946.44404,
+      "timestamp_str": "2026-12-02 11:42:26"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Done: the widened sweep caught two latent compiler bugs and both are fixed with regression tests - the rotate slow path stored its value into the destination before reading a count naming that destination (rotl/rotr), and the two-operand builtin arm for an rax destination accepted a leaf-binary second operand the leaf lowering refused, clobbering rax (saturating_sub of a literal shift); listing gained --no-optimize; suite 207 + pre-existing golden_parity only, wide sweep green both modes, README 39,996/40,000, ADR-358 in the same commit",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-differential-refs",
+      "timestamp": 1796200946.69372,
+      "timestamp_str": "2026-12-02 11:42:26"
     }
   ],
   "version": 1

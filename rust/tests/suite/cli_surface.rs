@@ -1003,6 +1003,51 @@ fn main() -> i64 {
                "quicksort over a shared array produced the wrong order");
 }
 
+/// A rotate whose count names the assignment destination must read the
+/// destination's original value: the value parks on the stack while the
+/// count is read, never in the destination (the clobber fed rotl a count
+/// of the or-result instead of the variable).
+#[test]
+fn rotate_into_a_named_count_reads_the_original_value() {
+    let text = run_source("rotate-count-dest", "\
+fn main() -> i64 {
+    var v0: i64 = 3;
+    var v2: i64 = 7;
+    var d1: i64 = 2;
+    var x1: i64 = 16;
+    v0 = rotl((0 || v2), v0);
+    d1 = rotr(x1, d1);
+    print(v0);
+    print(d1);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "8\n4",
+               "a rotate whose count names its destination read a clobbered value");
+}
+
+/// A saturating_sub whose second argument is a literal shift must not
+/// clobber its first argument's register when the first was already
+/// evaluated into rax; the old leaf-shape guard accepted a shift the
+/// leaf lowering then refused, and the fallback overwrote rax.
+#[test]
+fn saturating_sub_of_a_literal_shift_keeps_both_operands() {
+    let text = run_source("satsub-shift", "\
+fn main() -> i64 {
+    var v2: i64 = 6;
+    var v3: i64 = 799875;
+    if 0 {
+    } else {
+        v3 = (v3 - saturating_sub(0, (v2 << 0)));
+    }
+    print(v3);
+    return 0;
+}
+");
+    assert_eq!(text.trim(), "799881",
+               "saturating_sub lost its first operand to the shift lowering");
+}
+
 #[test]
 fn array_parameter_arguments_are_checked() {
     let source = "fn f(a: [2]i64) -> i64 { return a[0]; }\nfn main() -> i64 { var x: [3]i64 = [1, 2, 3]; return f(x); }";

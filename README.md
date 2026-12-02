@@ -234,6 +234,7 @@ rust/target/release/cairn-rs.exe capabilities   # every accepted form, limit, ex
 rust/target/release/cairn-rs.exe verify build.exe      # structural proof of a built PE, nothing executed
 rust/target/release/cairn-rs.exe verify source.crn     # the same checks on a source compiled in memory
 rust/target/release/cairn-rs.exe listing source.crn    # exact .text bytes grouped by label
+rust/target/release/cairn-rs.exe listing source.crn --no-optimize  # the unoptimised lowering
 cargo test --quiet --manifest-path rust/Cargo.toml   # std-only Rust test suite
 ```
 
@@ -340,9 +341,9 @@ Measured on Windows x86-64 with the Rust release build of the compiler, against 
 GCC/G++ 16.2.0 (`-O2`, WinLibs UCRT) and rustc 1.100.0 (pc-windows-gnu). The numbers come from the newest clean record in
 `.aikit/benchmark_history.jsonl`, captured at commit `86b54cd` with the harness and every
 program pinned to one CPU (quiet-window probe 11.8 ms, nine rounds per case, best time
-kept; measured runs drain to the null device since this record — the pipe capture the
-earlier records used made the C hex_io twin swing 3.4x between runs). Independent runs
-drift by about 10 percent, so a smaller gap reads as a tie, not a standing. Each case's
+kept; measured runs drain to the null device — the pipe capture made the C hex_io twin
+swing 3.4x between runs). Independent runs drift by about 10 percent, so a smaller gap
+reads as a tie, not a standing. Each case's
 lowering history and its cycle A/Bs live with its entry in `.aikit/decisions.md`. A 10 ms
 case spends most of its time in process spawn, shared by all four languages and moving
 over 10 percent between windows, so the short rows carry more noise than the band implies:
@@ -428,14 +429,14 @@ C and C++. `binary_gcd` shifts two bits per test after ADR-207 and here beats C,
 Rust by 22, 22 and 11 percent. `mandelbrot`'s inner loop runs 19 instructions per iteration
 after the cqo division change (ADR-212), the same count GCC emits.
 
-The record has no loss outside the 10 percent band: against C 12 wins and 12 ties, against
-C++ 10 wins and 14 ties, against Rust 15 wins and 9 ties. The strict lines (Cairn at least
+The record has no loss outside the 10 percent band: C 12 wins, 12 ties; C++ 10 wins,
+14 ties; Rust 15 wins, 9 ties. The strict lines (Cairn at least
 as fast on every case) name `mandelbrot`, `many_params` and `array_sum` against C,
 `xorshift`, `mandelbrot` and `rotl` against C++, and `xorshift` and `rotl` against Rust —
 every one of those gaps inside the band. `xorshift` sits at the ISA latency floor
 (ADR-023) and `mandelbrot` at its recurrence (ADR-106); both need a different algorithm,
 not a lowering tweak; every remaining gap is argued from disassembly and paired A/B runs.
-The post-campaign paired runs
+The paired runs
 (ADR-343, re-run after ADR-347 through ADR-351, 16 devnull rounds each) returned `ALL WON`
 against C and C++, no loss outside their bands: 21 wins each. Over Rust only three
 text and math micro families now read behind - str_len (a Rust `&str` carries its
@@ -452,14 +453,14 @@ closest wins are `call_chain` at 0.938 and `fib30` at 0.898.
 The twin-parity check (`cargo test --manifest-path rust/Cargo.toml --test twin_parity`)
 rebuilds every benchmark with the Rust compiler and compares its stdout digest with
 `parity/twin_expected.sha256`, each C twin's total frozen after all four twins printed
-identical text, so a standing cannot be earned against a twin computing something else.
-`argv_walk` is excluded: its checksum folds its build path.
+identical text, so a standing cannot be earned against a twin computing something else; `argv_walk` is
+excluded, its checksum folding its build path.
 
 Run-to-run spread is about 10 percent: use `python benchmarks/run_benchmarks.py --save --compare`
 to append one JSONL record (including the ADR-069 quiet-window probe) and diff against the newest
 saved record; a Cairn regression beyond the band exits nonzero. A disturbed window is refused:
 the twins must agree and the quiet-window probe must stay inside its band (ADR-208, ADR-215).
-`--pin CORE` pins the harness and every child to one CPU. Cases are scored on whole-process
+`--pin CORE` pins the harness and children to one CPU. Cases are scored on whole-process
 time; `--floors` prints a compute-adjusted diagnostic.
 
 Three user-recorded project rules: after every change to `cairn/` code, run the full benchmark

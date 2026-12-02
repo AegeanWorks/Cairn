@@ -490,10 +490,12 @@ fn cli_main() {
     if arguments.len() >= 3 && arguments[1] == "listing" {
         let mut target: Option<&String> = None;
         let mut json = false;
+        let mut optimise = true;
         let mut index = 2;
         while index < arguments.len() {
             match arguments[index].as_str() {
                 "--json" => json = true,
+                "--no-optimize" => optimise = false,
                 _ if target.is_none() => target = Some(&arguments[index]),
                 other => {
                     eprintln!("listing: unexpected argument '{}'", other);
@@ -512,7 +514,7 @@ fn cli_main() {
             print!("{}", cairn_rs::cli::listing_json(&text, &display));
             return;
         }
-        let build = compile_or_exit(&text, target, true);
+        let build = compile_or_exit(&text, target, optimise);
         print!("{}", cairn_rs::listing::render_listing(&build.artifact).unwrap_or_default());
         return;
     }
