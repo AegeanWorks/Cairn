@@ -6,8 +6,12 @@ fn main() {
         state = state
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
+        // black_box hides the constant text (and with it every compile-time
+        // proof about where the needle lands) so the substring search is
+        // real per-iteration work, matching the C twin's strstr loop.
+        let scanned = std::hint::black_box(text);
         let sub: &[u8] = if state & 1 == 0 { b"lazy" } else { b"over" };
-        acc = acc.wrapping_add(match text.windows(sub.len()).position(|w| w == sub) {
+        acc = acc.wrapping_add(match scanned.windows(sub.len()).position(|w| w == sub) {
             Some(index) => index as i64,
             None => -1,
         });

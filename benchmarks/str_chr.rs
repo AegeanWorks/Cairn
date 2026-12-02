@@ -7,7 +7,12 @@ fn main() {
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
         let b = ((state & 63) as u8) + 32;
-        acc = acc.wrapping_add(match text.iter().position(|c| *c == b) {
+        // black_box hides the text's contents from the optimizer: with a
+        // compile-time constant text and a provably 32..95 needle, LLVM
+        // reduced the whole scan to "(state & 63) == 0" (only the space
+        // can match) and the loop measured an empty toy.
+        let scanned = std::hint::black_box(text);
+        acc = acc.wrapping_add(match scanned.iter().position(|c| *c == b) {
             Some(index) => index as i64,
             None => -1,
         });
