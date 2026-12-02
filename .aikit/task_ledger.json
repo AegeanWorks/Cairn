@@ -1,71 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796181080.51972,
-    "completed_head": "c942eb965665cfcdcc5c7dfcaed4bfdff76d2b72",
-    "completed_tree": "5113aafed4c4b66b9a1b4dd418a6703c64a1782c",
+    "completed_at": 1796181364.70146,
+    "completed_head": "71b6d7bd39727bbc70d0c0d2ee21823e8f3f44ee",
+    "completed_tree": "c6b383219ecc21257e0ca9246399f0bdd16d6f57",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796181080.51972,
+      "at": 1796181364.70146,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "in_progress",
-    "lease_until": 1796188280.04324,
+    "lease_until": 1796188564.4844,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-strlen-simd",
-    "updated_at": 1796181080.04324
+    "task_id": "cairn-drop-align-prologue",
+    "updated_at": 1796181364.4844
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Verify: the C hex_io twin stabilized at 959-964 ms across runs (was 5,508-18,670 through pipes); the first post-campaign quiet baseline saved at 86b54cd (probe 11.8 ms, nine pinned rounds, zero regressions, within-run ratios inside the bands); the README scoreboard regenerated from that record with the method noted; ADR-342",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-devnull-measure",
-      "timestamp": 1796175894.86675,
-      "timestamp_str": "2026-12-02 04:44:54"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-devnull-measure' completed successfully.",
-      "head": "86b54cd98ffbb2c7915655b3ad18766ba34c5301",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-devnull-measure",
-      "timestamp": 1796175895.10175,
-      "timestamp_str": "2026-12-02 04:44:55"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/2] Plan the devnull drain for paired.py's timed(): the authoritative wall-clock verdict tool captures each run's stdout through a pipe but its callers read only the milliseconds (the parity field has no consumer), so output-heavy cases record the reader's jitter - the same 3.4x C hex_io swing that blocked run_benchmarks' saves; timed() drains to DEVNULL with the exit-code check kept, then the full 16-round paired verdict runs as the campaign's authoritative wall-clock record",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "the authoritative verdict becomes post-campaign and jitter-free; output-heavy cases' verdicts rest on the program's cost, not the reader's",
-        "mitigation": "contract: the exit-code check stays so a broken twin still fails the case; dependency: one subprocess flag; concurrency: none; state: none",
-        "risks": "contract: paired's verdict semantics (interleaved rounds, control band from a byte-identical copy, faster/tie/slower) are unchanged - only the discarded capture becomes devnull; dependency: stdlib only; concurrency: the interleaving stays serial within a case; state: none - paired records no history",
-        "why": "the README names paired.py the authoritative wall-clock verdict; its record is pre-campaign and its instrument shares the capture flaw just diagnosed in run_benchmarks, so a fresh verdict would be poisoned the same way"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "cd38312581f7d29570b01095e894b01bec7df499d2d41d32f2fff720ce8979f1",
-      "status": "in_progress",
-      "task_id": "cairn-paired-devnull",
-      "timestamp": 1796175964.67012,
-      "timestamp_str": "2026-12-02 04:46:04"
-    },
     {
       "agent": "vibe:cairn",
       "checklists": "passed",
@@ -319,6 +272,52 @@
       "task_id": "cairn-strlen-simd",
       "timestamp": 1796181080.51972,
       "timestamp_str": "2026-12-02 06:11:20"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Plan: the general str_chr and str_str lowerings walk a byte-at-a-time alignment prologue before their SIMD loops; movdqu needs no alignment and the block loops cover offset 0, so the prologues are dead per-call overhead",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "removes the prologue walk and its candidate verification from both general forms; cycles.py str_chr/str_str before/after is the verdict",
+        "mitigation": "verified the clip and terminator logic are position-based, not alignment-based; movdqu is architecturally unaligned-safe; full suite plus release wide-differential; cycles on both families",
+        "risks": "a hidden dependency on the aligned start (page-split loads, clip logic, exit conditions) would misaddress chunks",
+        "why": "str_str runs 72 cycles/call and str_chr's general path carries the same walk; short calls pay ~8 byte-steps of pure alignment"
+      },
+      "phase": "in_progress",
+      "phase_num": 1,
+      "status": "in_progress",
+      "task_id": "cairn-drop-align-prologue",
+      "timestamp": 1796181193.98392,
+      "timestamp_str": "2026-12-02 06:13:13"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Verify: both SIMD text scans enter their block loops directly; str_str 0.869 -> 0.593 med vs C (3.62B -> 1.75B cycles, 1.46x); str_chr in band; suite 198 passed, wide differential passes; ADR-349",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-drop-align-prologue",
+      "timestamp": 1796181364.4844,
+      "timestamp_str": "2026-12-02 06:16:04"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-drop-align-prologue' completed successfully.",
+      "head": "71b6d7bd39727bbc70d0c0d2ee21823e8f3f44ee",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-drop-align-prologue",
+      "timestamp": 1796181364.70146,
+      "timestamp_str": "2026-12-02 06:16:04"
     }
   ],
   "version": 1

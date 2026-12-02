@@ -5188,30 +5188,16 @@ impl<'a> CodeGenerator<'a> {
                     return;
                 }
                 self.assembler.pxor("xmm2", "xmm2");
-                let prologue = self.fresh("str_chr.prologue");
+                // No alignment prologue: movdqu is architecturally
+                // unaligned-safe and the chunk loop's masks are
+                // position-based, so the walk to a 16-byte boundary was pure
+                // per-call overhead. The match mask goes to rdx, the
+                // terminator mask to r8; rcx is free after the broadcast.
                 let simd = self.fresh("str_chr.simd");
-                let found = self.fresh("str_chr.found");
                 let simd_found = self.fresh("str_chr.simd_found");
                 let simd_no_match = self.fresh("str_chr.simd_no_match");
                 let simd_absent = self.fresh("str_chr.simd_absent");
-                let absent = self.fresh("str_chr.absent");
                 let end = self.fresh("str_chr.end");
-                // Alignment prologue: the byte is nonzero here only when it
-                // matched, so a zero byte answers -1 (the length is never the
-                // answer for a nonzero search byte).
-                self.assembler.label(&prologue);
-                self.assembler.movzx_load8("rdx", "rax");
-                self.assembler.cmp_reg_reg("rdx", "rcx");
-                self.assembler.jcc("e", &found);
-                self.assembler.test("rdx");
-                self.assembler.jcc("z", &absent);
-                self.assembler.test_imm("rax", 15);
-                self.assembler.jcc("z", &simd);
-                self.assembler.step("rax", false);
-                self.assembler.jmp(&prologue);
-                // SIMD loop: rax is 16-byte aligned, so a 16-byte load never
-                // crosses a page. The match mask goes to rdx, the terminator
-                // mask to r8; rcx is free after the broadcast.
                 self.assembler.label(&simd);
                 self.assembler.movdqu_load_base("xmm1", "rax");
                 self.assembler.pcmpeqb("xmm1", "xmm0");
@@ -5241,12 +5227,6 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.add_imm("rax", 16);
                 self.assembler.jmp(&simd);
                 self.assembler.label(&simd_absent);
-                self.assembler.mov_imm64("rax", -1);
-                self.assembler.jmp(&end);
-                self.assembler.label(&found);
-                self.assembler.binary(0x29, "rax", "r9");
-                self.assembler.jmp(&end);
-                self.assembler.label(&absent);
                 self.assembler.mov_imm64("rax", -1);
                 self.assembler.label(&end);
                 return;
@@ -5284,8 +5264,6 @@ impl<'a> CodeGenerator<'a> {
                 self.depth += 16;
                 let sublen_scan = self.fresh("str_str.sublen_scan");
                 let sublen_done = self.fresh("str_str.sublen_done");
-                let prologue = self.fresh("str_str.prologue");
-                let advance = self.fresh("str_str.advance");
                 let block = self.fresh("str_str.block");
                 let bit_iter = self.fresh("str_str.bit_iter");
                 let block_found = self.fresh("str_str.block_found");
@@ -5317,27 +5295,12 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.punpckldq("xmm0", "xmm0");
                 self.assembler.punpcklqdq("xmm0", "xmm0");
                 self.assembler.pxor("xmm2", "xmm2");
-                // Alignment prologue: byte-scan until rax is 16 aligned,
-                // verifying first-byte candidates on the way.
-                self.assembler.label(&prologue);
-                self.assembler.movzx_load8("rsi", "rax");
-                self.assembler.test("rsi");
-                self.assembler.jcc("z", &absent);
-                self.assembler.cmp_reg_reg("rsi", "rcx");
-                self.assembler.jcc("ne", &advance);
-                self.assembler.mov_reg_reg("rsi", "rax");
-                self.assembler.mov_reg_reg("rdi", "r8");
-                self.assembler.mov_reg_reg("rcx", "rdx");
-                self.assembler.repz_cmpsb();
-                self.assembler.jcc("e", &found);
-                self.assembler.label(&advance);
-                self.assembler.test_imm("rax", 15);
-                self.assembler.jcc("z", &block);
-                self.assembler.step("rax", false);
-                self.assembler.jmp(&prologue);
-                // Block loop: rax is 16 aligned, so a 16-byte load never
-                // crosses a page. The candidate mask goes to rsi, the
-                // terminator mask to rdi.
+                // No alignment prologue: movdqu is architecturally
+                // unaligned-safe and the clip logic below is
+                // position-based, so the walk to a 16-byte boundary was
+                // pure per-call overhead; the block loop covers offset 0.
+                // The candidate mask goes to rsi, the terminator mask to
+                // rdi.
                 self.assembler.label(&block);
                 self.assembler.movdqu_load_base("xmm1", "rax");
                 self.assembler.pcmpeqb("xmm1", "xmm0");
