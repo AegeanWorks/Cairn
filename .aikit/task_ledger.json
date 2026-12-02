@@ -2,38 +2,15 @@
   "active_task": {
     "active_phase": 4,
     "continuations": [],
-    "impact_assessment": {
-      "benefits": "commit authorized",
-      "mitigation": "none",
-      "risks": "none",
-      "why": "PRINCIPLE-001 R8 requires the gate outcome on the checkpoint"
-    },
     "last_phase": "in_progress",
-    "lease_until": 1796215226.66842,
+    "lease_until": 1796217177.90169,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "in_progress",
     "task_id": "cairn-f64",
-    "updated_at": 1796208026.66842
+    "updated_at": 1796209977.90169
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-sort-family' completed successfully.",
-      "head": "e8d1cbf428f81776ddef2a80aac5824a81379c77",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-sort-family",
-      "timestamp": 1796187163.77155,
-      "timestamp_str": "2026-12-02 07:52:43"
-    },
     {
       "agent": "vibe:cairn",
       "description": "[1/3] Plan: add str_rchr, str_starts_with and str_ends_with - the string builtins the surface lacks; user-directed language addition goal",
@@ -334,6 +311,17 @@
       "task_id": "cairn-f64",
       "timestamp": 1796208026.66842,
       "timestamp_str": "2026-12-02 13:40:26"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[6/6] Phase 4 verification: differential float generation landed (float slots, FLit/FBinary/FCmp, print_float, type-directed shrinker); the 1000-seed sweep caught and fixed the setnp-cl clobber of rcx-parked operands in emit_float_compare_value; suite 214/0/1 both profiles; checklists: passed",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-f64",
+      "timestamp": 1796209977.90169,
+      "timestamp_str": "2026-12-02 14:12:57"
     }
   ],
   "version": 1
