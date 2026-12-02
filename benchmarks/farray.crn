@@ -1,0 +1,29 @@
+// Elementwise f64 array throughput, Cairn twin of farray.c, farray.cpp and
+// farray.rs: 200 passes over two 65536-element f64 arrays, one add and one
+// multiply per element per pass, then one summation pass. The printed total
+// is an integer cast of the exact IEEE-754 sum, so the four twins compare
+// bit for bit (no baseline at -O2 contracts across statements at the default
+// x86-64 target, which has no FMA).
+fn main() -> i64 {
+    var a: [65536]f64 = [0.0; 65536];
+    var b: [65536]f64 = [1.0; 65536];
+    var s: f64 = 1.0000001;
+    var pass: i64 = 0;
+    while pass < 200 {
+        var i: i64 = 0;
+        while i < 65536 {
+            a[i] = a[i] + b[i];
+            b[i] = b[i] * s;
+            i = i + 1;
+        }
+        pass = pass + 1;
+    }
+    var sum: f64 = 0.0;
+    var i2: i64 = 0;
+    while i2 < 65536 {
+        sum = sum + a[i2];
+        i2 = i2 + 1;
+    }
+    print(sum as i64);
+    return 0;
+}

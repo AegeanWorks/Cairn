@@ -141,6 +141,8 @@ CASES: Tuple[Case, ...] = (
          "benchmarks/cbits.rs", "benchmarks/cbits.cpp", 12_800_000, "rounds"),
     Case("array_sum", "benchmarks/array_sum.crn", "benchmarks/array_sum.c",
          "benchmarks/array_sum.rs", "benchmarks/array_sum.cpp", 6_619_136, "elements"),
+    Case("farray", "benchmarks/farray.crn", "benchmarks/farray.c",
+         "benchmarks/farray.rs", "benchmarks/farray.cpp", 26_214_400, "element-ops"),
     Case("sieve", "benchmarks/sieve.crn", "benchmarks/sieve.c",
          "benchmarks/sieve.rs", "benchmarks/sieve.cpp", 65_536, "candidates"),
     Case("sort", "benchmarks/sort.crn", "benchmarks/sort.c",

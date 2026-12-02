@@ -543,6 +543,10 @@ cairn/
 │   ├── array_sum.cpp
 │   ├── array_sum.crn
 │   ├── array_sum.rs
+│   ├── farray.c
+│   ├── farray.cpp
+│   ├── farray.crn
+│   ├── farray.rs
 │   ├── binary_gcd.c
 │   ├── binary_gcd.cpp
 │   ├── binary_gcd.crn

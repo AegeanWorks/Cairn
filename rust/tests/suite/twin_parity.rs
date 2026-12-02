@@ -86,7 +86,7 @@ fn total(case: &str) -> String {
 
 fn verify(cases: &[&str]) {
     let manifest = expected();
-    assert_eq!(manifest.len(), 27, "unexpected twin manifest size");
+    assert_eq!(manifest.len(), 28, "unexpected twin manifest size");
     for case in cases {
         let digest = manifest.iter().find(|(name, _)| name == case)
             .unwrap_or_else(|| panic!("{} is missing from the twin manifest", case))
@@ -119,8 +119,10 @@ fn bit_and_stream_cases_match_their_c_twins() {
 #[test]
 fn float_cases_match_their_c_twins() {
     // The f64 workload: identical IEEE-754 doubles in every twin, so the
-    // escape counts agree bit for bit.
-    verify(&["mandelbrot_f"]);
+    // escape counts agree bit for bit. farray runs one add and one multiply
+    // per element per pass at the default x86-64 target, where no baseline
+    // can contract them into an FMA, so the integer totals agree too.
+    verify(&["mandelbrot_f", "farray"]);
 }
 
 #[test]
