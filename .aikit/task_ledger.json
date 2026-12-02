@@ -2,32 +2,21 @@
   "active_task": {
     "active_phase": 4,
     "continuations": [],
-    "last_phase": "in_progress",
-    "lease_until": 1796247371.59796,
-    "owner": "vibe:cairn",
+    "last_phase": "phase 4",
+    "lease_until": 1796248861.33407,
+    "owner": "vibe",
     "started_by": "vibe:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed",
-    "updated_at": 1796240171.59796
+    "updated_at": 1796241661.33407,
+    "workspaces": [
+      {
+        "name": "cairn",
+        "path": "projects/cairn"
+      }
+    ]
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "description": "[4/5] Verification complete: 205 passed (quicksort + sort/quicksort twin-parity now in the gate - the manifest gap ADR-354 left), wide sweep green, quicksort family shipped as the feature twin (all four twins print 314463180), README documented at 39,993/40,000",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "the registry now guards recursive array sharing forever; the twin-parity manifest also covers sort",
-        "mitigation": "full suite, differential, twin parity, gates",
-        "risks": "contract: the two obsolete front-end assertions were updated (array return types still refused; registry count 36)",
-        "why": "the project rule requires the twin and its tests in the same change"
-      },
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-array-params",
-      "timestamp": 1796194421.58197,
-      "timestamp_str": "2026-12-02 09:53:41"
-    },
     {
       "agent": "vibe:cairn",
       "checklists": "passed",
@@ -304,6 +293,23 @@
       "task_id": "cairn-speed",
       "timestamp": 1796240171.59796,
       "timestamp_str": "2026-12-02 22:36:11"
+    },
+    {
+      "agent": "vibe",
+      "description": "[7/7] wave 7: honest-benchmark audit — de-folded the str_len Rust twin (typed .len() folded to constant 43; now a real black-boxed terminator scan). Printed total unchanged (2150000000), twin_expected stays valid. Interleaved A/B: rust 0.60s vs cairn 0.26s -> str_len goal line flips from a fake 12.8x deficit to Cairn 2.3x faster. Audited all other Rust twins for fold artifacts (str_chr/str_str LCG-state needles, str_scan per-byte black_box, argv_walk runtime argv) — clean. Committed fe34869; cargo test 214/0/1; check cairn 5/5.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed",
+      "timestamp": 1796241661.33407,
+      "timestamp_str": "2026-12-02 23:01:01",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
     }
   ],
   "version": 1
