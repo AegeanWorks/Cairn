@@ -4462,13 +4462,20 @@ impl<'a> CodeGenerator<'a> {
                 // Signed high 64 bits of the 128-bit product. Evaluate left to
                 // right, keep the left operand on the stack while the right one
                 // is computed, then use the one-operand IMUL form (RDX:RAX).
-                self.emit_expression(&arguments[0], homes);
-                self.assembler.push("rax");
-                self.depth += 8;
-                self.emit_expression(&arguments[1], homes);
-                self.assembler.mov_reg_reg("rcx", "rax");
-                self.assembler.pop("rax");
-                self.depth -= 8;
+                if !self.uses_rcx(&arguments[0], homes) {
+                    // The base's own lowering never writes rcx, so bind the
+                    // second argument in place first and skip the stack park.
+                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    self.emit_expression(&arguments[0], homes);
+                } else {
+                    self.emit_expression(&arguments[0], homes);
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[1], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
                 self.assembler.imul_high("rcx");
                 self.assembler.mov_reg_reg("rax", "rdx");
                 return;
@@ -4522,13 +4529,20 @@ impl<'a> CodeGenerator<'a> {
                 // One arithmetic instruction sets OF exactly on overflow. The
                 // saturation bound is computed before the arithmetic so the
                 // XOR/SAR sequence cannot clobber OF.
-                self.emit_expression(&arguments[0], homes);
-                self.assembler.push("rax");
-                self.depth += 8;
-                self.emit_expression(&arguments[1], homes);
-                self.assembler.mov_reg_reg("rcx", "rax");
-                self.assembler.pop("rax");
-                self.depth -= 8;
+                if !self.uses_rcx(&arguments[0], homes) {
+                    // The base's own lowering never writes rcx, so bind the
+                    // second argument in place first and skip the stack park.
+                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    self.emit_expression(&arguments[0], homes);
+                } else {
+                    self.emit_expression(&arguments[0], homes);
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[1], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
                 self.assembler.mov_reg_reg("r8", "rax");
                 self.assembler.shift_imm(7, "r8", 63);
                 self.assembler.mov_imm64("r9", i64::MAX);
@@ -4542,13 +4556,20 @@ impl<'a> CodeGenerator<'a> {
                 // One-operand IMUL writes the full 128-bit product and sets OF
                 // when it does not fit. The bound is MIN when the operands'
                 // signs differ and MAX when they agree.
-                self.emit_expression(&arguments[0], homes);
-                self.assembler.push("rax");
-                self.depth += 8;
-                self.emit_expression(&arguments[1], homes);
-                self.assembler.mov_reg_reg("rcx", "rax");
-                self.assembler.pop("rax");
-                self.depth -= 8;
+                if !self.uses_rcx(&arguments[0], homes) {
+                    // The base's own lowering never writes rcx, so bind the
+                    // second argument in place first and skip the stack park.
+                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    self.emit_expression(&arguments[0], homes);
+                } else {
+                    self.emit_expression(&arguments[0], homes);
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[1], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
                 self.assembler.mov_reg_reg("r8", "rax");
                 self.assembler.mov_reg_reg("r9", "rcx");
                 self.assembler.binary(0x31, "r8", "r9");
@@ -4564,13 +4585,20 @@ impl<'a> CodeGenerator<'a> {
                 // in 64 unsigned bits, so the wrapping a-b IS |a-b| whenever
                 // a >= b, and b-a takes over otherwise. The signed compare
                 // decides; r8 and r9 are scratch and never a variable home.
-                self.emit_expression(&arguments[0], homes);
-                self.assembler.push("rax");
-                self.depth += 8;
-                self.emit_expression(&arguments[1], homes);
-                self.assembler.mov_reg_reg("rcx", "rax");
-                self.assembler.pop("rax");
-                self.depth -= 8;
+                if !self.uses_rcx(&arguments[0], homes) {
+                    // The base's own lowering never writes rcx, so bind the
+                    // second argument in place first and skip the stack park.
+                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    self.emit_expression(&arguments[0], homes);
+                } else {
+                    self.emit_expression(&arguments[0], homes);
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[1], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
                 self.assembler.mov_reg_reg("r8", "rax");
                 self.assembler.binary(0x29, "rax", "rcx");
                 self.assembler.mov_reg_reg("r9", "rcx");
@@ -4587,13 +4615,20 @@ impl<'a> CodeGenerator<'a> {
                 // becomes one NEG whose OF is set exactly for MIN, so CMOVO
                 // picks MAX; every other divisor takes the plain IDIV, whose
                 // only faulting edges the two checks above already removed.
-                self.emit_expression(&arguments[0], homes);
-                self.assembler.push("rax");
-                self.depth += 8;
-                self.emit_expression(&arguments[1], homes);
-                self.assembler.mov_reg_reg("rcx", "rax");
-                self.assembler.pop("rax");
-                self.depth -= 8;
+                if !self.uses_rcx(&arguments[0], homes) {
+                    // The base's own lowering never writes rcx, so bind the
+                    // second argument in place first and skip the stack park.
+                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    self.emit_expression(&arguments[0], homes);
+                } else {
+                    self.emit_expression(&arguments[0], homes);
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[1], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
                 let normal = self.fresh("satdiv.normal");
                 let zero = self.fresh("satdiv.zero");
                 let done = self.fresh("satdiv.done");
@@ -4714,13 +4749,20 @@ impl<'a> CodeGenerator<'a> {
                 // Exponentiation by squaring with wrapping multiplies. A
                 // negative exponent is 0 by definition; exponent 0 is 1,
                 // including 0^0. The loop runs at most 63 times.
-                self.emit_expression(&arguments[0], homes);
-                self.assembler.push("rax");
-                self.depth += 8;
-                self.emit_expression(&arguments[1], homes);
-                self.assembler.mov_reg_reg("rcx", "rax");
-                self.assembler.pop("rax");
-                self.depth -= 8;
+                if !self.uses_rcx(&arguments[0], homes) {
+                    // The base's own lowering never writes rcx, so bind the
+                    // second argument in place first and skip the stack park.
+                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    self.emit_expression(&arguments[0], homes);
+                } else {
+                    self.emit_expression(&arguments[0], homes);
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[1], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
                 let zero = self.fresh("pow.zero");
                 let loop_label = self.fresh("pow.loop");
                 let end = self.fresh("pow.end");
@@ -4751,13 +4793,20 @@ impl<'a> CodeGenerator<'a> {
                 // i64::MIN like the abs builtin, so gcd(i64.min, 0) is
                 // i64::min; the remainder loop itself never divides by zero
                 // because the zero divisor ends the loop instead.
-                self.emit_expression(&arguments[0], homes);
-                self.assembler.push("rax");
-                self.depth += 8;
-                self.emit_expression(&arguments[1], homes);
-                self.assembler.mov_reg_reg("rcx", "rax");
-                self.assembler.pop("rax");
-                self.depth -= 8;
+                if !self.uses_rcx(&arguments[0], homes) {
+                    // The base's own lowering never writes rcx, so bind the
+                    // second argument in place first and skip the stack park.
+                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    self.emit_expression(&arguments[0], homes);
+                } else {
+                    self.emit_expression(&arguments[0], homes);
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[1], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
                 // |a| lands directly in rax and |b| directly in rcx through
                 // the SAR-mask XOR-SUB chain. The masks travel in r9 and r8:
                 // scratch registers that can never be a variable home, since
@@ -4788,13 +4837,20 @@ impl<'a> CodeGenerator<'a> {
                 // the abs NEG/CMOVS sequence; the gcd loop is the same as the
                 // gcd builtin. Zero divisors answer 0. The final multiply
                 // wraps like every other Cairn multiply.
-                self.emit_expression(&arguments[0], homes);
-                self.assembler.push("rax");
-                self.depth += 8;
-                self.emit_expression(&arguments[1], homes);
-                self.assembler.mov_reg_reg("rcx", "rax");
-                self.assembler.pop("rax");
-                self.depth -= 8;
+                if !self.uses_rcx(&arguments[0], homes) {
+                    // The base's own lowering never writes rcx, so bind the
+                    // second argument in place first and skip the stack park.
+                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    self.emit_expression(&arguments[0], homes);
+                } else {
+                    self.emit_expression(&arguments[0], homes);
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[1], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
                 // The magnitudes use the same in-place SAR-mask XOR-SUB
                 // chain as gcd, in r8 and r9 only: scratch registers that
                 // can never be a variable home, since a home may occupy
@@ -4978,13 +5034,20 @@ impl<'a> CodeGenerator<'a> {
                 // at the SIMD loop, so the 16-byte load never crosses a page.
                 // r8 and r9 are scratch registers that can never be a variable
                 // home, and only rcx rdx r8 r9 and xmm0..xmm3 are clobbered.
-                self.emit_expression(&arguments[0], homes);
-                self.assembler.push("rax");
-                self.depth += 8;
-                self.emit_expression(&arguments[1], homes);
-                self.assembler.mov_reg_reg("rcx", "rax");
-                self.assembler.pop("rax");
-                self.depth -= 8;
+                if !self.uses_rcx(&arguments[0], homes) {
+                    // The base's own lowering never writes rcx, so bind the
+                    // second argument in place first and skip the stack park.
+                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    self.emit_expression(&arguments[0], homes);
+                } else {
+                    self.emit_expression(&arguments[0], homes);
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[1], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
                 self.assembler.mov_reg_reg("r9", "rax");
                 self.assembler.arith_imm(4, "rcx", 255);
                 self.assembler.movq_from_reg("xmm0", "rcx");
@@ -5071,13 +5134,20 @@ impl<'a> CodeGenerator<'a> {
                 // with the first sub byte could otherwise verify against
                 // garbage. rsi and rdi are variable homes, saved and
                 // restored on the single exit path.
-                self.emit_expression(&arguments[0], homes);
-                self.assembler.push("rax");
-                self.depth += 8;
-                self.emit_expression(&arguments[1], homes);
-                self.assembler.mov_reg_reg("rcx", "rax");
-                self.assembler.pop("rax");
-                self.depth -= 8;
+                if !self.uses_rcx(&arguments[0], homes) {
+                    // The base's own lowering never writes rcx, so bind the
+                    // second argument in place first and skip the stack park.
+                    self.emit_value_into(&arguments[1], "rcx", homes);
+                    self.emit_expression(&arguments[0], homes);
+                } else {
+                    self.emit_expression(&arguments[0], homes);
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    self.emit_expression(&arguments[1], homes);
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.assembler.pop("rax");
+                    self.depth -= 8;
+                }
                 self.assembler.push("rdi");
                 self.assembler.push("rsi");
                 self.depth += 16;
