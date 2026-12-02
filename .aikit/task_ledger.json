@@ -1,65 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796181364.70146,
-    "completed_head": "71b6d7bd39727bbc70d0c0d2ee21823e8f3f44ee",
-    "completed_tree": "c6b383219ecc21257e0ca9246399f0bdd16d6f57",
+    "completed_at": 1796181529.29612,
+    "completed_head": "eb7848c74fe18a7ec62fd9d21fc37589345b113c",
+    "completed_tree": "0225d179f5a48024f078a195b88a30e0f04aeb08",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796181364.70146,
+      "at": 1796181529.29612,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "in_progress",
-    "lease_until": 1796188564.4844,
+    "lease_until": 1796188729.06688,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-drop-align-prologue",
-    "updated_at": 1796181364.4844
+    "task_id": "cairn-strstr-sublen",
+    "updated_at": 1796181529.06688
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Verify: paired.py drains to devnull; the str_cmp rust twin fixed (-200 matches C and cairn); the authoritative 16-round paired run at 86b54cd returns ALL WON vs C and C++ with no loss outside any band; ADR-343",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-paired-devnull",
-      "timestamp": 1796177758.16891,
-      "timestamp_str": "2026-12-02 05:15:58"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-paired-devnull' completed successfully.",
-      "head": "517f11a7f91464ab0a8d1b8c6f684f51f04bb4cd",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-paired-devnull",
-      "timestamp": 1796177758.48103,
-      "timestamp_str": "2026-12-02 05:15:58"
-    },
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[1/2] Fix: big-literal binary operands re-materialize movabs per iteration instead of using the hoist home; measure with cycles.py before/after",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 1,
-      "status": "in_progress",
-      "task_id": "cairn-big-literal-hoist",
-      "timestamp": 1796178308.50707,
-      "timestamp_str": "2026-12-02 05:25:08"
-    },
     {
       "agent": "vibe:cairn",
       "checklists": "passed",
@@ -318,6 +277,52 @@
       "task_id": "cairn-drop-align-prologue",
       "timestamp": 1796181364.70146,
       "timestamp_str": "2026-12-02 06:16:04"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Plan: str_str walks the needle byte-at-a-time to measure its length; when the needle is a NUL-free literal the length is compile-time known and the walk folds to an immediate",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "removes the byte walk per call; cycles.py str_str before/after is the verdict",
+        "mitigation": "fold only for literals without any NUL byte; other shapes keep the walk; full suite plus release wide-differential; cycles str_str before/after",
+        "risks": "a needle with an interior NUL has a shorter walk-measured length than text.len(); folding would verify too many bytes",
+        "why": "the sublen walk is ~24 of str_str's remaining ~60 cycles per call on the benchmark"
+      },
+      "phase": "in_progress",
+      "phase_num": 1,
+      "status": "in_progress",
+      "task_id": "cairn-strstr-sublen",
+      "timestamp": 1796181388.98682,
+      "timestamp_str": "2026-12-02 06:16:28"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Verify: a literal needle's sublen loads as an immediate, the byte walk gone; str_str 0.593 -> 0.509 med vs C (1.53B cycles); suite 198 passed, wide differential passes; ADR-350",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-strstr-sublen",
+      "timestamp": 1796181529.06688,
+      "timestamp_str": "2026-12-02 06:18:49"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-strstr-sublen' completed successfully.",
+      "head": "eb7848c74fe18a7ec62fd9d21fc37589345b113c",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-strstr-sublen",
+      "timestamp": 1796181529.29612,
+      "timestamp_str": "2026-12-02 06:18:49"
     }
   ],
   "version": 1

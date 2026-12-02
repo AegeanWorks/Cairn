@@ -5274,16 +5274,30 @@ impl<'a> CodeGenerator<'a> {
                 let end = self.fresh("str_str.end");
                 self.assembler.mov_reg_reg("r9", "rax");
                 self.assembler.mov_reg_reg("r8", "rcx");
-                // Sub length: walk the sub with rcx until the terminator.
-                self.assembler.xor_zero("rdx");
-                self.assembler.label(&sublen_scan);
-                self.assembler.movzx_load8("rsi", "rcx");
-                self.assembler.test("rsi");
-                self.assembler.jcc("z", &sublen_done);
-                self.assembler.step("rcx", false);
-                self.assembler.step("rdx", false);
-                self.assembler.jmp(&sublen_scan);
-                self.assembler.label(&sublen_done);
+                // Sub length: a NUL-free literal's length is compile-time
+                // known, so the byte walk folds to an immediate; any other
+                // shape walks the sub with rcx until the terminator.
+                let sublen = match
+                    crate::optimize::peel_parens(Some(&arguments[1])).unwrap()
+                {
+                    Expr::StrLiteral { text, .. }
+                        if !text.as_bytes().contains(&0) =>
+                        Some(text.len() as i64),
+                    _ => None,
+                };
+                if let Some(length) = sublen {
+                    self.assembler.mov_imm32("rdx", length);
+                } else {
+                    self.assembler.xor_zero("rdx");
+                    self.assembler.label(&sublen_scan);
+                    self.assembler.movzx_load8("rsi", "rcx");
+                    self.assembler.test("rsi");
+                    self.assembler.jcc("z", &sublen_done);
+                    self.assembler.step("rcx", false);
+                    self.assembler.step("rdx", false);
+                    self.assembler.jmp(&sublen_scan);
+                    self.assembler.label(&sublen_done);
+                }
                 // An empty sub answers 0 before any scanning.
                 self.assembler.test("rdx");
                 self.assembler.jcc("z", &zero);
