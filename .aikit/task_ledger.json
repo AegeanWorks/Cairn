@@ -1,71 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796180339.5485,
-    "completed_head": "844154ed17f793bc8292f0b6f418aa5b3296dbb6",
-    "completed_tree": "2f7f1589649a254a85fc975fdb357302e042b2f2",
+    "completed_at": 1796181080.51972,
+    "completed_head": "c942eb965665cfcdcc5c7dfcaed4bfdff76d2b72",
+    "completed_tree": "5113aafed4c4b66b9a1b4dd418a6703c64a1782c",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796180339.5485,
+      "at": 1796181080.51972,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "in_progress",
-    "lease_until": 1796187539.22137,
+    "lease_until": 1796188280.04324,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-strchr-literal",
-    "updated_at": 1796180339.22137
+    "task_id": "cairn-strlen-simd",
+    "updated_at": 1796181080.04324
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Verify: repeat-run latency 21.2/21.6 ms min/med against 42-44 before; the corrupt-entry heal test passes; the 2 s spin still dies on its deadline with partial streams; hygiene clean; the suite passes at 198 with golden parity unchanged at 173 of 591; ADR-341",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-run-image-cache",
-      "timestamp": 1796174928.02691,
-      "timestamp_str": "2026-12-02 04:28:48"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-run-image-cache' completed successfully.",
-      "head": "8627a3f115a3c2dce96bcb80a09c1347fc9cd77d",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-run-image-cache",
-      "timestamp": 1796174928.1985,
-      "timestamp_str": "2026-12-02 04:28:48"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/2] Plan devnull measurement in the wall-clock harness: measure() captures stdout through a pipe it then discards, and the reader loop's jitter made the C hex_io twin swing 3.4x between runs (5,508 ms vs 18,670 ms, an unchanged source), tripping the stall detector and refusing every baseline save; measure() now drains to subprocess.DEVNULL (the exit code check stays) so the recorded time is the program's own cost",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "the C hex_io twin stabilizes so --save can finally record a post-campaign quiet baseline; every output-heavy case's number gets closer to the program's real cost",
-        "mitigation": "contract: the harness still checks every measured run's exit code, and the twin-parity suite separately pins every case's printed total, so dropping the discarded capture weakens nothing; dependency: DEVNULL is stdlib; concurrency: none; state: the stall gate still guards the epoch handoff",
-        "risks": "contract: measured absolute times shift for output-heavy cases (a new measurement epoch against the saved history, visible in --compare as improvements that are partly method); dependency: none - one subprocess flag; concurrency: none; state: the history gains one record",
-        "why": "the wall-clock baseline is the official scoreboard and its own capture method poisons its most output-heavy case; a stable drain makes the recorded number the program's cost rather than the reader's"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "88a01cd12dd25a8caa7916bbcd044101de34c49055ffa74dafec5d9988741b1c",
-      "status": "in_progress",
-      "task_id": "cairn-devnull-measure",
-      "timestamp": 1796175139.4704,
-      "timestamp_str": "2026-12-02 04:32:19"
-    },
     {
       "agent": "vibe:cairn",
       "checklists": "passed",
@@ -320,6 +273,52 @@
       "task_id": "cairn-strchr-literal",
       "timestamp": 1796180339.5485,
       "timestamp_str": "2026-12-02 05:58:59"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Plan: the str_len runtime scans byte-at-a-time (~18 cycles/call on 43 bytes); rewrite it as a pcmpeqb-with-zero SIMD scan, 16 bytes per iteration",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "every str_len call on any string gets the SIMD scan, not just literals; cycles.py str_len before/after is the verdict",
+        "mitigation": "clobbers stay inside rcx/rdx/r9/xmm0-xmm3; length = advanced pointer minus start plus tzcnt; full suite plus release wide-differential; cycles str_len before/after",
+        "risks": "overread past the terminator (same accepted class as the str_chr SIMD scan), register clobbers outside the runtime contract, wrong length arithmetic",
+        "why": "str_len is the largest remaining text family: 0.92B cycles where a 16-byte-per-step scan needs a third of it"
+      },
+      "phase": "in_progress",
+      "phase_num": 1,
+      "status": "in_progress",
+      "task_id": "cairn-strlen-simd",
+      "timestamp": 1796180434.84038,
+      "timestamp_str": "2026-12-02 06:00:34"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Verify: str_len runtime scan now SIMD single-chunk (two-chunk form measured worse and reverted); the family's hot path is the inline repne scasb, verdict unchanged at 0.407-0.450 vs C; suite 198 passed, wide differential passes; ADR-348",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-strlen-simd",
+      "timestamp": 1796181080.04324,
+      "timestamp_str": "2026-12-02 06:11:20"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-strlen-simd' completed successfully.",
+      "head": "c942eb965665cfcdcc5c7dfcaed4bfdff76d2b72",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-strlen-simd",
+      "timestamp": 1796181080.51972,
+      "timestamp_str": "2026-12-02 06:11:20"
     }
   ],
   "version": 1

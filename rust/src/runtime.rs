@@ -519,17 +519,24 @@ pub fn emit_print_str(asm: &mut Assembler) {
 /// Emit `str_len`: the number of bytes in the NUL-terminated text at rax.
 pub fn emit_str_len(asm: &mut Assembler) {
     asm.label(STR_LEN_LABEL);
-    asm.mov_reg_reg("rcx", "rax");
-    asm.xor_zero("rdx");
+    // SIMD scan: r9 keeps the start, xmm0 is the zero broadcast, and each
+    // pcmpeqb/pmovmskb step tests 16 bytes for the terminator. The 16-byte
+    // load may overread up to 15 bytes past the terminator, the same accepted
+    // class as the str_chr SIMD scan.
+    asm.mov_reg_reg("r9", "rax");
+    asm.pxor("xmm0", "xmm0");
     asm.label("str_len.scan");
-    asm.movzx_load8("r8", "rcx");
-    asm.test("r8");
-    asm.jcc("z", "str_len.done");
-    asm.step("rcx", false);
-    asm.step("rdx", false);
+    asm.movdqu_load_base("xmm1", "rax");
+    asm.pcmpeqb("xmm1", "xmm0");
+    asm.movmskb("rdx", "xmm1");
+    asm.test("rdx");
+    asm.jcc("nz", "str_len.found");
+    asm.add_imm("rax", 16);
     asm.jmp("str_len.scan");
-    asm.label("str_len.done");
-    asm.mov_reg_reg("rax", "rdx");
+    asm.label("str_len.found");
+    asm.tzcnt("rcx", "rdx");
+    asm.binary(0x29, "rax", "r9");
+    asm.lea_scale("rax", "rax", "rcx", 0, 0);
     asm.ret();
 }
 
