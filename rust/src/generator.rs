@@ -3995,11 +3995,60 @@ impl<'a> CodeGenerator<'a> {
     /// A float comparison as a value: 1 or 0 in rax. ucomisd sets PF on any
     /// unordered pair, so the ordered relations filter it before reading the
     /// carry or zero flag; '>' and '>=' read flags the unordered case clears.
+    /// The left operand lands in xmm1; a literal right operand is read from
+    /// its hoist register or its `.rodata` memory directly, with no xmm0
+    /// staging load.
     fn emit_float_compare_value(&mut self, op: &str, left: &Expr, right: &Expr,
                                 homes: &[(i64, &str)]) {
-        self.park_float_operands(left, right, homes);
-        // ucomisd xmm1, xmm0 describes xmm1 (left) against xmm0 (right).
-        self.assembler.ucomisd("xmm1", "xmm0");
+        let right_flit = match crate::optimize::peel_parens(Some(right)).unwrap() {
+            Expr::FLit { value, .. } => Some(*value),
+            _ => None,
+        };
+        match crate::optimize::peel_parens(Some(left)).unwrap() {
+            Expr::Name { slot, .. } if self.float_homes.iter()
+                .find(|(found, _)| found == slot).is_some() => {
+                let home = self.float_homes.iter()
+                    .find(|(found, _)| found == slot)
+                    .map(|(_, register)| register.as_str()).unwrap();
+                self.assembler.movapd_reg("xmm1", home);
+            }
+            _ => self.emit_float_expr_into(left, "xmm1", homes),
+        }
+        match right_flit {
+            Some(value) => {
+                if let Some(home) = self.float_hoist_imm.get(&value.to_bits()) {
+                    let home = home.clone();
+                    self.assembler.ucomisd("xmm1", &home);
+                } else {
+                    let label = self.float_label(value);
+                    self.assembler.ucomisd_mem("xmm1", &label);
+                }
+            }
+            None => {
+                match crate::optimize::peel_parens(Some(right)).unwrap() {
+                    Expr::Name { slot, .. } if self.float_homes.iter()
+                        .find(|(found, _)| found == slot).is_some() => {
+                        let home = self.float_homes.iter()
+                            .find(|(found, _)| found == slot)
+                            .map(|(_, register)| register.as_str()).unwrap();
+                        self.assembler.movapd_reg("xmm0", home);
+                        self.assembler.ucomisd("xmm1", "xmm0");
+                    }
+                    _ => {
+                        // A compound right operand's lowering may use xmm1 as
+                        // scratch, so the parked left rides the stack across it.
+                        self.assembler.sub_rsp(8);
+                        self.depth += 8;
+                        self.assembler.movsd_store_rsp("xmm1");
+                        self.emit_float_expr(right, homes);
+                        self.assembler.movsd_load_rsp("xmm1");
+                        self.assembler.add_rsp(8);
+                        self.depth -= 8;
+                        self.assembler.ucomisd("xmm1", "xmm0");
+                    }
+                }
+            }
+        }
         match op {
             // The ordered combines stay inside rax (al with ah, the REX-less
             // high-byte form): a scratch write to cl would corrupt an outer
@@ -4038,52 +4087,104 @@ impl<'a> CodeGenerator<'a> {
     /// unordered-pair semantics as the value form.
     fn emit_float_compare_condition(&mut self, op: &str, left: &Expr, right: &Expr,
                                     target: &str, homes: &[(i64, &str)], when_true: bool) {
-        self.park_float_operands(left, right, homes);
+        let swapped = matches!(op, "<" | "<=");
+        // The left operand rides xmm1 whatever its shape; the right operand is
+        // consumed directly - a literal compares from its hoist register or
+        // its `.rodata` memory, a name from a movapd of its home, and only a
+        // compound expression pays xmm0 (with the left parked on the stack
+        // while it evaluates, since its lowering may use xmm1).
+        match crate::optimize::peel_parens(Some(left)).unwrap() {
+            Expr::Name { slot, .. } if self.float_homes.iter()
+                .find(|(found, _)| found == slot).is_some() => {
+                let home = self.float_homes.iter()
+                    .find(|(found, _)| found == slot)
+                    .map(|(_, register)| register.as_str()).unwrap();
+                self.assembler.movapd_reg("xmm1", home);
+            }
+            _ => self.emit_float_expr_into(left, "xmm1", homes),
+        }
+        // The right operand materializes into xmm0 unless it is a literal;
+        // the match arms do the work, the bound value no longer matters.
+        let _right_in_xmm0 = match crate::optimize::peel_parens(Some(right)).unwrap() {
+            Expr::FLit { value, .. } => None,
+            Expr::Name { slot, .. } => {
+                let home = self.float_homes.iter()
+                    .find(|(found, _)| found == slot)
+                    .map(|(_, register)| register.as_str());
+                match home {
+                    Some(found) => {
+                        self.assembler.movapd_reg("xmm0", found);
+                        Some("xmm0")
+                    }
+                    None => {
+                        self.assembler.movsd_load_rbp("xmm0", crate::codegen::slot_offset(*slot));
+                        Some("xmm0")
+                    }
+                }
+            }
+            _ => {
+                // A compound right operand: park the left, evaluate, recall.
+                self.assembler.sub_rsp(8);
+                self.depth += 8;
+                self.assembler.movsd_store_rsp("xmm1");
+                self.emit_float_expr(right, homes);
+                self.assembler.movsd_load_rsp("xmm1");
+                self.assembler.add_rsp(8);
+                self.depth -= 8;
+                Some("xmm0")
+            }
+        };
+        // `>`/`>=` describe left against right (xmm1 against the source);
+        // `<`/`<=` swap, describing right against left. An unordered pair's
+        // flags (CF=1, ZF=1) answer exactly opposite under the swap: ja/jae
+        // refuse it and jb/jbe take it, the polarity falsity-on-NaN demands.
+        let right_flit = match crate::optimize::peel_parens(Some(right)).unwrap() {
+            Expr::FLit { value, .. } => Some(*value),
+            _ => None,
+        };
+        if let Some(value) = right_flit {
+            let hoist = self.float_hoist_imm.get(&value.to_bits()).cloned();
+            if swapped {
+                // The right operand is the compare's destination, so a plain
+                // literal must materialize first (memory cannot be the dst);
+                // a hoisted literal compares from its own register.
+                match hoist {
+                    Some(home) => self.assembler.ucomisd(&home, "xmm1"),
+                    None => {
+                        let label = self.float_label(value);
+                        self.assembler.movsd_load_rip("xmm0", &label);
+                        self.assembler.ucomisd("xmm0", "xmm1");
+                    }
+                }
+            } else if let Some(home) = hoist {
+                // The literal is the source: its hoist register compares
+                // directly.
+                self.assembler.ucomisd("xmm1", &home);
+            } else {
+                // The literal's `.rodata` bytes as the source operand.
+                let label = self.float_label(value);
+                self.assembler.ucomisd_mem("xmm1", &label);
+            }
+        } else if swapped {
+            // The right operand sits in xmm0 and the left in xmm1; the swap
+            // makes the right the compare's destination.
+            self.assembler.ucomisd("xmm0", "xmm1");
+        } else {
+            // Left against right, the relation's own orientation.
+            self.assembler.ucomisd("xmm1", "xmm0");
+        }
         match (op, when_true) {
-            // xmm1 holds the left operand and xmm0 the right, so ucomisd
-            // xmm1, xmm0 describes left against right. For `>` and `>=` the
-            // unordered pair already answers the negative of the relation
-            // (CF=1, ZF=1), so one branch serves both polarities. For `<` and
-            // `<=` the swapped compare (ucomisd xmm0, xmm1: right against
-            // left) reaches the same single-branch shape: unordered reads as
-            // CF=1, ZF=1, which `ja`/`jae` refuse and `jb`/`jbe` take, the
-            // exact polarity the relation's falsity on NaN demands.
-            (">", true) => {
-                self.assembler.ucomisd("xmm1", "xmm0");
-                self.assembler.jcc("a", target);
-            }
-            (">", false) => {
-                self.assembler.ucomisd("xmm1", "xmm0");
-                self.assembler.jcc("be", target);
-            }
-            (">=", true) => {
-                self.assembler.ucomisd("xmm1", "xmm0");
-                self.assembler.jcc("ae", target);
-            }
-            (">=", false) => {
-                self.assembler.ucomisd("xmm1", "xmm0");
-                self.assembler.jcc("b", target);
-            }
-            ("<", true) => {
-                self.assembler.ucomisd("xmm0", "xmm1");
-                self.assembler.jcc("a", target);
-            }
-            ("<", false) => {
-                self.assembler.ucomisd("xmm0", "xmm1");
-                self.assembler.jcc("be", target);
-            }
-            ("<=", true) => {
-                self.assembler.ucomisd("xmm0", "xmm1");
-                self.assembler.jcc("ae", target);
-            }
-            ("<=", false) => {
-                self.assembler.ucomisd("xmm0", "xmm1");
-                self.assembler.jcc("b", target);
-            }
+            (">", true) => self.assembler.jcc("a", target),
+            (">", false) => self.assembler.jcc("be", target),
+            (">=", true) => self.assembler.jcc("ae", target),
+            (">=", false) => self.assembler.jcc("b", target),
+            ("<", true) => self.assembler.jcc("a", target),
+            ("<", false) => self.assembler.jcc("be", target),
+            ("<=", true) => self.assembler.jcc("ae", target),
+            ("<=", false) => self.assembler.jcc("b", target),
             // Equality has no single-cc shape: unordered sets ZF=1, so `je`
             // and `jne` both need the parity filter.
             ("==", true) => {
-                self.assembler.ucomisd("xmm1", "xmm0");
                 let skipped = self.fresh("flt.cmp");
                 self.assembler.jcc("p", &skipped);
                 self.assembler.jcc("e", target);
@@ -4091,17 +4192,14 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.label(&s);
             }
             ("==", false) => {
-                self.assembler.ucomisd("xmm1", "xmm0");
                 self.assembler.jcc("p", target);
                 self.assembler.jcc("ne", target);
             }
             ("!=", true) => {
-                self.assembler.ucomisd("xmm1", "xmm0");
                 self.assembler.jcc("p", target);
                 self.assembler.jcc("ne", target);
             }
             ("!=", false) => {
-                self.assembler.ucomisd("xmm1", "xmm0");
                 let skipped = self.fresh("flt.cmp");
                 self.assembler.jcc("p", &skipped);
                 self.assembler.jcc("e", target);

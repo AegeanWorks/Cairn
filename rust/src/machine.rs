@@ -898,6 +898,15 @@ impl Assembler {
                    modrm_byte(3, dst, src)]);
     }
 
+    /// ucomisd xmm, [rip+target]: compare against a literal's `.rodata` bytes
+    /// directly - one uop where a register load plus a compare would be two.
+    pub fn ucomisd_mem(&mut self, destination: &str, target: &str) {
+        let dst = xmm_register(destination);
+        self.emit([0x66, rex(false, dst >> 3, 0, 0), 0x0F, 0x2E,
+                   (dst & 7) << 3 | 5]);
+        self.rel32(target);
+    }
+
     /// setcc into any 8-bit register (the plain setcc always targets al).
     pub fn setcc_reg(&mut self, cond: &str, reg8: &str) {
         let code = eight_bit(reg8);
