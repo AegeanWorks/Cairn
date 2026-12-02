@@ -1,28 +1,19 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1796202928.16559,
+    "completed_head": "4775ac05645752eb94625fdb9251f54afcb10be8",
+    "completed_tree": "62f48fbe15e1c6defff622e03ada41c3ea6e64bd",
     "continuations": [],
     "last_phase": "in_progress",
     "lease_until": 1796210029.26585,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-golden-refresh",
     "updated_at": 1796202829.26585
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Verify: home compare for Name right operands in both compare paths; rcx-anchored store index under uses_rcx guard; sort probe inner loop now gcc-shaped, cycle instrument 0.80x vs C; full sweep holds; suite 198 passed, wide differential passes; ADR-353",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-index-compare-store",
-      "timestamp": 1796184873.36756,
-      "timestamp_str": "2026-12-02 07:14:33"
-    },
     {
       "agent": "vibe:cairn",
       "delivery": {
@@ -317,6 +308,23 @@
       "task_id": "cairn-golden-refresh",
       "timestamp": 1796202829.26585,
       "timestamp_str": "2026-12-02 12:13:49"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-golden-refresh' completed successfully.",
+      "head": "4775ac05645752eb94625fdb9251f54afcb10be8",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-golden-refresh",
+      "timestamp": 1796202928.16559,
+      "timestamp_str": "2026-12-02 12:15:28"
     }
   ],
   "version": 1
