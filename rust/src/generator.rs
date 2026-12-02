@@ -2186,7 +2186,7 @@ impl<'a> CodeGenerator<'a> {
                 // a value that reads the array or calls cannot disturb it, then the value
                 // is evaluated into rax and stored through the element address.
                 let displacement = crate::codegen::array_element_base(*slot, *size as i64);
-                enum Anchor<'a> { Home(&'a str), Constant(i128), Pushed }
+                enum Anchor<'a> { Home(&'a str), Constant(i128), Register(&'a str), Pushed }
                 let anchor = match crate::optimize::peel_parens(Some(index)).unwrap() {
                     Expr::Name { slot: index_slot, .. }
                         if home_for(*index_slot, homes).is_some() =>
@@ -2195,10 +2195,18 @@ impl<'a> CodeGenerator<'a> {
                     }
                     Expr::IntLiteral { value, .. } => Anchor::Constant(*value),
                     other => {
-                        self.emit_into(other, "rax", homes);
-                        self.assembler.push("rax");
-                        self.depth += 8;
-                        Anchor::Pushed
+                        // The index can live in rcx across the value's
+                        // evaluation when that evaluation never writes rcx;
+                        // otherwise it parks on the stack.
+                        if !self.uses_rcx(value, homes) {
+                            self.emit_into(other, "rcx", homes);
+                            Anchor::Register("rcx")
+                        } else {
+                            self.emit_into(other, "rax", homes);
+                            self.assembler.push("rax");
+                            self.depth += 8;
+                            Anchor::Pushed
+                        }
                     }
                 };
                 self.emit_expression(value, homes);
@@ -2209,6 +2217,8 @@ impl<'a> CodeGenerator<'a> {
                         let offset = displacement + 8 * constant as i64;
                         self.assembler.binary_store_rbp(0x89, offset, "rax");
                     }
+                    Anchor::Register(register) => self.assembler.mov_store_indexed(
+                        "rbp", register, 3, displacement, "rax"),
                     Anchor::Pushed => {
                         self.assembler.pop("rcx");
                         self.depth -= 8;
@@ -2829,8 +2839,26 @@ impl<'a> CodeGenerator<'a> {
                         (*slot, *value as i64, true)
                     }
                     _ => {
-                        // Last resort: evaluate both sides and compare the registers.
+                        // Last resort: evaluate both sides and compare the
+                        // registers. A Name right operand lowers into a
+                        // register without touching rax, so no park is
+                        // needed: a home compares directly, a stack-slot
+                        // name loads into rcx (load_slot writes only its
+                        // destination).
                         self.emit_expression(left.as_ref(), homes);
+                        let peeled_right =
+                            crate::optimize::peel_parens(Some(right.as_ref())).unwrap();
+                        if let Expr::Name { slot, .. } = peeled_right {
+                            if let Some(home) = home_for(*slot, homes) {
+                                self.assembler.cmp_reg_reg("rax", home);
+                                self.assembler.jcc(condition, target);
+                                return;
+                            }
+                            self.load_slot(*slot, "rcx", homes);
+                            self.assembler.cmp_reg_reg("rax", "rcx");
+                            self.assembler.jcc(condition, target);
+                            return;
+                        }
                         self.assembler.push("rax");
                         self.depth += 8;
                         self.emit_expression(right.as_ref(), homes);
@@ -2943,6 +2971,19 @@ impl<'a> CodeGenerator<'a> {
     fn emit_register_compare(&mut self, left: &Expr, right: &Expr, condition: &str,
                              target: &str, homes: &[(i64, &str)]) {
         self.emit_expression(left, homes);
+        // A Name right operand lowers without touching rax: no park.
+        let peeled_right = crate::optimize::peel_parens(Some(right)).unwrap();
+        if let Expr::Name { slot, .. } = peeled_right {
+            if let Some(home) = home_for(*slot, homes) {
+                self.assembler.cmp_reg_reg("rax", home);
+                self.assembler.jcc(condition, target);
+                return;
+            }
+            self.load_slot(*slot, "rcx", homes);
+            self.assembler.cmp_reg_reg("rax", "rcx");
+            self.assembler.jcc(condition, target);
+            return;
+        }
         self.assembler.push("rax");
         self.depth += 8;
         self.emit_expression(right, homes);

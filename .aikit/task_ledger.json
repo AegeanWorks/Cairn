@@ -1,70 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796184078.79422,
-    "completed_head": "b6117c812d2bc3ea1b2a76d3626d0acce85131dc",
-    "completed_tree": "8c8110aa5272a6af2ae40db012cadeab513d2584",
+    "completed_at": 1796184873.61275,
+    "completed_head": "477b04136c8278fd1e9a2ffcdadcaf6032d4bb76",
+    "completed_tree": "7592c63a26a9321b54b7dff9c349ab48a91141f5",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796184078.79422,
+      "at": 1796184873.61275,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "in_progress",
-    "lease_until": 1796191278.49902,
+    "lease_until": 1796192073.36756,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-strchr-ilp",
-    "updated_at": 1796184078.49902
+    "task_id": "cairn-index-compare-store",
+    "updated_at": 1796184873.36756
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Verify: bind_second_into_rcx emits only rcx-writing forms; cmath gcd bind 57 -> 54 bytes with the trailing copy gone; cycles: cmath 0.941, str_chr 0.234, min 0.923 all in band; suite 198 passed, wide differential passes; ADR-346",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-bind-inplace",
-      "timestamp": 1796179959.34074,
-      "timestamp_str": "2026-12-02 05:52:39"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-bind-inplace' completed successfully.",
-      "head": "ab71b50849686242042670b069fd09eb0e7dc9da",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-bind-inplace",
-      "timestamp": 1796179959.67169,
-      "timestamp_str": "2026-12-02 05:52:39"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/2] Plan: str_chr on an inline string literal still walks the alignment prologue and carries the terminator mask; specialize to an unrolled needle-only chunk scan with validity masks when the literal has no interior NUL and length <= 256",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "unrolled fixed chunk tests, no loop, no terminator compare; cycles.py str_chr before/after is the verdict",
-        "mitigation": "validity mask ANDs every chunk's match bits to positions <= the terminator; the NUL chunk keeps the byte=0 answer = length; literals containing NUL and length > 256 fall back to the general form; full suite plus release wide-differential; cycles str_chr before/after",
-        "risks": "overread false matches past the terminator, byte=0 contract (must answer the length), interior-NUL divergence, bloated code for long literals",
-        "why": "str_chr is 2.1x behind Rust on a 43-byte literal: the general form pays a byte-walk prologue and double pcmpeqb per 16 bytes that a known length makes dead"
-      },
-      "phase": "in_progress",
-      "phase_num": 1,
-      "status": "in_progress",
-      "task_id": "cairn-strchr-literal",
-      "timestamp": 1796180136.69927,
-      "timestamp_str": "2026-12-02 05:55:36"
-    },
     {
       "agent": "vibe:cairn",
       "checklists": "passed",
@@ -323,6 +277,52 @@
       "task_id": "cairn-strchr-ilp",
       "timestamp": 1796184078.79422,
       "timestamp_str": "2026-12-02 07:01:18"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Plan: a sort probe (insertion sort, 1500 elements, 40 rounds) measured 3.0x slower than gcc: the last-resort compare parks and double-copies a right operand whose value sits in a home, and the indexed store pushes the computed index though the value lowering may never write rcx",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "three general lowerings: home compare for a Name right operand, load_slot into rcx otherwise, and an rcx-anchored store index; helps every dynamic-index program, not just sorts",
+        "mitigation": "the shortcut applies only to peeled Name right operands (mov/lea only) and stores whose value fails uses_rcx; probe output matches the C twin; full suite plus release wide-differential; probe timing before/after",
+        "risks": "load_slot and emit_into write rcx only for Name/literal shapes; a complex right side or a value using rcx would be clobbered",
+        "why": "dynamic-index workloads are absent from the registry and the probe exposed a 3x gap: the inner loop spends 23 instructions and 3 stack ops per iteration where gcc spends 9"
+      },
+      "phase": "in_progress",
+      "phase_num": 1,
+      "status": "in_progress",
+      "task_id": "cairn-index-compare-store",
+      "timestamp": 1796184281.08256,
+      "timestamp_str": "2026-12-02 07:04:41"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Verify: home compare for Name right operands in both compare paths; rcx-anchored store index under uses_rcx guard; sort probe inner loop now gcc-shaped, cycle instrument 0.80x vs C; full sweep holds; suite 198 passed, wide differential passes; ADR-353",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-index-compare-store",
+      "timestamp": 1796184873.36756,
+      "timestamp_str": "2026-12-02 07:14:33"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-index-compare-store' completed successfully.",
+      "head": "477b04136c8278fd1e9a2ffcdadcaf6032d4bb76",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-index-compare-store",
+      "timestamp": 1796184873.61275,
+      "timestamp_str": "2026-12-02 07:14:33"
     }
   ],
   "version": 1
