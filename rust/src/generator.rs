@@ -5142,6 +5142,51 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.punpcklwd("xmm0", "xmm0");
                 self.assembler.punpckldq("xmm0", "xmm0");
                 self.assembler.punpcklqdq("xmm0", "xmm0");
+                // A literal argument has a compile-time length: an unrolled
+                // needle-only scan replaces the alignment prologue and the
+                // terminator-carrying loop. Each chunk's match bits are
+                // masked to positions up to and including the terminator, so
+                // bytes read past the literal can never match, and the
+                // terminator chunk keeps the zero-byte answer at the length.
+                let literal_length = match
+                    crate::optimize::peel_parens(Some(&arguments[0])).unwrap()
+                {
+                    Expr::StrLiteral { text, .. }
+                        if text.len() <= 256 && !text.as_bytes().contains(&0) =>
+                        Some(text.len() as i64),
+                    _ => None,
+                };
+                if let Some(length) = literal_length {
+                    let found = self.fresh("str_chr.chunk");
+                    let end = self.fresh("str_chr.end");
+                    let mut offset = 0i64;
+                    loop {
+                        if offset > 0 {
+                            self.assembler.add_imm("rax", 16);
+                        }
+                        self.assembler.movdqu_load_base("xmm1", "rax");
+                        self.assembler.pcmpeqb("xmm1", "xmm0");
+                        self.assembler.movmskb("rdx", "xmm1");
+                        let valid = length - offset + 1;
+                        if valid < 16 {
+                            self.assembler.arith_imm(4, "rdx", (1i64 << valid) - 1);
+                        }
+                        self.assembler.test("rdx");
+                        self.assembler.jcc("nz", &found);
+                        offset += 16;
+                        if offset > length {
+                            break;
+                        }
+                    }
+                    self.assembler.mov_imm64("rax", -1);
+                    self.assembler.jmp(&end);
+                    self.assembler.label(&found);
+                    self.assembler.tzcnt("rcx", "rdx");
+                    self.assembler.lea_scale("rax", "rax", "rcx", 0, 0);
+                    self.assembler.binary(0x29, "rax", "r9");
+                    self.assembler.label(&end);
+                    return;
+                }
                 self.assembler.pxor("xmm2", "xmm2");
                 let prologue = self.fresh("str_chr.prologue");
                 let simd = self.fresh("str_chr.simd");

@@ -1,70 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796179959.67169,
-    "completed_head": "ab71b50849686242042670b069fd09eb0e7dc9da",
-    "completed_tree": "582a010ea5ea7d5370cc4669267f73df278a5cd3",
+    "completed_at": 1796180339.5485,
+    "completed_head": "844154ed17f793bc8292f0b6f418aa5b3296dbb6",
+    "completed_tree": "2f7f1589649a254a85fc975fdb357302e042b2f2",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796179959.67169,
+      "at": 1796180339.5485,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "in_progress",
-    "lease_until": 1796187159.34074,
+    "lease_until": 1796187539.22137,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-bind-inplace",
-    "updated_at": 1796179959.34074
+    "task_id": "cairn-strchr-literal",
+    "updated_at": 1796180339.22137
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-deep-nesting-stack' completed successfully.",
-      "head": "4b67296d0584c5dfbe893f66833c29c6f4d7a309",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-deep-nesting-stack",
-      "timestamp": 1796173284.32901,
-      "timestamp_str": "2026-12-02 04:01:24"
-    },
-    {
-      "agent": "unidentified",
-      "chore": true,
-      "description": "Two more wall-clock --save attempts (window probes 12.8 ms, quiet) were refused by the mid-run stall detector, both naming hex_io: the diagnosis is the C twin's own printf-through-pipe timing, not the machine - its best swung 5,508 ms in the f361350 record against 18,670 ms in both new runs (a 3.4x swing in an unchanged source; the 400k-line output drains through the capturing pipe, so the measurement includes reader jitter), while cairn's hex_io best sat steady at 24.3-24.4 ms across all three runs. The stall gate is therefore correctly refusing to write a baseline the C side cannot reproduce; the history stays at f361350 and the README's table keeps the 18331c7-era quiet run. This also explains why the campaign treats cycles.py (QueryProcessCycleTime, load- and drain-immune) as the instrument of record for output-heavy cases. No wall-clock claim changes; the compare tables again showed every case improved or within noise against the inflated f361350 reference, with zero regressions.",
-      "phase": "chore",
-      "phase_num": 1,
-      "status": "completed",
-      "task_id": "chore-1796174663",
-      "timestamp": 1796174663.01024,
-      "timestamp_str": "2026-12-02 04:24:23"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/2] Plan a content-addressed run cache: the OS charges every freshly written exe a first-execution scan (measured 32.5 ms first run vs 8.6 ms repeat of the same file), and run deletes its temp exe each invocation so it pays the scan every time; run now keeps compiled images in a hash-keyed cache folder, compiling first and keying on the exact image bytes so staleness is impossible, with a heal-on-failed-spawn retry and oldest-first eviction past 256 entries",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "repeat-run latency 42.7 to about 19 ms (2.2x); first-of-content runs unchanged; build/buildexe artifact semantics untouched",
-        "mitigation": "contract: a failing-first test runs the same source twice and then truncates the cache entry and runs again, asserting the identical 42 output and rc in all three; dependency: only std fs and process APIs; concurrency: single-writer rename; state: eviction bounds the folder at 256 entries",
-        "risks": "contract: run's outputs, exit codes and the timeout kill are byte-identical - the cache only chooses which file executes; dependency: no new deps, a 128-bit FNV pair plus length forms the key; concurrency: temp+rename writes are atomic and concurrent same-key runs rename over each other safely; state: a corrupt cache entry would fail to spawn, so the run arm heals by deleting the entry and re-running from a fresh write",
-        "why": "run is the agent hot path and the edit-run loop re-runs changed sources constantly; the 24 ms first-execution scan is pure system overhead the cache turns into an 8.6 ms warm execution for every repeat run"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "595831360b7e59a438bb7db7eb57cb3e8395491e54a3fc76501b241db20dd8d9",
-      "status": "in_progress",
-      "task_id": "cairn-run-image-cache",
-      "timestamp": 1796174815.63894,
-      "timestamp_str": "2026-12-02 04:26:55"
-    },
     {
       "agent": "vibe:cairn",
       "checklists": "passed",
@@ -320,6 +274,52 @@
       "task_id": "cairn-bind-inplace",
       "timestamp": 1796179959.67169,
       "timestamp_str": "2026-12-02 05:52:39"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Plan: str_chr on an inline string literal still walks the alignment prologue and carries the terminator mask; specialize to an unrolled needle-only chunk scan with validity masks when the literal has no interior NUL and length <= 256",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "unrolled fixed chunk tests, no loop, no terminator compare; cycles.py str_chr before/after is the verdict",
+        "mitigation": "validity mask ANDs every chunk's match bits to positions <= the terminator; the NUL chunk keeps the byte=0 answer = length; literals containing NUL and length > 256 fall back to the general form; full suite plus release wide-differential; cycles str_chr before/after",
+        "risks": "overread false matches past the terminator, byte=0 contract (must answer the length), interior-NUL divergence, bloated code for long literals",
+        "why": "str_chr is 2.1x behind Rust on a 43-byte literal: the general form pays a byte-walk prologue and double pcmpeqb per 16 bytes that a known length makes dead"
+      },
+      "phase": "in_progress",
+      "phase_num": 1,
+      "status": "in_progress",
+      "task_id": "cairn-strchr-literal",
+      "timestamp": 1796180136.69927,
+      "timestamp_str": "2026-12-02 05:55:36"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Verify: str_chr on a literal unrolls to needle-only masked chunk tests, no prologue or loop; cycles 9 rounds: str_chr 0.234 -> 0.152 min, 0.173 med vs C; suite 198 passed, wide differential passes; ADR-347",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-strchr-literal",
+      "timestamp": 1796180339.22137,
+      "timestamp_str": "2026-12-02 05:58:59"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-strchr-literal' completed successfully.",
+      "head": "844154ed17f793bc8292f0b6f418aa5b3296dbb6",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-strchr-literal",
+      "timestamp": 1796180339.5485,
+      "timestamp_str": "2026-12-02 05:58:59"
     }
   ],
   "version": 1
