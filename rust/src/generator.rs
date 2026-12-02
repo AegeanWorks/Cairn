@@ -3773,6 +3773,51 @@ impl<'a> CodeGenerator<'a> {
                         "float comparison '{other}' yields an i64; it cannot be an xmm value"
                     ),
                 };
+                // x * 2.0 and 2.0 * x are the exact doubling x + x for every
+                // f64 (a power-of-two scale never rounds), so the constant
+                // load folds away and the operand doubles in place.
+                if op.as_str() == "*" {
+                    let two = 2.0f64.to_bits();
+                    let (side, doubled) = match (
+                        crate::optimize::peel_parens(Some(left)).unwrap(),
+                        crate::optimize::peel_parens(Some(right)).unwrap(),
+                    ) {
+                        (Expr::FLit { value, .. }, other) if value.to_bits() == two => {
+                            (other, true)
+                        }
+                        (other, Expr::FLit { value, .. }) if value.to_bits() == two => {
+                            (other, true)
+                        }
+                        _ => (left.as_ref(), false),
+                    };
+                    if doubled {
+                        self.emit_float_expr_into(side, destination, homes);
+                        self.assembler.arithsd(0x58, destination, destination);
+                        return;
+                    }
+                }
+                // a op a over one home reads that home twice with no write
+                // between: the second read is the destination itself.
+                if let (
+                    Expr::Name { slot: a, .. },
+                    Expr::Name { slot: b, .. },
+                ) = (
+                    crate::optimize::peel_parens(Some(left)).unwrap(),
+                    crate::optimize::peel_parens(Some(right)).unwrap(),
+                ) {
+                    if a == b {
+                        if let Some(home) = self.float_homes.iter()
+                            .find(|(found, _)| found == a)
+                            .map(|(_, register)| register.as_str())
+                        {
+                            if home != destination {
+                                self.assembler.movapd_reg(destination, home);
+                            }
+                            self.assembler.arithsd(opcode, destination, destination);
+                            return;
+                        }
+                    }
+                }
                 let right_leaf = matches!(
                     crate::optimize::peel_parens(Some(right)).unwrap(),
                     Expr::Name { .. } | Expr::FLit { .. },
