@@ -259,8 +259,21 @@ def pin_process(core: int) -> bool:
 
 def run_command(argv: Sequence[str], timeout: float,
                 cwd: Optional[Path] = None,
-                stdin: Optional[bytes] = None) -> subprocess.CompletedProcess:
-    """Run one command with a hard limit, capturing text."""
+                stdin: Optional[bytes] = None,
+                drain: bool = False) -> subprocess.CompletedProcess:
+    """Run one command with a hard limit, capturing text.
+
+    With drain=True the streams go to DEVNULL instead: a measurement that
+    discards the output anyway records the program's own cost, not the
+    reader loop's jitter - the C hex_io twin's printf once swung 3.4x
+    between runs on the pipe drain alone (5,508 ms vs 18,670 ms), which
+    tripped the stall detector and refused every baseline save.
+    """
+    if drain:
+        completed = subprocess.run(list(argv),
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   input=stdin, timeout=timeout, check=False, cwd=cwd)
+        return subprocess.CompletedProcess(completed.args, completed.returncode, "", "")
     if stdin is None:
         return subprocess.run(list(argv), capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=timeout,
@@ -339,7 +352,7 @@ def measure(executable: Path, rounds: int, stdin: Optional[bytes] = None) -> Lis
     samples: List[float] = []
     for _ in range(rounds):
         started = time.perf_counter()
-        completed = run_command([str(executable)], RUN_TIMEOUT, stdin=stdin)
+        completed = run_command([str(executable)], RUN_TIMEOUT, stdin=stdin, drain=True)
         samples.append((time.perf_counter() - started) * 1000.0)
         if completed.returncode != 0:
             raise RuntimeError(f"{executable.name} exited with {completed.returncode}: "

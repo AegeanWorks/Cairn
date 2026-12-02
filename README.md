@@ -333,55 +333,54 @@ baseline when `rustc` is; when none is found the line reports `baseline: unavail
 
 Measured on Windows x86-64 with the Rust release build of the compiler, against MinGW
 GCC/G++ 16.2.0 (`-O2`, WinLibs UCRT) and rustc 1.100.0 (pc-windows-gnu). The numbers come from the newest clean record in
-`.aikit/benchmark_history.jsonl`, captured at commit `18331c7` with the harness and every
-program pinned to one CPU (quiet-window probe 14.0 ms, seven rounds per case, best time
-kept). Independent runs drift by about 10 percent, so a gap smaller than that band reads as
-a tie, not a standing. Later commits changed instruction selection for several of these
-cases (ADR-218 to ADR-232; the per-case cycle A/Bs are recorded with each entry in
-`.aikit/decisions.md`): every affected case stayed inside the stated band, every image kept
-the same size, and the series took 3.8 to 19 percent of the cycles out of rotl, bswap, clz,
-ctz, mandelbrot and the duplicated-pair cases while leaving array_sum neutral. A 10 ms
+`.aikit/benchmark_history.jsonl`, captured at commit `86b54cd` with the harness and every
+program pinned to one CPU (quiet-window probe 11.8 ms, nine rounds per case, best time
+kept; measured runs drain to the null device since this record — the pipe capture the
+earlier records used added reader jitter that made the C hex_io twin swing 3.4x between
+runs). Independent runs drift by about 10 percent, so a gap smaller than that band reads as
+a tie, not a standing. The table reflects that newest record; each case's lowering
+history and its cycle A/Bs live with its entry in `.aikit/decisions.md`. A 10 ms
 case spends most of its time in process spawn, shared by all four languages, and
 that cost moves by over 10 percent between windows, so the short rows carry more noise
 than the band implies:
 
 | Case | Work | Cairn | C | C++ | Rust | Cairn image |
 |---|---|---|---|---|---|---|
-| `xorshift` | 200,000,000 serial xorshift steps | 291.8 ms | 301.5 ms | 282.5 ms | 287.9 ms | 136,704 bytes |
-| `fib30` | 2,692,537 recursive calls | 11.0 ms | 11.7 ms | 11.4 ms | 13.3 ms | 146,944 bytes |
-| `folded_math` | 20,000,000 bit-mixed constant additions | 20.4 ms | 20.6 ms | 21.4 ms | 21.7 ms | 136,704 bytes |
-| `collatz` | 1,000,000 probes of the `3k+1` map, 131,434,272 steps | 103.7 ms | 166.5 ms | 152.3 ms | 142.9 ms | 136,704 bytes |
-| `ackermann` | `A(3,9)`, about 25 million calls | 12.0 ms | 17.0 ms | 17.3 ms | 50.3 ms | 137,216 bytes |
-| `nqueens` | N=12 bitmask backtracking, 14,200 solutions | 19.9 ms | 23.3 ms | 24.4 ms | 20.4 ms | 137,728 bytes |
-| `binary_gcd` | 1,000,000 Stein-GCD pairs | 129.3 ms | 165.4 ms | 165.4 ms | 145.1 ms | 137,216 bytes |
-| `call_chain` | 20,000,000 three-argument hot-path calls | 33.9 ms | 36.2 ms | 35.2 ms | 72.3 ms | 136,704 bytes |
-| `tak` | Takeuchi `tak(18,12,6)`, 63,609 three-argument calls | 9.4 ms | 9.9 ms | 9.8 ms | 11.4 ms | 136,704 bytes |
-| `primes` | trial division over 2..300000 | 18.9 ms | 25.7 ms | 24.4 ms | 22.2 ms | 137,216 bytes |
-| `mandelbrot` | four 960x540 frames, 2^21 fixed point | 13.0 ms | 12.4 ms | 12.3 ms | 14.2 ms | 137,216 bytes |
-| `splitmix` | 100,000,000 splitmix64 mixes, 64-bit wrap | 81.5 ms | 91.9 ms | 90.5 ms | 105.0 ms | 136,704 bytes |
-| `hex_io` | 400,000 hex-format-then-print values | 27.3 ms | 3178.4 ms | 657.3 ms | 513.3 ms | 136,704 bytes |
-| `many_params` | 10,000,000 six-argument mix calls under an `argc`-derived bound | 14.0 ms | 13.5 ms | 18.4 ms | 15.0 ms | 136,704 bytes |
-| `argv_walk` | 12.8M data-dependent `arg_byte` reads steering the walk | 21.3 ms | 21.5 ms | 22.4 ms | 24.3 ms | 136,704 bytes |
-| `char_stream` | 4 MiB piped through `read_char()`, summed | 10.6 ms | 75.2 ms | 74.2 ms | 16.3 ms | 136,704 bytes |
-| `str_scan` | 200 passes x 66-byte NUL-terminated scan, 12.8M reads | 15.0 ms | 15.2 ms | 16.6 ms | 36.8 ms | 136,704 bytes |
-| `array_sum` | 65536 elements: fill, 100 read-modify-write passes, one summation pass | 11.2 ms | 10.9 ms | 11.4 ms | 11.8 ms | 137,216 bytes |
-| `sieve` | Eratosthenes sieve over 0..65536, 6,542 primes, nested `a[j]` stores | 9.7 ms | 9.9 ms | 10.4 ms | 11.8 ms | 136,704 bytes |
-| `popcount` | 10,000,000 derived values, set-bit count summed | 13.6 ms | 154.8 ms | 26.5 ms | 19.9 ms | 136,704 bytes |
-| `clz` | 10,000,000 derived values, leading-zero count summed | 14.4 ms | 36.7 ms | 16.2 ms | 16.3 ms | 136,704 bytes |
-| `ctz` | 10,000,000 derived values, trailing-zero count summed | 14.3 ms | 19.9 ms | 15.8 ms | 15.5 ms | 136,704 bytes |
-| `bswap` | 10,000,000 byte-swapped values, summed | 15.6 ms | 41.0 ms | 16.5 ms | 16.0 ms | 136,704 bytes |
-| `rotl` | 10,000,000 rotate-left rounds with a masked accumulator | 17.3 ms | 18.0 ms | 16.7 ms | 16.4 ms | 136,704 bytes |
-| mulhi | 50,000,000 multiply-high mixes with a loop-carried state | 64-75 ms | 68-79 ms | 65-95 ms | 67-77 ms | 137,216 bytes |
-| abs | 50,000,000 magnitude-and-xorshift mixes with a loop-carried state | 84.9-94.2 ms | 84.9-93.7 ms | 85.0-88.3 ms | 86.0-91.7 ms | 136,704 bytes |
-| sign | 50,000,000 three-way sign mixes with a loop-carried state | 109 ms | 126 ms | 112 ms | 102 ms | 137,216 bytes |
-| min | 50,000,000 signed-minimum mixes with a loop-carried state | 103 ms | 100 ms | 102 ms | 100 ms | 136,704 bytes |
-| max | 50,000,000 signed-maximum mixes with a loop-carried state | 89 ms | 96 ms | 90 ms | 109 ms | 136,704 bytes |
-| clamp | 50,000,000 clamp-to-range mixes with a loop-carried state | 86 ms | 86 ms | 86 ms | 224 ms | 136,704 bytes |
-| pow | 50,000,000 small powers with a loop-carried state | 333 ms | 795 ms | 784 ms | 898 ms | 136,704 bytes |
-| gcd | 5,000,000 Euclidean GCD pairs with a loop-carried state | 296 ms | 294 ms | 302 ms | 272 ms | 136,704 bytes |
-| lcm | 5,000,000 LCM pairs with a loop-carried state | 291 ms | 287 ms | 288 ms | 256 ms | 136,704 bytes |
-| isqrt | 5,000,000 integer square roots | 17.6 ms | 18.3 ms | 19.4 ms | 24.4 ms | 136,704 bytes |
-| rotr | 10,000,000 right-rotate rounds with a masked accumulator | 11.7 ms | 13.4 ms | 13.5 ms | 11.9 ms | 137,216 bytes |
+| `xorshift` | 200,000,000 serial xorshift steps | 268.32 ms | 269.38 ms | 268.86 ms | 272.18 ms | 136,704 bytes |
+| `fib30` | 2,692,537 recursive calls | 9.89 ms | 9.85 ms | 9.86 ms | 11.97 ms | 146,944 bytes |
+| `folded_math` | 20,000,000 bit-mixed constant additions | 17.53 ms | 17.92 ms | 18.09 ms | 19.37 ms | 136,704 bytes |
+| `collatz` | 1,000,000 probes of the `3k+1` map, 131,434,272 steps | 90.0 ms | 142.1 ms | 142.45 ms | 131.33 ms | 136,704 bytes |
+| `ackermann` | `A(3,9)`, about 25 million calls | 10.21 ms | 12.42 ms | 15.32 ms | 45.21 ms | 137,216 bytes |
+| `nqueens` | N=12 bitmask backtracking, 14,200 solutions | 17.44 ms | 21.35 ms | 21.33 ms | 17.84 ms | 137,728 bytes |
+| `binary_gcd` | 1,000,000 Stein-GCD pairs | 120.29 ms | 154.15 ms | 154.09 ms | 130.94 ms | 137,728 bytes |
+| `call_chain` | 20,000,000 three-argument hot-path calls | 30.43 ms | 31.52 ms | 32.16 ms | 67.19 ms | 136,704 bytes |
+| `tak` | Takeuchi `tak(18,12,6)`, 63,609 three-argument calls | 8.6 ms | 8.7 ms | 8.91 ms | 10.31 ms | 136,704 bytes |
+| `primes` | trial division over 2..300000 | 17.42 ms | 23.37 ms | 23.1 ms | 19.43 ms | 137,216 bytes |
+| `mandelbrot` | four 960x540 frames, 2^21 fixed point | 11.35 ms | 10.78 ms | 11.14 ms | 12.63 ms | 137,216 bytes |
+| `splitmix` | 100,000,000 splitmix64 mixes, 64-bit wrap | 75.25 ms | 85.67 ms | 85.57 ms | 97.13 ms | 136,704 bytes |
+| `hex_io` | 400,000 hex-format-then-print values | 12.56 ms | 981.07 ms | 314.97 ms | 304.65 ms | 136,704 bytes |
+| `many_params` | 10,000,000 six-argument mix calls under an `argc`-derived bound | 11.8 ms | 12.11 ms | 14.37 ms | 13.57 ms | 136,704 bytes |
+| `argv_walk` | 12.8M data-dependent `arg_byte` reads steering the walk | 19.58 ms | 19.46 ms | 19.44 ms | 22.65 ms | 136,704 bytes |
+| `char_stream` | 4 MiB piped through `read_char()`, summed | 10.27 ms | 70.67 ms | 70.76 ms | 14.47 ms | 136,704 bytes |
+| `str_scan` | 200 passes x 66-byte NUL-terminated scan, 12.8M reads | 12.26 ms | 12.53 ms | 12.65 ms | 30.32 ms | 136,704 bytes |
+| `array_sum` | 65536 elements: fill, 100 read-modify-write passes, one summation pass | 9.07 ms | 9.54 ms | 9.61 ms | 10.88 ms | 137,216 bytes |
+| `sieve` | Eratosthenes sieve over 0..65536, 6,542 primes, nested `a[j]` stores | 8.49 ms | 8.96 ms | 9.16 ms | 10.25 ms | 136,704 bytes |
+| `popcount` | 10,000,000 derived values, set-bit count summed | 12.69 ms | 149.59 ms | 23.31 ms | 17.7 ms | 136,704 bytes |
+| `clz` | 10,000,000 derived values, leading-zero count summed | 11.41 ms | 28.03 ms | 13.27 ms | 13.83 ms | 137,216 bytes |
+| `ctz` | 10,000,000 derived values, trailing-zero count summed | 11.14 ms | 17.14 ms | 13.38 ms | 13.15 ms | 137,216 bytes |
+| `bswap` | 10,000,000 byte-swapped values, summed | 12.19 ms | 38.64 ms | 14.02 ms | 13.91 ms | 137,216 bytes |
+| `rotl` | 10,000,000 rotate-left rounds with a masked accumulator | 12.41 ms | 15.27 ms | 15.25 ms | 13.97 ms | 137,216 bytes |
+| mulhi | 50,000,000 multiply-high mixes with a loop-carried state | 62.74 ms | 64.2 ms | 64.25 ms | 64.51 ms | 137,216 bytes |
+| abs | 50,000,000 magnitude-and-xorshift mixes with a loop-carried state | 75.97 ms | 76.14 ms | 76.21 ms | 77.78 ms | 136,704 bytes |
+| sign | 50,000,000 three-way sign mixes with a loop-carried state | 98.66 ms | 101.62 ms | 101.37 ms | 94.28 ms | 136,704 bytes |
+| min | 50,000,000 signed-minimum mixes with a loop-carried state | 77.73 ms | 78.2 ms | 78.13 ms | 80.72 ms | 136,704 bytes |
+| max | 50,000,000 signed-maximum mixes with a loop-carried state | 77.62 ms | 78.17 ms | 78.25 ms | 81.18 ms | 136,704 bytes |
+| clamp | 50,000,000 clamp-to-range mixes with a loop-carried state | 79.13 ms | 78.23 ms | 78.55 ms | 200.88 ms | 136,704 bytes |
+| pow | 50,000,000 small powers with a loop-carried state | 267.06 ms | 530.73 ms | 533.05 ms | 528.29 ms | 136,704 bytes |
+| gcd | 5,000,000 Euclidean GCD pairs with a loop-carried state | 272.09 ms | 281.31 ms | 279.85 ms | 245.17 ms | 136,704 bytes |
+| lcm | 5,000,000 LCM pairs with a loop-carried state | 275.65 ms | 285.61 ms | 287.04 ms | 249.29 ms | 136,704 bytes |
+| isqrt | 5,000,000 integer square roots | 17.33 ms | 19.31 ms | 19.15 ms | 25.65 ms | 136,704 bytes |
+| rotr | 10,000,000 right-rotate rounds with a masked accumulator | 15.12 ms | 15.56 ms | 15.57 ms | 14.18 ms | 136,704 bytes |
 
 The size column is the linked executable's image size. Every program carries the runtime
 (argv arena, 64 KiB stdin state, printers, divide trap) and an 8 MiB stack reserve (ADR-068)
