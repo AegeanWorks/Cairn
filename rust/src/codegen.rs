@@ -173,5 +173,10 @@ pub const EXTRA_HOME_REGISTERS: &[&str] = &["r10", "r11"];
 pub const FLOAT_HOME_REGISTERS: &[&str] = &[
     "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11",
 ];
+/// Per-loop float literal hoist pool. A function that writes these saves
+/// them in its frame when it makes calls (callees may hoist into the same
+/// pool); one that never hoists leaves them untouched, so a caller's hoisted
+/// constant survives every call.
+pub const FLOAT_HOIST_REGISTERS: &[&str] = &["xmm12", "xmm13", "xmm14", "xmm15"];
 pub const ARRAY_UNROLL_LIMIT: usize = 8;
 pub const MAX_INLINE_DEPTH: usize = 7;

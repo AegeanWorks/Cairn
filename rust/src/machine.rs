@@ -849,6 +849,17 @@ impl Assembler {
                    modrm_byte(3, dst, src)]);
     }
 
+    /// movapd xmm, xmm: copy all 128 bits. Unlike movsd's register form this
+    /// replaces the whole register instead of merging into it, so reading a
+    /// hoisted constant cannot inherit a false dependence on the destination's
+    /// previous value.
+    pub fn movapd_reg(&mut self, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0x66, rex(false, dst >> 3, 0, src >> 3), 0x0F, 0x28,
+                   modrm_byte(3, dst, src)]);
+    }
+
     /// movsd xmm, [rbp+offset]: load a scalar double from a frame slot.
     pub fn movsd_load_rbp(&mut self, destination: &str, offset: i64) {
         let dst = xmm_register(destination);
