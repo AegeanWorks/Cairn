@@ -1,60 +1,25 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796172321.46689,
-    "completed_head": "91782b88d71d775366c31bdfd26a3bf66586feb0",
-    "completed_tree": "1faaf9694833e3a427facc1eef6ecbaf92956f0d",
+    "completed_at": 1796172569.24693,
+    "completed_head": "ed4759309daa8d481d039fb9bfcc4f4571d6de86",
+    "completed_tree": "97997933f333aba2e635f73754d27fdf5e5a8076",
     "completed_without_impact_assessment": true,
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796172321.46689,
+      "at": 1796172569.24693,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "in_progress",
-    "lease_until": 1796179521.20596,
+    "lease_until": 1796179768.9976,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-parallel-seeds",
-    "updated_at": 1796172321.20596
+    "task_id": "cairn-parallel-golden",
+    "updated_at": 1796172568.9976
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-cbits-coverage' completed successfully.",
-      "head": "f6be793ae5b3e9efc65c56323eb2d3aae012dfc8",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-cbits-coverage",
-      "timestamp": 1796161297.68873,
-      "timestamp_str": "2026-12-02 00:41:37"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/3] Plan text builtins in the differential harness: the generator gains a string-literal pool and string-typed variables, the oracle interpreter implements str_len, str_byte, str_eq, str_cmp, str_chr and str_str over byte slices, and the renderer emits them only in main so helper signatures stay i64",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "The rdi-home crossing class of bug becomes seed-visible; the six text builtins get the same shrink-and-minimize loop as the numeric ones; future speed waves can land with the same evidence as the numeric waves.",
-        "mitigation": "contract: the six cli tests already pin each builtin's documented contract and the oracle must reproduce them verbatim before the seeds run; dependency: the generator only substitutes string vars for first arguments and for eq and cmp pairs, leaving every other expression path untouched; concurrency: none; state: none.",
-        "risks": "contract: the interpreter's builtin semantics must match the documented contracts exactly (empty sub answers 0 for str_str and 1 for str_eq, a zero chr byte answers the length, byte masks to 255) or valid lowerings will look wrong; dependency: the renderer and shrink paths must keep string expressions out of helper signatures and array stores, which stay i64; concurrency: none; state: none.",
-        "why": "The differential harness is numeric-only, which is exactly how the crossed-pop rdi miscompile in the repz compares stayed invisible; every future builtin lowering change needs the seeds to exercise the text family against the interpreter oracle."
-      },
-      "phase": "planning",
-      "phase_num": 2,
-      "plan_digest": "7c596d15b4a1949e8ae65b6e7398122f091c184e0c3c2f656f2119f5eb51c575",
-      "status": "in_progress",
-      "task_id": "cairn-differential-strings",
-      "timestamp": 1796161371.485,
-      "timestamp_str": "2026-12-02 00:42:51"
-    },
     {
       "agent": "vibe:cairn",
       "checklists": "passed",
@@ -322,6 +287,35 @@
       "task_id": "cairn-parallel-seeds",
       "timestamp": 1796172321.46689,
       "timestamp_str": "2026-12-02 03:45:21"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Verify: golden_parity measures 4.00 s (was 12.24 s), the full suite 7.4-7.6 s in both profiles (was 16.0-17.6 s), the failure list is byte-identical at 173 of 591 in manifest order; ADR-339",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-parallel-golden",
+      "timestamp": 1796172568.9976,
+      "timestamp_str": "2026-12-02 03:49:28"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-parallel-golden' completed successfully.",
+      "head": "ed4759309daa8d481d039fb9bfcc4f4571d6de86",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-parallel-golden",
+      "timestamp": 1796172569.24693,
+      "timestamp_str": "2026-12-02 03:49:29"
     }
   ],
   "version": 1

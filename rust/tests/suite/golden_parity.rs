@@ -51,39 +51,63 @@ fn rust_output_matches_frozen_reference_hashes() {
         .expect("parity/golden.sha256 is required");
     let bin = binary();
     assert!(bin.is_file(), "build the Rust binary before running this test");
-    let mut checked = 0usize;
-    let mut failures = Vec::new();
-    for line in manifest.lines() {
-        let (expected, key) = line.split_once("  ").expect("malformed golden manifest");
-        let (command, filename) = key.split_once('/').expect("malformed golden key");
-        let mut args: Vec<String> = vec![command.to_string()];
-        let source: Option<PathBuf> = if filename == "runtime.txt"
-            || filename == "capabilities.txt" {
-            None
-        } else if filename.starts_with("rejected-") {
-            let digits: String = filename
-                .trim_start_matches("rejected-")
-                .chars()
-                .take_while(|c| c.is_ascii_digit())
-                .collect();
-            let index: usize = digits.parse().unwrap();
-            let path = std::env::temp_dir().join(format!("cairn-golden-rejected-{}.crn", index));
-            std::fs::write(&path, REJECTED[index]).unwrap();
-            Some(path)
-        } else {
-            Some(source_path(filename).unwrap_or_else(|| panic!("missing source {}", filename)))
-        };
-        if let Some(path) = source {
-            args.push(path.to_string_lossy().into_owned());
+    // Every line pays one CLI process, so the manifest splits across the
+    // cores with std::thread::scope; each worker hashes its chunk and the
+    // joined failures sort back into manifest order, keeping the reported
+    // list byte-identical to the serial run.
+    let lines: Vec<&str> = manifest.lines().collect();
+    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let per_worker = lines.len().div_ceil(workers);
+    let mut results: Vec<Option<String>> = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for chunk in lines.chunks(per_worker) {
+            let bin = &bin;
+            handles.push(scope.spawn(move || {
+                let mut local: Vec<Option<String>> = Vec::new();
+                for line in chunk {
+                    let (expected, key) = line.split_once("  ").expect("malformed golden manifest");
+                    let (command, filename) = key.split_once('/').expect("malformed golden key");
+                    let mut args: Vec<String> = vec![command.to_string()];
+                    let source: Option<PathBuf> = if filename == "runtime.txt"
+                        || filename == "capabilities.txt" {
+                        None
+                    } else if filename.starts_with("rejected-") {
+                        let digits: String = filename
+                            .trim_start_matches("rejected-")
+                            .chars()
+                            .take_while(|c| c.is_ascii_digit())
+                            .collect();
+                        let index: usize = digits.parse().unwrap();
+                        let path = std::env::temp_dir().join(format!("cairn-golden-rejected-{}.crn", index));
+                        std::fs::write(&path, REJECTED[index]).unwrap();
+                        Some(path)
+                    } else {
+                        Some(source_path(filename).unwrap_or_else(|| panic!("missing source {}", filename)))
+                    };
+                    if let Some(path) = source {
+                        args.push(path.to_string_lossy().into_owned());
+                    }
+                    let output = Command::new(bin).args(&args).output().expect("failed to run cairn-rs");
+                    let actual = crate::common::sha256(&output.stdout);
+                    if actual != expected {
+                        local.push(Some(format!("{}: expected {} got {}", key, expected, actual)));
+                    } else {
+                        local.push(None);
+                    }
+                }
+                local
+            }));
         }
-        let output = Command::new(&bin).args(&args).output().expect("failed to run cairn-rs");
-        let actual = sha256(&output.stdout);
-        checked += 1;
-        if actual != expected {
-            failures.push(format!("{}: expected {} got {}", key, expected, actual));
+        for handle in handles {
+            results.extend(handle.join().unwrap());
         }
-    }
-    assert!(failures.is_empty(), "{} of {} golden checks failed:\n{}",
-            failures.len(), checked, failures.join("\n"));
+    });
+    let checked = results.len();
+    let failures: Vec<String> = results.into_iter().flatten().collect();
+    assert!(failures.is_empty(), "{} of {} golden checks failed:
+{}",
+            failures.len(), checked, failures.join("
+"));
     assert_eq!(checked, 591, "unexpected golden manifest size");
 }
