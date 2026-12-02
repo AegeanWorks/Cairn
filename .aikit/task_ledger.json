@@ -1,33 +1,19 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1796191544.42137,
+    "completed_head": "59e78f846f6f3f8ea80360f2b9fa4ab3261b5e56",
+    "completed_tree": "6e49474c77fd61a725f8a7ddf6ec81d676532089",
     "continuations": [],
     "last_phase": "in_progress",
     "lease_until": 1796198731.30717,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-string-wave2",
     "updated_at": 1796191531.30717
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/2] Plan: the general str_chr and str_str lowerings walk a byte-at-a-time alignment prologue before their SIMD loops; movdqu needs no alignment and the block loops cover offset 0, so the prologues are dead per-call overhead",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "removes the prologue walk and its candidate verification from both general forms; cycles.py str_chr/str_str before/after is the verdict",
-        "mitigation": "verified the clip and terminator logic are position-based, not alignment-based; movdqu is architecturally unaligned-safe; full suite plus release wide-differential; cycles on both families",
-        "risks": "a hidden dependency on the aligned start (page-split loads, clip logic, exit conditions) would misaddress chunks",
-        "why": "str_str runs 72 cycles/call and str_chr's general path carries the same walk; short calls pay ~8 byte-steps of pure alignment"
-      },
-      "phase": "in_progress",
-      "phase_num": 1,
-      "status": "in_progress",
-      "task_id": "cairn-drop-align-prologue",
-      "timestamp": 1796181193.98392,
-      "timestamp_str": "2026-12-02 06:13:13"
-    },
     {
       "agent": "vibe:cairn",
       "checklists": "passed",
@@ -314,6 +300,23 @@
       "task_id": "cairn-string-wave2",
       "timestamp": 1796191531.30717,
       "timestamp_str": "2026-12-02 09:05:31"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-string-wave2' completed successfully.",
+      "head": "59e78f846f6f3f8ea80360f2b9fa4ab3261b5e56",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-string-wave2",
+      "timestamp": 1796191544.42137,
+      "timestamp_str": "2026-12-02 09:05:44"
     }
   ],
   "version": 1
