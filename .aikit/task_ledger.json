@@ -1,54 +1,25 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796171974.4255,
-    "completed_head": "0ec2352e7bc21fac304b251df8b99a3ec24cb925",
-    "completed_tree": "1268ed8efde529c92a5f5d341c599a29c8fff48e",
+    "completed_at": 1796172321.46689,
+    "completed_head": "91782b88d71d775366c31bdfd26a3bf66586feb0",
+    "completed_tree": "1faaf9694833e3a427facc1eef6ecbaf92956f0d",
+    "completed_without_impact_assessment": true,
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796171974.4255,
+      "at": 1796172321.46689,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "in_progress",
-    "lease_until": 1796179174.19655,
+    "lease_until": 1796179521.20596,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-run-poll-latency",
-    "updated_at": 1796171974.19655
+    "task_id": "cairn-parallel-seeds",
+    "updated_at": 1796172321.20596
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/2] Plan the cbits benchmark family: sign, rotr, saturating_mul, saturating_abs and saturating_div, the last pure builtins without a measured verdict",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "cbits at 0.789x the C median completes the coverage: every pure builtin now has a measured at-or-faster verdict; the twins document the saturating edge contracts.",
-        "mitigation": "contract: all four twins must print the identical total before any timing is recorded, which is how the first rust twin's evaluation-order slip was caught; dependency: no production code changes; concurrency: none; state: none.",
-        "risks": "contract: the twins must reproduce the exact cairn evaluation order (old accumulator values inside compound statements) or the totals diverge for the wrong reason; dependency: four new benchmark files plus a CASES entry only; concurrency: none; state: none.",
-        "why": "The at-or-faster survey claim did not cover five pure builtins with no benchmark; the goal is a measured verdict for every function cairn lowers."
-      },
-      "phase": "planning",
-      "phase_num": 2,
-      "plan_digest": "6db32fe019a93915acb8bb73ea6994aa291cd9fff7103036692b362bbebc0cb4",
-      "status": "in_progress",
-      "task_id": "cairn-cbits-coverage",
-      "timestamp": 1796161296.03369,
-      "timestamp_str": "2026-12-02 00:41:36"
-    },
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "cbits landed: four twins print the identical total, 11 interleaved rounds measure 0.789x the C median, gates 193 pass with the documented 173 of 591 parity set, ADR-333 written",
-      "files_affected": [],
-      "phase": "verification",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-cbits-coverage",
-      "timestamp": 1796161297.09489,
-      "timestamp_str": "2026-12-02 00:41:37"
-    },
     {
       "agent": "vibe:cairn",
       "delivery": {
@@ -322,6 +293,35 @@
       "task_id": "cairn-run-poll-latency",
       "timestamp": 1796171974.4255,
       "timestamp_str": "2026-12-02 03:39:34"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Verify: the 1000-seed release sweep measures 27.6 s (was 616 s, 22x) with zero mismatches; the gate's 24 seeds measure 0.64 s (was 1.31 s); the full suite holds at 195 with golden parity unchanged at 173 of 591; ADR-338",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-parallel-seeds",
+      "timestamp": 1796172321.20596,
+      "timestamp_str": "2026-12-02 03:45:21"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-parallel-seeds' completed successfully.",
+      "head": "91782b88d71d775366c31bdfd26a3bf66586feb0",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-parallel-seeds",
+      "timestamp": 1796172321.46689,
+      "timestamp_str": "2026-12-02 03:45:21"
     }
   ],
   "version": 1

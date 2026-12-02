@@ -975,29 +975,57 @@ fn reduce(mut program: Program, path: &Path) -> Program {
 fn check_seeds(seeds: std::ops::Range<u64>) {
     let folder = std::env::temp_dir().join(format!("cairn-differential-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    let mut failures = Vec::new();
-    for seed in seeds {
-        let program = generate(seed);
-        let path = folder.join(format!("seed{seed}.crn"));
-        match mismatch(&program, &path) {
-            None => {
-                let _ = std::fs::remove_file(&path);
-            }
-            Some((optimise, want, got)) => {
-                std::fs::write(&path, render(&program)).unwrap();
-                let reduced_path = folder.join(format!("seed{seed}.reduced.crn"));
-                let reduced = reduce(program, &reduced_path);
-                let detail = mismatch(&reduced, &reduced_path)
-                    .map(|(mode, want, got)| format!("optimise={mode} want {want} got {got}"))
-                    .unwrap_or_default();
-                failures.push(format!(
-                    "seed {seed} optimise={optimise}: kept {}\n  want {want}\n  got  {got}\n  \
-                     reduced ({detail}):\n{}",
-                    path.display(), render(&reduced)));
-            }
-        }
+    // The seeds are independent and each pays two child processes, so the
+    // range splits across the cores: the 1000-seed triage sweep drops from
+    // ten minutes toward one, and every generated file name is seed-unique
+    // so the shared folder needs no locking.
+    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let total = seeds.end - seeds.start;
+    let per_worker = total.div_ceil(workers as u64);
+    let mut chunks: Vec<std::ops::Range<u64>> = Vec::new();
+    let mut cursor = seeds.start;
+    while cursor < seeds.end {
+        let end = (cursor + per_worker).min(seeds.end);
+        chunks.push(cursor..end);
+        cursor = end;
     }
-    assert!(failures.is_empty(), "{} mismatches:\n{}", failures.len(), failures.join("\n"));
+    let failures: Vec<String> = std::thread::scope(|scope| {
+        let handles: Vec<_> = chunks.iter().map(|chunk| {
+            let folder = &folder;
+            scope.spawn(move || {
+                let mut local: Vec<String> = Vec::new();
+                for seed in chunk.clone() {
+                    let program = generate(seed);
+                    let path = folder.join(format!("seed{seed}.crn"));
+                    match mismatch(&program, &path) {
+                        None => {
+                            let _ = std::fs::remove_file(&path);
+                        }
+                        Some((optimise, want, got)) => {
+                            std::fs::write(&path, render(&program)).unwrap();
+                            let reduced_path = folder.join(format!("seed{seed}.reduced.crn"));
+                            let reduced = reduce(program, &reduced_path);
+                            let detail = mismatch(&reduced, &reduced_path)
+                                .map(|(mode, want, got)| format!("optimise={mode} want {want} got {got}"))
+                                .unwrap_or_default();
+                            local.push(format!(
+                                "seed {seed} optimise={optimise}: kept {}
+  want {want}
+  got  {got}
+                                     reduced ({detail}):
+{}",
+                                path.display(), render(&reduced)));
+                        }
+                    }
+                }
+                local
+            })
+        }).collect();
+        handles.into_iter().flat_map(|handle| handle.join().unwrap()).collect()
+    });
+    assert!(failures.is_empty(), "{} mismatches:
+{}", failures.len(), failures.join("
+"));
 }
 
 #[test]
