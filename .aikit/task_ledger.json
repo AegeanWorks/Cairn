@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796250333.80655,
+    "lease_until": 1796250982.21808,
     "owner": "vibe",
     "started_by": "vibe:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed",
-    "updated_at": 1796243133.80655,
+    "updated_at": 1796243782.21808,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,23 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-array-params' completed successfully.",
-      "head": "dc8fcdac28cbb37878dbf6202b687d43e960ed54",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-array-params",
-      "timestamp": 1796194496.68081,
-      "timestamp_str": "2026-12-02 09:54:56"
-    },
     {
       "agent": "vibe:cairn",
       "checklists": "passed",
@@ -309,6 +292,23 @@
       "task_id": "cairn-speed",
       "timestamp": 1796243133.80655,
       "timestamp_str": "2026-12-02 23:25:33",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "vibe",
+      "description": "[9/9] wave 9: SIMD str_len (commit 355207f). Replaced the repne scasb byte-walk with str_chr's SSE2 chunk scan (pcmpeqb zero broadcast + movmskb + tzcnt): str_len twin 224ms -> 60ms (3.7x), ~10x ahead of the honest C/Rust twins. Golden manifest re-frozen via a semantic-gated regold (3 structural digests of str_scan, stdout digests unchanged). cargo test 215/0/1 both profiles; 1000-seed differential sweep passed; check cairn 5/5. Remaining worst ratios vs best baseline (history @86b54cd, pre-wave-7): str_str 1.7x, str_chr 1.7x (vs rust only; both 4x ahead of C), cmath 1.27x, gcd 1.11x.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed",
+      "timestamp": 1796243782.21808,
+      "timestamp_str": "2026-12-02 23:36:22",
       "workspaces": [
         {
           "name": "cairn",
