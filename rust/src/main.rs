@@ -167,12 +167,22 @@ fn execute(exe: &Path, timeout_secs: u64) -> (i64, bool, Vec<u8>, Vec<u8>) {
             let deadline = std::time::Instant::now()
                 + std::time::Duration::from_secs(timeout_secs);
             let mut done = None;
+            let started = std::time::Instant::now();
             while std::time::Instant::now() < deadline {
                 // hygiene: allow the run timeout must kill after a deadline and std has no
-                // event-driven timed kill; the 10 ms poll bounds latency to the timeout.
+                // event-driven timed kill. A short program pays the poll's
+                // sleep as pure added latency, so the loop polls hot for the
+                // first 30 ms - try_wait is one cheap syscall - then backs
+                // off to 1 ms and 10 ms sleeps for long programs.
                 match child.try_wait() {
                     Ok(Some(status)) => { done = Some(status); break; }
-                    Ok(None) => std::thread::sleep(std::time::Duration::from_millis(10)), // hygiene: allow same timeout loop
+                    Ok(None) => {
+                        let elapsed = started.elapsed();
+                        if elapsed >= std::time::Duration::from_millis(30) {
+                            std::thread::sleep(std::time::Duration::from_millis(
+                                if elapsed >= std::time::Duration::from_millis(500) { 10 } else { 1 }));
+                        }
+                    }
                     Err(_) => break,
                 }
             }
