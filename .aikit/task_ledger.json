@@ -1,70 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796184873.61275,
-    "completed_head": "477b04136c8278fd1e9a2ffcdadcaf6032d4bb76",
-    "completed_tree": "7592c63a26a9321b54b7dff9c349ab48a91141f5",
+    "completed_at": 1796187163.77155,
+    "completed_head": "e8d1cbf428f81776ddef2a80aac5824a81379c77",
+    "completed_tree": "2a624abd7ffc570884a72952c2663846ccf8f10f",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796184873.61275,
+      "at": 1796187163.77155,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "in_progress",
-    "lease_until": 1796192073.36756,
+    "lease_until": 1796194363.56459,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-index-compare-store",
-    "updated_at": 1796184873.36756
+    "task_id": "cairn-sort-family",
+    "updated_at": 1796187163.56459
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Verify: str_chr on a literal unrolls to needle-only masked chunk tests, no prologue or loop; cycles 9 rounds: str_chr 0.234 -> 0.152 min, 0.173 med vs C; suite 198 passed, wide differential passes; ADR-347",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-strchr-literal",
-      "timestamp": 1796180339.22137,
-      "timestamp_str": "2026-12-02 05:58:59"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-strchr-literal' completed successfully.",
-      "head": "844154ed17f793bc8292f0b6f418aa5b3296dbb6",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-strchr-literal",
-      "timestamp": 1796180339.5485,
-      "timestamp_str": "2026-12-02 05:58:59"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/2] Plan: the str_len runtime scans byte-at-a-time (~18 cycles/call on 43 bytes); rewrite it as a pcmpeqb-with-zero SIMD scan, 16 bytes per iteration",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "every str_len call on any string gets the SIMD scan, not just literals; cycles.py str_len before/after is the verdict",
-        "mitigation": "clobbers stay inside rcx/rdx/r9/xmm0-xmm3; length = advanced pointer minus start plus tzcnt; full suite plus release wide-differential; cycles str_len before/after",
-        "risks": "overread past the terminator (same accepted class as the str_chr SIMD scan), register clobbers outside the runtime contract, wrong length arithmetic",
-        "why": "str_len is the largest remaining text family: 0.92B cycles where a 16-byte-per-step scan needs a third of it"
-      },
-      "phase": "in_progress",
-      "phase_num": 1,
-      "status": "in_progress",
-      "task_id": "cairn-strlen-simd",
-      "timestamp": 1796180434.84038,
-      "timestamp_str": "2026-12-02 06:00:34"
-    },
     {
       "agent": "vibe:cairn",
       "checklists": "passed",
@@ -323,6 +277,52 @@
       "task_id": "cairn-index-compare-store",
       "timestamp": 1796184873.61275,
       "timestamp_str": "2026-12-02 07:14:33"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/1] Plan: promote the ADR-353 sort probe to a permanent registry family - four twins, registry row, README tree",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "the cycle-time instrument reads the new family at 1.000x/1.019x vs C; the wall-clock row lands at the next quiet save",
+        "mitigation": "output equality checked across all four; the save refusals recorded in ADR-354; update-kb verifies the tree",
+        "risks": "twin divergence (all four verified 40916), scoreboard saved from a disturbed window (refused twice by the record discipline)",
+        "why": "a workload class that exposed a 3x gap once guards it forever only in the instruments"
+      },
+      "phase": "in_progress",
+      "phase_num": 1,
+      "status": "in_progress",
+      "task_id": "cairn-sort-family",
+      "timestamp": 1796187163.38568,
+      "timestamp_str": "2026-12-02 07:52:43"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[1/1] Verify: four sort twins print 40916; registered as 60,000 elements; README tree + paired paragraph pass update-kb at 39,998 chars; cycles 1.000x/1.019x vs C; suite 198 passed; scoreboard save correctly refused twice; ADR-354",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-sort-family",
+      "timestamp": 1796187163.56459,
+      "timestamp_str": "2026-12-02 07:52:43"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-sort-family' completed successfully.",
+      "head": "e8d1cbf428f81776ddef2a80aac5824a81379c77",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-sort-family",
+      "timestamp": 1796187163.77155,
+      "timestamp_str": "2026-12-02 07:52:43"
     }
   ],
   "version": 1
