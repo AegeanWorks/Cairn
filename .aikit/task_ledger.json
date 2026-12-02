@@ -1,65 +1,25 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796177758.48103,
-    "completed_head": "517f11a7f91464ab0a8d1b8c6f684f51f04bb4cd",
-    "completed_tree": "2983f964769478156da1975587a77101c93e2f2d",
+    "completed_at": 1796178666.93912,
+    "completed_head": "b04fde28b5cb9662271d42d6317f64e81be904ae",
+    "completed_tree": "9605f3ac098ee4422fb09c2495b9048c24993519",
+    "completed_without_impact_assessment": true,
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796177758.48103,
+      "at": 1796178666.93912,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "in_progress",
-    "lease_until": 1796184958.16891,
+    "lease_until": 1796185866.69981,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-paired-devnull",
-    "updated_at": 1796177758.16891
+    "task_id": "cairn-big-literal-hoist",
+    "updated_at": 1796178666.69981
   },
   "checkpoints": [
-    {
-      "agent": "unidentified",
-      "chore": true,
-      "description": "Fresh 42-case cycles survey after the pipe-drain and worker-stack landings: 40 cases faster than C at the median, 2 in the noise band - abs_diff 1.036 and clamp 1.009 versus 0.960 and 0.996 in the same day's 7-round runs, a verdict flap the micro families show whenever the clock state shifts between runs. The abs_diff margin is now explained as structural rather than open: the lowering's six-instruction double-subtract is required by the pinned wrap semantics (abs_diff(MIN, MAX) answers -1, the u64 pattern, so wrap(b-a) must be taken even though wrap(a-b) = 1 - a neg-and-cmov lowering of the single difference answers 1 there and fails the pinned cli case), and the gcc twin's four-instruction form comes from cancelling state + C - C algebraically, a rewrite signed-overflow UB permits C but cairn's wrapping semantics forbid; the same fusion also explains its one-instruction-shorter loop. Remaining margins: xorshift 0.995 (ISA latency floor), min/max/abs 0.984-0.992 (one cmp plus one cmov each, the terminal shape), everything else at 0.97 or below. The depth-capped E2xxx diagnostic and a fully-idle wall-clock re-save stay the recorded follow-ups.",
-      "phase": "chore",
-      "phase_num": 1,
-      "status": "completed",
-      "task_id": "chore-1796171821",
-      "timestamp": 1796171821.10627,
-      "timestamp_str": "2026-12-02 03:37:01"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/2] Plan an adaptive poll back-off in execute(): the fixed 10 ms poll sleep bounds every run's latency from below (run hello measures 50 ms against the child's 9 ms alone), so the loop polls hot for the first 30 ms - try_wait is one cheap syscall - then backs off to 1 ms and 10 ms sleeps for long programs; outputs, exit codes and the timeout contract are unchanged",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "short-program run latency drops by up to 10 ms per invocation; long programs keep the backed-off sleep so no core burns",
-        "mitigation": "contract: the full suite's cli and runtime tests cover run's observable surface and run unchanged; dependency: no new APIs; concurrency: the hot phase is bounded at 30 ms then sleeps; state: none",
-        "risks": "contract: no observable change - same stdout/stderr capture, exit codes, timeout kill and partial streams; dependency: std::thread only; concurrency: unchanged single waiter loop; state: none",
-        "why": "run is the agent-hot path; every invocation pays up to 10 ms of pure scheduler sleep for a program that may finish in 5, and the CLI's own latency is part of the tool's speed the campaign tracks"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "01c68d6554cc41b3b66192e18839c3b919c7d2a7474e4e8e6f240e0fd51371c0",
-      "status": "in_progress",
-      "task_id": "cairn-run-poll-latency",
-      "timestamp": 1796171897.94182,
-      "timestamp_str": "2026-12-02 03:38:17"
-    },
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Verify: run hello measures 42.4/43.8 ms min/med against 49.0/50.4 before (the 10 ms poll sleep was pure added latency; the child alone is 9 ms); the 2 s spin timeout still kills with partial streams; the full suite passes at 195 with golden parity unchanged; outputs, exit codes and the JSON envelope are byte-identical",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-run-poll-latency",
-      "timestamp": 1796171974.19655,
-      "timestamp_str": "2026-12-02 03:39:34"
-    },
     {
       "agent": "vibe:cairn",
       "delivery": {
@@ -315,6 +275,47 @@
       "task_id": "cairn-paired-devnull",
       "timestamp": 1796177758.48103,
       "timestamp_str": "2026-12-02 05:15:58"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[1/2] Fix: big-literal binary operands re-materialize movabs per iteration instead of using the hoist home; measure with cycles.py before/after",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 1,
+      "status": "in_progress",
+      "task_id": "cairn-big-literal-hoist",
+      "timestamp": 1796178308.50707,
+      "timestamp_str": "2026-12-02 05:25:08"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Verify: the destination-aware helper now combines big literals from the hoist home; min.crn loop 52->42 bytes with the per-iteration movabs gone; cycles 9 rounds: min 1.075->0.822, max 1.056->0.832, abs 1.208->1.109; suite 198 passed, wide differential passes; ADR-344",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-big-literal-hoist",
+      "timestamp": 1796178666.69981,
+      "timestamp_str": "2026-12-02 05:31:06"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-big-literal-hoist' completed successfully.",
+      "head": "b04fde28b5cb9662271d42d6317f64e81be904ae",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-big-literal-hoist",
+      "timestamp": 1796178666.93912,
+      "timestamp_str": "2026-12-02 05:31:06"
     }
   ],
   "version": 1

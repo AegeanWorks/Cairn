@@ -4145,8 +4145,15 @@ impl<'a> CodeGenerator<'a> {
                     };
                     self.assembler.arith_imm(ext, destination, *value as i64);
                 } else if opcode != 0x29 {
-                    self.assembler.mov_imm64("r9", *value as i64);
-                    self.assembler.binary(opcode, destination, "r9");
+                    // A hoisted literal already sits in a spare home; combine
+                    // from it instead of re-materialising the constant in the
+                    // loop body on every iteration.
+                    if let Some(home) = self.hoist_imm.get(value).cloned() {
+                        self.assembler.binary(opcode, destination, &home);
+                    } else {
+                        self.assembler.mov_imm64("r9", *value as i64);
+                        self.assembler.binary(opcode, destination, "r9");
+                    }
                 } else {
                     return false;
                 }
