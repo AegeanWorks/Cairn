@@ -10,6 +10,8 @@ use crate::machine::Assembler;
 pub const DIV_ZERO_MESSAGE: &[u8] = b"cairn: runtime error: divide by zero\n";
 
 pub const PRINT_LABEL: &str = "cairn.runtime.print_i64";
+pub const PRINT_FLOAT_LABEL: &str = "cairn.runtime.print_float";
+pub const PRINT_FLOAT_SCALE_LABEL: &str = "cairn.runtime.print_float_scale";
 pub const PRINT_CHAR_LABEL: &str = "cairn.runtime.print_char";
 pub const PRINT_HEX_LABEL: &str = "cairn.runtime.print_hex";
 pub const PRINT_HEX_LINE_LABEL: &str = "cairn.runtime.print_hex_line";
@@ -575,9 +577,82 @@ pub fn emit_div_zero(asm: &mut Assembler) {
     asm.hlt();
 }
 
+/// Emit `print_float`: write the double in xmm0 as a fixed six-decimal figure
+/// with a newline, in the shape of C's `%f`. The value is scaled by 10^6 and
+/// truncated, then the digits are laid out with the same backwards walk the
+/// integer printer uses; figures beyond i64/10^6 (about 9.2e12) are out of
+/// range and print as their wrapped scale, which the language documents.
+pub fn emit_print_float(asm: &mut Assembler) {
+    asm.label(PRINT_FLOAT_LABEL);
+    asm.push("rbp");
+    asm.mov_reg_reg("rbp", "rsp");
+    asm.sub_rsp(FRAME_SIZE);
+    asm.movsd_load_rip("xmm1", PRINT_FLOAT_SCALE_LABEL);
+    asm.arithsd(0x59, "xmm0", "xmm1");
+    asm.cvttsd2si("rax", "xmm0");
+    asm.lea_rbp("rcx", BUFFER_TOP);
+    asm.xor_zero("r11");
+    asm.xor_zero("r9");
+    asm.test("rax");
+    asm.jcc("ns", "print_float.positive");
+    asm.mov_imm32("r9", 1);
+    asm.unary(3, "rax");
+    asm.label("print_float.positive");
+    // Split scale: rax = integer part, remainder = six-decimal fraction.
+    asm.mov_imm64("rsi", 1_000_000);
+    asm.xor_zero("rdx");
+    asm.divide("rsi", false);
+    asm.mov_store_rbp(-64, "rdx");
+    asm.mov_store_rbp(-72, "rax");
+    asm.mov_imm32("r10", 10);
+    asm.mov_imm32("r8", 6);
+    asm.mov_load_rbp("rax", -64);
+    asm.label("print_float.fraction");
+    asm.xor_zero("rdx");
+    asm.divide("r10", false);
+    asm.add_imm8("dl", 0x30);
+    asm.step("rcx", true);
+    asm.store_byte("rcx", "dl");
+    asm.step("r11", false);
+    asm.step("r8", true);
+    asm.test("r8");
+    asm.jcc("nz", "print_float.fraction");
+    asm.step("rcx", true);
+    asm.store_byte_imm("rcx", 0x2E);
+    asm.step("r11", false);
+    asm.mov_load_rbp("rax", -72);
+    asm.label("print_float.integer");
+    asm.xor_zero("rdx");
+    asm.divide("r10", false);
+    asm.add_imm8("dl", 0x30);
+    asm.step("rcx", true);
+    asm.store_byte("rcx", "dl");
+    asm.step("r11", false);
+    asm.test("rax");
+    asm.jcc("nz", "print_float.integer");
+    asm.test("r9");
+    asm.jcc("z", "print_float.write");
+    asm.step("rcx", true);
+    asm.store_byte_imm("rcx", 0x2D);
+    asm.step("r11", false);
+    asm.label("print_float.write");
+    asm.mov_store_rbp(BUFFER_SLOT, "rcx");
+    asm.mov_store_rbp(COUNT_SLOT, "r11");
+    asm.mov_load_rbp("rax", BUFFER_SLOT);
+    asm.mov_load_rbp("rdx", COUNT_SLOT);
+    asm.call(OUT_APPEND_LABEL);
+    asm.lea_rip("rax", NEWLINE_LABEL);
+    asm.mov_imm32("rdx", 1);
+    asm.call(OUT_APPEND_LABEL);
+    asm.add_rsp(FRAME_SIZE);
+    asm.pop("rbp");
+    asm.ret();
+}
+
 /// Emit every helper routine and the data they reference, in a stable order.
 pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &mut WritableData) {
     rodata.add(NEWLINE_LABEL, b"\n");
+    rodata.add(PRINT_FLOAT_SCALE_LABEL, &1_000_000_f64.to_bits().to_le_bytes());
     rodata.add(DIV_ZERO_DATA_LABEL, DIV_ZERO_MESSAGE);
     writable.reserve(ARGV_CACHE_LABEL, ARGV_CACHE_SIZE);
     writable.reserve(ARGV_ARENA_LABEL, ARGV_ARENA_SIZE as usize);
@@ -594,6 +669,7 @@ pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &m
     emit_out_append(asm);
     emit_out_flush_work(asm);
     emit_print_i64(asm);
+    emit_print_float(asm);
     emit_print_char(asm);
     emit_print_hex(asm, PRINT_HEX_LABEL, false);
     emit_print_hex(asm, PRINT_HEX_LINE_LABEL, true);

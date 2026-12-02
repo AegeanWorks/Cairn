@@ -53,7 +53,7 @@ fn as_int(expression: &Expr) -> i128 {
 
 #[test]
 fn every_registered_code_has_a_stage_and_a_summary() {
-    assert_eq!(codes::REGISTRY.len(), 36);
+    assert_eq!(codes::REGISTRY.len(), 40);
     for entry in codes::REGISTRY {
         assert!(!entry.code.is_empty());
         assert!(!entry.stage.is_empty());
@@ -68,7 +68,7 @@ fn every_registered_code_has_a_stage_and_a_summary() {
 fn codes_by_stage_preserves_registry_order() {
     let grouped = codes::codes_by_stage();
     assert_eq!(grouped[0].0, "lexer");
-    assert_eq!(grouped[0].1, vec!["E1001", "E1004", "E1003"]);
+    assert_eq!(grouped[0].1, vec!["E1001", "E1004", "E1003", "E1005"]);
     assert_eq!(grouped[1].1[0], "E2001");
 }
 
@@ -317,10 +317,17 @@ fn bare_literal_is_e2004() {
 }
 
 #[test]
-fn unknown_type_is_refused_with_the_one_type_cairn_has() {
+fn unknown_type_is_refused_with_the_two_types_cairn_has() {
     assert_eq!(
-        error_of(parse("fn main() -> f64 { return 0; }", "<source>")).code,
+        error_of(parse("fn main() -> u64 { return 0; }", "<source>")).code,
         "E2002"
+    );
+    // f64 is one of the two legal types; only the cast bridges the two.
+    assert_eq!(
+        error_of(cairn_rs::sema::analyze_source(
+            "fn main() -> i64 { return 1.5; }", "<source>"
+        )).code,
+        "E3020"
     );
 }
 
@@ -437,8 +444,10 @@ fn a_pathologically_nested_expression_is_rejected_with_e2006() {
         "fn main() -> i64 {{ return {}1{}; }}",
         "(".repeat(12_000), ")".repeat(12_000));
     // The test thread's default stack cannot even reach the cap, so the
-    // parse runs on a worker with room to descend past it.
-    let diagnostic = std::thread::Builder::new().stack_size(64 * 1024 * 1024)
+    // parse runs on a worker with room to descend past it; the f64 rewrite
+    // thickened the front-end frames, so the worker carries the same
+    // 128 MiB the CLI worker does.
+    let diagnostic = std::thread::Builder::new().stack_size(128 * 1024 * 1024)
         .spawn(move || error_of(parse(&source, "<source>")))
         .unwrap().join().unwrap();
     assert_eq!(diagnostic.code, "E2006");

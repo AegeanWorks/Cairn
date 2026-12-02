@@ -28,6 +28,36 @@ fn collect_arrays(block: &crate::syntax::Block, found: &mut Vec<(i64, usize)>) {
 }
 
 /// Slots whose first top-level touch is an assignment, so no entry clear is needed.
+/// Every f64 slot of a function: its declared float parameters and bindings.
+/// The scope is flat and function-wide (semantics), so one recursive walk
+/// over all blocks finds them.
+fn collect_float_slots(function: &crate::syntax::Function) -> std::collections::BTreeSet<i64> {
+    let mut found: std::collections::BTreeSet<i64> = function.parameters.iter()
+        .filter(|p| p.type_name == "f64" && p.array_size.is_none())
+        .map(|p| p.slot)
+        .collect();
+    fn walk(block: &crate::syntax::Block, found: &mut std::collections::BTreeSet<i64>) {
+        for statement in &block.statements {
+            match statement {
+                Stmt::Let { slot, type_name, array_size: None, .. }
+                    if type_name == "f64" => { found.insert(*slot); }
+                Stmt::If { then_block, else_block, .. } => {
+                    walk(then_block, found);
+                    if let Some(else_block) = else_block {
+                        walk(else_block, found);
+                    }
+                }
+                Stmt::While { body, .. } => walk(body, found),
+                Stmt::For { body, .. } => walk(body, found),
+                Stmt::Block(inner) => walk(inner, found),
+                _ => {}
+            }
+        }
+    }
+    walk(&function.body, &mut found);
+    found
+}
+
 fn assigned_slots(block: &crate::syntax::Block) -> std::collections::BTreeSet<i64> {
     let mut found = std::collections::BTreeSet::new();
     for statement in &block.statements {
@@ -694,6 +724,13 @@ pub struct CodeGenerator<'a> {
     pad_slot_active: bool,
     /// Caller-saved extra homes that must be preserved across machine calls.
     extra_homes: Vec<String>,
+    /// The current function's f64 slots; their loads and stores ride xmm0
+    /// and they never take a register home.
+    float_slots: std::collections::BTreeSet<i64>,
+    /// Whether the current function returns an f64 (in xmm0).
+    current_return_float: bool,
+    /// f64 literal bits -> the `.rodata` label that materializes them.
+    float_labels: std::collections::BTreeMap<u64, String>,
 }
 
 /// Whole-function facts collected in one traversal, replacing seven separate walks.
@@ -865,6 +902,9 @@ impl<'a> CodeGenerator<'a> {
             copy_return: None,
             pad_slot_active: false,
             extra_homes: Vec::new(),
+            float_slots: std::collections::BTreeSet::new(),
+            current_return_float: false,
+            float_labels: std::collections::BTreeMap::new(),
         }
     }
 
@@ -1228,7 +1268,13 @@ impl<'a> CodeGenerator<'a> {
         self.assembler.label(&function_label(&function.name));
         let facts = analyze_function(function);
         let array_spans = facts.arrays.clone();
-        let ranked = Self::home_slots(function, &array_spans);
+        self.float_slots = collect_float_slots(function);
+        self.current_return_float = function.return_type == "f64";
+        let mut ranked = Self::home_slots(function, &array_spans);
+        // A float slot lives in the frame at movsd precision; giving it a
+        // general-purpose home would route its value through rax and lose
+        // the low bits, so it never takes one.
+        ranked.retain(|slot| !self.float_slots.contains(slot));
         let callee_homes = crate::codegen::HOME_REGISTERS.len();
         let callee_count = ranked.len().min(callee_homes);
         let extra_count = ranked.len().saturating_sub(callee_homes);
@@ -1247,12 +1293,16 @@ impl<'a> CodeGenerator<'a> {
         );
         let frame_function = function.slots > callee_homes
             || function.parameters.len() > 4
-            || !array_spans.is_empty();
-        let delta_eligible = function.slots == 1
+            || !array_spans.is_empty()
+            || !self.float_slots.is_empty();
+        let has_floats = !self.float_slots.is_empty();
+        let delta_eligible = !has_floats
+            && function.slots == 1
             && function.parameters.len() == 1
             && !facts.body_assigns
             && has_delta_self_call(&function.body, &function.name, function.parameters[0].slot);
-        let pair_mode = !frame_function && !delta_eligible && is_pair_shape(function);
+        let pair_mode = !frame_function && !delta_eligible && !has_floats
+            && is_pair_shape(function);
         self.delta_slot = if delta_eligible || pair_mode {
             function.parameters[0].slot
         } else {
@@ -1399,12 +1449,26 @@ impl<'a> CodeGenerator<'a> {
         }
         self.depth = 0;
         for (index, parameter) in function.parameters.iter().enumerate() {
+            let parameter_float = self.float_slots.contains(&parameter.slot);
             if index < 4 {
-                let source = ["rcx", "rdx", "r8", "r9"][index];
-                self.store_slot(parameter.slot, source, &homes);
+                if parameter_float {
+                    // A float parameter rides the xmm register of its position.
+                    let source = ["xmm0", "xmm1", "xmm2", "xmm3"][index];
+                    self.assembler.movsd_store_rbp(
+                        crate::codegen::slot_offset(parameter.slot), source);
+                } else {
+                    let source = ["rcx", "rdx", "r8", "r9"][index];
+                    self.store_slot(parameter.slot, source, &homes);
+                }
             } else if frame_function {
-                self.assembler.mov_load_rbp("rax", 16 + 8 * (index - 4) as i64);
-                self.store_slot(parameter.slot, "rax", &homes);
+                if parameter_float {
+                    self.assembler.movsd_load_rbp("xmm0", 16 + 8 * (index - 4) as i64);
+                    self.assembler.movsd_store_rbp(
+                        crate::codegen::slot_offset(parameter.slot), "xmm0");
+                } else {
+                    self.assembler.mov_load_rbp("rax", 16 + 8 * (index - 4) as i64);
+                    self.store_slot(parameter.slot, "rax", &homes);
+                }
             }
         }
         if let (Some(base), Some(cursor)) = (self.stdin_base.clone(), self.stdin_cursor.clone()) {
@@ -1603,7 +1667,13 @@ impl<'a> CodeGenerator<'a> {
                 .iter()
                 .any(|element| Self::reads_slot_in_home(element, destination, homes)),
             Expr::ArrayFill { value, .. } => Self::reads_slot_in_home(value, destination, homes),
-            Expr::IntLiteral { .. } | Expr::StrLiteral { .. } => false,
+            Expr::FBinary { children, .. } => {
+                let crate::syntax::ExprPair { left, right } = &**children;
+                Self::reads_slot_in_home(left, destination, homes)
+                    || Self::reads_slot_in_home(right, destination, homes)
+            }
+            Expr::Cast { inner, .. } => Self::reads_slot_in_home(inner, destination, homes),
+            Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::FLit { .. } => false,
         }
     }
 
@@ -2020,6 +2090,11 @@ impl<'a> CodeGenerator<'a> {
     }
 
     fn emit_value(&mut self, slot: i64, expression: &Expr, homes: &[(i64, &str)]) {
+        if self.float_slots.contains(&slot) {
+            self.emit_float_expr(expression, homes);
+            self.assembler.movsd_store_rbp(crate::codegen::slot_offset(slot), "xmm0");
+            return;
+        }
         if let Some(home) = home_for(slot, homes) {
             if self.try_fold_update(slot, expression, home, homes) {
                 return;
@@ -2192,8 +2267,11 @@ impl<'a> CodeGenerator<'a> {
         match statement {
             Stmt::Return { value, .. } => {
                 // Inside a copy whose result goes to a destination home, an early return
-                // must write that home too, not only rax.
-                if let Some(destination) = self.copy_return.clone() {
+                // must write that home too, not only rax. A float function returns
+                // through xmm0; its copies never take the home path.
+                if self.current_return_float {
+                    self.emit_float_expr(value, homes);
+                } else if let Some(destination) = self.copy_return.clone() {
                     self.emit_into(value, &destination, homes);
                 } else {
                     self.emit_expression(value, homes);
@@ -2291,7 +2369,13 @@ impl<'a> CodeGenerator<'a> {
                 }
             }
             Stmt::Let { slot, value, .. } | Stmt::Assign { slot, value, .. } => {
-                if !self.try_fold_frame_update(*slot, value, homes) {
+                if self.float_slots.contains(slot) {
+                    // The float fast path: no register home, no integer fold,
+                    // the value lands in xmm0 and stores straight to the frame.
+                    self.emit_float_expr(value, homes);
+                    self.assembler.movsd_store_rbp(
+                        crate::codegen::slot_offset(*slot), "xmm0");
+                } else if !self.try_fold_frame_update(*slot, value, homes) {
                     self.emit_value(*slot, value, homes);
                 }
             }
@@ -2745,6 +2829,20 @@ impl<'a> CodeGenerator<'a> {
             // Any non-zero literal is true (SPEC Â§6.3), not only 1.
             if (*value != 0) == when_true {
                 self.assembler.jmp(target);
+            }
+            return;
+        }
+        if let Expr::FBinary { op, children, .. } = peeled {
+            let crate::syntax::ExprPair { left, right } = &**children;
+            match op.as_str() {
+                "==" | "!=" | "<" | "<=" | ">" | ">=" => {
+                    self.emit_float_compare_condition(
+                        op.as_str(), left, right, target, homes, when_true);
+                }
+                other => panic!(
+                    "float arithmetic '{other}' used as a condition; \
+                     semantic analysis rejected it"
+                ),
             }
             return;
         }
@@ -3378,9 +3476,237 @@ impl<'a> CodeGenerator<'a> {
                 }
                 self.emit_binary(op, left, right, homes);
             }
+            Expr::FLit { .. } => {
+                panic!("a float literal reached integer code generation; semantic analysis missed the type");
+            }
+            Expr::FBinary { op, children, .. } => {
+                let crate::syntax::ExprPair { left, right } = &**children;
+                match op.as_str() {
+                    "==" | "!=" | "<" | "<=" | ">" | ">=" => {
+                        self.emit_float_compare_value(op.as_str(), left, right, homes);
+                    }
+                    other => panic!(
+                        "float arithmetic '{other}' reached integer code generation; \
+                         semantic analysis missed the context"
+                    ),
+                }
+            }
+            Expr::Cast { inner, to_float: false, .. } => {
+                self.emit_float_expr(inner, homes);
+                self.assembler.cvttsd2si("rax", "xmm0");
+            }
+            Expr::Cast { .. } => {
+                panic!("'as f64' reached integer code generation; semantic analysis missed the type");
+            }
             // An array literal only ever initialises a binding; it is never a value.
             Expr::ArrayLiteral { .. } => {}
             Expr::ArrayFill { .. } => {}
+        }
+    }
+
+    /// Emit a float expression so its value lands in xmm0. Float slots never
+    /// take register homes and float operands are FBinary/FLit/Cast/Name/Call
+    /// only, so the walk never meets an integer lowering.
+    fn emit_float_expr(&mut self, expression: &Expr, homes: &[(i64, &str)]) {
+        match crate::optimize::peel_parens(Some(expression)).unwrap() {
+            Expr::FLit { value, .. } => {
+                let label = self.float_label(*value);
+                self.assembler.movsd_load_rip("xmm0", &label);
+            }
+            Expr::Name { slot, .. } => {
+                self.assembler.movsd_load_rbp("xmm0", crate::codegen::slot_offset(*slot));
+            }
+            Expr::FBinary { op, children, .. } => {
+                let crate::syntax::ExprPair { left, right } = &**children;
+                match op.as_str() {
+                    "+" => self.emit_float_op(0x58, left, right, homes),
+                    "-" => self.emit_float_op(0x5C, left, right, homes),
+                    "*" => self.emit_float_op(0x59, left, right, homes),
+                    "/" => self.emit_float_op(0x5E, left, right, homes),
+                    other => panic!(
+                        "float comparison '{other}' yields an i64; it cannot be an xmm value"
+                    ),
+                }
+            }
+            Expr::Cast { inner, to_float: true, .. } => {
+                self.emit_expression(inner, homes);
+                self.assembler.cvtsi2sd("xmm0", "rax");
+            }
+            Expr::Call { name, arguments, .. } => {
+                if self.returns_float(name) {
+                    // The callee's result is already in xmm0.
+                    self.emit_call(name, arguments, homes);
+                } else {
+                    panic!(
+                        "integer call '{name}' reached float code generation; \
+                         semantic analysis missed the context"
+                    );
+                }
+            }
+            other => panic!(
+                "integer expression reached float code generation at span {:?}",
+                other.span()
+            ),
+        }
+    }
+
+    /// One scalar-double operation: left parked on the stack while the right
+    /// operand evaluates, then `op xmm0, xmm1`. The park keeps `depth` honest
+    /// so nested calls stay 16-byte aligned.
+    fn emit_float_op(&mut self, opcode: u8, left: &Expr, right: &Expr,
+                     homes: &[(i64, &str)]) {
+        self.emit_float_expr(left, homes);
+        self.assembler.sub_rsp(8);
+        self.depth += 8;
+        self.assembler.movsd_store_rsp("xmm0");
+        self.emit_float_expr(right, homes);
+        self.assembler.movsd_load_rsp("xmm1");
+        self.assembler.add_rsp(8);
+        self.depth -= 8;
+        // After the park xmm1 holds the left operand and xmm0 the right, so
+        // the operation computes left op right and lands back in xmm0.
+        self.assembler.arithsd(opcode, "xmm1", "xmm0");
+        self.assembler.movsd_reg("xmm0", "xmm1");
+    }
+
+    /// Materialize a float literal once in `.rodata`, deduplicated by its bits.
+    fn float_label(&mut self, value: f64) -> String {
+        let bits = value.to_bits();
+        if let Some(label) = self.float_labels.get(&bits) {
+            return label.clone();
+        }
+        let label = format!("cairn.flt.{}", self.float_labels.len());
+        self.rodata.add(&label, &bits.to_le_bytes());
+        self.float_labels.insert(bits, label.clone());
+        label
+    }
+
+    /// Whether the named user function returns an f64.
+    fn returns_float(&self, name: &str) -> bool {
+        self.functions.iter()
+            .any(|f| f.name.as_ref() == name && f.return_type == "f64")
+    }
+
+    /// Whether any register parameter of the named user function is an f64.
+    fn call_takes_float(&self, name: &str, arguments: &[Expr]) -> bool {
+        if arguments.len() > 4 {
+            return false;
+        }
+        self.functions.iter()
+            .filter(|f| f.name.as_ref() == name)
+            .any(|f| f.parameters.iter().take(arguments.len())
+                .any(|p| p.type_name == "f64"))
+    }
+
+    /// A float comparison as a value: 1 or 0 in rax. ucomisd sets PF on any
+    /// unordered pair, so the ordered relations filter it before reading the
+    /// carry or zero flag; '>' and '>=' read flags the unordered case clears.
+    fn emit_float_compare_value(&mut self, op: &str, left: &Expr, right: &Expr,
+                                homes: &[(i64, &str)]) {
+        self.emit_float_expr(left, homes);
+        self.assembler.sub_rsp(8);
+        self.depth += 8;
+        self.assembler.movsd_store_rsp("xmm0");
+        self.emit_float_expr(right, homes);
+        self.assembler.movsd_load_rsp("xmm1");
+        self.assembler.add_rsp(8);
+        self.depth -= 8;
+        // ucomisd xmm1, xmm0 describes xmm1 (left) against xmm0 (right).
+        self.assembler.ucomisd("xmm1", "xmm0");
+        match op {
+            ">" => self.assembler.setcc("a"),
+            ">=" => self.assembler.setcc("ae"),
+            "<" => {
+                self.assembler.setcc_reg("b", "al");
+                self.assembler.setcc_reg("np", "cl");
+                self.assembler.and8("al", "cl");
+                self.assembler.movzx_from_al("rax");
+            }
+            "<=" => {
+                self.assembler.setcc_reg("be", "al");
+                self.assembler.setcc_reg("np", "cl");
+                self.assembler.and8("al", "cl");
+                self.assembler.movzx_from_al("rax");
+            }
+            "==" => {
+                self.assembler.setcc_reg("e", "al");
+                self.assembler.setcc_reg("np", "cl");
+                self.assembler.and8("al", "cl");
+                self.assembler.movzx_from_al("rax");
+            }
+            "!=" => {
+                self.assembler.setcc_reg("ne", "al");
+                self.assembler.setcc_reg("p", "cl");
+                self.assembler.or8("al", "cl");
+                self.assembler.movzx_from_al("rax");
+            }
+            other => unreachable!("float comparison {other} is not an operator"),
+        }
+    }
+
+    /// A float comparison as a branch, in either polarity, with the same
+    /// unordered-pair semantics as the value form.
+    fn emit_float_compare_condition(&mut self, op: &str, left: &Expr, right: &Expr,
+                                    target: &str, homes: &[(i64, &str)], when_true: bool) {
+        self.emit_float_expr(left, homes);
+        self.assembler.sub_rsp(8);
+        self.depth += 8;
+        self.assembler.movsd_store_rsp("xmm0");
+        self.emit_float_expr(right, homes);
+        self.assembler.movsd_load_rsp("xmm1");
+        self.assembler.add_rsp(8);
+        self.depth -= 8;
+        self.assembler.ucomisd("xmm1", "xmm0");
+        match (op, when_true) {
+            (">", true) => self.assembler.jcc("a", target),
+            (">", false) => self.assembler.jcc("be", target),
+            (">=", true) => self.assembler.jcc("ae", target),
+            (">=", false) => self.assembler.jcc("b", target),
+            ("<", true) => {
+                let skipped = self.fresh("flt.cmp");
+                self.assembler.jcc("p", &skipped);
+                self.assembler.jcc("b", target);
+                let s = skipped.clone();
+                self.assembler.label(&s);
+            }
+            ("<", false) => {
+                self.assembler.jcc("p", target);
+                self.assembler.jcc("ae", target);
+            }
+            ("<=", true) => {
+                let skipped = self.fresh("flt.cmp");
+                self.assembler.jcc("p", &skipped);
+                self.assembler.jcc("be", target);
+                let s = skipped.clone();
+                self.assembler.label(&s);
+            }
+            ("<=", false) => {
+                self.assembler.jcc("p", target);
+                self.assembler.jcc("a", target);
+            }
+            ("==", true) => {
+                let skipped = self.fresh("flt.cmp");
+                self.assembler.jcc("p", &skipped);
+                self.assembler.jcc("e", target);
+                let s = skipped.clone();
+                self.assembler.label(&s);
+            }
+            ("==", false) => {
+                self.assembler.jcc("p", target);
+                self.assembler.jcc("ne", target);
+            }
+            ("!=", true) => {
+                self.assembler.jcc("p", target);
+                self.assembler.jcc("ne", target);
+            }
+            ("!=", false) => {
+                let skipped = self.fresh("flt.cmp");
+                self.assembler.jcc("p", &skipped);
+                self.assembler.jcc("e", target);
+                let s = skipped.clone();
+                self.assembler.label(&s);
+            }
+            other => unreachable!("float comparison {:?} is not an operator", other),
         }
     }
 
@@ -3882,6 +4208,7 @@ impl<'a> CodeGenerator<'a> {
     /// register holding garbage.
     fn foreign_inline_possible(&self, name: &str, arguments: &[Expr],
                                homes: &[(i64, &str)]) -> bool {
+        if self.returns_float(name) { return false; }
         if self.inline_depth >= 7 || name == self.current_name {
             return false;
         }
@@ -3953,6 +4280,7 @@ impl<'a> CodeGenerator<'a> {
     }
 
     fn try_emit_foreign_inline(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)]) -> bool {
+        if self.returns_float(name) { return false; }
         if self.inline_depth >= 7 || name == self.current_name {
             return false;
         }
@@ -4548,6 +4876,11 @@ impl<'a> CodeGenerator<'a> {
 
     fn emit_call(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)]) {
         match name {
+            "print_float" => {
+                self.emit_float_expr(&arguments[0], homes);
+                self.call_site(crate::runtime::PRINT_FLOAT_LABEL);
+                return;
+            }
             "clz" => {
                 self.emit_expression(&arguments[0], homes);
                 self.assembler.lzcnt("rax", "rax");
@@ -5817,6 +6150,13 @@ impl<'a> CodeGenerator<'a> {
                 // Two observable arguments (a call, or a division that may trap) must run
                 // left to right (SPEC Â§6.1), and more than four arguments need the stack
                 // contract; both take the ordered path (ADR-223).
+                // A float parameter also rides the ordered path: its
+                // positional xmm register is set after the general-purpose
+                // pops, so the fast binding path cannot serve it.
+                if self.call_takes_float(name, arguments) {
+                    self.emit_ordered_call(name, arguments, homes);
+                    return;
+                }
                 let observable = arguments.iter()
                     .filter(|argument| argument_observable(argument, &self.pure_functions))
                     .count();
@@ -5930,9 +6270,20 @@ impl<'a> CodeGenerator<'a> {
             self.assembler.sub_rsp(area);
             self.depth += area;
         }
+        let float_flags: Vec<bool> = self.functions.iter()
+            .find(|f| f.name.as_ref() == name)
+            .map(|f| f.parameters.iter().map(|p| p.type_name == "f64").collect())
+            .unwrap_or_default();
         let mut parked = 0i64;
         for (index, argument) in arguments.iter().enumerate() {
-            self.emit_call_argument(argument, homes);
+            if float_flags.get(index).copied().unwrap_or(false) {
+                // The float's bits travel like an integer's and land in the
+                // positional xmm register after the pops.
+                self.emit_float_expr(argument, homes);
+                self.assembler.movq_to_reg("rax", "xmm0");
+            } else {
+                self.emit_call_argument(argument, homes);
+            }
             if index < 4 {
                 self.assembler.push("rax");
                 self.depth += 8;
@@ -5945,6 +6296,12 @@ impl<'a> CodeGenerator<'a> {
         for index in (0..arguments.len().min(4)).rev() {
             self.assembler.pop(registers[index]);
             self.depth -= 8;
+        }
+        for index in 0..arguments.len().min(4) {
+            if float_flags.get(index).copied().unwrap_or(false) {
+                self.assembler.movq_from_reg(
+                    &format!("xmm{}", index), registers[index]);
+            }
         }
         if stack_count == 0 {
             if self.try_emit_foreign_inline(name, arguments, homes) {

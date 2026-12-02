@@ -1,0 +1,207 @@
+//! Float (f64) coverage: literals, arithmetic, comparisons in both value and
+//! branch positions, casts, float parameters by position, float returns, and
+//! the fixed six-decimal printer. The expected outputs are derived by hand
+//! from SPEC's IEEE-754 semantics, not from the compiler under test, so the
+//! check is differential: the compiled executable must reproduce them in both
+//! the optimised and `--no-optimize` pipelines.
+
+use std::path::PathBuf;
+
+fn root() -> PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
+}
+
+fn binary() -> PathBuf {
+    let base = root().join("rust").join("target").join("debug").join("cairn-rs");
+    if base.is_file() {
+        return base;
+    }
+    base.with_extension("exe")
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("cairn-f64-{}-{}", std::process::id(), name));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+fn run(source: &str, name: &str, optimise: bool) -> String {
+    let folder = scratch(name);
+    let file = folder.join("program.crn");
+    std::fs::write(&file, source).unwrap();
+    let exe = folder.join("program.exe");
+    let mut command = std::process::Command::new(binary());
+    command.arg("build").arg(&file).arg("-o").arg(&exe);
+    if !optimise {
+        command.arg("--no-optimize");
+    }
+    let built = command.output().expect("build the Rust binary before running this test");
+    assert!(built.status.success(),
+            "{} did not compile: {}{}", name,
+            String::from_utf8_lossy(&built.stdout), String::from_utf8_lossy(&built.stderr));
+    let output = std::process::Command::new(&exe).output().unwrap();
+    assert!(output.status.success(), "{} exited with {:?}: {}", name,
+            output.status.code(), String::from_utf8_lossy(&output.stderr));
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    let _ = std::fs::remove_dir_all(&folder);
+    text
+}
+
+fn run_both(source: &str, name: &str, expected: &str) {
+    assert_eq!(run(source, name, true), expected, "optimised pipeline");
+    assert_eq!(run(source, name, false), expected, "no-optimize pipeline");
+}
+
+#[test]
+fn float_arithmetic_casts_and_the_printer_agree() {
+    let source = r#"fn scale(v: f64, k: f64) -> f64 {
+    return v * k;
+}
+
+fn main() -> i64 {
+    let a: f64 = 1.5;
+    let b: f64 = 4.25e1;
+    print_float(a + b);
+    print_float(b - a);
+    print_float(a * b);
+    print_float(b / a / a);
+    print_float(scale(a, 1e1));
+    print_float(-a);
+    let c: i64 = b as i64;
+    print(c);
+    let d: f64 = c as f64 / 1e2;
+    print_float(d);
+    return 0;
+}
+"#;
+    // 1.5 + 42.5 = 44; 42.5 - 1.5 = 41; 1.5 * 42.5 = 63.75;
+    // 42.5 / 1.5 / 1.5 = 18.888... (the printer truncates at six decimals);
+    // scale(1.5, 10) = 15; -1.5; 42 truncated from 42.5; 42 / 100 = 0.42.
+    run_both(source, "arith",
+             "44.000000\n41.000000\n63.750000\n18.888888\n15.000000\n-1.500000\n42\n0.420000\n");
+}
+
+#[test]
+fn float_comparisons_in_values_and_branches_agree() {
+    let source = r#"fn main() -> i64 {
+    let x: f64 = 2.5;
+    let y: f64 = 7.5;
+    print(x < y);
+    print(y < x);
+    print(x <= x);
+    print(x > y);
+    print(y > x);
+    print(y >= y);
+    print(x == y);
+    print(x != y);
+    print(x == 2.5);
+    if y > x {
+        print(10);
+    }
+    if x > y {
+        print(20);
+    }
+    if !(x == y) {
+        print(30);
+    }
+    var i: i64 = 0;
+    var acc: f64 = 0.0;
+    while i < 3 {
+        acc = acc + 0.5;
+        i = i + 1;
+    }
+    print_float(acc);
+    var t: f64 = 1.0;
+    while t < 10.0 {
+        t = t * 3.0;
+    }
+    print_float(t);
+    return 0;
+}
+"#;
+    run_both(source, "compare",
+             "1\n0\n1\n0\n1\n1\n0\n1\n1\n10\n30\n1.500000\n27.000000\n");
+}
+
+#[test]
+fn float_arguments_travel_by_position_and_float_returns_land_in_xmm0() {
+    let source = r#"fn mix(a: i64, f: f64, b: i64, g: f64) -> f64 {
+    return f * a as f64 + g * b as f64;
+}
+
+fn five() -> f64 {
+    return 5.5;
+}
+
+fn many(a: f64, b: f64, c: f64, d: f64, e: f64) -> f64 {
+    return a + b + c + d + e;
+}
+
+fn main() -> i64 {
+    print_float(mix(2, 1.5, 3, 2.0));
+    print_float(five() + 0.5);
+    print_float(many(1.0, 2.0, 3.0, 4.0, 5.0));
+    return 0;
+}
+"#;
+    // mix: 1.5*2 + 2.0*3 = 9; five() + 0.5 = 6; many: 1+2+3+4+5 = 15 with
+    // the fifth argument passing on the stack.
+    run_both(source, "params", "9.000000\n6.000000\n15.000000\n");
+}
+
+#[test]
+fn sema_refuses_every_uncast_bridge_between_i64_and_f64() {
+    use cairn_rs::diagnostics::DiagnosticError;
+    fn first_code(source: &str) -> String {
+        match cairn_rs::sema::analyze_source(source, "<source>") {
+            Err(DiagnosticError { diagnostics }) => diagnostics[0].code.clone(),
+            Ok(_) => panic!("'{}' should have been refused", source),
+        }
+    }
+    // A float initializer does not fill an i64, in either direction.
+    assert_eq!(first_code("fn main() -> i64 { let x: i64 = 1.5; return 0; }"), "E3020");
+    assert_eq!(first_code("fn main() -> i64 { let x: f64 = 1; return 0; }"), "E3020");
+    // Mixed arithmetic without a cast.
+    assert_eq!(first_code("fn main() -> i64 { let x: f64 = 1.5 + 1; return 0; }"), "E3019");
+    // An operator without an f64 form.
+    assert_eq!(first_code("fn main() -> i64 { let x: f64 = 1.5 & 2.0; return 0; }"), "E3019");
+    // A float used as a condition.
+    assert_eq!(first_code("fn main() -> i64 { if 1.5 { return 1; } return 0; }"), "E3020");
+    // A float array has no element form yet.
+    assert_eq!(first_code("fn main() -> i64 { let a: [2]f64 = [1.0, 2.0]; return 0; }"), "E3021");
+    // A float range refuses the counted loop.
+    assert_eq!(
+        first_code("fn main() -> i64 { var t: f64 = 0.0; for i in 0.5..2.5 { t = t + 1.0; } return 0; }"),
+        "E3020"
+    );
+    // Assignment against the slot's declared type.
+    assert_eq!(
+        first_code("fn main() -> i64 { var x: f64 = 1.0; x = 2; return 0; }"),
+        "E3020"
+    );
+    assert_eq!(
+        first_code("fn main() -> i64 { var x: i64 = 1; x = 2.5; return 0; }"),
+        "E3020"
+    );
+    // A float argument against an i64 parameter, and the reverse.
+    assert_eq!(
+        first_code("fn f(a: i64) -> i64 { return a; } fn main() -> i64 { return f(1.5); }"),
+        "E3020"
+    );
+    assert_eq!(
+        first_code("fn f(a: f64) -> f64 { return a; } fn main() -> i64 { print_float(f(1)); return 0; }"),
+        "E3020"
+    );
+    // print_float wants an f64.
+    assert_eq!(
+        first_code("fn main() -> i64 { print_float(3); return 0; }"),
+        "E3020"
+    );
+    // A float return against an i64 signature, and the reverse.
+    assert_eq!(first_code("fn f() -> i64 { return 1.5; } fn main() -> i64 { return 0; }"), "E3020");
+    assert_eq!(
+        first_code("fn f() -> f64 { return 1; } fn main() -> i64 { return 0; }"),
+        "E3020"
+    );
+}

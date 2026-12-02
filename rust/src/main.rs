@@ -303,11 +303,12 @@ fn verify_and_report(display: &str, image: &[u8], kind: &str, json: bool) -> ! {
 /// the default 1-8 MiB stack a raw stack overflow (0xC00000FD, no
 /// diagnostic, exit 3221225725) ended the process around 500 nested
 /// parens in debug and 1,590 in release - input depth machine-generated
-/// programs can reach. A 64 MiB worker stack raises the ceiling about
-/// thirty-fold without touching any documented contract.
+/// programs can reach. A 128 MiB worker stack keeps the ceiling far past
+/// the 12,000-paren E2006 cap in both profiles - the float rewrite added
+/// frames to the sema walk - so the diagnostic always wins the race.
 fn main() {
     let worker = std::thread::Builder::new()
-        .stack_size(64 * 1024 * 1024)
+        .stack_size(128 * 1024 * 1024)
         .spawn(cli_main);
     match worker {
         Ok(handle) => {

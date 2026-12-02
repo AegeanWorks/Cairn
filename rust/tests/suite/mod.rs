@@ -4,6 +4,7 @@ pub mod array_store;
 pub mod backend;
 pub mod cli_surface;
 pub mod differential;
+pub mod float_ops;
 pub mod front_end;
 pub mod golden_parity;
 pub mod hoist_direct;

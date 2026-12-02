@@ -12,7 +12,7 @@ use crate::diagnostics::{fail, DiagnosticError, Span};
 /// The fixed keywords of Cairn 0.1.
 pub const KEYWORDS: &[&str] = &[
     "fn", "let", "var", "if", "else", "while", "for", "in", "return", "break", "continue",
-    "true", "false",
+    "true", "false", "as",
 ];
 
 /// Multi-character symbols, longest first so `..=` wins over `..`.
@@ -61,7 +61,7 @@ fn is_single_char_symbol(byte: u8) -> bool {
 fn is_keyword(text: &str) -> bool {
     matches!(text,
         "fn" | "let" | "var" | "if" | "else" | "while" | "for" | "in"
-        | "return" | "break" | "continue" | "true" | "false")
+        | "return" | "break" | "continue" | "true" | "false" | "as")
 }
 
 /// A single-pass scanner over source text.
@@ -311,6 +311,67 @@ impl Lexer {
     fn number(&mut self, start: Span) -> Result<Token, DiagnosticError> {
         while self.offset < self.source.len() && self.byte().is_ascii_digit() {
             self.advance(self.ch());
+        }
+        // A float literal: digits '.' digits, with an optional exponent.
+        // The '.' must be followed by a digit so the `0..10` range syntax
+        // still lexes as one integer and a `..` symbol.
+        let fractional = self.offset + 1 < self.source.len()
+            && self.byte() == b'.'
+            && self.source.as_bytes()[self.offset + 1].is_ascii_digit();
+        // An exponent without a fraction (`1e3`) is also a float literal,
+        // but only when the exponent really continues with digits: `2e`
+        // stays the integer 2 followed by the name `e`.
+        let bytes = self.source.as_bytes();
+        let exponent_only = !fractional
+            && self.offset < self.source.len()
+            && (self.byte() == b'e' || self.byte() == b'E')
+            && self.offset + 1 < self.source.len()
+            && (bytes[self.offset + 1].is_ascii_digit()
+                || ((bytes[self.offset + 1] == b'+' || bytes[self.offset + 1] == b'-')
+                    && self.offset + 2 < self.source.len()
+                    && bytes[self.offset + 2].is_ascii_digit()));
+        if fractional || exponent_only {
+            self.advance(self.ch());
+            while self.offset < self.source.len() && self.byte().is_ascii_digit() {
+                self.advance(self.ch());
+            }
+            if self.offset < self.source.len()
+                && (self.byte() == b'e' || self.byte() == b'E') {
+                self.advance(self.ch());
+                if self.offset < self.source.len()
+                    && (self.byte() == b'+' || self.byte() == b'-') {
+                    self.advance(self.ch());
+                }
+                if self.offset >= self.source.len() || !self.byte().is_ascii_digit() {
+                    return Err(fail(
+                        "E1005",
+                        "a float exponent needs a digit",
+                        "Write the exponent as digits, for example 1.5e3 or 2.0e-2.",
+                        self.span_from(start),
+                        &self.path,
+                    ));
+                }
+                while self.offset < self.source.len() && self.byte().is_ascii_digit() {
+                    self.advance(self.ch());
+                }
+            }
+            let text = self.text_from(start.start as usize);
+            let value: f64 = text.parse::<f64>().unwrap_or(f64::INFINITY);
+            if !value.is_finite() {
+                return Err(fail(
+                    "E1005",
+                    &format!("float literal {} is out of range", text),
+                    "Write a finite f64 between about -1.8e308 and 1.8e308.",
+                    self.span_from(start),
+                    &self.path,
+                ));
+            }
+            return Ok(Token {
+                kind: "float",
+                text,
+                span: self.span_from(start),
+                value: value.to_bits(),
+            });
         }
         let text = self.text_from(start.start as usize);
         let significant = text.trim_start_matches('0');

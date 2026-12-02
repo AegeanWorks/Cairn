@@ -113,6 +113,8 @@ CASES: Tuple[Case, ...] = (
          "benchmarks/primes.rs", "benchmarks/primes.cpp", 300_000, "candidates"),
     Case("mandelbrot", "benchmarks/mandelbrot.crn", "benchmarks/mandelbrot.c",
          "benchmarks/mandelbrot.rs", "benchmarks/mandelbrot.cpp", 2_073_600, "pixels"),
+    Case("mandelbrot_f", "benchmarks/mandelbrot_f.crn", "benchmarks/mandelbrot_f.c",
+         "benchmarks/mandelbrot_f.rs", "benchmarks/mandelbrot_f.cpp", 2_073_600, "pixels"),
     Case("splitmix", "benchmarks/splitmix.crn", "benchmarks/splitmix.c",
          "benchmarks/splitmix.rs", "benchmarks/splitmix.cpp", 100_000_000, "mixes"),
     Case("hex_io", "benchmarks/hex_io.crn", "benchmarks/hex_io.c",

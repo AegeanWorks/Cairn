@@ -23,8 +23,8 @@ pub const PRECEDENCE: &[(&str, u8)] = &[
 /// The unary operators Cairn accepts.
 pub const UNARY_OPERATORS: &[&str] = &["-", "!", "~"];
 
-/// The one type Cairn 0.1 has.
-pub const TYPE_NAMES: &[&str] = &["i64"];
+/// The types Cairn 0.2 has: i64 and f64.
+pub const TYPE_NAMES: &[&str] = &["i64", "f64"];
 
 fn precedence(op: &str) -> Option<u8> {
     // Same table as PRECEDENCE, compiled to a length-discriminated jump
@@ -297,7 +297,7 @@ impl Parser {
             return Err(fail(
                 "E2002",
                 &format!("unknown type '{}'", token.text),
-                "Cairn 0.1 has exactly one type, i64; write 'i64'.",
+                "Cairn has two types, i64 and f64; write 'i64' or 'f64'.",
                 token.span,
                 &self.path,
             ));
@@ -416,7 +416,7 @@ impl Parser {
         let keyword = self.advance();
         let name = self.expect_ident("a binding name")?;
         self.expect_symbol(":")?;
-        let (size, _type_name) = self.parse_type(true)?;
+        let (size, type_name) = self.parse_type(true)?;
         self.expect_symbol("=")?;
         let value = if size.is_some() && self.peek().is_symbol("[") {
             self.parse_array_literal()?
@@ -431,6 +431,7 @@ impl Parser {
             value,
             slot: -1,
             array_size: size,
+            type_name,
         })
     }
 
@@ -650,7 +651,8 @@ impl Parser {
     }
 
     fn parse_expression_uncapped(&mut self, minimum: u8) -> Result<Expr, DiagnosticError> {
-        let mut left = self.parse_unary()?;
+        let parsed = self.parse_unary()?;
+        let mut left = self.parse_cast_suffix(parsed)?;
         loop {
             // Borrow the token: cloning it allocated a String on every loop
             // iteration, including the final one that finds no operator.
@@ -671,6 +673,23 @@ impl Parser {
                 op: op,
                 children: Box::new(crate::syntax::ExprPair { left: left, right: right })};
         }
+    }
+
+    /// Zero or more `as f64` / `as i64` suffixes on a unary expression; the
+    /// only int/float bridge. `as` binds tighter than every binary operator,
+    /// so `a * b as f64` reads `a * (b as f64)`.
+    fn parse_cast_suffix(&mut self, mut left: Expr) -> Result<Expr, DiagnosticError> {
+        while self.peek().is_keyword("as") {
+            let as_token = self.advance();
+            let (_, type_name) = self.parse_type(false)?;
+            let to_float = type_name == "f64";
+            left = Expr::Cast {
+                span: Span::join(left.span(), as_token.span),
+                inner: Box::new(left),
+                to_float,
+            };
+        }
+        Ok(left)
     }
 
     /// `-x`, `!x`, `~x`, otherwise a primary expression.
@@ -716,6 +735,7 @@ impl Parser {
         let token = self.advance();
         match token.kind {
             "int" => Ok(Expr::IntLiteral { span: token.span, value: token.value as i128 }),
+            "float" => Ok(Expr::FLit { span: token.span, value: f64::from_bits(token.value) }),
             "str" => Ok(Expr::StrLiteral {
                 span: token.span,
                 text: token.text.into_owned(),

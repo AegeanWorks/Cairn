@@ -86,7 +86,7 @@ fn total(case: &str) -> String {
 
 fn verify(cases: &[&str]) {
     let manifest = expected();
-    assert_eq!(manifest.len(), 26, "unexpected twin manifest size");
+    assert_eq!(manifest.len(), 27, "unexpected twin manifest size");
     for case in cases {
         let digest = manifest.iter().find(|(name, _)| name == case)
             .unwrap_or_else(|| panic!("{} is missing from the twin manifest", case))
@@ -114,6 +114,13 @@ fn call_and_memory_cases_match_their_c_twins() {
 fn bit_and_stream_cases_match_their_c_twins() {
     verify(&["char_stream", "str_scan", "array_sum", "sieve", "popcount",
              "clz", "ctz", "bswap", "rotl", "mulhi"]);
+}
+
+#[test]
+fn float_cases_match_their_c_twins() {
+    // The f64 workload: identical IEEE-754 doubles in every twin, so the
+    // escape counts agree bit for bit.
+    verify(&["mandelbrot_f"]);
 }
 
 #[test]

@@ -70,6 +70,13 @@ pub enum Expr {
     ArrayFill { span: Span, value: Box<Expr>, count: usize },
     /// `a[i]`; `slot` and `size` are filled in by semantic analysis.
     Index { span: Span, operand: Box<Expr>, index: Box<Expr>, slot: i64, size: usize },
+    /// A float literal; codegen materializes its bits from `.rodata`.
+    FLit { span: Span, value: f64 },
+    /// Float arithmetic `+ - * /`, created by semantic analysis when both
+    /// operands are f64, so no integer peephole ever matches one.
+    FBinary { span: Span, op: Op, children: Box<ExprPair> },
+    /// `expr as f64` or `expr as i64`: the only int/float bridge.
+    Cast { span: Span, inner: Box<Expr>, to_float: bool },
 }
 
 impl AsRef<Expr> for Expr {
@@ -89,7 +96,10 @@ impl Expr {
             | Self::Call { span, .. }
             | Self::ArrayLiteral { span, .. }
             | Self::ArrayFill { span, .. }
-            | Self::Index { span, .. } => *span,
+            | Self::Index { span, .. }
+            | Self::FLit { span, .. }
+            | Self::FBinary { span, .. }
+            | Self::Cast { span, .. } => *span,
         }
     }
 
@@ -140,7 +150,8 @@ pub struct Block {
 pub enum Stmt {
     /// A brace-delimited statement sequence.
     Block(Block),
-    /// `let x: i64 = e;` or `var x: i64 = e;`; arrays reserve `array_size` frame slots.
+    /// `let x: i64 = e;` or `var x: i64 = e;`; arrays reserve `array_size` frame
+    /// slots. `type_name` carries the declared type (i64 or f64) into analysis.
     Let {
         span: Span,
         name: Cow<'static, str>,
@@ -148,6 +159,7 @@ pub enum Stmt {
         value: Expr,
         slot: i64,
         array_size: Option<usize>,
+        type_name: String,
     },
     /// `x = e;` or `a[i] = e;`.
     Assign {

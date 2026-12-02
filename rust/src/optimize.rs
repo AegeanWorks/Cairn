@@ -270,9 +270,10 @@ impl Optimizer {
 
     fn statement(&mut self, statement: &Stmt) -> Stmt {
         match statement {
-            Stmt::Let { name, mutable, value, slot, array_size, span } => Stmt::Let {
+            Stmt::Let { name, mutable, value, slot, array_size, span, type_name } => Stmt::Let {
                 span: *span, name: name.clone(), mutable: *mutable,
                 value: self.expression(value), slot: *slot, array_size: *array_size,
+                type_name: type_name.clone(),
             },
             Stmt::Assign { name, value, slot, index, temp_slot, array_size, span } => Stmt::Assign {
                 span: *span, name: name.clone(), value: self.expression(value), slot: *slot,
@@ -355,6 +356,16 @@ impl Optimizer {
                     None => Expr::Call { span: *span, name: name.clone(), arguments: args },
                 }
             }
+            Expr::FLit { span, value } => Expr::FLit { span: *span, value: *value },
+            Expr::FBinary { span, op, children } => {
+                let crate::syntax::ExprPair { left, right } = &**children;
+                Expr::FBinary { span: *span, op: op.clone(),
+                    children: Box::new(crate::syntax::ExprPair {
+                        left: self.expression(left), right: self.expression(right) }) }
+            }
+            Expr::Cast { span, inner, to_float } => Expr::Cast {
+                span: *span, inner: Box::new(self.expression(inner)), to_float: *to_float,
+            },
             other => other.clone(),
         }
     }
@@ -622,6 +633,7 @@ fn for_to_while(span: crate::diagnostics::Span, name: &str, slot: i64, start: Ex
         value: start,
         slot,
         array_size: None,
+        type_name: "i64".to_string(),
     };
     vec![initialiser, Stmt::While { span, condition, body, countdown: false }]
 }
@@ -666,7 +678,13 @@ fn read_slots(expression: &Expr, acc: &mut BTreeSet<i64>) {
             }
             read_slots(index, acc);
         }
-        Expr::IntLiteral { .. } | Expr::StrLiteral { .. } => {}
+        Expr::FBinary { children, .. } => {
+            let crate::syntax::ExprPair { left, right } = &**children;
+            read_slots(left, acc);
+            read_slots(right, acc);
+        }
+        Expr::Cast { inner, .. } => read_slots(inner, acc),
+        Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::FLit { .. } => {}
     }
 }
 
@@ -688,7 +706,12 @@ fn mentions_slot_expr(expression: &Expr, slot: i64) -> bool {
         Expr::Index { operand, index, .. } => {
             mentions_slot_expr(operand, slot) || mentions_slot_expr(index, slot)
         }
-        Expr::IntLiteral { .. } | Expr::StrLiteral { .. } => false,
+        Expr::FBinary { children, .. } => {
+            let crate::syntax::ExprPair { left, right } = &**children;
+            mentions_slot_expr(left, slot) || mentions_slot_expr(right, slot)
+        }
+        Expr::Cast { inner, .. } => mentions_slot_expr(inner, slot),
+        Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::FLit { .. } => false,
     }
 }
 
@@ -739,7 +762,12 @@ fn count_reads_expr(expression: &Expr, slot: i64) -> usize {
         Expr::Index { operand, index, .. } => {
             count_reads_expr(operand, slot) + count_reads_expr(index, slot)
         }
-        Expr::IntLiteral { .. } | Expr::StrLiteral { .. } => 0,
+        Expr::FBinary { children, .. } => {
+            let crate::syntax::ExprPair { left, right } = &**children;
+            count_reads_expr(left, slot) + count_reads_expr(right, slot)
+        }
+        Expr::Cast { inner, .. } => count_reads_expr(inner, slot),
+        Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::FLit { .. } => 0,
     }
 }
 
@@ -837,7 +865,13 @@ fn add_read_counts_expr(expression: &Expr, counts: &mut ReadCounts) {
             add_read_counts_expr(operand, counts);
             add_read_counts_expr(index, counts);
         }
-        Expr::IntLiteral { .. } | Expr::StrLiteral { .. } => {}
+        Expr::FBinary { children, .. } => {
+            let crate::syntax::ExprPair { left, right } = &**children;
+            add_read_counts_expr(left, counts);
+            add_read_counts_expr(right, counts);
+        }
+        Expr::Cast { inner, .. } => add_read_counts_expr(inner, counts),
+        Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::FLit { .. } => {}
     }
 }
 
@@ -1116,7 +1150,14 @@ fn replace_slot_expr(expression: &mut Expr, slot: i64, replacement: &Expr) {
             replace_slot_expr(operand, slot, replacement);
             replace_slot_expr(index, slot, replacement);
         }
-        Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::Name { .. } => {}
+        Expr::FBinary { children, .. } => {
+            let crate::syntax::ExprPair { left, right } = &mut **children;
+            replace_slot_expr(left, slot, replacement);
+            replace_slot_expr(right, slot, replacement);
+        }
+        Expr::Cast { inner, .. } => replace_slot_expr(inner, slot, replacement),
+        Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::Name { .. }
+        | Expr::FLit { .. } => {}
     }
 }
 
@@ -1305,6 +1346,8 @@ fn algebraic_expression_in_place(expression: &mut Expr) -> bool {
     match expression {
             Expr::IntLiteral { .. } | Expr::Name { .. } | Expr::StrLiteral { .. }
         | Expr::ArrayLiteral { .. } | Expr::ArrayFill { .. } | Expr::Index { .. } => false,
+        Expr::FLit { .. } | Expr::FBinary { .. } => false,
+        Expr::Cast { inner, to_float, .. } => *to_float && algebraic_expression_in_place(inner),
         Expr::Parens { inner, .. } => algebraic_expression_in_place(inner),
         Expr::Unary { operand, .. } => algebraic_expression_in_place(operand),
         Expr::Call { arguments, .. } => {
@@ -1818,6 +1861,7 @@ fn share_group_shifts(statements: &mut Vec<Stmt>, factor: usize, counter: i64,
                 }, right: Expr::IntLiteral { span, value: shift as i128 } })},
             slot,
             array_size: None,
+            type_name: "i64".to_string(),
         });
     }
     let shared = plans.len();
@@ -2215,15 +2259,33 @@ fn clone_with_literal(expression: &Expr, slot: i64, value: i128) -> Expr {
             value: Box::new(clone_with_literal(filled, slot, value)),
             count: *count,
         },
+        Expr::FLit { span, value: fvalue } => Expr::FLit { span: *span, value: *fvalue },
+        Expr::FBinary { span, op, children } => {
+            let crate::syntax::ExprPair { left, right } = &**children;
+            Expr::FBinary {
+                span: *span,
+                op: op.clone(),
+                children: Box::new(crate::syntax::ExprPair {
+                    left: clone_with_literal(left, slot, value),
+                    right: clone_with_literal(right, slot, value),
+                }),
+            }
+        }
+        Expr::Cast { span, inner, to_float } => Expr::Cast {
+            span: *span,
+            inner: Box::new(clone_with_literal(inner, slot, value)),
+            to_float: *to_float,
+        },
     }
 }
 
 fn clone_statement(statement: &Stmt, slot: i64, value: i128) -> Stmt {
     match statement {
-        Stmt::Let { span, name, mutable, value: expr, slot: found, array_size } =>
+        Stmt::Let { span, name, mutable, value: expr, slot: found, array_size, type_name } =>
             Stmt::Let {
                 span: *span, name: name.clone(), mutable: *mutable,
                 value: clone_with_literal(expr, slot, value), slot: *found, array_size: *array_size,
+                type_name: type_name.clone(),
             },
         Stmt::Assign { span, name, value: expr, slot: found, index, temp_slot, array_size } =>
             Stmt::Assign {
@@ -2557,6 +2619,12 @@ fn node_count(expression: &Expr) -> usize {
             1 + arguments.iter().map(node_count).sum::<usize>()
         }
         Expr::ArrayFill { value, count, .. } => 1 + count * node_count(value),
+        Expr::FLit { .. } => 1,
+        Expr::FBinary { children, .. } => {
+            let crate::syntax::ExprPair { left, right } = &**children;
+            1 + node_count(left) + node_count(right)
+        }
+        Expr::Cast { inner, .. } => 1 + node_count(inner),
     }
 }
 
@@ -2609,6 +2677,16 @@ fn substitute_parameters(expression: &Expr, substitutions: &BTreeMap<i64, Expr>)
             index: Box::new(substitute_parameters(index, substitutions)),
             slot: *slot,
             size: *size,
+        },
+        Expr::FBinary { span, op, children } => Expr::FBinary { span: *span,
+            op: op.clone(),
+            children: Box::new(crate::syntax::ExprPair {
+                left: substitute_parameters(&children.left, substitutions),
+                right: substitute_parameters(&children.right, substitutions) }) },
+        Expr::Cast { span, inner, to_float } => Expr::Cast {
+            span: *span,
+            inner: Box::new(substitute_parameters(inner, substitutions)),
+            to_float: *to_float,
         },
         other => other.clone(),
     }
@@ -3457,6 +3535,7 @@ fn induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
                 replacements.insert((multiplier, offset), slot);
                 initializers.push(Stmt::Let {
                     span: statement.span(), name: name.clone(), mutable: true,
+                    type_name: "i64".to_string(),
                     value: match start {
                         Some(first) => Expr::IntLiteral {
                             span: statement.span(), value: wrap(multiplier * first + offset),
@@ -3714,6 +3793,7 @@ fn hoist_loop(body: &mut Block, condition: &mut Expr, span: Span, slots: &mut us
             value: candidate,
             slot,
             array_size: None,
+            type_name: "i64".to_string(),
         });
     }
     lets
@@ -3890,6 +3970,7 @@ fn scale_induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
                 value: term,
                 slot,
                 array_size: None,
+                type_name: "i64".to_string(),
             });
             increments.push(Stmt::Assign {
                 span: *span,
@@ -3996,7 +4077,13 @@ fn expression_has_multiply(expression: &Expr) -> bool {
         Expr::Index { operand, index, .. } => {
             expression_has_multiply(operand) || expression_has_multiply(index)
         }
-        Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::Name { .. } => false,
+        Expr::FBinary { op, children, .. } => {
+            let crate::syntax::ExprPair { left, right } = &**children;
+            op == "*" || expression_has_multiply(left) || expression_has_multiply(right)
+        }
+        Expr::Cast { inner, .. } => expression_has_multiply(inner),
+        Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::Name { .. }
+        | Expr::FLit { .. } => false,
     }
 }
 

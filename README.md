@@ -10,9 +10,10 @@ An agent-first systems language with its own x86-64 backend. Cairn compiles stra
 Windows PE executable: no C compiler, no assembler, no linker, no libc, no runtime library.
 
 The design target is not "a language that looks friendly in a demo". It is a language an agent
-can read, repair and predict without holding a language reference in context: one numeric type,
-one statement form per idea, a flat scope, no implicit conversions, no undefined behaviour in
-the integer semantics it does define, and diagnostics that carry stable codes and a fix.
+can read, repair and predict without holding a language reference in context: two numeric types
+(`i64` and `f64`) with exactly one explicit bridge, one statement form per idea, a flat scope,
+no implicit conversions, no undefined behaviour in the numeric semantics it does define, and
+diagnostics that carry stable codes and a fix.
 
 ## Core values, each with the command that proves it
 
@@ -24,7 +25,7 @@ by `rust/target/release/cairn-rs.exe capabilities` and asserted by the Rust test
 |---|---|---|
 | **No Dependency** | The Rust compiler uses only the standard library; a produced `.exe` needs 64-bit Windows and nothing else. | `cargo test --quiet --manifest-path rust/Cargo.toml` |
 | **AI Compatible** | One JSON object describes the whole surface, and every failure is one object with a stable code. | `rust/target/release/cairn-rs.exe capabilities` |
-| **Easily Understandable** | One type, one binding form per intent, one flat scope, no implicit conversion. | `rust/target/release/cairn-rs.exe capabilities` |
+| **Easily Understandable** | Two types with one explicit bridge, one binding form per intent, one flat scope, no implicit conversion. | `rust/target/release/cairn-rs.exe capabilities` |
 | **Almost Machine Language Like** | Source maps to emitted x86-64 bytes with no interpreter, GC or hidden runtime, readable label by label. | `rust/target/release/cairn-rs.exe listing examples/hello.crn` |
 | **Verifiable** | An artifact is proved well formed from its bytes alone, and two builds are byte-identical. | `rust/target/release/cairn-rs.exe verify examples/hello.crn` |
 | **Easily Problem Understood via Error Codes** | Every diagnostic code is registered, documented and published; a corrupt image names the invariant it broke. | `rust/target/release/cairn-rs.exe check broken.crn --json` |
@@ -85,7 +86,12 @@ fn main() -> i64 {
 }
 ```
 
-- **One type**: `i64`. Every value is a signed 64-bit integer; comparisons yield `0` or `1`.
+- **Two types**: `i64` and `f64`. Every `i64` value is a signed 64-bit integer and every `f64`
+  value an IEEE-754 double; comparisons yield `0` or `1`. Float literals take `1.5`, `2.0e-2`
+  or `1e3` form; float arithmetic uses `+ - * /` and the six comparisons at C precedence.
+  The only bridge between the types is an explicit cast: `x as f64` converts exactly,
+  `f as i64` truncates toward zero; mixing without a cast is a compile error (E3019).
+  Floats pass in the positional xmm registers (`f(a: i64, x: f64)` takes `x` in `xmm1`).
 - **One binding form per intent**: `let` is immutable, `var` is assignable. No shadowing.
 - **One function form**: `fn name(a: i64, b: i64) -> i64 { ... }`, up to eight parameters:
   four in registers, the rest through the caller's outgoing stack area. An `[N]i64` parameter
@@ -99,6 +105,8 @@ fn main() -> i64 {
 - **Builtins**: `print(x)` writes the decimal form and a newline, and returns `x`;
   `print_char(c)` writes the low byte of `c` (no newline), `print_hex(x)` writes `x` in
   lowercase hex with no leading zeros (no newline); both return their argument.
+  `print_float(f)` writes the `f64` `f` as six decimal places and a newline
+  (`2.500000`); values beyond six decimals truncate rather than round.
   `popcount(x)` returns the number of set bits in `x`'s unsigned 64-bit reading.
   `clz(x)` returns the number of leading zeros in that reading (64 for zero).
   `ctz(x)` returns the number of trailing zeros in that reading (64 for zero).
@@ -204,6 +212,9 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3016 | A whole array used as a value instead of an indexed element |
 | E3017 | Static index literal outside `0 .. N-1`; dynamic bounds are undefined |
 | E3018 | A call argument does not match an array parameter's element count or kind |
+| E3019 | `i64` and `f64` mixed without a cast, or an operator with no `f64` form |
+| E3020 | A float value where `i64` is required (or the reverse) |
+| E3021 | A float array; arrays hold `i64` elements |
 
 `E1002` and `E3002` are reserved for future stages and must not be reused.
 
@@ -323,30 +334,29 @@ Three rewrites then remove the copies those homes would otherwise need:
 
 These are backend rewrites, not language changes. `--no-optimize` still skips only the folding
 pass; the differential end-to-end test runs both build modes against the same expected output.
-`rust/tests/suite/differential.rs` goes further: it generates seeded random programs, computes what
-SPEC §7 says they print with an evaluator inside the test, and reduces any mismatch to a small
-failing program; `cargo test --manifest-path rust/Cargo.toml --test differential -- --ignored`
-runs a 1,000-program sweep (ADR-223).
+`rust/tests/suite/float_ops.rs` pins the f64 surface: literals, arithmetic, comparisons in value
+and branch positions, casts, positional xmm arguments, float returns, `print_float`, and every
+refused mixing shape, in both build modes.
+`differential.rs` generates seeded random programs, computes what SPEC §7 says they print with
+an in-test evaluator, and reduces a mismatch to a small failing program;
+`cargo test ... --test differential -- --ignored` runs a 1,000-program sweep (ADR-223).
 
 ## Performance, measured and honestly bounded
 
-Cairn emits direct machine code with no interpreter loop, no bounds checks and no GC. On the
-integer subset it implements, the generated code is one instruction per operation; the first six
-slots stay in registers, and only the rest are loaded and stored. `benchmarks/run_benchmarks.py`
-reproduces every number below and adds baseline columns whenever a compiler for them is already
-on `PATH`: a C baseline for `gcc`/`clang`/`cl`, a C++ baseline for `g++`/`clang++`/`cl`, and a Rust
-baseline when `rustc` is; when none is found the line reports `baseline: unavailable`.
+Cairn emits direct machine code with no interpreter loop, no bounds checks and no GC. The
+generated code is one instruction per operation; the first six slots stay in registers, and only
+the rest are loaded and stored. `benchmarks/run_benchmarks.py` reproduces every number below and
+adds baseline columns whenever a compiler for them is on `PATH` (C for `gcc`/`clang`/`cl`, C++ for
+`g++`/`clang++`/`cl`, Rust for `rustc`); when none is found the line reports `baseline: unavailable`.
 
 Measured on Windows x86-64 with the Rust release build of the compiler, against MinGW
-GCC/G++ 16.2.0 (`-O2`, WinLibs UCRT) and rustc 1.100.0 (pc-windows-gnu). The numbers come from the newest clean record in
-`.aikit/benchmark_history.jsonl`, captured at commit `86b54cd` with the harness and every
-program pinned to one CPU (quiet-window probe 11.8 ms, nine rounds per case, best time
-kept; measured runs drain to the null device — the pipe capture made the C hex_io twin
-swing 3.4x between runs). Independent runs drift by about 10 percent, so a smaller gap
-reads as a tie, not a standing. Each case's
-lowering history and its cycle A/Bs live with its entry in `.aikit/decisions.md`. A 10 ms
-case spends most of its time in process spawn, shared by all four languages and moving
-over 10 percent between windows, so the short rows carry more noise than the band implies:
+GCC/G++ 16.2.0 (`-O2`, WinLibs UCRT) and rustc 1.100.0 (pc-windows-gnu). The numbers come from the
+newest clean record in `.aikit/benchmark_history.jsonl`, captured at commit `86b54cd` with the
+harness and every program pinned to one CPU (nine rounds per case, best time kept; runs drain to
+the null device — the pipe capture made the C hex_io twin swing 3.4x). Runs drift about 10
+percent, so a smaller gap reads as a tie, not a standing; each case's lowering history and cycle
+A/Bs live with its `.aikit/decisions.md` entry. A 10 ms case spends most of its time in process
+spawn, so the short rows carry more noise than the band implies:
 
 | Case | Work | Cairn | C | C++ | Rust | Cairn image |
 |---|---|---|---|---|---|---|
@@ -361,6 +371,7 @@ over 10 percent between windows, so the short rows carry more noise than the ban
 | `tak` | Takeuchi `tak(18,12,6)`, 63,609 three-argument calls | 8.6 ms | 8.7 ms | 8.91 ms | 10.31 ms | 136,704 bytes |
 | `primes` | trial division over 2..300000 | 17.42 ms | 23.37 ms | 23.1 ms | 19.43 ms | 137,216 bytes |
 | `mandelbrot` | four 960x540 frames, 2^21 fixed point | 11.35 ms | 10.78 ms | 11.14 ms | 12.63 ms | 137,216 bytes |
+| `mandelbrot_f` | four 960x540 frames in IEEE-754 f64 | 137.25 ms | 38.83 ms | 38.06 ms | 39.47 ms | 137,728 bytes |
 | `splitmix` | 100,000,000 splitmix64 mixes, 64-bit wrap | 75.25 ms | 85.67 ms | 85.57 ms | 97.13 ms | 136,704 bytes |
 | `hex_io` | 400,000 hex-format-then-print values | 12.56 ms | 981.07 ms | 314.97 ms | 304.65 ms | 136,704 bytes |
 | `many_params` | 10,000,000 six-argument mix calls under an `argc`-derived bound | 11.8 ms | 12.11 ms | 14.37 ms | 13.57 ms | 136,704 bytes |
@@ -430,38 +441,30 @@ Rust by 22, 22 and 11 percent. `mandelbrot`'s inner loop runs 19 instructions pe
 after the cqo division change (ADR-212), the same count GCC emits.
 
 The record has no loss outside the 10 percent band: C 12 wins, 12 ties; C++ 10 wins,
-14 ties; Rust 15 wins, 9 ties. The strict lines (Cairn at least
-as fast on every case) name `mandelbrot`, `many_params` and `array_sum` against C,
-`xorshift`, `mandelbrot` and `rotl` against C++, and `xorshift` and `rotl` against Rust —
-every one of those gaps inside the band. `xorshift` sits at the ISA latency floor
-(ADR-023) and `mandelbrot` at its recurrence (ADR-106); both need a different algorithm,
-not a lowering tweak; every remaining gap is argued from disassembly and paired A/B runs.
-The paired runs
-(ADR-343, re-run after ADR-347 through ADR-351, 16 devnull rounds each) returned `ALL WON`
-against C and C++, no loss outside their bands: 21 wins each. Over Rust only three
-text and math micro families now read behind - str_len (a Rust `&str` carries its
-length, O(1)), cmath and str_chr (std's search is memchr-class SIMD, now 1.7x against
-the SSE2 scan) - while `str_str` reached parity after its verify went to a
-masked qword compare; those verdicts measure string representation, not codegen. The registry gained a `sort` family.
-`benchmarks/cycles.py` removes the window: it interleaves each Cairn binary, a
-byte-identical copy of it and the C twin in one session and takes each child's
-cycle time (`QueryProcessCycleTime`), so host load cancels in the ratios. Its 24-case sweep (21 interleaved rounds per
-case, `--pin 9`) put 21 cases faster than C at the median and 3 ties inside the control
-band (`xorshift` 0.999, `mandelbrot` 0.987, `argv_walk` 0.959), none slower. The largest
-margins are `hex_io` at about 140x, `popcount` and `char_stream` at about 20x, and the
-closest wins are `call_chain` at 0.938 and `fib30` at 0.898.
-The twin-parity check (`cargo test --manifest-path rust/Cargo.toml --test twin_parity`)
-rebuilds every benchmark with the Rust compiler and compares its stdout digest with
-`parity/twin_expected.sha256`, each C twin's total frozen after all four twins printed
-identical text, so a standing cannot be earned against a twin computing something else; `argv_walk` is
-excluded, its checksum folding its build path.
+14 ties; Rust 15 wins, 9 ties. `xorshift` sits at the ISA latency floor (ADR-023) and
+`mandelbrot` at its recurrence (ADR-106); both need a different algorithm, not a
+lowering tweak. The paired runs (ADR-343, re-run after ADR-347 through ADR-351) returned
+`ALL WON` against C and C++, 21 wins each. Over Rust only three text and math micro
+families read behind - str_len (a Rust `&str` carries its length, O(1)), cmath and
+str_chr (memchr-class SIMD, 1.7x against the SSE2 scan) - while `str_str` reached parity
+after its verify went to a masked qword compare; those verdicts measure string
+representation, not codegen. `benchmarks/cycles.py` removes the window: it interleaves
+each Cairn binary, a byte-identical copy and the C twin in one session and takes each
+child's cycle time (`QueryProcessCycleTime`), so host load cancels in the ratios. Its
+24-case sweep put 21 cases faster than C at the median and 3 ties inside the control
+band (`xorshift` 0.999, `mandelbrot` 0.987, `argv_walk` 0.959), none slower.
+`mandelbrot_f`, the new f64 case, reads 3.5x behind C: v1 float codegen parks each
+operand on the stack between operations, no float register homes yet (ADR-360) — a
+measured, bounded gap. The twin-parity check
+(`cargo test ... --test twin_parity`) rebuilds every benchmark with the Rust compiler
+and compares its stdout digest with `parity/twin_expected.sha256`, each C twin's total
+frozen after all four twins printed identical text; `argv_walk` is excluded, its
+checksum folding its build path.
 
-Run-to-run spread is about 10 percent: use `python benchmarks/run_benchmarks.py --save --compare`
-to append one JSONL record (including the ADR-069 quiet-window probe) and diff against the newest
-saved record; a Cairn regression beyond the band exits nonzero. A disturbed window is refused:
-the twins must agree and the quiet-window probe must stay inside its band (ADR-208, ADR-215).
-`--pin CORE` pins the harness and children to one CPU. Cases are scored on whole-process
-time; `--floors` prints a compute-adjusted diagnostic.
+Run-to-run spread is about 10 percent: `python benchmarks/run_benchmarks.py --save --compare`
+appends one JSONL record and diffs against the newest saved one; a regression beyond the band
+exits nonzero, and a disturbed window is refused (ADR-208, ADR-215). `--pin CORE` pins the
+harness and children to one CPU; `--floors` prints a compute-adjusted diagnostic.
 
 Three user-recorded project rules: after every change to `cairn/` code, run the full benchmark
 suite and compare; every new language feature ships its own tests, and a C/C++/Rust benchmark
@@ -469,20 +472,17 @@ twin, in the same change.
 
 What is *not* claimed: that Cairn beats optimising compilers in general. It claims a zero-cost
 execution model on its subset, sub-second compiles (a generated 4,000-statement function
-optimizes and links in about 30 ms of CPU after the ADR-230 to ADR-302 compile work,
-and the largest benchmark sources build in about 10 ms), deterministic output, and a Rust
-compiler with no dependency outside the standard library. That campaign (ADR-247 to ADR-302,
-each entry detailed in `.aikit/decisions.md`) skips optimizer rebuilds when the shape they
-serve is provably absent, borrows and streams instead of cloning through the lexer, parser
-and emitter, packs AST nodes into their smallest recorded shape (Stmt: 272 to 176 bytes),
-and builds the one-shot CLI process with thin LTO and panic=abort. Measured together against
-the pre-series compiler, it takes about 81 to 88 percent off the compile
-cycles of generated programs, with every golden output byte-identical.
+optimizes and links in about 30 ms of CPU; the largest benchmark sources build in about 10 ms),
+deterministic output, and a Rust compiler with no dependency outside the standard library.
+The compile campaign (ADR-247 to ADR-302, detailed in `.aikit/decisions.md`) skips optimizer
+rebuilds when their shape is provably absent, borrows and streams instead of cloning, packs
+AST nodes tighter (Stmt: 272 to 176 bytes), and builds the one-shot CLI with thin LTO and
+panic=abort - about 81 to 88 percent off compile cycles, every golden output byte-identical.
 
 ### Goal: faster than C, C++ and Rust, measured per case
 
-The owner's target is to beat the C, Rust and C++ twin on every committed case. Verdicts are
-measured by `run_benchmarks.py` in one run per baseline:
+The owner's target: beat the C, Rust and C++ twin on every committed case. Verdicts are
+measured by `run_benchmarks.py`, one run per baseline:
 
 ```bash
 python benchmarks/run_benchmarks.py           # table plus a "Goal: faster than ..." line
@@ -490,9 +490,8 @@ python benchmarks/run_benchmarks.py --json    # goal.faster_than_c / _cpp / _rus
 python benchmarks/run_benchmarks.py --strict  # 0 won, 1 slower/errored, 2 no baseline
 ```
 
-A verdict is `faster`, `tie`, `slower`, `unavailable` or `error`; `--strict` exits `2` only when no
-baseline can be measured. `benchmarks/paired.py` is the authoritative wall-clock verdict and
-`benchmarks/cycles.py` the authoritative load-independent one; both are described above.
+A verdict is `faster`, `tie`, `slower`, `unavailable` or `error`. `paired.py` (wall clock) and
+`cycles.py` (load independent) are the authoritative verdicts, described above.
 
 ## What's Inside
 
@@ -597,6 +596,10 @@ cairn/
 │   ├── mandelbrot.cpp
 │   ├── mandelbrot.crn
 │   ├── mandelbrot.rs
+│   ├── mandelbrot_f.c
+│   ├── mandelbrot_f.cpp
+│   ├── mandelbrot_f.crn
+│   ├── mandelbrot_f.rs
 │   ├── many_params.c
 │   ├── many_params.cpp
 │   ├── many_params.crn
@@ -776,6 +779,7 @@ cairn/
 │   │       ├── backend.rs
 │   │       ├── cli_surface.rs
 │   │       ├── differential.rs
+│   │       ├── float_ops.rs
 │   │       ├── front_end.rs
 │   │       ├── golden_parity.rs
 │   │       ├── hoist_direct.rs

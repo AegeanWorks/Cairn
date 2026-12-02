@@ -52,6 +52,7 @@ pub fn condition(name: &str) -> u8 {
         "e" | "z" => 0x4, "ne" | "nz" => 0x5, "l" => 0xC, "le" => 0xE,
         "g" => 0xF, "ge" => 0xD, "s" => 0x8, "ns" => 0x9,
         "c" | "b" => 0x2, "nc" | "ae" => 0x3, "a" => 0x7, "be" => 0x6,
+        "p" => 0xA, "np" => 0xB,
         other => panic!("unknown condition {}", other),
     }
 }
@@ -832,6 +833,103 @@ impl Assembler {
         let src = xmm_register(source);
         self.emit([0xF2, rex(true, dst >> 3, 0, 0), 0x0F, 0x2C,
                    modrm_byte(3, dst, src)]);
+    }
+
+    /// movsd xmm, xmm: copy a scalar double between registers.
+    pub fn movsd_reg(&mut self, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0xF2, rex(false, dst >> 3, 0, src >> 3), 0x0F, 0x10,
+                   modrm_byte(3, dst, src)]);
+    }
+
+    /// movsd xmm, [rbp+offset]: load a scalar double from a frame slot.
+    pub fn movsd_load_rbp(&mut self, destination: &str, offset: i64) {
+        let dst = xmm_register(destination);
+        self.emit([0xF2, 0x0F, 0x10]);
+        self.emit_rbp_displacement(dst, offset);
+    }
+
+    /// movsd [rbp+offset], xmm: store a scalar double into a frame slot.
+    pub fn movsd_store_rbp(&mut self, offset: i64, source: &str) {
+        let src = xmm_register(source);
+        self.emit([0xF2, 0x0F, 0x11]);
+        self.emit_rbp_displacement(src, offset);
+    }
+
+    /// movsd xmm, [rip+target]: load a scalar double constant from `.rodata`.
+    pub fn movsd_load_rip(&mut self, destination: &str, target: &str) {
+        let dst = xmm_register(destination);
+        self.emit([0xF2, 0x0F, 0x10, (dst & 7) << 3 | 5]);
+        self.rel32(target);
+    }
+
+    /// Scalar-double arithmetic: 0x58 addsd, 0x59 mulsd, 0x5C subsd, 0x5E divsd.
+    pub fn arithsd(&mut self, opcode: u8, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0xF2, 0x0F, opcode, modrm_byte(3, dst, src)]);
+    }
+
+    /// ucomisd xmm, xmm: ordered unordered compare, flags like a float `cmp`.
+    pub fn ucomisd(&mut self, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0x66, 0x0F, 0x2E, modrm_byte(3, dst, src)]);
+    }
+
+    /// setcc into any 8-bit register (the plain setcc always targets al).
+    pub fn setcc_reg(&mut self, cond: &str, reg8: &str) {
+        let code = eight_bit(reg8);
+        self.emit([0x0F, 0x90 | condition(cond), 0xC0 | code]);
+    }
+    /// and r8, r8: combine two setcc results in one register pair.
+    pub fn and8(&mut self, destination: &str, source: &str) {
+        let dst = eight_bit(destination);
+        let src = eight_bit(source);
+        if dst >= 4 || src >= 4 {
+            self.emit([rex(false, src >> 3, 0, dst >> 3)]);
+        }
+        self.emit([0x20, modrm_byte(3, src, dst)]);
+    }
+
+    /// or r8, r8: combine two setcc results when either may hold.
+    pub fn or8(&mut self, destination: &str, source: &str) {
+        let dst = eight_bit(destination);
+        let src = eight_bit(source);
+        if dst >= 4 || src >= 4 {
+            self.emit([rex(false, src >> 3, 0, dst >> 3)]);
+        }
+        self.emit([0x08, modrm_byte(3, src, dst)]);
+    }
+
+    /// movsd [rsp], xmm: park a scalar double at the top of the stack.
+    pub fn movsd_store_rsp(&mut self, source: &str) {
+        let src = xmm_register(source);
+        self.emit([0xF2, 0x0F, 0x11, (src & 7) << 3 | 0x04, 0x24]);
+    }
+
+    /// movsd xmm, [rsp]: recall a scalar double parked at the top of the stack.
+    pub fn movsd_load_rsp(&mut self, destination: &str) {
+        let dst = xmm_register(destination);
+        self.emit([0xF2, 0x0F, 0x10, (dst & 7) << 3 | 0x04, 0x24]);
+    }
+
+    /// movzx r64, al: zero-extend al into a 64-bit register after a setcc chain.
+    pub fn movzx_from_al(&mut self, destination: &str) {
+        let dst = register(destination);
+        if dst >= 8 {
+            self.emit([rex(false, dst >> 3, 0, 0)]);
+        }
+        self.emit([0x0F, 0xB6, 0xC0 | dst]);
+    }
+
+    /// movq r64, xmm: move the low 64 bits of an xmm register into a GP register.
+    pub fn movq_to_reg(&mut self, destination: &str, source: &str) {
+        let dst = register(destination);
+        let src = xmm_register(source);
+        self.emit([0x66, rex(true, src >> 3, 0, dst >> 3), 0x0F, 0x7E,
+                   modrm_byte(3, src, dst)]);
     }
 
     pub fn punpcklqdq(&mut self, destination: &str, source: &str) {

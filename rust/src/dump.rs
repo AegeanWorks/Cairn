@@ -21,6 +21,23 @@ fn opt(value: Option<String>) -> String {
 fn expr(node: &Expr) -> String {
     match node {
         Expr::IntLiteral { span: at, value } => format!("INT[{}][{}]", value, span(*at)),
+        Expr::FLit { span: at, value } => format!("FLIT[{}][{}]", value, span(*at)),
+        Expr::FBinary { span: at, op, children } => {
+            let crate::syntax::ExprPair { left, right } = &**children;
+            format!(
+                "FBINARY[{}][{}]({},{})",
+                crate::diagnostics::json_string(op),
+                span(*at),
+                expr(left),
+                expr(right)
+            )
+        }
+        Expr::Cast { span: at, inner, to_float } => format!(
+            "CAST[{}][{}]({})",
+            to_float,
+            span(*at),
+            expr(inner)
+        ),
         Expr::StrLiteral { span: at, text, .. } => {
             format!("STR[{}][{}]", crate::diagnostics::json_string(text), span(*at))
         }
@@ -83,11 +100,11 @@ fn block(node: &Block) -> String {
 fn stmt(node: &Stmt) -> String {
     match node {
         Stmt::Block(inner) => block(inner),
-        Stmt::Let { span: at, name, mutable, value, slot, array_size } => format!(
+        Stmt::Let { span: at, name, mutable, value, slot, array_size, type_name } => format!(
             "LET[{},{},{},{},{}][{}]({})",
             crate::diagnostics::json_string(name),
             mutable,
-            crate::diagnostics::json_string("i64"),
+            crate::diagnostics::json_string(type_name),
             slot,
             opt(array_size.map(|size| size.to_string())),
             span(*at),

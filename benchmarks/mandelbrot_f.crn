@@ -1,0 +1,36 @@
+// Mandelbrot escape counts over four 960x540 frames in IEEE-754 f64: the float
+// twin of mandelbrot.crn. The printed total is an integer, so the twins compare
+// exactly. No optimizer may fold any of it: the exit is data-dependent.
+fn main() -> i64 {
+    var total: i64 = 0;
+    var frame: i64 = 0;
+    while frame < 4 {
+        var py: i64 = 0;
+        while py < 540 {
+            var y0: f64 = frame as f64 * 0.75 + py as f64 * 0.005 - 1.35;
+            var px: i64 = 0;
+            while px < 960 {
+                var x0: f64 = px as f64 * 0.005 - 2.4;
+                var count: i64 = 0;
+                var x: f64 = 0.0;
+                var y: f64 = 0.0;
+                var x2: f64 = 0.0;
+                var y2: f64 = 0.0;
+                while x2 + y2 <= 4.0 && count < 64 {
+                    var next: f64 = x2 - y2 + x0;
+                    y = 2.0 * x * y + y0;
+                    x = next;
+                    x2 = x * x;
+                    y2 = y * y;
+                    count = count + 1;
+                }
+                total = total + count;
+                px = px + 1;
+            }
+            py = py + 1;
+        }
+        frame = frame + 1;
+    }
+    print(total);
+    return 0;
+}

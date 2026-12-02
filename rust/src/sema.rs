@@ -53,6 +53,7 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("str_rchr", 2),
     ("str_starts_with", 2),
     ("str_ends_with", 2),
+    ("print_float", 1),
 ];
 
 /// `exit(code)` stops the program, so it has no value and may only stand as its own statement.
@@ -71,7 +72,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
     match name {
         "print" | "print_char" | "print_hex" | "exit" | "print_str" | "str_len"
         | "popcount" | "clz" | "ctz" | "bswap" | "abs" | "sign" | "isqrt"
-        | "saturating_abs" => Some(1),
+        | "saturating_abs" | "print_float" => Some(1),
         "argc" | "read_char" | "flush" => Some(0),
         "clamp" => Some(3),
         "arg_byte" | "str_byte" | "rotl" | "mulhi" | "min" | "max" | "pow" | "gcd"
@@ -97,6 +98,8 @@ struct Binding {
     slot: i64,
     mutable: bool,
     array_size: Option<usize>,
+    /// The binding holds an f64: loads and stores go through xmm0.
+    float: bool,
 }
 
 /// One pass over a parsed program, mutating slots and collecting diagnostics.
@@ -106,6 +109,12 @@ pub struct Analyzer {
     /// Each function's parameter kinds: `Some(n)` for an `[n]i64` reference
     /// parameter, `None` for a scalar, aligned with the parameter list.
     param_arrays: HashMap<Cow<'static, str>, Vec<Option<usize>>>,
+    /// Which of each function's parameters are f64, aligned with the list.
+    param_floats: HashMap<Cow<'static, str>, Vec<bool>>,
+    /// Each function's declared return type.
+    returns: HashMap<Cow<'static, str>, String>,
+    /// The return type of the function being checked.
+    current_return: String,
     bindings: HashMap<Cow<'static, str>, Binding>,
     binding_cache: [Option<(Cow<'static, str>, Binding)>; 2],
     binding_cache_slot: usize,
@@ -119,6 +128,9 @@ impl Analyzer {
             diagnostics: Vec::new(),
             arities: HashMap::new(),
             param_arrays: HashMap::new(),
+            param_floats: HashMap::new(),
+            returns: HashMap::new(),
+            current_return: "i64".to_string(),
             bindings: HashMap::new(),
             binding_cache: [None, None],
             binding_cache_slot: 0,
@@ -189,6 +201,14 @@ impl Analyzer {
                 function.name.clone(),
                 function.parameters.iter().map(|p| p.array_size).collect(),
             );
+            self.param_floats.insert(
+                function.name.clone(),
+                function.parameters.iter().map(|p| p.type_name == "f64").collect(),
+            );
+            self.returns.insert(
+                function.name.clone(),
+                function.return_type.clone(),
+            );
         }
     }
 
@@ -220,6 +240,16 @@ impl Analyzer {
         self.forget_binding_cache();
         self.slots = 0;
         self.loop_depth = 0;
+        self.current_return = function.return_type.clone();
+        if function.return_type != "i64" && function.return_type != "f64" {
+            self.report(
+                "E2002",
+                &format!("unknown return type '{}'", function.return_type),
+                "Return types are 'i64' or 'f64'.",
+                function.span,
+                path,
+            );
+        }
         for parameter in &mut function.parameters {
             if is_builtin(&parameter.name) {
                 self.report(
@@ -241,6 +271,15 @@ impl Analyzer {
                 );
                 continue;
             }
+            if parameter.array_size.is_some() && parameter.type_name == "f64" {
+                self.report(
+                    "E3021",
+                    &format!("parameter '{}' is a float array", parameter.name),
+                    "Array parameters are '[N]i64' only; floats pass by value.",
+                    parameter.span,
+                    path,
+                );
+            }
             parameter.slot = self.new_slot();
             self.forget_binding_cache();
             self.bindings.insert(
@@ -252,6 +291,7 @@ impl Analyzer {
                     // caller array's element-0 address, so indexing and the
                     // array-argument rules treat it exactly like an array.
                     array_size: parameter.array_size,
+                    float: parameter.type_name == "f64" && parameter.array_size.is_none(),
                 },
             );
         }
@@ -295,6 +335,15 @@ impl Analyzer {
             Stmt::Assign { .. } => self.check_assign(statement, path),
             Stmt::If { condition, then_block, else_block, .. } => {
                 self.check_expression(condition, path);
+                if self.float_of(condition) {
+                    self.report(
+                        "E3020",
+                        "a float value is used as a condition",
+                        "Compare explicitly: 'if x == y' or 'if x < y'.",
+                        condition.span(),
+                        path,
+                    );
+                }
                 self.check_block(then_block, path);
                 if let Some(else_block) = else_block {
                     self.check_block(else_block, path);
@@ -302,12 +351,44 @@ impl Analyzer {
             }
             Stmt::While { condition, body, .. } => {
                 self.check_expression(condition, path);
+                if self.float_of(condition) {
+                    self.report(
+                        "E3020",
+                        "a float value is used as a condition",
+                        "Compare explicitly: 'while x < y'.",
+                        condition.span(),
+                        path,
+                    );
+                }
                 self.loop_depth += 1;
                 self.check_block(body, path);
                 self.loop_depth -= 1;
             }
             Stmt::For { .. } => self.check_for(statement, path),
-            Stmt::Return { value, .. } => self.check_expression(value, path),
+            Stmt::Return { value, .. } => {
+                self.check_expression(value, path);
+                let value_float = self.float_of(value);
+                if self.current_return == "f64" && !value_float {
+                    self.report(
+                        "E3020",
+                        &format!("an i64 value returns from '{}' which returns f64",
+                                 self.current_return_name()),
+                        "Cast the value: 'return expr as f64;'.",
+                        value.span(),
+                        path,
+                    );
+                }
+                if self.current_return != "f64" && value_float {
+                    self.report(
+                        "E3020",
+                        &format!("an f64 value returns from '{}' which returns i64",
+                                 self.current_return_name()),
+                        "Cast the value: 'return expr as i64;'.",
+                        value.span(),
+                        path,
+                    );
+                }
+            }
             Stmt::Break { span } if self.loop_depth == 0 => self.report(
                 "E3008",
                 "'break' is only valid inside a 'while' loop",
@@ -357,9 +438,18 @@ impl Analyzer {
         self.forget_binding_cache();
         self.bindings.insert(
             name.clone(),
-            Binding { slot: *slot, mutable: true, array_size: None },
+            Binding { slot: *slot, mutable: true, array_size: None, float: false },
         );
         self.check_expression(end, path);
+        if self.float_of(start) || self.float_of(end) {
+            self.report(
+                "E3020",
+                "a 'for' range runs over floats",
+                "Count an i64 and scale inside the loop: 'for i in 0..n' with 'i as f64'.",
+                start.span(),
+                path,
+            );
+        }
         self.loop_depth += 1;
         self.check_block(body, path);
         self.loop_depth -= 1;
@@ -378,9 +468,20 @@ impl Analyzer {
     /// A `let`/`var` declares one new name: a scalar from one i64 expression, an array from a
     /// literal of exactly the declared length, reserving that many consecutive frame slots.
     fn check_binding(&mut self, statement: &mut Stmt, path: &str) {
-        let Stmt::Let { name, span, value, slot, array_size, mutable, .. } = statement else {
+        let Stmt::Let { name, span, value, slot, array_size, mutable, type_name } = statement
+        else {
             return;
         };
+        if array_size.is_some() && type_name == "f64" {
+            self.report(
+                "E3021",
+                &format!("array '{}' is declared f64", name),
+                "Arrays hold i64 elements; declare '[N]i64'.",
+                *span,
+                path,
+            );
+        }
+        let declared_float = type_name == "f64" && array_size.is_none();
         if is_builtin(name) {
             self.report(
                 "E3012",
@@ -417,6 +518,56 @@ impl Analyzer {
             }
         }
         self.check_binding_initializer(value, name, *span, size, path);
+        if size.is_some() {
+            // Array elements are i64; a float element has no array form yet.
+            match &*value {
+                Expr::ArrayLiteral { elements, .. } => {
+                    for element in elements {
+                        if self.float_of(element.as_ref()) {
+                            self.report(
+                                "E3020",
+                                "a float element lands in an i64 array",
+                                "Cast it: 'element as i64'.",
+                                element.span(),
+                                path,
+                            );
+                        }
+                    }
+                }
+                Expr::ArrayFill { value: filled, .. } => {
+                    if self.float_of(filled.as_ref()) {
+                        self.report(
+                            "E3020",
+                            "a float fill lands in an i64 array",
+                            "Cast it: 'value as i64'.",
+                            filled.span(),
+                            path,
+                        );
+                    }
+                }
+                _ => {}
+            }
+        } else {
+            let value_float = self.float_of(value);
+            if declared_float && !value_float {
+                self.report(
+                    "E3020",
+                    &format!("the i64 initializer of '{}' does not fill an f64", name),
+                    "Cast it: 'let x: f64 = expr as f64;'.",
+                    *span,
+                    path,
+                );
+            }
+            if !declared_float && value_float {
+                self.report(
+                    "E3020",
+                    &format!("the f64 initializer of '{}' does not fill an i64", name),
+                    "Declare 'let x: f64', or cast: 'expr as i64'.",
+                    *span,
+                    path,
+                );
+            }
+        }
         *slot = match size {
             Some(count) => self.new_array_slots(count),
             None => self.new_slot(),
@@ -426,6 +577,7 @@ impl Analyzer {
             slot: *slot,
             mutable: *mutable,
             array_size: size,
+            float: declared_float,
         });
     }
 
@@ -478,6 +630,27 @@ impl Analyzer {
                     }
                 }
             }
+            Expr::FLit { .. } => {
+                if size.is_some() {
+                    self.report(
+                        "E3014",
+                        &format!("array '{}' of {} element(s) needs an array literal",
+                                 name,
+                                 size.unwrap()),
+                        "Write '[e0, e1, ...]' with exactly the declared element(s).",
+                        span,
+                        path,
+                    );
+                    return;
+                }
+                self.check_expression(value, path);
+            }
+            Expr::FBinary { children, .. } => {
+                let crate::syntax::ExprPair { left, right } = &mut **children;
+                self.check_expression(left, path);
+                self.check_expression(right, path);
+            }
+            Expr::Cast { inner, .. } => self.check_expression(inner, path),
             Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::Name { .. }
             | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Parens { .. }
             | Expr::Call { .. } | Expr::Index { .. } => {
@@ -611,6 +784,29 @@ impl Analyzer {
         } else {
             self.check_expression(value, path);
         }
+        if let Some(binding) = binding {
+            if binding.array_size.is_none() && *slot >= 0 {
+                let value_float = self.float_of(value);
+                if binding.float && !value_float {
+                    self.report(
+                        "E3020",
+                        &format!("an i64 value is stored into f64 '{}'", name),
+                        "Cast it: 'x = expr as f64;'.",
+                        *span,
+                        path,
+                    );
+                }
+                if !binding.float && value_float {
+                    self.report(
+                        "E3020",
+                        &format!("an f64 value is stored into i64 '{}'", name),
+                        "Cast it: 'x = expr as i64;'.",
+                        *span,
+                        path,
+                    );
+                }
+            }
+        }
     }
 
     /// `a[index] = value;` needs a declared `var` array; scalars refuse indexing. A dynamic index
@@ -688,7 +884,9 @@ impl Analyzer {
         }
     }
 
-    /// Dispatch one expression to its checker.
+    /// Dispatch one expression to its checker, then apply the float rewrite.
+    /// The match stays in this one function so a deeply nested expression
+    /// costs a single frame per level (ADR-003's 12,000-paren cap).
     fn check_expression(&mut self, expression: &mut Expr, path: &str) {
         match expression {
             Expr::IntLiteral { span, value } => {
@@ -719,6 +917,129 @@ impl Analyzer {
                 }
             }
             Expr::ArrayFill { value, .. } => self.check_expression(value, path),
+            Expr::FLit { .. } => {}
+            Expr::FBinary { children, .. } => {
+                let crate::syntax::ExprPair { left, right } = &mut **children;
+                self.check_expression(left, path);
+                self.check_expression(right, path);
+            }
+            Expr::Cast { inner, .. } => self.check_expression(inner, path),
+        }
+        self.float_rewrite(expression, path);
+    }
+
+    /// Whether an expression evaluates to an f64. Comparisons always yield
+    /// i64, so only the four arithmetic forms count as float results.
+    fn float_of(&self, expression: &Expr) -> bool {
+        match expression.unwrap_parens() {
+            Expr::FLit { .. } => true,
+            Expr::FBinary { op, .. } => {
+                matches!(op.as_str(), "+" | "-" | "*" | "/")
+            }
+            Expr::Cast { to_float, .. } => *to_float,
+            Expr::Name { name, .. } => {
+                self.bindings.get(name).map_or(false, |binding| binding.float)
+            }
+            Expr::Call { name, .. } => {
+                self.returns.get(name).map_or(false, |t| t == "f64")
+            }
+            _ => false,
+        }
+    }
+
+    /// The name of the function being checked, for diagnostics only.
+    fn current_return_name(&self) -> Cow<'static, str> {
+        Cow::Owned(self.current_return.clone())
+    }
+
+    /// After a subtree is checked, rewrite float shapes the integer tree cannot
+    /// carry: a Binary over two f64 operands becomes an FBinary, and unary
+    /// minus over f64 becomes `0.0 - x`. Mixed operands and operators without
+    /// an f64 form are rejected here, so no later stage sees an ambiguous tree.
+    fn float_rewrite(&mut self, expression: &mut Expr, path: &str) {
+        let plan = match expression {
+            Expr::Binary { op, children, .. } => {
+                let pair: &crate::syntax::ExprPair = &**children;
+                let left_float = self.float_of(&pair.left);
+                let right_float = self.float_of(&pair.right);
+                if left_float || right_float {
+                    Some((op.as_str().to_string(), left_float && right_float))
+                } else {
+                    None
+                }
+            }
+            Expr::Unary { op, operand, .. } => {
+                if self.float_of(operand) && op.as_str() == "-" {
+                    Some(("-".to_string(), true))
+                } else if self.float_of(operand) {
+                    let op_text = op.as_str().to_string();
+                    self.report(
+                        "E3019",
+                        &format!("operator '{}' has no f64 form", op_text),
+                        "Only + - * / and the six comparisons accept f64 operands.",
+                        expression.span(),
+                        path,
+                    );
+                    None
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        let Some((op_text, both_float)) = plan else { return };
+        match expression {
+            Expr::Binary { span, op, children } => {
+                if !both_float {
+                    self.report(
+                        "E3019",
+                        "i64 and f64 are mixed without a cast",
+                        "Write 'expr as f64' or 'expr as i64' so both sides share a type.",
+                        *span,
+                        path,
+                    );
+                    return;
+                }
+                if !matches!(
+                    op_text.as_str(),
+                    "+" | "-" | "*" | "/" | "==" | "!=" | "<" | "<=" | ">" | ">="
+                ) {
+                    self.report(
+                        "E3019",
+                        &format!("operator '{}' has no f64 form", op_text),
+                        "Only + - * / and the six comparisons accept f64 operands.",
+                        *span,
+                        path,
+                    );
+                    return;
+                }
+                let span = *span;
+                let op = op.clone();
+                let children = std::mem::replace(
+                    children,
+                    Box::new(crate::syntax::ExprPair {
+                        left: Expr::IntLiteral { span, value: 0 },
+                        right: Expr::IntLiteral { span, value: 0 },
+                    }),
+                );
+                *expression = Expr::FBinary { span, op, children };
+            }
+            Expr::Unary { span, operand, .. } => {
+                let span = *span;
+                let inner = *std::mem::replace(
+                    operand,
+                    Box::new(Expr::IntLiteral { span, value: 0 }),
+                );
+                *expression = Expr::FBinary {
+                    span,
+                    op: crate::syntax::Op::new("-"),
+                    children: Box::new(crate::syntax::ExprPair {
+                        left: Expr::FLit { span, value: 0.0 },
+                        right: inner,
+                    }),
+                };
+            }
+            _ => {}
         }
     }
 
@@ -823,11 +1144,55 @@ impl Analyzer {
             );
         }
         let kinds = self.param_arrays.get(name).cloned();
+        let float_args = self.param_floats.get(name).cloned();
         for (index, argument) in arguments.iter_mut().enumerate() {
             match kinds.as_ref().and_then(|k| k.get(index)).copied().flatten() {
                 Some(want) => self.check_array_argument(argument, name, index, want, path),
-                None => self.check_expression(argument, path),
+                None => {
+                    self.check_expression(argument, path);
+                    let argument_float = self.float_of(argument);
+                    let wants_float =
+                        float_args.as_ref().and_then(|k| k.get(index)).copied();
+                    if wants_float == Some(true) && !argument_float {
+                        self.report(
+                            "E3020",
+                            &format!(
+                                "argument {} of '{}' must be f64",
+                                index + 1,
+                                name
+                            ),
+                            "Cast it: 'expr as f64'.",
+                            argument.span(),
+                            path,
+                        );
+                    }
+                    if wants_float == Some(false) && argument_float {
+                        self.report(
+                            "E3020",
+                            &format!(
+                                "argument {} of '{}' is f64 but the parameter is i64",
+                                index + 1,
+                                name
+                            ),
+                            "Cast it: 'expr as i64'.",
+                            argument.span(),
+                            path,
+                        );
+                    }
+                }
             }
+        }
+        if name == "print_float"
+            && arguments.len() == 1
+            && !self.float_of(&arguments[0])
+        {
+            self.report(
+                "E3020",
+                "'print_float' takes an f64",
+                "Cast it: 'print_float(expr as f64)' or pass a float variable.",
+                arguments[0].span(),
+                path,
+            );
         }
         let expected = builtin_arity(name).or_else(|| self.arities.get(name).copied());
         match expected {
