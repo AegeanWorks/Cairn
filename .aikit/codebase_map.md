@@ -10,7 +10,7 @@
 - **Total Classes**: `1`
 - **Total Top-Level Functions**: `43`
 - **Total Class Methods**: `0`
-- **Total Source Lines**: `1222`
+- **Total Source Lines**: `1231`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`4` module(s))
@@ -49,10 +49,10 @@
 ### [`benchmarks/paired.py`](benchmarks/paired.py)
 > *Deterministic paired A/B verdict for the benchmark registry.*
 
-**Size**: `174` lines
+**Size**: `183` lines
 
 **Functions:**
-- `def timed(executable, stdin)` - *One wall-clock run; returns milliseconds and stdout for parity checks.*
+- `def timed(executable, stdin)` - *One wall-clock run; returns milliseconds and an empty stdout.*
 - `def gap(left, right, rounds, stdin)` - *Median ratio left/right and its samples (lower = left faster).*
 - `def band(samples)` - *The central 80 percent of an identical-binary control run.*
 - `def verdict(gap_value, control_band)` - *Win only when the gap is clearly outside the control band.*

@@ -1,71 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796175895.10175,
-    "completed_head": "86b54cd98ffbb2c7915655b3ad18766ba34c5301",
-    "completed_tree": "ec1c3c7b2b4d1322d99fcf07d78e45f7bcea8364",
+    "completed_at": 1796177758.48103,
+    "completed_head": "517f11a7f91464ab0a8d1b8c6f684f51f04bb4cd",
+    "completed_tree": "2983f964769478156da1975587a77101c93e2f2d",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796175895.10175,
+      "at": 1796177758.48103,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "in_progress",
-    "lease_until": 1796183094.86675,
+    "lease_until": 1796184958.16891,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-devnull-measure",
-    "updated_at": 1796175894.86675
+    "task_id": "cairn-paired-devnull",
+    "updated_at": 1796177758.16891
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/2] Plan a large-stack worker thread for the CLI body: check crashes with a raw stack overflow (0xC00000FD, exit 3221225725, no diagnostic) at 500 nested parens in the debug build and ~1,590 in release, because parse, analysis and code generation recurse per nesting level; the fix runs main's body on a 64 MiB std thread, raising the ceiling about 30x with no contract change, and a depth-capped E2xxx diagnostic is recorded as follow-up",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "nested expressions to roughly 50k depth compile cleanly in release and ~13k in debug instead of 1,590; every other input path is untouched",
-        "mitigation": "contract: a failing-first test checks a 10,000-deep nested-paren program through the CLI and asserts ok true, red today (rc 3221225725); dependency: only thread spawn and join; concurrency: none beyond the one worker; state: none",
-        "risks": "contract: no documented behavior changes - exit codes, envelope keys and diagnostics stay identical for every input the parser accepts today; dependency: one std::thread::Builder spawn in main, no new dependencies; concurrency: the worker thread owns the whole CLI body, process::exit from it behaves as before; state: none",
-        "why": "a raw stack overflow bypasses the entire diagnostics contract (PRINCIPLE-003 codes, PRINCIPLE-011 exit 0/1/2/3) on input depth machine-generated programs can reach; the depth probe found it while surveying compiler scaling"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "1d16f84ff995cc0ec07e5804f79ec462528aa8a2ed62d8dbdb882089a4d59f30",
-      "status": "in_progress",
-      "task_id": "cairn-deep-nesting-stack",
-      "timestamp": 1796170765.73103,
-      "timestamp_str": "2026-12-02 03:19:25"
-    },
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Verify: release accepts nested parens to depth 51,752 (was 1,589) and debug 13,258 (was 399); the failing-first 10,000-deep cli check test passes in 0.04 s; full suite 195 passed with golden parity unchanged at 173 of 591; ADR-337",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-deep-nesting-stack",
-      "timestamp": 1796170945.14731,
-      "timestamp_str": "2026-12-02 03:22:25"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-deep-nesting-stack' completed successfully.",
-      "head": "a39598c42ecdde81fb77ca468fde5c8254b16437",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-deep-nesting-stack",
-      "timestamp": 1796170993.53246,
-      "timestamp_str": "2026-12-02 03:23:13"
-    },
     {
       "agent": "unidentified",
       "chore": true,
@@ -315,6 +268,53 @@
       "task_id": "cairn-devnull-measure",
       "timestamp": 1796175895.10175,
       "timestamp_str": "2026-12-02 04:44:55"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Plan the devnull drain for paired.py's timed(): the authoritative wall-clock verdict tool captures each run's stdout through a pipe but its callers read only the milliseconds (the parity field has no consumer), so output-heavy cases record the reader's jitter - the same 3.4x C hex_io swing that blocked run_benchmarks' saves; timed() drains to DEVNULL with the exit-code check kept, then the full 16-round paired verdict runs as the campaign's authoritative wall-clock record",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "the authoritative verdict becomes post-campaign and jitter-free; output-heavy cases' verdicts rest on the program's cost, not the reader's",
+        "mitigation": "contract: the exit-code check stays so a broken twin still fails the case; dependency: one subprocess flag; concurrency: none; state: none",
+        "risks": "contract: paired's verdict semantics (interleaved rounds, control band from a byte-identical copy, faster/tie/slower) are unchanged - only the discarded capture becomes devnull; dependency: stdlib only; concurrency: the interleaving stays serial within a case; state: none - paired records no history",
+        "why": "the README names paired.py the authoritative wall-clock verdict; its record is pre-campaign and its instrument shares the capture flaw just diagnosed in run_benchmarks, so a fresh verdict would be poisoned the same way"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "cd38312581f7d29570b01095e894b01bec7df499d2d41d32f2fff720ce8979f1",
+      "status": "in_progress",
+      "task_id": "cairn-paired-devnull",
+      "timestamp": 1796175964.67012,
+      "timestamp_str": "2026-12-02 04:46:04"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Verify: paired.py drains to devnull; the str_cmp rust twin fixed (-200 matches C and cairn); the authoritative 16-round paired run at 86b54cd returns ALL WON vs C and C++ with no loss outside any band; ADR-343",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-paired-devnull",
+      "timestamp": 1796177758.16891,
+      "timestamp_str": "2026-12-02 05:15:58"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-paired-devnull' completed successfully.",
+      "head": "517f11a7f91464ab0a8d1b8c6f684f51f04bb4cd",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-paired-devnull",
+      "timestamp": 1796177758.48103,
+      "timestamp_str": "2026-12-02 05:15:58"
     }
   ],
   "version": 1

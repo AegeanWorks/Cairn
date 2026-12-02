@@ -24,13 +24,22 @@ ROUNDS = 16
 
 
 def timed(executable: Path, stdin: Optional[bytes]) -> Tuple[float, bytes]:
-    """One wall-clock run; returns milliseconds and stdout for parity checks."""
+    """One wall-clock run; returns milliseconds and an empty stdout.
+
+    The verdict path reads only the milliseconds - the parity field had no
+    consumer - and a pipe capture records the reader loop's jitter along
+    with the program: the C hex_io twin's wall time swung 3.4x between
+    runs on the drain alone (5,508 ms vs 18,670 ms, an unchanged source).
+    The drain goes to DEVNULL so the recorded time is the program's own,
+    with the exit-code check kept.
+    """
     started = time.perf_counter()
-    completed = subprocess.run([str(executable)], capture_output=True, input=stdin,
+    completed = subprocess.run([str(executable)], stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, input=stdin,
                                timeout=120)
     if completed.returncode != 0:
         raise RuntimeError(f"{executable.name} exited {completed.returncode}")
-    return (time.perf_counter() - started) * 1000, completed.stdout
+    return (time.perf_counter() - started) * 1000, b""
 
 
 def gap(left: Path, right: Path, rounds: int = ROUNDS,
