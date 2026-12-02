@@ -1627,8 +1627,15 @@ impl<'a> CodeGenerator<'a> {
                 }
                 Expr::Name { slot: index_slot, .. } => {
                     if let Some(index_home) = home_for(*index_slot, homes) {
-                        self.load_slot(slot, "rdx", homes);
-                        self.assembler.mov_load_indexed("rax", "rdx", index_home, 3, 0);
+                        // The base pointer's home is callee-saved and
+                        // nothing evaluated here can write it, so the access
+                        // addresses through the home directly.
+                        if let Some(base) = home_for(slot, homes) {
+                            self.assembler.mov_load_indexed("rax", base, index_home, 3, 0);
+                        } else {
+                            self.load_slot(slot, "rdx", homes);
+                            self.assembler.mov_load_indexed("rax", "rdx", index_home, 3, 0);
+                        }
                         return true;
                     }
                 }
@@ -2380,23 +2387,46 @@ impl<'a> CodeGenerator<'a> {
                 };
                 self.emit_expression(value, homes);
                 if self.ref_arrays.iter().any(|(s, _)| *s == *slot) {
-                    // A reference-array store: the pointer its slot holds is
-                    // the base, loaded after the value so a value that calls
-                    // cannot disturb it; rdx is never a register home.
-                    self.load_slot(*slot, "rdx", homes);
+                    // A reference-array store: the base is the pointer its
+                    // slot holds - used directly from its home when it has
+                    // one (the value's evaluation cannot write a callee-saved
+                    // home), loaded into rdx otherwise.
+                    let base = home_for(*slot, homes);
                     match anchor {
-                        Anchor::Home(index_home) => self.assembler.mov_store_indexed(
-                            "rdx", index_home, 3, 0, "rax"),
+                        Anchor::Home(index_home) => {
+                            if let Some(base) = base {
+                                self.assembler.mov_store_indexed(base, index_home, 3, 0, "rax");
+                            } else {
+                                self.load_slot(*slot, "rdx", homes);
+                                self.assembler.mov_store_indexed("rdx", index_home, 3, 0, "rax");
+                            }
+                        }
                         Anchor::Constant(constant) => {
-                            self.assembler.lea_imm("rdx", "rdx", 8 * constant as i64);
+                            if let Some(base) = base {
+                                self.assembler.lea_imm("rdx", base, 8 * constant as i64);
+                            } else {
+                                self.load_slot(*slot, "rdx", homes);
+                                self.assembler.lea_imm("rdx", "rdx", 8 * constant as i64);
+                            }
                             self.assembler.mov_store_reg("rdx", "rax");
                         }
-                        Anchor::Register(register) => self.assembler.mov_store_indexed(
-                            "rdx", register, 3, 0, "rax"),
+                        Anchor::Register(register) => {
+                            if let Some(base) = base {
+                                self.assembler.mov_store_indexed(base, register, 3, 0, "rax");
+                            } else {
+                                self.load_slot(*slot, "rdx", homes);
+                                self.assembler.mov_store_indexed("rdx", register, 3, 0, "rax");
+                            }
+                        }
                         Anchor::Pushed => {
                             self.assembler.pop("rcx");
                             self.depth -= 8;
-                            self.assembler.mov_store_indexed("rdx", "rcx", 3, 0, "rax");
+                            if let Some(base) = base {
+                                self.assembler.mov_store_indexed(base, "rcx", 3, 0, "rax");
+                            } else {
+                                self.load_slot(*slot, "rdx", homes);
+                                self.assembler.mov_store_indexed("rdx", "rcx", 3, 0, "rax");
+                            }
                         }
                     }
                 } else {
@@ -3435,8 +3465,12 @@ impl<'a> CodeGenerator<'a> {
                         "rax"
                     }
                 };
-                self.load_slot(*slot, "rdx", homes);
-                self.assembler.mov_load_indexed("rax", "rdx", index_home, 3, 0);
+                if let Some(base) = home_for(*slot, homes) {
+                    self.assembler.mov_load_indexed("rax", base, index_home, 3, 0);
+                } else {
+                    self.load_slot(*slot, "rdx", homes);
+                    self.assembler.mov_load_indexed("rax", "rdx", index_home, 3, 0);
+                }
             }
             Expr::Index { index, slot, size, .. }
                 if matches!(index.as_ref(), Expr::Name { .. }) =>
@@ -3457,10 +3491,15 @@ impl<'a> CodeGenerator<'a> {
                 if self.ref_arrays.iter().any(|(s, _)| *s == *slot) =>
             {
                 // A computed index into a reference array: evaluate it into
-                // rax, then load through the pointer with rdx as the base.
+                // rax, then load through the pointer - the base slot's home
+                // directly when it has one, rdx otherwise.
                 self.emit_expression(index, homes);
-                self.load_slot(*slot, "rdx", homes);
-                self.assembler.mov_load_indexed("rax", "rdx", "rax", 3, 0);
+                if let Some(base) = home_for(*slot, homes) {
+                    self.assembler.mov_load_indexed("rax", base, "rax", 3, 0);
+                } else {
+                    self.load_slot(*slot, "rdx", homes);
+                    self.assembler.mov_load_indexed("rax", "rdx", "rax", 3, 0);
+                }
             }
             Expr::Index { index, slot, size, .. } => {
                 // Any computed index: evaluate it into rax, then load through it.
