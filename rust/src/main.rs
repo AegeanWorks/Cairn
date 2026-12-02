@@ -228,7 +228,28 @@ fn verify_and_report(display: &str, image: &[u8], kind: &str, json: bool) -> ! {
     std::process::exit(if problems.is_empty() { 0 } else { 1 });
 }
 
+/// The CLI body, run on a dedicated large-stack worker: parse, analysis
+/// and code generation all recurse per expression nesting level, and on
+/// the default 1-8 MiB stack a raw stack overflow (0xC00000FD, no
+/// diagnostic, exit 3221225725) ended the process around 500 nested
+/// parens in debug and 1,590 in release - input depth machine-generated
+/// programs can reach. A 64 MiB worker stack raises the ceiling about
+/// thirty-fold without touching any documented contract.
 fn main() {
+    let worker = std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(cli_main);
+    match worker {
+        Ok(handle) => {
+            if handle.join().is_err() {
+                std::process::exit(1);
+            }
+        }
+        Err(_) => cli_main(),
+    }
+}
+
+fn cli_main() {
     let arguments: Vec<String> = std::env::args().collect();
     if arguments.len() == 3 && arguments[1] == "runjson" {
         let path = &arguments[2];

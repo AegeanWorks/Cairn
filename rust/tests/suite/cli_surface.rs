@@ -114,6 +114,28 @@ fn run_captures_output_past_one_pipe_buffer() {
 }
 
 #[test]
+fn check_accepts_deeply_nested_expressions() {
+    // 10,000 nested parens: parse, analysis and code generation recurse
+    // per nesting level, and the CLI once died with a raw stack overflow
+    // (0xC00000FD, exit 3221225725, no diagnostic) around 500 in the
+    // debug build and 1,590 in release before the body moved onto a
+    // 64 MiB worker stack.
+    let folder = scratch("deep-parens");
+    let depth = 10_000;
+    let path = folder.join("deep.crn");
+    std::fs::write(&path, format!(
+        "fn main() -> i64 {{\n    return {}1{};\n}}\n",
+        "(".repeat(depth), ")".repeat(depth))).unwrap();
+    let output = std::process::Command::new(binary())
+        .arg("check").arg(&path).arg("--json")
+        .output().expect("build the Rust binary before running this test");
+    let _ = std::fs::remove_dir_all(&folder);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("\"ok\": true"),
+        "deep nesting failed (rc {}): {}", output.status.code().unwrap_or(-1), &text[..text.len().min(120)]);
+}
+
+#[test]
 fn an_indexed_store_with_an_expression_writes_the_element() {
     let folder = scratch("indexed-store");
     let source = folder.join("store.crn");

@@ -1,71 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796170683.69661,
-    "completed_head": "854174cb515320501a944c7110b4b94114d25ecc",
-    "completed_tree": "c36f4f87d1e8ac00d75780732cd07c2de87da5de",
+    "completed_at": 1796170993.53246,
+    "completed_head": "a39598c42ecdde81fb77ca468fde5c8254b16437",
+    "completed_tree": "44536c4ac6deaa4113d4a05267605e514aa7e52d",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796170683.69661,
+      "at": 1796170993.53246,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "in_progress",
-    "lease_until": 1796177837.66562,
+    "lease_until": 1796178145.14731,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-run-pipe-drain",
-    "updated_at": 1796170637.66562
+    "task_id": "cairn-deep-nesting-stack",
+    "updated_at": 1796170945.14731
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/3] Plan the SSE2 first-byte filter for str_str: a pcmpeqb plus movmskb scan proposes candidate positions where the sub's first byte occurs, clipped by the terminator mask, and each candidate is verified with one repz cmpsb over the sub's length; the pure repz-per-position scan it replaces measured 8.647x the C twin",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "The measured outlier of the text family approaches or passes the hand-rolled C twin; the SSE2 scan machinery (broadcast, block loop, mask clipping) already exists and is proven by str_chr.",
-        "mitigation": "contract: the cli suite pins the eight str_str cases including empty sub, absent, and terminator cases, plus a new past-the-end probe; dependency: the str_chr block loop is the structural template and its clipping semantics are already tested; concurrency: none; state: none.",
-        "risks": "contract: candidates at or after the terminator must never verify against garbage past the text, or a random past-the-end match answers a wrong index; dependency: the SSE2 and rep-string primitives are proven, but the mask clipping arithmetic is new; concurrency: none; state: none.",
-        "why": "str_str is the one text builtin still far slower than its twin (8.647x at the median) because repz cmpsb pays its latency at every text position; a first-byte candidate filter skips most positions the way str_chr's block scan does."
-      },
-      "phase": "planning",
-      "phase_num": 2,
-      "plan_digest": "a1f60f11ceaf4c5a89b99fa4267650e1ce03007e9fbbbf26b7e168c9cbe5ac01",
-      "status": "in_progress",
-      "task_id": "cairn-sse2-str-str",
-      "timestamp": 1796154933.86795,
-      "timestamp_str": "2026-12-01 22:55:33"
-    },
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "SSE2 first-byte filter landed: 193 suite tests pass, parity improved to 173 of 591 (the refreshed listjson hash was one of the stale 174), wide release sweep ok; str_str median 0.741x of C, was 8.647x; ADR-331 written",
-      "files_affected": [],
-      "phase": "verification",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-sse2-str-str",
-      "timestamp": 1796157548.30275,
-      "timestamp_str": "2026-12-01 23:39:08"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-sse2-str-str' completed successfully.",
-      "head": "167dbb7239b2113ed225e050a5f90445a371592d",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-sse2-str-str",
-      "timestamp": 1796157548.97109,
-      "timestamp_str": "2026-12-01 23:39:08"
-    },
     {
       "agent": "unidentified",
       "chore": true,
@@ -322,6 +275,53 @@
       "task_id": "cairn-run-pipe-drain",
       "timestamp": 1796170683.69661,
       "timestamp_str": "2026-12-02 03:18:03"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Plan a large-stack worker thread for the CLI body: check crashes with a raw stack overflow (0xC00000FD, exit 3221225725, no diagnostic) at 500 nested parens in the debug build and ~1,590 in release, because parse, analysis and code generation recurse per nesting level; the fix runs main's body on a 64 MiB std thread, raising the ceiling about 30x with no contract change, and a depth-capped E2xxx diagnostic is recorded as follow-up",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "nested expressions to roughly 50k depth compile cleanly in release and ~13k in debug instead of 1,590; every other input path is untouched",
+        "mitigation": "contract: a failing-first test checks a 10,000-deep nested-paren program through the CLI and asserts ok true, red today (rc 3221225725); dependency: only thread spawn and join; concurrency: none beyond the one worker; state: none",
+        "risks": "contract: no documented behavior changes - exit codes, envelope keys and diagnostics stay identical for every input the parser accepts today; dependency: one std::thread::Builder spawn in main, no new dependencies; concurrency: the worker thread owns the whole CLI body, process::exit from it behaves as before; state: none",
+        "why": "a raw stack overflow bypasses the entire diagnostics contract (PRINCIPLE-003 codes, PRINCIPLE-011 exit 0/1/2/3) on input depth machine-generated programs can reach; the depth probe found it while surveying compiler scaling"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "1d16f84ff995cc0ec07e5804f79ec462528aa8a2ed62d8dbdb882089a4d59f30",
+      "status": "in_progress",
+      "task_id": "cairn-deep-nesting-stack",
+      "timestamp": 1796170765.73103,
+      "timestamp_str": "2026-12-02 03:19:25"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Verify: release accepts nested parens to depth 51,752 (was 1,589) and debug 13,258 (was 399); the failing-first 10,000-deep cli check test passes in 0.04 s; full suite 195 passed with golden parity unchanged at 173 of 591; ADR-337",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-deep-nesting-stack",
+      "timestamp": 1796170945.14731,
+      "timestamp_str": "2026-12-02 03:22:25"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-deep-nesting-stack' completed successfully.",
+      "head": "a39598c42ecdde81fb77ca468fde5c8254b16437",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-deep-nesting-stack",
+      "timestamp": 1796170993.53246,
+      "timestamp_str": "2026-12-02 03:23:13"
     }
   ],
   "version": 1
