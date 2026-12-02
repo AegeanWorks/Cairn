@@ -1,47 +1,16 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1796210098.71447,
-    "completed_head": "154d8ef19628253971172557c4a9e030cea8abd5",
-    "completed_tree": "3e0422497f6bbafea9404446fd4481758783d8b1",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "in_progress",
-    "lease_until": 1796217177.90169,
+    "lease_until": 1796242339.80645,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
-    "status": "completed",
-    "task_id": "cairn-f64",
-    "updated_at": 1796209977.90169
+    "status": "in_progress",
+    "task_id": "cairn-speed",
+    "updated_at": 1796235139.80645
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "description": "[4/4] checklists: passed - gates 3/5; test + front-end-parity fail only on the pre-existing golden_parity frozen-hash drift (198 passed, 1 pre-existing failure); probe 18/18, differential narrow + wide sweep green, 3 CLI-surface tests added, README documented at 39,993/40,000",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-string-wave2",
-      "timestamp": 1796191531.30717,
-      "timestamp_str": "2026-12-02 09:05:31"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-string-wave2' completed successfully.",
-      "head": "59e78f846f6f3f8ea80360f2b9fa4ab3261b5e56",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-string-wave2",
-      "timestamp": 1796191544.42137,
-      "timestamp_str": "2026-12-02 09:05:44"
-    },
     {
       "agent": "vibe:cairn",
       "description": "[1/5] Planning array parameters: '[N]i64' parameters pass a reference to the caller's array",
@@ -325,6 +294,35 @@
       "task_id": "cairn-f64",
       "timestamp": 1796210098.71447,
       "timestamp_str": "2026-12-02 14:14:58"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/4] Plan: close the speed gap to C — (1) xmm register homes for float locals/temps so float chains stop stack-parking, (2) array element addressing speedups for quicksort, (3) verify against benchmark harness + full gates",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "biggest measurable perf win: float code in registers; array addressing closer to C's",
+        "mitigation": "keep stack-park as fallback for spill/complex cases; float_ops + differential + mandelbrot twin gate every step; benchmark harness before/after",
+        "risks": "contract: float ABI (xmm0-3 args, xmm0 return, frame slots) must not change; dependency: home allocator shared with integer homes; concurrency: none; state: benchmark history append-only",
+        "why": "mandelbrot_f is 3.15x slower than C and quicksort 1.85x; the session goal is to speed up Cairn compared to other languages"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "933997de4486ae4ad55d2e60d8ebebea16175a7a2558198261679edd00133357",
+      "status": "in_progress",
+      "task_id": "cairn-speed",
+      "timestamp": 1796232097.38239,
+      "timestamp_str": "2026-12-02 20:21:37"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[2/4] Phase 4: xmm float homes + emit_float_expr_into landed; mandelbrot_f 3.15x to 1.60x vs C same-window (program 2.6x faster); twins byte-identical; golden re-frozen 133 digests with zero runjson drift; suite 214/0/1 both profiles; wide sweep green; checklists: passed",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed",
+      "timestamp": 1796235139.80645,
+      "timestamp_str": "2026-12-02 21:12:19"
     }
   ],
   "version": 1
