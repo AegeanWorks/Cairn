@@ -271,15 +271,6 @@ impl Analyzer {
                 );
                 continue;
             }
-            if parameter.array_size.is_some() && parameter.type_name == "f64" {
-                self.report(
-                    "E3021",
-                    &format!("parameter '{}' is a float array", parameter.name),
-                    "Array parameters are '[N]i64' only; floats pass by value.",
-                    parameter.span,
-                    path,
-                );
-            }
             parameter.slot = self.new_slot();
             self.forget_binding_cache();
             self.bindings.insert(
@@ -290,8 +281,10 @@ impl Analyzer {
                     // An `[N]i64` parameter is a reference: its slot holds the
                     // caller array's element-0 address, so indexing and the
                     // array-argument rules treat it exactly like an array.
+                    // An `[N]f64` parameter is the same reference with f64
+                    // elements; `float` names the element type for indexing.
                     array_size: parameter.array_size,
-                    float: parameter.type_name == "f64" && parameter.array_size.is_none(),
+                    float: parameter.type_name == "f64",
                 },
             );
         }
@@ -472,16 +465,7 @@ impl Analyzer {
         else {
             return;
         };
-        if array_size.is_some() && type_name == "f64" {
-            self.report(
-                "E3021",
-                &format!("array '{}' is declared f64", name),
-                "Arrays hold i64 elements; declare '[N]i64'.",
-                *span,
-                path,
-            );
-        }
-        let declared_float = type_name == "f64" && array_size.is_none();
+        let declared_float = type_name == "f64";
         if is_builtin(name) {
             self.report(
                 "E3012",
@@ -519,15 +503,24 @@ impl Analyzer {
         }
         self.check_binding_initializer(value, name, *span, size, path);
         if size.is_some() {
-            // Array elements are i64; a float element has no array form yet.
+            // Array elements share the declared element type: an i64 array
+            // rejects float elements, an f64 array rejects i64 elements.
+            let element_mismatch = |this: &Self, element: &Expr| {
+                this.float_of(element) != declared_float
+            };
+            let (message, fix) = if declared_float {
+                ("an i64 element lands in an f64 array", "Cast it: 'element as f64'.")
+            } else {
+                ("a float element lands in an i64 array", "Cast it: 'element as i64'.")
+            };
             match &*value {
                 Expr::ArrayLiteral { elements, .. } => {
                     for element in elements {
-                        if self.float_of(element.as_ref()) {
+                        if element_mismatch(self, element.as_ref()) {
                             self.report(
                                 "E3020",
-                                "a float element lands in an i64 array",
-                                "Cast it: 'element as i64'.",
+                                message,
+                                fix,
                                 element.span(),
                                 path,
                             );
@@ -535,11 +528,15 @@ impl Analyzer {
                     }
                 }
                 Expr::ArrayFill { value: filled, .. } => {
-                    if self.float_of(filled.as_ref()) {
+                    if element_mismatch(self, filled.as_ref()) {
                         self.report(
                             "E3020",
-                            "a float fill lands in an i64 array",
-                            "Cast it: 'value as i64'.",
+                            if declared_float {
+                                "an i64 fill lands in an f64 array"
+                            } else {
+                                "a float fill lands in an i64 array"
+                            },
+                            fix,
                             filled.span(),
                             path,
                         );
@@ -700,7 +697,7 @@ impl Analyzer {
 
     /// Assignment requires an existing `var` binding; `a[i] = e;` a `var` array.
     fn check_assign(&mut self, statement: &mut Stmt, path: &str) {
-        let Stmt::Assign { name, span, value, slot, index, temp_slot, array_size } = statement
+        let Stmt::Assign { name, span, value, slot, index, temp_slot, array_size, float } = statement
         else {
             return;
         };
@@ -725,6 +722,7 @@ impl Analyzer {
                 value,
                 temp_slot,
                 array_size,
+                float,
                 *span,
                 path,
             );
@@ -821,6 +819,7 @@ impl Analyzer {
         value: &mut Expr,
         temp_slot: &mut Option<usize>,
         array_size: &mut Option<usize>,
+        float: &mut bool,
         span: Span,
         path: &str,
     ) {
@@ -835,7 +834,7 @@ impl Analyzer {
             Some(binding) if binding.array_size.is_none() => self.report(
                 "E3015",
                 &format!("'{}' is not an array", name),
-                "Index only arrays declared as '[N]i64'.",
+                "Index only arrays declared as '[N]i64' or '[N]f64'.",
                 span,
                 path,
             ),
@@ -846,7 +845,10 @@ impl Analyzer {
                 span,
                 path,
             ),
-            Some(binding) => *slot = binding.slot,
+            Some(binding) => {
+                *slot = binding.slot;
+                *float = binding.float;
+            }
         }
         let size = binding.and_then(|binding| binding.array_size);
         if *slot >= 0 {
@@ -857,6 +859,29 @@ impl Analyzer {
             self.check_element_index(index, size, path);
         }
         self.check_expression(value, path);
+        // The stored value must share the element type: an f64 element takes
+        // an f64 value, an i64 element an i64 value, casts bridging both.
+        if *slot >= 0 && size.is_some() {
+            let value_float = self.float_of(value);
+            if *float && !value_float {
+                self.report(
+                    "E3020",
+                    &format!("an i64 value is stored into f64 array '{}'", name),
+                    "Cast it: 'a[i] = expr as f64;'.",
+                    span,
+                    path,
+                );
+            }
+            if !*float && value_float {
+                self.report(
+                    "E3020",
+                    &format!("an f64 value is stored into i64 array '{}'", name),
+                    "Cast it: 'a[i] = expr as i64;'.",
+                    span,
+                    path,
+                );
+            }
+        }
         if *slot >= 0 && size.is_some() && dynamic {
             *temp_slot = Some(self.new_slot() as usize);
         }
@@ -940,6 +965,7 @@ impl Analyzer {
             Expr::Name { name, .. } => {
                 self.bindings.get(name).map_or(false, |binding| binding.float)
             }
+            Expr::Index { float, .. } => *float,
             Expr::Call { name, .. } => {
                 self.returns.get(name).map_or(false, |t| t == "f64")
             }
@@ -1045,7 +1071,7 @@ impl Analyzer {
 
     /// `a[i]` loads one element; it needs a declared array, never a scalar.
     fn check_index_load(&mut self, expression: &mut Expr, path: &str) {
-        let Expr::Index { operand, index, slot, size, .. } = expression else {
+        let Expr::Index { operand, index, slot, size, float, .. } = expression else {
             return;
         };
         let mut binding = None;
@@ -1068,7 +1094,7 @@ impl Analyzer {
                 Some(found) if found.array_size.is_none() => self.report(
                     "E3015",
                     &format!("'{}' is not an array", name),
-                    "Index only arrays declared as '[N]i64'.",
+                    "Index only arrays declared as '[N]i64' or '[N]f64'.",
                     *span,
                     path,
                 ),
@@ -1087,6 +1113,7 @@ impl Analyzer {
         if let Some(binding) = binding {
             *slot = binding.slot;
             *size = array_size.unwrap_or(0);
+            *float = binding.float;
         }
     }
 
@@ -1251,7 +1278,26 @@ impl Analyzer {
                 path,
             ),
             Some(binding) if binding.array_size == Some(want) => {
-                *slot = binding.slot;
+                // The element types must match too: an f64 array parameter
+                // takes an f64 array argument, an i64 one an i64 array.
+                let wants_float = self.param_floats.get(callee)
+                    .and_then(|k| k.get(position)).copied().unwrap_or(false);
+                if binding.float != wants_float {
+                    self.report(
+                        "E3018",
+                        &format!(
+                            "argument {} of '{}' must be an {} array",
+                            position + 1,
+                            callee,
+                            if wants_float { "f64" } else { "i64" }
+                        ),
+                        "The array's element type must equal the parameter's.",
+                        *span,
+                        path,
+                    );
+                } else {
+                    *slot = binding.slot;
+                }
             }
             Some(_) => self.report(
                 "E3018",

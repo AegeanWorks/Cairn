@@ -92,12 +92,15 @@ fn main() -> i64 {
   The only bridge between the types is an explicit cast: `x as f64` converts exactly,
   `f as i64` truncates toward zero; mixing without a cast is a compile error (E3019).
   Floats pass in the positional xmm registers (`f(a: i64, x: f64)` takes `x` in `xmm1`).
+  Arrays come in both element types: a `[N]i64` literal like `[1, 2, 3]` and an
+  `[N]f64` literal like `[1.5, 2.0]`; `a[i]` reads and (in `var` arrays) writes one
+  element of the declared element type, and casts bridge between them.
 - **One binding form per intent**: `let` is immutable, `var` is assignable. No shadowing.
 - **One function form**: `fn name(a: i64, b: i64) -> i64 { ... }`, up to eight parameters:
-  four in registers, the rest through the caller's outgoing stack area. An `[N]i64` parameter
-  passes the caller array by reference: the callee's `a[i]` reads and writes the caller's
-  elements, and the argument must be an array of exactly `N` elements. `main` is the entry point,
-  and its return value is the exit code.
+  four in registers, the rest through the caller's outgoing stack area. An `[N]i64` or `[N]f64`
+  parameter passes the caller array by reference: the callee's `a[i]` reads and writes the caller's
+  elements, and the argument must be an array of exactly `N` elements of the same type. `main` is
+  the entry point, and its return value is the exit code.
 - **Statements**: `let`, `var`, assignment, `if`/`else`, `while`, `for i in a..b` (or `a..=b`;
   the loop variable is scoped to the loop and `continue` still steps it), `return`, `break`,
   `continue`.
@@ -398,18 +401,18 @@ spawn, so the short rows carry more noise than the band implies:
 | rotr | 10,000,000 right-rotate rounds with a masked accumulator | 15.12 ms | 15.56 ms | 15.57 ms | 14.18 ms | 136,704 bytes |
 
 The size column is the linked executable's image size. Every program carries the runtime
-(argv arena, 64 KiB stdin state, printers, divide trap) and an 8 MiB stack reserve (ADR-068)
-that costs nothing on disk, so most images share the same base size.
+(argv arena, 64 KiB stdin state, printers, divide trap) and an 8 MiB stack reserve (ADR-068),
+so most images share the same base size.
 
-`mulhi` is the 128-bit multiply-high case: one IMUL plus a move. In three pinned best-of-9 runs it led all three baselines.
+`mulhi` is one IMUL plus a move; it led all three baselines in pinned best-of-9 runs.
 
-`abs` is the magnitude case: one NEG plus one CMOVS. The load-independent interleaved process-cycle runs put Cairn at about 198M median cycles against about 200M for C and C++ and 203-204M for Rust, at parity with C on wall clock.
+`abs` is one NEG plus one CMOVS: about 198M median process cycles against 200M for C and C++ (wall-clock parity), 203-204M for Rust.
 
-`sign` is the three-way sign case, lowered branchlessly. Two pinned 41-round cycle windows put Cairn at 258-260M median cycles against 268-271M for C and C++ (4.0-4.4 percent fewer) and 251-254M for Rust (3.0-3.3 percent more).
+`sign` is lowered branchlessly. Two pinned 41-round cycle windows put Cairn at 258-260M median cycles against 268-271M for C and C++ (4.0-4.4 percent fewer) and 251-254M for Rust (3.0-3.3 percent more).
 
 `min` and `max` are one compare plus one CMOV each (CMOVG and CMOVL). Two pinned 41-round cycle windows put each at 196-200M median cycles against 202-208M for C and C++ (3.0-3.4 percent fewer) and 209-216M for Rust (6.0-6.4 percent fewer), with wall clock inside the band.
 
-`clamp` is `min(max(x, lo), hi)` emitted directly. When a bound is a literal or a name with a register home it loads straight into the compare register, so the twin's call site is six instructions: two `mov`-home/`cmp`/`cmov` triples, the same shape gcc emits for inlined `min64(max64(x, lo), hi)` (ADR-335; earlier lowerings paid a two-round-trip stack dance per bound and measured 1.060x of C at the median). A 7-round interleaved cycle run puts Cairn at 0.960x the C median (0.941x at the minimum); the Rust twin's `i64::max/min` still lowers to two unpredictable branches (224.5 ms, 546M cycles), a number that measures the std lowering, not a branch-free clamp.
+`clamp` is `min(max(x, lo), hi)` emitted directly: a literal or register-home bound loads straight into the compare register, so the twin's call site is two `mov`-home/`cmp`/`cmov` triples, the shape gcc emits for inlined `min64(max64(x, lo), hi)` (ADR-335). A 7-round interleaved cycle run puts Cairn at 0.960x the C median (0.941x at the minimum); the Rust twin's `i64::max/min` still lowers to two unpredictable branches, which measures the std lowering, not a branch-free clamp.
 
 `pow` is exponentiation by squaring, with a wrapping multiply, the exponent bit picked by CMOV. Two pinned 41-round cycle windows put Cairn at 0.93-0.97B median cycles against 1.78-1.81B for C, 1.80-1.82B for C++ and 1.81-1.83B for Rust (about 48-49 percent fewer); wall clock: 332.9 ms against 784-898.
 

@@ -559,6 +559,7 @@ impl Parser {
                 index: None,
                 temp_slot: None,
                 array_size: None,
+                float: false,
             });
         }
         let expression = self.parse_expression(1)?;
@@ -588,6 +589,7 @@ impl Parser {
                     index: Some(Box::new(index)),
                     temp_slot: None,
                     array_size: None,
+                    float: false,
                 });
             }
             let name = match expression {
@@ -611,6 +613,7 @@ impl Parser {
                 index: None,
                 temp_slot: None,
                 array_size: None,
+                float: false,
             });
         }
         let semi = self.expect_symbol(";")?;
@@ -784,6 +787,7 @@ impl Parser {
             index: Box::new(index),
             slot: -1,
             size: 0,
+            float: false,
         })
     }
 
@@ -909,6 +913,7 @@ where
                 .map(|argument| clone_expression(argument, depth + 1, expected))
                 .collect::<Result<Vec<_>, _>>()?,
         }),
+        Expr::FLit { span, value } => Ok(Expr::FLit { span: *span, value: *value }),
         _ => Err(expected("a fill expression the parser can copy")),
     }
 }

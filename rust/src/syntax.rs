@@ -68,8 +68,8 @@ pub enum Expr {
     ArrayLiteral { span: Span, elements: Vec<Expr> },
     // A large uniform integer fill is kept as one node instead of N literals.
     ArrayFill { span: Span, value: Box<Expr>, count: usize },
-    /// `a[i]`; `slot` and `size` are filled in by semantic analysis.
-    Index { span: Span, operand: Box<Expr>, index: Box<Expr>, slot: i64, size: usize },
+    /// `a[i]`; `slot`, `size` and `float` (an f64 element) are filled in by semantic analysis.
+    Index { span: Span, operand: Box<Expr>, index: Box<Expr>, slot: i64, size: usize, float: bool },
     /// A float literal; codegen materializes its bits from `.rodata`.
     FLit { span: Span, value: f64 },
     /// Float arithmetic `+ - * /`, created by semantic analysis when both
@@ -172,6 +172,9 @@ pub enum Stmt {
         index: Option<Box<Expr>>,
         temp_slot: Option<usize>,
         array_size: Option<usize>,
+        // True when the store target is an f64 array element; filled in by
+        // semantic analysis so codegen routes the store through xmm.
+        float: bool,
     },
     /// `if cond { ... } else { ... }`.
     If {

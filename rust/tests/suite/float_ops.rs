@@ -168,8 +168,10 @@ fn sema_refuses_every_uncast_bridge_between_i64_and_f64() {
     assert_eq!(first_code("fn main() -> i64 { let x: f64 = 1.5 & 2.0; return 0; }"), "E3019");
     // A float used as a condition.
     assert_eq!(first_code("fn main() -> i64 { if 1.5 { return 1; } return 0; }"), "E3020");
-    // A float array has no element form yet.
-    assert_eq!(first_code("fn main() -> i64 { let a: [2]f64 = [1.0, 2.0]; return 0; }"), "E3021");
+    // A float array is legal (ADR: f64 element arrays); its element type is
+    // strict, so an uncast i64 element is refused in either direction.
+    assert_eq!(first_code("fn main() -> i64 { let a: [2]f64 = [1, 2.0]; return 0; }"), "E3020");
+    assert_eq!(first_code("fn main() -> i64 { let a: [2]i64 = [1.0, 2.0]; return 0; }"), "E3020");
     // A float range refuses the counted loop.
     assert_eq!(
         first_code("fn main() -> i64 { var t: f64 = 0.0; for i in 0.5..2.5 { t = t + 1.0; } return 0; }"),
@@ -240,4 +242,32 @@ fn float_comparisons_survive_register_pressure_without_clobbering_rcx() {
 }
 "#;
     run_both(source, "pressure", "0\n3543275296254761624\n1\n1\n0\n1\n");
+}
+
+#[test]
+fn f64_array_elements_round_trip_in_both_pipelines() {
+    // A local [N]f64 array: literal init, a dynamic-index read, an element
+    // store, a reference-parameter store visible to the caller, and an i64
+    // bridge cast. Expected outputs are derived by hand from the SPEC's
+    // IEEE-754 semantics, not from the compiler under test.
+    let source = r#"fn touch(values: [4]f64, position: i64, factor: f64) -> f64 {
+    values[position] = values[position] * factor;
+    return values[position];
+}
+
+fn main() -> i64 {
+    var a: [4]f64 = [1.5, 2.25, 3.125, -4.0];
+    print_float(touch(a, 3, 2.0));
+    print_float(a[3]);
+    var i: i64 = 0;
+    var acc: f64 = 0.0;
+    while i < 4 {
+        acc = acc + a[i];
+        i = i + 1;
+    }
+    print_float(acc);
+    return 0;
+}
+"#;
+    run_both(source, "f64_array", "-8.000000\n-8.000000\n-1.125000\n");
 }

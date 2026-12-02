@@ -27,6 +27,26 @@ fn collect_arrays(block: &crate::syntax::Block, found: &mut Vec<(i64, usize)>) {
     }
 }
 
+/// The base slots of one function's `[N]f64` arrays: loads and stores through
+/// these elements move scalar doubles, not i64 words.
+fn collect_float_arrays(block: &crate::syntax::Block,
+                        found: &mut std::collections::BTreeSet<i64>) {
+    for statement in &block.statements {
+        match statement {
+            Stmt::Let { slot, array_size: Some(_), type_name, .. }
+                if type_name == "f64" => { found.insert(*slot); }
+            Stmt::If { then_block, else_block, .. } => {
+                collect_float_arrays(then_block, found);
+                if let Some(otherwise) = else_block {
+                    collect_float_arrays(otherwise, found);
+                }
+            }
+            Stmt::While { body, .. } | Stmt::Block(body) => collect_float_arrays(body, found),
+            _ => {}
+        }
+    }
+}
+
 /// Slots whose first top-level touch is an assignment, so no entry clear is needed.
 /// Every f64 slot of a function: its declared float parameters and bindings.
 /// The scope is flat and function-wide (semantics), so one recursive walk
@@ -683,6 +703,9 @@ pub struct CodeGenerator<'a> {
     /// of these slots loads and stores through the pointer instead of the
     /// frame, and every rbp-relative array fast path must check it first.
     ref_arrays: Vec<(i64, usize)>,
+    /// Base slots of the current function's `[N]f64` arrays, local or
+    /// parameter: element access moves scalar doubles through xmm.
+    float_arrays: std::collections::BTreeSet<i64>,
     /// Per-loop invariant big-literal hoists, keyed by the While statement address.
     hoist_plans: std::collections::BTreeMap<usize, Vec<(i128, String)>>,
     /// Active value -> spare home map while a hoisted loop body lowers.
@@ -889,6 +912,7 @@ impl<'a> CodeGenerator<'a> {
             }),
             arrays: Vec::new(),
             ref_arrays: Vec::new(),
+            float_arrays: std::collections::BTreeSet::new(),
             hoist_plans: std::collections::BTreeMap::new(),
             hoist_imm: std::collections::BTreeMap::new(),
             hoist_homes: Vec::new(),
@@ -1435,6 +1459,14 @@ impl<'a> CodeGenerator<'a> {
         self.ref_arrays = function.parameters.iter()
             .filter_map(|p| p.array_size.map(|size| (p.slot, size)))
             .collect();
+        let mut float_arrays = std::collections::BTreeSet::new();
+        collect_float_arrays(&function.body, &mut float_arrays);
+        for parameter in function.parameters.iter()
+            .filter(|p| p.array_size.is_some() && p.type_name == "f64")
+        {
+            float_arrays.insert(parameter.slot);
+        }
+        self.float_arrays = float_arrays;
         let callee_registers: Vec<&str> = homes[..callee_count]
             .iter()
             .map(|(_, register)| *register)
@@ -2274,6 +2306,10 @@ impl<'a> CodeGenerator<'a> {
     }
 
     fn emit_value(&mut self, slot: i64, expression: &Expr, homes: &[(i64, &str)]) {
+        if self.float_arrays.contains(&slot) {
+            self.emit_float_array_init(slot, expression, homes);
+            return;
+        }
         if self.float_slots.contains(&slot) {
             self.emit_float_assignment(slot, expression, homes);
             return;
@@ -2465,6 +2501,27 @@ impl<'a> CodeGenerator<'a> {
                 }
             }
             Stmt::ExprStmt { expression, .. } => self.emit_expression(expression, homes),
+            // An f64 element store: the index parks on the stack across the
+            // value's evaluation (float lowering may call, and a call clobbers
+            // every argument register), then movsd stores through the element
+            // address - the frame for a local array, the base slot's pointer
+            // for a reference array.
+            Stmt::Assign { slot, value, index: Some(index), array_size: Some(size), float: true, .. } => {
+                self.emit_expression(index, homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_float_expr_into(value, "xmm0", homes);
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                if self.ref_arrays.iter().any(|(base, _)| *base == *slot) {
+                    self.load_slot(*slot, "rdx", homes);
+                    self.assembler.movsd_store_indexed("rdx", "rax", 3, 0, "xmm0");
+                } else {
+                    self.assembler.movsd_store_indexed(
+                        "rbp", "rax", 3,
+                        crate::codegen::array_element_base(*slot, *size as i64), "xmm0");
+                }
+            }
             // Both register-home shortcuts below fall through to the general element
             // store when their operands are not in homes; storing through the array's
             // base slot instead would drop the index (ADR-223).
@@ -3735,6 +3792,61 @@ impl<'a> CodeGenerator<'a> {
     /// operands evaluate into `destination`, leaf right operands ride xmm0,
     /// and compound right operands take the stack park, so no step reads a
     /// register a previous step needed.
+    /// Store every element of an `[N]f64` initialiser into the array's frame
+    /// slots, element 0 highest (matching the i64 layout). Literals evaluate
+    /// once into xmm0 and store in a loop; a literal list stores one per slot.
+    fn emit_float_array_init(&mut self, slot: i64, expression: &Expr,
+                             homes: &[(i64, &str)]) {
+        match crate::optimize::peel_parens(Some(expression)).unwrap() {
+            Expr::ArrayFill { value, count, .. } => {
+                self.emit_float_expr_into(value, "xmm0", homes);
+                if self.ref_arrays.iter().any(|(base, _)| *base == slot) {
+                    panic!("an f64 fill initialises a local array; semantic analysis missed the shape");
+                }
+                let loop_label = self.fresh("array_fill_f64");
+                self.assembler.mov_imm64("rdx", *count as i64);
+                let base = crate::codegen::array_element_base(slot, *count as i64);
+                self.assembler.lea_rbp("rcx", base);
+                let label = loop_label.clone();
+                self.assembler.label(&label);
+                self.assembler.movsd_store_reg("rcx", "xmm0");
+                self.assembler.add_imm("rcx", 8);
+                self.assembler.sub_imm("rdx", 1);
+                let again = loop_label.clone();
+                self.assembler.jcc("nz", &again);
+            }
+            Expr::ArrayLiteral { elements, .. } => {
+                let count = elements.len() as i64;
+                for (index, element) in elements.iter().enumerate() {
+                    self.emit_float_expr_into(element, "xmm0", homes);
+                    self.assembler.movsd_store_rbp(
+                        crate::codegen::slot_offset(slot + count - 1 - index as i64),
+                        "xmm0");
+                }
+            }
+            other => panic!(
+                "non-literal f64 array initialiser reached code generation at span {:?}",
+                other.span()
+            ),
+        }
+    }
+
+    /// Load one f64 array element into an xmm register: the index evaluates
+    /// into rax, then movsd reads [base+rax*8+offset] - the frame for a local
+    /// array, the pointer the base slot holds for a reference array.
+    fn emit_float_index_load(&mut self, slot: i64, size: usize, index: &Expr,
+                             destination: &str, homes: &[(i64, &str)]) {
+        self.emit_expression(index, homes);
+        if self.ref_arrays.iter().any(|(base, _)| *base == slot) {
+            self.load_slot(slot, "rdx", homes);
+            self.assembler.movsd_load_indexed(destination, "rdx", "rax", 3, 0);
+        } else {
+            self.assembler.movsd_load_indexed(
+                destination, "rbp", "rax", 3,
+                crate::codegen::array_element_base(slot, size as i64));
+        }
+    }
+
     fn emit_float_expr_into(&mut self, expression: &Expr, destination: &str,
                             homes: &[(i64, &str)]) {
         match crate::optimize::peel_parens(Some(expression)).unwrap() {
@@ -3761,6 +3873,9 @@ impl<'a> CodeGenerator<'a> {
                 } else {
                     self.assembler.movsd_load_rbp(destination, crate::codegen::slot_offset(*slot));
                 }
+            }
+            Expr::Index { index, slot, size, float: true, .. } => {
+                self.emit_float_index_load(*slot, *size, index, destination, homes);
             }
             Expr::FBinary { op, children, .. } => {
                 let crate::syntax::ExprPair { left, right } = &**children;
@@ -3989,7 +4104,7 @@ impl<'a> CodeGenerator<'a> {
         self.functions.iter()
             .filter(|f| f.name.as_ref() == name)
             .any(|f| f.parameters.iter().take(arguments.len())
-                .any(|p| p.type_name == "f64"))
+                .any(|p| p.type_name == "f64" && p.array_size.is_none()))
     }
 
     /// A float comparison as a value: 1 or 0 in rax. ucomisd sets PF on any
@@ -4905,7 +5020,7 @@ impl<'a> CodeGenerator<'a> {
             self.hoist_plans.clone(), self.hoist_imm.clone(), self.hoist_homes.clone(),
             self.string_bounds.clone(), self.stdin_base.clone(), self.stdin_cursor.clone(),
             self.stdin_count.clone(), self.arrays.clone(), self.shift_through.clone(),
-            self.copy_return.clone(), self.ref_arrays.clone(),
+            self.copy_return.clone(), self.ref_arrays.clone(), self.float_arrays.clone(),
         );
         self.current_name = callee.name.clone();
         self.current_body = std::rc::Rc::new(callee.body.clone());
@@ -4922,7 +5037,14 @@ impl<'a> CodeGenerator<'a> {
         self.stdin_count = None;
         self.arrays.clear();
         self.ref_arrays.clear();
+        self.float_arrays.clear();
         collect_arrays(&callee.body, &mut self.arrays);
+        collect_float_arrays(&callee.body, &mut self.float_arrays);
+        for parameter in callee.parameters.iter()
+            .filter(|p| p.array_size.is_some() && p.type_name == "f64")
+        {
+            self.float_arrays.insert(parameter.slot);
+        }
         self.shift_through = shift_plan.clone();
         self.copy_return = copy_return;
         for home in &spill {
@@ -4976,6 +5098,7 @@ impl<'a> CodeGenerator<'a> {
         self.shift_through = saved.14;
         self.copy_return = saved.15;
         self.ref_arrays = saved.16;
+        self.float_arrays = saved.17;
         true
     }
 
@@ -6772,7 +6895,9 @@ impl<'a> CodeGenerator<'a> {
         }
         let float_flags: Vec<bool> = self.functions.iter()
             .find(|f| f.name.as_ref() == name)
-            .map(|f| f.parameters.iter().map(|p| p.type_name == "f64").collect())
+            .map(|f| f.parameters.iter()
+                .map(|p| p.type_name == "f64" && p.array_size.is_none())
+                .collect())
             .unwrap_or_default();
         let mut parked = 0i64;
         for (index, argument) in arguments.iter().enumerate() {

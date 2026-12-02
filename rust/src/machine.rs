@@ -874,12 +874,48 @@ impl Assembler {
         self.emit_rbp_displacement(src, offset);
     }
 
+    /// movsd [base], xmm: store a scalar double through a base register.
+    pub fn movsd_store_reg(&mut self, base: &str, source: &str) {
+        let src = xmm_register(source);
+        let base_code = register(base);
+        self.emit([0xF2, rex(false, src >> 3, 0, base_code >> 3), 0x0F, 0x11,
+                   modrm_byte(0, src, base_code)]);
+    }
+
     /// movsd xmm, [rip+target]: load a scalar double constant from `.rodata`.
     pub fn movsd_load_rip(&mut self, destination: &str, target: &str) {
         let dst = xmm_register(destination);
         self.emit([0xF2, rex(false, dst >> 3, 0, 0), 0x0F, 0x10,
                    (dst & 7) << 3 | 5]);
         self.rel32(target);
+    }
+
+    /// movsd xmm, [base+index*8+offset]: load a scalar double array element.
+    /// The scale is fixed by the caller-passed log2, so f64 (8-byte) elements
+    /// use 3. SIB addressing with a disp32, mirroring movdqu_load_indexed.
+    pub fn movsd_load_indexed(&mut self, destination: &str, base: &str, index: &str,
+                              scale_log2: u8, offset: i64) {
+        let dst = xmm_register(destination);
+        let base_code = register(base);
+        let index_code = register(index);
+        let prefix = rex(false, dst >> 3, (index_code >> 3) & 1, (base_code >> 3) & 1);
+        self.emit([0xF2, prefix, 0x0F, 0x10,
+                   0x80 | (dst << 3) | 4,
+                   (scale_log2 << 6) | ((index_code & 7) << 3) | (base_code & 7)]);
+        self.emit(((offset as u32) & 0xFFFFFFFF).to_le_bytes());
+    }
+
+    /// movsd [base+index*8+offset], xmm: store a scalar double array element.
+    pub fn movsd_store_indexed(&mut self, base: &str, index: &str, scale_log2: u8,
+                               offset: i64, source: &str) {
+        let src = xmm_register(source);
+        let base_code = register(base);
+        let index_code = register(index);
+        let prefix = rex(false, src >> 3, (index_code >> 3) & 1, (base_code >> 3) & 1);
+        self.emit([0xF2, prefix, 0x0F, 0x11,
+                   0x80 | (src << 3) | 4,
+                   (scale_log2 << 6) | ((index_code & 7) << 3) | (base_code & 7)]);
+        self.emit(((offset as u32) & 0xFFFFFFFF).to_le_bytes());
     }
 
     /// Scalar-double arithmetic: 0x58 addsd, 0x59 mulsd, 0x5C subsd, 0x5E divsd.

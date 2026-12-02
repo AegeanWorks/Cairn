@@ -275,10 +275,10 @@ impl Optimizer {
                 value: self.expression(value), slot: *slot, array_size: *array_size,
                 type_name: type_name.clone(),
             },
-            Stmt::Assign { name, value, slot, index, temp_slot, array_size, span } => Stmt::Assign {
+            Stmt::Assign { name, value, slot, index, temp_slot, array_size, float, span } => Stmt::Assign {
                 span: *span, name: name.clone(), value: self.expression(value), slot: *slot,
                 index: index.as_deref().map(|index| Box::new(self.expression(index))),
-                temp_slot: *temp_slot, array_size: *array_size,
+                temp_slot: *temp_slot, array_size: *array_size, float: *float,
             },
             Stmt::Return { span, value } => Stmt::Return { span: *span, value: self.expression(value) },
             Stmt::ExprStmt { span, expression } => Stmt::ExprStmt {
@@ -649,6 +649,7 @@ fn increment(name: &str, slot: i64, span: crate::diagnostics::Span) -> Stmt {
         index: None,
         temp_slot: None,
         array_size: None,
+        float: false,
     }
 }
 
@@ -2243,12 +2244,13 @@ fn clone_with_literal(expression: &Expr, slot: i64, value: i128) -> Expr {
             name: name.clone(),
             arguments: arguments.iter().map(|argument| clone_with_literal(argument, slot, value)).collect(),
         },
-        Expr::Index { span, operand, index, slot: base, size } => Expr::Index {
+        Expr::Index { span, operand, index, slot: base, size, float } => Expr::Index {
             span: *span,
             operand: Box::new(clone_with_literal(operand, slot, value)),
             index: Box::new(clone_with_literal(index, slot, value)),
             slot: *base,
             size: *size,
+            float: *float,
         },
         Expr::ArrayLiteral { span, elements } => Expr::ArrayLiteral {
             span: *span,
@@ -2287,12 +2289,12 @@ fn clone_statement(statement: &Stmt, slot: i64, value: i128) -> Stmt {
                 value: clone_with_literal(expr, slot, value), slot: *found, array_size: *array_size,
                 type_name: type_name.clone(),
             },
-        Stmt::Assign { span, name, value: expr, slot: found, index, temp_slot, array_size } =>
+        Stmt::Assign { span, name, value: expr, slot: found, index, temp_slot, array_size, float } =>
             Stmt::Assign {
                 span: *span, name: name.clone(), value: clone_with_literal(expr, slot, value),
                 slot: *found,
                 index: index.as_deref().map(|index| Box::new(clone_with_literal(index, slot, value))),
-                temp_slot: *temp_slot, array_size: *array_size,
+                temp_slot: *temp_slot, array_size: *array_size, float: *float,
             },
         Stmt::Return { span, value: expr } => Stmt::Return {
             span: *span, value: clone_with_literal(expr, slot, value),
@@ -2373,6 +2375,7 @@ fn unrolled_loop(statement: &Stmt, loop_statement: Option<&Stmt>, function_name:
         index: None,
         temp_slot: None,
         array_size: None,
+        float: false,
     });
     Some(steps)
 }
@@ -2531,7 +2534,7 @@ fn shift_test_of(name: &Expr, mask: i128) -> Expr {
 
 /// Double the step of one `x = x >> 1` or `k = k + 1` assignment, or refuse.
 fn widen_shift_assignment(statement: &Stmt, tested: &[&Expr]) -> Option<Stmt> {
-    let Stmt::Assign { span, name, value, slot, index: None, temp_slot: None, array_size }
+    let Stmt::Assign { span, name, value, slot, index: None, temp_slot: None, array_size, .. }
         = statement else { return None };
     let Expr::Binary {span: value_span, op, children, ..} =
         peel_parens(Some(value)).unwrap() else { return None };
@@ -2561,6 +2564,7 @@ fn widen_shift_assignment(statement: &Stmt, tested: &[&Expr]) -> Option<Stmt> {
         index: None,
         temp_slot: None,
         array_size: *array_size,
+        float: false,
     })
 }
 
@@ -2671,8 +2675,9 @@ fn substitute_parameters(expression: &Expr, substitutions: &BTreeMap<i64, Expr>)
                 .map(|argument| substitute_parameters(argument, substitutions))
                 .collect(),
         },
-        Expr::Index { span, operand, index, slot, size } => Expr::Index {
+        Expr::Index { span, operand, index, slot, size, float } => Expr::Index {
             span: *span,
+            float: *float,
             operand: Box::new(substitute_parameters(operand, substitutions)),
             index: Box::new(substitute_parameters(index, substitutions)),
             slot: *slot,
@@ -3042,6 +3047,7 @@ fn fuse_odd_pair(statement: &mut Stmt) -> bool {
             index: None,
             temp_slot: None,
             array_size: None,
+            float: false,
         };
         let counted = |level: i128| Stmt::Assign {
             span: increment_span,
@@ -3056,6 +3062,7 @@ fn fuse_odd_pair(statement: &mut Stmt) -> bool {
             index: None,
             temp_slot: None,
             array_size: None,
+            float: false,
             slot: inc_slot,
         };
         let Stmt::If { then_block: target_then, else_block: target_else, .. } =
@@ -3386,13 +3393,13 @@ fn rewrite_linear(expression: &Expr, slot: i64, replacements: &LinearReplacement
                 (expression.clone(), 0)
             }
         }
-        Expr::Index { span, operand, index, slot: base, size } => {
+        Expr::Index { span, operand, index, slot: base, size, float } => {
             let (new_operand, first) = rewrite_linear(operand, slot, replacements);
             let (new_index, second) = rewrite_linear(index, slot, replacements);
             if first + second > 0 {
                 (Expr::Index {
                     span: *span, operand: Box::new(new_operand), index: Box::new(new_index),
-                    slot: *base, size: *size,
+                    slot: *base, size: *size, float: *float,
                 }, first + second)
             } else {
                 (expression.clone(), 0)
@@ -3571,7 +3578,7 @@ fn induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
                         }, right: Expr::IntLiteral {
                             span: statement.span(), value: multiplier,
                         } })},
-                    index: None, temp_slot: None, array_size: None,
+                    index: None, temp_slot: None, array_size: None, float: false,
                 });
             }
             let mut rewritten = Vec::new();
@@ -3982,6 +3989,7 @@ fn scale_induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
                 index: None,
                 temp_slot: None,
                 array_size: None,
+                float: false,
             });
         }
         if initializers.is_empty() {

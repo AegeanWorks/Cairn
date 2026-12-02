@@ -78,7 +78,7 @@ fn expr(node: &Expr) -> String {
             }
             format!("ARRAY[{}]({})", span(*at), body)
         }
-        Expr::Index { span: at, operand, index, slot, size } => format!(
+        Expr::Index { span: at, operand, index, slot, size, .. } => format!(
             "INDEX[{},{}][{}]({},{})",
             slot,
             size,
@@ -110,7 +110,7 @@ fn stmt(node: &Stmt) -> String {
             span(*at),
             expr(value)
         ),
-        Stmt::Assign { span: at, name, value, slot, index, temp_slot, array_size } => format!(
+        Stmt::Assign { span: at, name, value, slot, index, temp_slot, array_size, .. } => format!(
             "ASSIGN[{},{},{},{}][{}]({},{})",
             crate::diagnostics::json_string(name),
             slot,
