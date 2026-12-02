@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796250982.21808,
+    "lease_until": 1796251786.55467,
     "owner": "vibe",
     "started_by": "vibe:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed",
-    "updated_at": 1796243782.21808,
+    "updated_at": 1796244586.55467,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,18 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Done: sweep caught two latent compiler bugs and both are fixed with regression tests - rotate slow path stored its value into the destination before reading a count naming that destination (rotl/rotr), and the two-operand builtin arm for an rax destination accepted a leaf-binary second operand the leaf lowering refused, clobbering rax (saturating_sub of a literal shift); listing gained --no-optimize; suite 207 + pre-existing golden_parity only, wide sweep green both modes, README 39,996/40,000, ADR-358 to follow in the same commit",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-differential-refs",
-      "timestamp": 1796200938.02641,
-      "timestamp_str": "2026-12-02 11:42:18"
-    },
     {
       "agent": "vibe:cairn",
       "description": "[1/2] Extend the differential: helpers take the caller array as a q: [8]i64 reference parameter in both build modes, per ADR-357's named follow-up",
@@ -309,6 +297,23 @@
       "task_id": "cairn-speed",
       "timestamp": 1796243782.21808,
       "timestamp_str": "2026-12-02 23:36:22",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "vibe",
+      "description": "[10/10] wave 10: honest str_chr/str_str twins (commit 8cba1e3). objdump proved LLVM compile-time SOLVED the str_chr twin: needle (state&63)+32 spans 32..95 and only the space matches the constant text, so position() reduced to (state&63)==0 with no scan in the loop (77ms fake). Both twins now black_box the text per iteration; printed totals unchanged. Interleaved A/B: str_chr cairn 0.117s vs rust 0.33s (Cairn 2.8x faster); str_str 0.44s vs 0.52s (1.16x). Full harness ran twice but both windows refused to save (probe 20.8ms loaded; then drift 17.7 vs 11.8 quiet record) — machine loaded by other sessions; README table refresh deferred to a quiet window. Remaining honest laggards: cmath 1.27x vs rust (parked: LLVM-regalloc-level, builtins already inline), gcd/lcm 1.11x. cargo test 215/0/1; check cairn 5/5.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed",
+      "timestamp": 1796244586.55467,
+      "timestamp_str": "2026-12-02 23:49:46",
       "workspaces": [
         {
           "name": "cairn",
