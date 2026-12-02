@@ -53,7 +53,7 @@ fn as_int(expression: &Expr) -> i128 {
 
 #[test]
 fn every_registered_code_has_a_stage_and_a_summary() {
-    assert_eq!(codes::REGISTRY.len(), 34);
+    assert_eq!(codes::REGISTRY.len(), 35);
     for entry in codes::REGISTRY {
         assert!(!entry.code.is_empty());
         assert!(!entry.stage.is_empty());
@@ -427,6 +427,23 @@ fn a_missing_range_symbol_is_a_positioned_refusal() {
     ));
     assert_eq!(diagnostic.code, "E2005");
     assert!(diagnostic.message.contains(".."));
+}
+
+#[test]
+fn a_pathologically_nested_expression_is_rejected_with_e2006() {
+    // 12,000 nested parens: above the 10,000 cap and below the debug
+    // stack floor, so the diagnostic must win the race with the stack.
+    let source = format!(
+        "fn main() -> i64 {{ return {}1{}; }}",
+        "(".repeat(12_000), ")".repeat(12_000));
+    // The test thread's default stack cannot even reach the cap, so the
+    // parse runs on a worker with room to descend past it.
+    let diagnostic = std::thread::Builder::new().stack_size(64 * 1024 * 1024)
+        .spawn(move || error_of(parse(&source, "<source>")))
+        .unwrap().join().unwrap();
+    assert_eq!(diagnostic.code, "E2006");
+    assert!(diagnostic.message.contains("deeply"),
+        "unexpected message: {}", diagnostic.message);
 }
 
 #[test]

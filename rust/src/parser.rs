@@ -77,7 +77,18 @@ pub struct Parser {
     absolute: usize,
     eof_at: usize,
     last_span: Span,
+    /// Live recursion depth across expressions, unary chains and blocks,
+    /// capped so a pathological source raises E2006 instead of exhausting
+    /// the thread stack.
+    depth: u32,
 }
+
+/// The nesting cap: a paren's descent costs one unary frame plus the
+/// literal's own, so 10,000 nested parens (the deepest pinned test) peaks
+/// at 10,001. The cap sits above that and below the debug build's measured
+/// stack floor (13,258), so the diagnostic always wins the race with the
+/// stack overflow.
+const MAX_NESTING_DEPTH: u32 = 12_000;
 
 impl Parser {
     pub fn new(tokens: Vec<Token>, path: &str) -> Self {
@@ -96,6 +107,7 @@ impl Parser {
             absolute: 0,
             eof_at: 0,
             last_span: Span::point(0, 1, 1),
+            depth: 0,
         }
     }
 
@@ -115,6 +127,7 @@ impl Parser {
             absolute: 0,
             eof_at: usize::MAX,
             last_span: Span::point(0, 1, 1),
+            depth: 0,
         };
         for k in 0..6 {
             let token = if parser.eof_at != usize::MAX {
@@ -339,6 +352,13 @@ impl Parser {
 
     /// `{ statement* }`.
     fn parse_block(&mut self) -> Result<Block, DiagnosticError> {
+        self.enter()?;
+        let result = self.parse_block_uncapped();
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_block_uncapped(&mut self) -> Result<Block, DiagnosticError> {
         let start = self.expect_symbol("{")?;
         let mut statements = Vec::new();
         while !self.peek().is_symbol("}") {
@@ -607,7 +627,27 @@ impl Parser {
     }
 
     /// Precedence climbing: parse operators at least as tight as `minimum`.
+    /// The recursion gate shared by expressions, unary chains and blocks: a
+    /// pathological source raises E2006 with a fix instead of exhausting the
+    /// thread stack (the cap sits below the measured stack floor, so the
+    /// diagnostic always wins the race).
+    fn enter(&mut self) -> Result<(), DiagnosticError> {
+        self.depth += 1;
+        if self.depth > MAX_NESTING_DEPTH {
+            let span = self.peek().span;
+            self.depth -= 1;
+            return Err(fail("E2006", "expression nests too deeply",
+                "Flatten the expression, or split it across statements.",
+                span, &self.path));
+        }
+        Ok(())
+    }
+
     fn parse_expression(&mut self, minimum: u8) -> Result<Expr, DiagnosticError> {
+        self.parse_expression_uncapped(minimum)
+    }
+
+    fn parse_expression_uncapped(&mut self, minimum: u8) -> Result<Expr, DiagnosticError> {
         let mut left = self.parse_unary()?;
         loop {
             // Borrow the token: cloning it allocated a String on every loop
@@ -633,6 +673,13 @@ impl Parser {
 
     /// `-x`, `!x`, `~x`, otherwise a primary expression.
     fn parse_unary(&mut self) -> Result<Expr, DiagnosticError> {
+        self.enter()?;
+        let result = self.parse_unary_uncapped();
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_unary_uncapped(&mut self) -> Result<Expr, DiagnosticError> {
         let is_unary = {
             let next = self.peek();
             next.kind == "symbol" && UNARY_OPERATORS.contains(&next.text.as_ref())

@@ -1,54 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796172569.24693,
-    "completed_head": "ed4759309daa8d481d039fb9bfcc4f4571d6de86",
-    "completed_tree": "97997933f333aba2e635f73754d27fdf5e5a8076",
-    "completed_without_impact_assessment": true,
+    "completed_at": 1796173284.32901,
+    "completed_head": "4b67296d0584c5dfbe893f66833c29c6f4d7a309",
+    "completed_tree": "744eec02c2ab6a14560dd46ebc56ac12104fe3aa",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796172569.24693,
+      "at": 1796173284.32901,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "in_progress",
-    "lease_until": 1796179768.9976,
+    "lease_until": 1796180484.0815,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-parallel-golden",
-    "updated_at": 1796172568.9976
+    "task_id": "cairn-deep-nesting-stack",
+    "updated_at": 1796173284.0815
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[3/3] Verify the text-builtin differential seeds: str_byte's runtime fallback now evaluates both operands, seeds 0-23 pass, the 1000-seed release sweep passes with zero mismatches, ADR-334 records the caught NULL-text miscompile",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-differential-strings",
-      "timestamp": 1796167763.43199,
-      "timestamp_str": "2026-12-02 02:29:23"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-differential-strings' completed successfully.",
-      "head": "73dd713a0c355f1a2f55a0cfee435d704ff71322",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-differential-strings",
-      "timestamp": 1796167764.09034,
-      "timestamp_str": "2026-12-02 02:29:24"
-    },
     {
       "agent": "vibe:cairn",
       "description": "[1/2] Plan direct bound loads for min, max and clamp: when a bound operand is a literal or a name with a register home, load it into the compare register through emit_into instead of the push rax / evaluate / pop dance, which costs two stack round trips per operand; the clamp twin's lo and hi bounds are exactly this shape and clamp is the one case the 42-case survey measured slower than C (1.060x med/c)",
@@ -316,6 +286,35 @@
       "task_id": "cairn-parallel-golden",
       "timestamp": 1796172569.24693,
       "timestamp_str": "2026-12-02 03:49:29"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Verify: a 12,500-deep check answers E2006 with exit 1 in both profiles, the 10,000-deep pin still passes, a grammar error exits 1 where it once exited 0, the registry holds 35 codes with E2006 in README's table and capabilities, the suite passes at 197 with golden parity unchanged at 173 of 591; ADR-340",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-deep-nesting-stack",
+      "timestamp": 1796173284.0815,
+      "timestamp_str": "2026-12-02 04:01:24"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-deep-nesting-stack' completed successfully.",
+      "head": "4b67296d0584c5dfbe893f66833c29c6f4d7a309",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-deep-nesting-stack",
+      "timestamp": 1796173284.32901,
+      "timestamp_str": "2026-12-02 04:01:24"
     }
   ],
   "version": 1

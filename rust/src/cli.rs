@@ -9,14 +9,16 @@ use crate::parser::parse;
 use crate::pipeline::Pipeline;
 use crate::sema::analyze;
 
-/// The `check --json` envelope for one source string and its display path.
-pub fn check_json(source: &str, path: &str) -> String {
+/// The `check --json` envelope for one source string and its display path,
+/// plus whether the source passed: the caller turns false into exit 1
+/// (ADR-003's exit contract, which the check arm had dropped).
+pub fn check_json(source: &str, path: &str) -> (String, bool) {
     let mut program = match parse(source, path) {
         Ok(program) => program,
-        Err(error) => return compile_error(path, &error.diagnostics),
+        Err(error) => return (compile_error(path, &error.diagnostics), false),
     };
     if let Err(error) = analyze(&mut program, path) {
-        return compile_error(path, &error.diagnostics);
+        return (compile_error(path, &error.diagnostics), false);
     }
     let functions = program.functions.len();
     let folded = Pipeline::new().run(&mut program, path).folded;
@@ -32,7 +34,7 @@ pub fn check_json(source: &str, path: &str) -> String {
     // the OS reclaims the AST. Skipping an explicit teardown of tens of
     // thousands of nodes is safe and removes work from the critical path.
     std::mem::forget(program);
-    report
+    (report, true)
 }
 
 /// The `verify --json` envelope for a source compiled in memory.

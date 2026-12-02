@@ -543,7 +543,12 @@ fn cli_main() {
             Ok(source) => {
                 let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
                 let display = arguments[2].replace('/', "\\");
-                print!("{}", cairn_rs::cli::check_json(&normalized, &display));
+                let (report, passed) = cairn_rs::cli::check_json(&normalized, &display);
+                print!("{}", report);
+                if !passed {
+                    // ADR-003's exit contract: exit 1 is a compile failure.
+                    std::process::exit(1);
+                }
             }
             Err(error) => {
                 eprintln!("cannot read {}: {}", arguments[2], error);

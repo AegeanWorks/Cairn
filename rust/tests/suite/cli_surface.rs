@@ -51,6 +51,34 @@ fn run_prints_the_program_output_and_forwards_the_exit_code() {
 }
 
 #[test]
+fn check_exits_1_on_failure_and_names_deep_nesting_e2006() {
+    // ADR-003's exit contract: a compile failure exits 1. The check arm
+    // once returned 0 even with "ok": false in the envelope, so an agent
+    // branching on the exit code saw success for a broken program.
+    let folder = scratch("check-exit");
+    let bad = folder.join("bad.crn");
+    std::fs::write(&bad, "fn main() -> i64 { return 0 }").unwrap();
+    let status = std::process::Command::new(binary())
+        .arg("check").arg(&bad)
+        .status().unwrap();
+    assert_eq!(status.code(), Some(1), "a failing check must exit 1");
+    // Above the 12,000 nesting cap the rejection is E2006 with exit 1, not
+    // a raw stack overflow.
+    let deep = folder.join("deep.crn");
+    std::fs::write(&deep, format!(
+        "fn main() -> i64 {{ return {}1{}; }}",
+        "(".repeat(12_500), ")".repeat(12_500))).unwrap();
+    let output = std::process::Command::new(binary())
+        .arg("check").arg(&deep)
+        .output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "the capped check must exit 1");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("\"E2006\""), "envelope lacks E2006: {}",
+            &text[..text.len().min(200)]);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
 fn verify_accepts_a_built_image() {
     let folder = scratch("verify");
     let exe = folder.join("hello.exe");

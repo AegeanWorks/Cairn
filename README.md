@@ -182,6 +182,7 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E2003 | Assignment target is not a name |
 | E2004 | Expression statement with no effect |
 | E2005 | For range missing `..` or `..=` |
+| E2006 | Expression nests too deeply |
 | E3001 | Duplicate function |
 | E3003 | Unknown function |
 | E3004 | Wrong argument count |
