@@ -1,70 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796181529.29612,
-    "completed_head": "eb7848c74fe18a7ec62fd9d21fc37589345b113c",
-    "completed_tree": "0225d179f5a48024f078a195b88a30e0f04aeb08",
+    "completed_at": 1796181837.07036,
+    "completed_head": "d0122694af7c9acd36dac7babdddea50ee358a6c",
+    "completed_tree": "7c83e51a2008d26ca8be31d92d314b86e12aa0a7",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796181529.29612,
+      "at": 1796181837.07036,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "in_progress",
-    "lease_until": 1796188729.06688,
+    "lease_until": 1796189036.66363,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-strstr-sublen",
-    "updated_at": 1796181529.06688
+    "task_id": "cairn-strstr-verify",
+    "updated_at": 1796181836.66363
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Verify: the destination-aware helper now combines big literals from the hoist home; min.crn loop 52->42 bytes with the per-iteration movabs gone; cycles 9 rounds: min 1.075->0.822, max 1.056->0.832, abs 1.208->1.109; suite 198 passed, wide differential passes; ADR-344",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-big-literal-hoist",
-      "timestamp": 1796178666.69981,
-      "timestamp_str": "2026-12-02 05:31:06"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-big-literal-hoist' completed successfully.",
-      "head": "b04fde28b5cb9662271d42d6317f64e81be904ae",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-big-literal-hoist",
-      "timestamp": 1796178666.93912,
-      "timestamp_str": "2026-12-02 05:31:06"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/2] Plan: pow/gcd/lcm park their base argument on the stack per call; reorder to bind the exponent in place into rcx first when the base's lowering never writes rcx",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "removes the push/pop pair from the pow, gcd and lcm call lowerings; cycles.py on cmath before/after is the verdict",
-        "mitigation": "guard with uses_rcx(base); evaluate the exponent first so its rax/scratch use is free; full suite plus release wide-differential sweep; cycles verdict must confirm no regression outside bands",
-        "risks": "wrong-register parking could produce wrong code: the base's own lowering may write rcx or use r9 scratch; the exponent's fallback path copies through rax",
-        "why": "cmath parks three arguments per iteration on the stack: 6 stack uops per loop iteration in the hottest mixed-math family"
-      },
-      "phase": "in_progress",
-      "phase_num": 1,
-      "status": "in_progress",
-      "task_id": "cairn-math-park",
-      "timestamp": 1796178962.32676,
-      "timestamp_str": "2026-12-02 05:36:02"
-    },
     {
       "agent": "vibe:cairn",
       "checklists": "passed",
@@ -323,6 +277,52 @@
       "task_id": "cairn-strstr-sublen",
       "timestamp": 1796181529.29612,
       "timestamp_str": "2026-12-02 06:18:49"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Plan: str_str verifies each first-byte candidate with a repz cmpsb; for a NUL-free literal needle of 1-8 bytes, load 8 bytes at the candidate, mask to the needle length and compare against the padded needle immediate",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "str_str candidate verify drops to a load-and-compare; cycles.py str_str before/after is the verdict",
+        "mitigation": "mask exactly 8*N bits; needle padded with zeros; repz path kept for every other shape; full suite plus release wide-differential; cycles str_str before/after",
+        "risks": "an unmasked compare would reject true matches (bytes past the needle are arbitrary); rdx/r8 are repurposed and every other use must be checked; overread past the candidate stays in the accepted 8-byte class",
+        "why": "the repz verify costs ~10 cycles per candidate; a masked qword compare is 3 instructions plus the branch"
+      },
+      "phase": "in_progress",
+      "phase_num": 1,
+      "status": "in_progress",
+      "task_id": "cairn-strstr-verify",
+      "timestamp": 1796181608.45061,
+      "timestamp_str": "2026-12-02 06:20:08"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Verify: literal needles of 1-8 bytes verify by masked qword compare, repz walk gone; str_str 0.509 -> 0.331 med vs C, 2.6x across the window; suite 198 passed, wide differential passes; ADR-351",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-strstr-verify",
+      "timestamp": 1796181836.66363,
+      "timestamp_str": "2026-12-02 06:23:56"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-strstr-verify' completed successfully.",
+      "head": "d0122694af7c9acd36dac7babdddea50ee358a6c",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-strstr-verify",
+      "timestamp": 1796181837.07036,
+      "timestamp_str": "2026-12-02 06:23:57"
     }
   ],
   "version": 1

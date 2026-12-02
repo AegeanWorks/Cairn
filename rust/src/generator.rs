@@ -5309,6 +5309,44 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.punpckldq("xmm0", "xmm0");
                 self.assembler.punpcklqdq("xmm0", "xmm0");
                 self.assembler.pxor("xmm2", "xmm2");
+                // A NUL-free literal needle of at most 8 bytes verifies by
+                // masked qword compare: the padded needle and its mask live
+                // in r8 and rdx (both free after the broadcast), and each
+                // candidate is one load, one and and one cmp instead of a
+                // repz cmpsb walk.
+                let needle_verify: Option<(i64, i64)> = match
+                    crate::optimize::peel_parens(Some(&arguments[1])).unwrap()
+                {
+                    Expr::StrLiteral { text, .. }
+                        if !text.is_empty() && text.len() <= 8
+                            && !text.as_bytes().contains(&0) => {
+                        let mut value = 0i64;
+                        for (index, byte) in text.as_bytes().iter().enumerate() {
+                            value |= ((*byte as i64) << (8 * index));
+                        }
+                        let mask: i64 = if text.len() == 8 {
+                            -1
+                        } else {
+                            (1i64 << (8 * text.len() as u32)) - 1
+                        };
+                        Some((value, mask))
+                    }
+                    _ => None,
+                };
+                if let Some((needle, mask)) = needle_verify {
+                    if mask != -1 {
+                        if (-0x80000000..=0x7FFFFFFF).contains(&mask) {
+                            self.assembler.mov_imm32("rdx", mask);
+                        } else {
+                            self.assembler.mov_imm64("rdx", mask);
+                        }
+                    }
+                    if (-0x80000000..=0x7FFFFFFF).contains(&needle) {
+                        self.assembler.mov_imm32("r8", needle);
+                    } else {
+                        self.assembler.mov_imm64("r8", needle);
+                    }
+                }
                 // No alignment prologue: movdqu is architecturally
                 // unaligned-safe and the clip logic below is
                 // position-based, so the walk to a 16-byte boundary was
@@ -5339,9 +5377,17 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.tzcnt("rcx", "rsi");
                 self.assembler.push("rsi");
                 self.assembler.lea_scale("rsi", "rax", "rcx", 0, 0);
-                self.assembler.mov_reg_reg("rdi", "r8");
-                self.assembler.mov_reg_reg("rcx", "rdx");
-                self.assembler.repz_cmpsb();
+                if let Some((_, mask)) = needle_verify {
+                    self.assembler.mov_load("rdi", "rsi");
+                    if mask != -1 {
+                        self.assembler.binary(0x21, "rdi", "rdx");
+                    }
+                    self.assembler.cmp_reg_reg("rdi", "r8");
+                } else {
+                    self.assembler.mov_reg_reg("rdi", "r8");
+                    self.assembler.mov_reg_reg("rcx", "rdx");
+                    self.assembler.repz_cmpsb();
+                }
                 self.assembler.pop("rsi");
                 self.assembler.jcc("e", &block_found);
                 self.assembler.lea_imm("rcx", "rsi", -1);
