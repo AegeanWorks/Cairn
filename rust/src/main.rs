@@ -133,6 +133,64 @@ fn write_temp_exe(image: &[u8]) -> PathBuf {
     exe
 }
 
+/// A 128-bit FNV pair over the image bytes; the file name also carries the
+/// length, so a colliding hash cannot silently substitute another program
+/// without also matching its exact size.
+fn fnv128(bytes: &[u8]) -> (u64, u64) {
+    let mut a: u64 = 0xcbf29ce484222325;
+    let mut b: u64 = 0x6c62272e07bb0142;
+    for &byte in bytes {
+        a ^= byte as u64;
+        a = a.wrapping_mul(0x100000001b3);
+        b = b.wrapping_add(byte as u64);
+        b = b.wrapping_mul(0x9e3779b97f4a7c15);
+    }
+    (a, b)
+}
+
+/// The cache cap: entries beyond it evict oldest-first, one list pass on a
+/// miss write, so the folder stays bounded without a periodic sweep.
+const RUN_CACHE_CAP: usize = 256;
+
+/// The compiled image's cached executable, kept warm so repeat runs skip the
+/// first-execution scan the OS charges every freshly written exe (measured
+/// 32.5 ms first run against 8.6 ms for a warm file). The image is compiled
+/// fresh on every run, so the hash key is of the exact bytes about to execute
+/// and a stale binary cannot be served. Returns the path and whether it is a
+/// cache entry (a throwaway temp must be deleted after the run; a cache
+/// entry must not be).
+fn cached_executable(image: &[u8]) -> (std::path::PathBuf, bool) {
+    let folder = std::env::temp_dir().join("cairn-run-cache");
+    if std::fs::create_dir_all(&folder).is_err() {
+        return (write_temp_exe(image), false);
+    }
+    let (a, b) = fnv128(image);
+    let exe = folder.join(format!("{:016x}{:016x}-{}.exe", a, b, image.len()));
+    if !exe.is_file() {
+        if cairn_rs::builder::write_executable(&exe, image).is_err() {
+            return (write_temp_exe(image), false);
+        }
+        evict_run_cache(&folder);
+    }
+    (exe, true)
+}
+
+fn evict_run_cache(folder: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(folder) else { return };
+    let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries
+        .flatten()
+        .map(|entry| (entry.metadata().and_then(|m| m.modified()).unwrap_or(std::time::SystemTime::UNIX_EPOCH), entry.path()))
+        .collect();
+    if files.len() <= RUN_CACHE_CAP {
+        return;
+    }
+    files.sort();
+    let excess = files.len() - RUN_CACHE_CAP;
+    for (_, path) in files.into_iter().take(excess) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 /// Run a built program with captured streams and a wall-clock timeout.
 fn execute(exe: &Path, timeout_secs: u64) -> (i64, bool, Vec<u8>, Vec<u8>) {
     let child = std::process::Command::new(exe)
@@ -360,9 +418,24 @@ fn cli_main() {
         let text = read_source(source);
         let display = source.replace('/', "\\");
         let build = compile_or_exit(&text, source, optimise);
-        let exe = write_temp_exe(&build.image);
-        let (returncode, timed_out, out, err) = execute(&exe, timeout);
-        let _ = std::fs::remove_file(&exe);
+        let (mut exe, mut cached) = cached_executable(&build.image);
+        let (mut returncode, mut timed_out, mut out, mut err) = execute(&exe, timeout);
+        if cached && !timed_out && returncode == -1 && out.is_empty() && err.is_empty() {
+            // The spawn failed: a corrupt or deleted cache entry heals
+            // through a fresh write. A program that legitimately printed
+            // nothing and exited -1 just runs again and answers the same.
+            let _ = std::fs::remove_file(&exe);
+            exe = write_temp_exe(&build.image);
+            cached = false;
+            let (code, done, stdout, stderr) = execute(&exe, timeout);
+            returncode = code;
+            timed_out = done;
+            out = stdout;
+            err = stderr;
+        }
+        if !cached {
+            let _ = std::fs::remove_file(&exe);
+        }
         if json {
             println!("{}", run_report(&display, returncode, timed_out, &out, &err));
             return;

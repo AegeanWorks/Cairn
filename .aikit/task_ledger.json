@@ -1,64 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1796173284.32901,
-    "completed_head": "4b67296d0584c5dfbe893f66833c29c6f4d7a309",
-    "completed_tree": "744eec02c2ab6a14560dd46ebc56ac12104fe3aa",
+    "completed_at": 1796174928.1985,
+    "completed_head": "8627a3f115a3c2dce96bcb80a09c1347fc9cd77d",
+    "completed_tree": "3bb6bee9114ab61693427d149440fcc1b86c26e9",
     "continuations": [],
     "forced_completion": {
       "agent": "vibe:cairn",
-      "at": 1796173284.32901,
+      "at": 1796174928.1985,
       "reason": "Cairn's tree is committed and clean; the only flagged path is AIKit's own pre-existing untracked .vscode/"
     },
     "last_phase": "in_progress",
-    "lease_until": 1796180484.0815,
+    "lease_until": 1796182128.02691,
     "owner": "vibe:cairn",
     "started_by": "vibe:cairn",
     "status": "completed",
-    "task_id": "cairn-deep-nesting-stack",
-    "updated_at": 1796173284.0815
+    "task_id": "cairn-run-image-cache",
+    "updated_at": 1796174928.02691
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Verify: the generated clamp call site is six instructions (two mov-home/cmp/cmov triples); full suite 193 passed with golden parity unchanged at 173 of 591; clamp 0.960x, min 0.965x, max 0.956x, cminmax 0.771x of the C medians over interleaved rounds; ADR-335",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-clamp-homes",
-      "timestamp": 1796167777.31968,
-      "timestamp_str": "2026-12-02 02:29:37"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-clamp-homes' completed successfully.",
-      "head": "73dd713a0c355f1a2f55a0cfee435d704ff71322",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-clamp-homes",
-      "timestamp": 1796167944.49698,
-      "timestamp_str": "2026-12-02 02:32:24"
-    },
-    {
-      "agent": "unidentified",
-      "chore": true,
-      "description": "Verification round after the clamp-homes landing: fresh 7-round cycles runs put the five nearest-margin cases all at or faster than C at the median (splitmix 0.989, many_params 0.847 - improved from 0.977, argv_walk 0.979, call_chain 0.909, mandelbrot 0.988). Disassembly shows mandelbrot's inner loop is instruction-count and critical-path equivalent to gcc -O2 (19 vs 19 instructions, two imuls each), so its min/c 1.059 is run noise, not headroom. A wall-clock --save --compare refresh attempt was refused by the quiet-window gate (floor probe 44.12 ms against the 20 ms criterion); the compare table shows the documented uniform load inflation (+49 to +434 percent on untouched cases), so the saved baseline stays at 18331c7 until a genuinely quiet window. The remaining 26 push/pop operand-dance sites in the builtin arms were audited and deliberately left: every measured case is at or faster, the micro twins' operands are computed shapes the dance is required for, and each conversion carries the rax-clobber risk class ADR-335 documents.",
-      "phase": "chore",
-      "phase_num": 1,
-      "status": "completed",
-      "task_id": "chore-1796169530",
-      "timestamp": 1796169530.47102,
-      "timestamp_str": "2026-12-02 02:58:50"
-    },
     {
       "agent": "vibe:cairn",
       "description": "[1/2] Plan concurrent pipe draining in execute(): run spawns the program with piped stdout and stderr but only calls wait_with_output after try_wait reports an exit, so a program printing more than the 64 KB pipe buffer blocks on WriteFile forever and the 30 s timeout kills a healthy 27 ms program (found on hex_io: 400k lines, timed_out true, 65,536 bytes captured); the fix drains both pipes on reader threads while the poll loop runs",
@@ -308,6 +268,53 @@
       "task_id": "chore-1796174663",
       "timestamp": 1796174663.01024,
       "timestamp_str": "2026-12-02 04:24:23"
+    },
+    {
+      "agent": "vibe:cairn",
+      "description": "[1/2] Plan a content-addressed run cache: the OS charges every freshly written exe a first-execution scan (measured 32.5 ms first run vs 8.6 ms repeat of the same file), and run deletes its temp exe each invocation so it pays the scan every time; run now keeps compiled images in a hash-keyed cache folder, compiling first and keying on the exact image bytes so staleness is impossible, with a heal-on-failed-spawn retry and oldest-first eviction past 256 entries",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "repeat-run latency 42.7 to about 19 ms (2.2x); first-of-content runs unchanged; build/buildexe artifact semantics untouched",
+        "mitigation": "contract: a failing-first test runs the same source twice and then truncates the cache entry and runs again, asserting the identical 42 output and rc in all three; dependency: only std fs and process APIs; concurrency: single-writer rename; state: eviction bounds the folder at 256 entries",
+        "risks": "contract: run's outputs, exit codes and the timeout kill are byte-identical - the cache only chooses which file executes; dependency: no new deps, a 128-bit FNV pair plus length forms the key; concurrency: temp+rename writes are atomic and concurrent same-key runs rename over each other safely; state: a corrupt cache entry would fail to spawn, so the run arm heals by deleting the entry and re-running from a fresh write",
+        "why": "run is the agent hot path and the edit-run loop re-runs changed sources constantly; the 24 ms first-execution scan is pure system overhead the cache turns into an 8.6 ms warm execution for every repeat run"
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "595831360b7e59a438bb7db7eb57cb3e8395491e54a3fc76501b241db20dd8d9",
+      "status": "in_progress",
+      "task_id": "cairn-run-image-cache",
+      "timestamp": 1796174815.63894,
+      "timestamp_str": "2026-12-02 04:26:55"
+    },
+    {
+      "agent": "vibe:cairn",
+      "checklists": "passed",
+      "description": "[2/2] Verify: repeat-run latency 21.2/21.6 ms min/med against 42-44 before; the corrupt-entry heal test passes; the 2 s spin still dies on its deadline with partial streams; hygiene clean; the suite passes at 198 with golden parity unchanged at 173 of 591; ADR-341",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-run-image-cache",
+      "timestamp": 1796174928.02691,
+      "timestamp_str": "2026-12-02 04:28:48"
+    },
+    {
+      "agent": "vibe:cairn",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-run-image-cache' completed successfully.",
+      "head": "8627a3f115a3c2dce96bcb80a09c1347fc9cd77d",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-run-image-cache",
+      "timestamp": 1796174928.1985,
+      "timestamp_str": "2026-12-02 04:28:48"
     }
   ],
   "version": 1

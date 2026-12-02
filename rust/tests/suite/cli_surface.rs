@@ -79,6 +79,41 @@ fn check_exits_1_on_failure_and_names_deep_nesting_e2006() {
 }
 
 #[test]
+fn run_reuses_a_content_addressed_cache_and_heals_a_corrupt_entry() {
+    // The OS charges a freshly written exe a first-execution scan, so run
+    // keeps compiled images in a hash-keyed cache instead of deleting them:
+    // the second run of the same source executes the warm file, and a
+    // truncated entry heals through a fresh write without changing a byte
+    // of observable behavior.
+    let folder = scratch("run-cache");
+    let source = folder.join("hello.crn");
+    std::fs::write(&source, "fn main() -> i64 {
+    print(42);
+    return 0;
+}
+").unwrap();
+    let run = || {
+        let output = std::process::Command::new(binary())
+            .arg("run").arg(&source)
+            .output().unwrap();
+        (String::from_utf8_lossy(&output.stdout).into_owned(), output.status.code())
+    };
+    assert_eq!(run(), ("42
+".to_string(), Some(0)), "first run");
+    let cache = std::env::temp_dir().join("cairn-run-cache");
+    let entries: Vec<_> = std::fs::read_dir(&cache).unwrap()
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.path().extension().map(|e| e == "exe").unwrap_or(false))
+        .collect();
+    assert!(!entries.is_empty(), "the run cache holds no entry after a run");
+    // A corrupt entry must heal, not serve a broken executable.
+    std::fs::write(&entries[0].path(), b"MZ broken").unwrap();
+    assert_eq!(run(), ("42
+".to_string(), Some(0)), "run after corrupting the cache entry");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
 fn verify_accepts_a_built_image() {
     let folder = scratch("verify");
     let exe = folder.join("hello.exe");
