@@ -166,5 +166,12 @@ pub const SCRATCH: &str = "rsi";
 pub const HOME_REGISTERS: &[&str] = &["rbx", "r12", "r13", "r14", "r15", "rdi"];
 pub const ARGUMENT_REGISTERS: &[&str] = &["rcx", "rdx", "r8", "r9"];
 pub const EXTRA_HOME_REGISTERS: &[&str] = &["r10", "r11"];
+/// Callee-preserved xmm homes for float slots. Nothing below the compiler or
+/// the runtime writes xmm4+ (builtins clobber only xmm0-3), so a function
+/// that makes calls saves these in its frame's save area and leaf functions
+/// need no save at all. Codes 8-15 ride the REX bits every xmm emitter carries.
+pub const FLOAT_HOME_REGISTERS: &[&str] = &[
+    "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11",
+];
 pub const ARRAY_UNROLL_LIMIT: usize = 8;
 pub const MAX_INLINE_DEPTH: usize = 7;

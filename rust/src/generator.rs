@@ -725,8 +725,13 @@ pub struct CodeGenerator<'a> {
     /// Caller-saved extra homes that must be preserved across machine calls.
     extra_homes: Vec<String>,
     /// The current function's f64 slots; their loads and stores ride xmm0
-    /// and they never take a register home.
+    /// and they never take a general-purpose home.
     float_slots: std::collections::BTreeSet<i64>,
+    /// The float slots that hold an xmm home (slot -> xmm4+ register). A
+    /// callee-preserved home removes the frame round trip from every float
+    /// load and store; a function that makes calls saves its homes in the
+    /// frame's save area, a leaf needs no save.
+    float_homes: Vec<(i64, String)>,
     /// Whether the current function returns an f64 (in xmm0).
     current_return_float: bool,
     /// f64 literal bits -> the `.rodata` label that materializes them.
@@ -903,6 +908,7 @@ impl<'a> CodeGenerator<'a> {
             pad_slot_active: false,
             extra_homes: Vec::new(),
             float_slots: std::collections::BTreeSet::new(),
+            float_homes: Vec::new(),
             current_return_float: false,
             float_labels: std::collections::BTreeMap::new(),
         }
@@ -1271,10 +1277,22 @@ impl<'a> CodeGenerator<'a> {
         self.float_slots = collect_float_slots(function);
         self.current_return_float = function.return_type == "f64";
         let mut ranked = Self::home_slots(function, &array_spans);
-        // A float slot lives in the frame at movsd precision; giving it a
-        // general-purpose home would route its value through rax and lose
-        // the low bits, so it never takes one.
-        ranked.retain(|slot| !self.float_slots.contains(slot));
+        // A float slot never takes a general-purpose home (routing its value
+        // through rax would lose the low bits); it takes an xmm home instead,
+        // in the same loop-depth rank order the integer homes use.
+        let mut float_ranked: Vec<i64> = Vec::new();
+        ranked.retain(|slot| {
+            if self.float_slots.contains(slot) {
+                float_ranked.push(*slot);
+                false
+            } else {
+                true
+            }
+        });
+        self.float_homes = float_ranked.iter()
+            .zip(crate::codegen::FLOAT_HOME_REGISTERS.iter())
+            .map(|(slot, register)| (*slot, register.to_string()))
+            .collect();
         let callee_homes = crate::codegen::HOME_REGISTERS.len();
         let callee_count = ranked.len().min(callee_homes);
         let extra_count = ranked.len().saturating_sub(callee_homes);
@@ -1368,13 +1386,26 @@ impl<'a> CodeGenerator<'a> {
         let filler = merging && saved_units % 2 == 1;
         self.pad_slot_active = !frame_function && pad && !filler && !delta_eligible;
         if frame_function {
-            let frame = crate::codegen::align16((function.slots as usize + callee_count) * 8);
+            let frame = crate::codegen::align16(
+                (function.slots as usize + callee_count + self.float_homes.len()) * 8);
             self.assembler.push("rbp");
             self.assembler.mov_reg_reg("rbp", "rsp");
             self.assembler.sub_rsp(frame as i64);
             for (index, register) in callee_registers.iter().enumerate() {
                 self.assembler.mov_store_rbp(
                     crate::codegen::slot_offset(function.slots as i64 + index as i64),
+                    register,
+                );
+            }
+            // Float homes are callee-preserved: every function that holds
+            // them parks them in the save area past the integer callee saves
+            // (the xmm0-3 argument registers stay caller-scratch as always).
+            // Saving is unconditional - a leaf callee still clobbers xmm4+
+            // by writing its own homes, as the scale-probe regression showed.
+            for (index, (_, register)) in self.float_homes.iter().enumerate() {
+                self.assembler.movsd_store_rbp(
+                    crate::codegen::slot_offset(
+                        function.slots as i64 + callee_count as i64 + index as i64),
                     register,
                 );
             }
@@ -1450,12 +1481,20 @@ impl<'a> CodeGenerator<'a> {
         self.depth = 0;
         for (index, parameter) in function.parameters.iter().enumerate() {
             let parameter_float = self.float_slots.contains(&parameter.slot);
+            let float_home = self.float_homes.iter()
+                .find(|(slot, _)| *slot == parameter.slot)
+                .map(|(_, register)| register.clone());
             if index < 4 {
                 if parameter_float {
-                    // A float parameter rides the xmm register of its position.
+                    // A float parameter rides the xmm register of its position
+                    // and lands in its xmm home when one is assigned.
                     let source = ["xmm0", "xmm1", "xmm2", "xmm3"][index];
-                    self.assembler.movsd_store_rbp(
-                        crate::codegen::slot_offset(parameter.slot), source);
+                    if let Some(home) = &float_home {
+                        self.assembler.movsd_reg(home, source);
+                    } else {
+                        self.assembler.movsd_store_rbp(
+                            crate::codegen::slot_offset(parameter.slot), source);
+                    }
                 } else {
                     let source = ["rcx", "rdx", "r8", "r9"][index];
                     self.store_slot(parameter.slot, source, &homes);
@@ -1463,8 +1502,12 @@ impl<'a> CodeGenerator<'a> {
             } else if frame_function {
                 if parameter_float {
                     self.assembler.movsd_load_rbp("xmm0", 16 + 8 * (index - 4) as i64);
-                    self.assembler.movsd_store_rbp(
-                        crate::codegen::slot_offset(parameter.slot), "xmm0");
+                    if let Some(home) = &float_home {
+                        self.assembler.movsd_reg(home, "xmm0");
+                    } else {
+                        self.assembler.movsd_store_rbp(
+                            crate::codegen::slot_offset(parameter.slot), "xmm0");
+                    }
                 } else {
                     self.assembler.mov_load_rbp("rax", 16 + 8 * (index - 4) as i64);
                     self.store_slot(parameter.slot, "rax", &homes);
@@ -1494,6 +1537,13 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.mov_load_rbp(
                     register,
                     crate::codegen::slot_offset(function.slots as i64 + index as i64),
+                );
+            }
+            for (index, (_, register)) in self.float_homes.iter().enumerate() {
+                self.assembler.movsd_load_rbp(
+                    register,
+                    crate::codegen::slot_offset(
+                        function.slots as i64 + callee_count as i64 + index as i64),
                 );
             }
             self.assembler.leave_ret();
@@ -2091,8 +2141,7 @@ impl<'a> CodeGenerator<'a> {
 
     fn emit_value(&mut self, slot: i64, expression: &Expr, homes: &[(i64, &str)]) {
         if self.float_slots.contains(&slot) {
-            self.emit_float_expr(expression, homes);
-            self.assembler.movsd_store_rbp(crate::codegen::slot_offset(slot), "xmm0");
+            self.emit_float_assignment(slot, expression, homes);
             return;
         }
         if let Some(home) = home_for(slot, homes) {
@@ -2370,11 +2419,9 @@ impl<'a> CodeGenerator<'a> {
             }
             Stmt::Let { slot, value, .. } | Stmt::Assign { slot, value, .. } => {
                 if self.float_slots.contains(slot) {
-                    // The float fast path: no register home, no integer fold,
-                    // the value lands in xmm0 and stores straight to the frame.
-                    self.emit_float_expr(value, homes);
-                    self.assembler.movsd_store_rbp(
-                        crate::codegen::slot_offset(*slot), "xmm0");
+                    // The float fast path: no integer fold; the value lands in
+                    // the slot's xmm home, or in xmm0 + the frame store.
+                    self.emit_float_assignment(*slot, value, homes);
                 } else if !self.try_fold_frame_update(*slot, value, homes) {
                     self.emit_value(*slot, value, homes);
                 }
@@ -3504,6 +3551,89 @@ impl<'a> CodeGenerator<'a> {
         }
     }
 
+    /// Emit a float expression so its value lands in `destination` (any xmm
+    /// register, not just xmm0). The recursion invariant: compound left
+    /// operands evaluate into `destination`, leaf right operands ride xmm0,
+    /// and compound right operands take the stack park, so no step reads a
+    /// register a previous step needed.
+    fn emit_float_expr_into(&mut self, expression: &Expr, destination: &str,
+                            homes: &[(i64, &str)]) {
+        match crate::optimize::peel_parens(Some(expression)).unwrap() {
+            Expr::FLit { value, .. } => {
+                let label = self.float_label(*value);
+                self.assembler.movsd_load_rip(destination, &label);
+            }
+            Expr::Name { slot, .. } => {
+                if let Some(home) = self.float_homes.iter()
+                    .find(|(found, _)| found == slot)
+                    .map(|(_, register)| register.as_str())
+                {
+                    self.assembler.movsd_reg(destination, home);
+                } else {
+                    self.assembler.movsd_load_rbp(destination, crate::codegen::slot_offset(*slot));
+                }
+            }
+            Expr::FBinary { op, children, .. } => {
+                let crate::syntax::ExprPair { left, right } = &**children;
+                let opcode = match op.as_str() {
+                    "+" => 0x58,
+                    "-" => 0x5C,
+                    "*" => 0x59,
+                    "/" => 0x5E,
+                    other => panic!(
+                        "float comparison '{other}' yields an i64; it cannot be an xmm value"
+                    ),
+                };
+                let right_leaf = matches!(
+                    crate::optimize::peel_parens(Some(right)).unwrap(),
+                    Expr::Name { .. } | Expr::FLit { .. },
+                );
+                if right_leaf && destination != "xmm0" {
+                    // The result accumulates in the destination while leaf
+                    // right operands ride xmm0: no copies at any depth.
+                    self.emit_float_expr_into(left, destination, homes);
+                    self.emit_float_expr(right, homes);
+                    self.assembler.arithsd(opcode, destination, "xmm0");
+                } else if right_leaf {
+                    // xmm0 is both the contract destination and the right
+                    // operand's register, so the left side stages in xmm1.
+                    self.emit_float_expr_into(left, "xmm1", homes);
+                    self.emit_float_expr(right, homes);
+                    self.assembler.arithsd(opcode, "xmm1", "xmm0");
+                    self.assembler.movsd_reg("xmm0", "xmm1");
+                } else {
+                    self.park_float_operands(left, right, homes);
+                    self.assembler.arithsd(opcode, "xmm1", "xmm0");
+                    if destination != "xmm1" {
+                        self.assembler.movsd_reg(destination, "xmm1");
+                    }
+                }
+            }
+            Expr::Cast { inner, to_float: true, .. } => {
+                self.emit_expression(inner, homes);
+                self.assembler.cvtsi2sd(destination, "rax");
+            }
+            Expr::Call { name, arguments, .. } => {
+                if self.returns_float(name) {
+                    // The callee's result is already in xmm0.
+                    self.emit_call(name, arguments, homes);
+                    if destination != "xmm0" {
+                        self.assembler.movsd_reg(destination, "xmm0");
+                    }
+                } else {
+                    panic!(
+                        "integer call '{name}' reached float code generation; \
+                         semantic analysis missed the context"
+                    );
+                }
+            }
+            other => panic!(
+                "integer expression reached float code generation at span {:?}",
+                other.span()
+            ),
+        }
+    }
+
     /// Emit a float expression so its value lands in xmm0. Float slots never
     /// take register homes and float operands are FBinary/FLit/Cast/Name/Call
     /// only, so the walk never meets an integer lowering.
@@ -3514,15 +3644,24 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.movsd_load_rip("xmm0", &label);
             }
             Expr::Name { slot, .. } => {
-                self.assembler.movsd_load_rbp("xmm0", crate::codegen::slot_offset(*slot));
+                // An xmm home reads in one register move; the frame slot is
+                // the no-home fallback.
+                if let Some(home) = self.float_homes.iter()
+                    .find(|(found, _)| found == slot)
+                    .map(|(_, register)| register.as_str())
+                {
+                    self.assembler.movsd_reg("xmm0", home);
+                } else {
+                    self.assembler.movsd_load_rbp("xmm0", crate::codegen::slot_offset(*slot));
+                }
             }
             Expr::FBinary { op, children, .. } => {
                 let crate::syntax::ExprPair { left, right } = &**children;
                 match op.as_str() {
-                    "+" => self.emit_float_op(0x58, left, right, homes),
-                    "-" => self.emit_float_op(0x5C, left, right, homes),
-                    "*" => self.emit_float_op(0x59, left, right, homes),
-                    "/" => self.emit_float_op(0x5E, left, right, homes),
+                    "+" => self.emit_float_expr_into(expression, "xmm0", homes),
+                    "-" => self.emit_float_expr_into(expression, "xmm0", homes),
+                    "*" => self.emit_float_expr_into(expression, "xmm0", homes),
+                    "/" => self.emit_float_expr_into(expression, "xmm0", homes),
                     other => panic!(
                         "float comparison '{other}' yields an i64; it cannot be an xmm value"
                     ),
@@ -3550,23 +3689,92 @@ impl<'a> CodeGenerator<'a> {
         }
     }
 
-    /// One scalar-double operation: left parked on the stack while the right
-    /// operand evaluates, then `op xmm0, xmm1`. The park keeps `depth` honest
-    /// so nested calls stay 16-byte aligned.
-    fn emit_float_op(&mut self, opcode: u8, left: &Expr, right: &Expr,
-                     homes: &[(i64, &str)]) {
-        self.emit_float_expr(left, homes);
-        self.assembler.sub_rsp(8);
-        self.depth += 8;
-        self.assembler.movsd_store_rsp("xmm0");
-        self.emit_float_expr(right, homes);
-        self.assembler.movsd_load_rsp("xmm1");
-        self.assembler.add_rsp(8);
-        self.depth -= 8;
-        // After the park xmm1 holds the left operand and xmm0 the right, so
-        // the operation computes left op right and lands back in xmm0.
-        self.assembler.arithsd(opcode, "xmm1", "xmm0");
-        self.assembler.movsd_reg("xmm0", "xmm1");
+    /// Stores xmm0 into a float slot: the xmm home when one is assigned, the
+    /// frame slot otherwise.
+    fn store_float_slot(&mut self, slot: i64) {
+        if let Some(home) = self.float_homes.iter()
+            .find(|(found, _)| *found == slot)
+            .map(|(_, register)| register.as_str())
+        {
+            self.assembler.movsd_reg(home, "xmm0");
+        } else {
+            self.assembler.movsd_store_rbp(crate::codegen::slot_offset(slot), "xmm0");
+        }
+    }
+
+    /// Whether the expression reads the named float slot. An assignment whose
+    /// value reads its own target cannot evaluate into that target's home,
+    /// because an inner result would land there before the read.
+    fn float_expr_reads_slot(expression: &Expr, slot: i64) -> bool {
+        fn walk(expr: &Expr, slot: i64) -> bool {
+            match crate::optimize::peel_parens(Some(expr)).unwrap() {
+                Expr::Name { slot: found, .. } => *found == slot,
+                Expr::FLit { .. } => false,
+                Expr::FBinary { children, .. } | Expr::Binary { children, .. } => {
+                    let crate::syntax::ExprPair { left, right } = &**children;
+                    walk(left, slot) || walk(right, slot)
+                }
+                Expr::Cast { inner, .. } => walk(inner, slot),
+                Expr::Call { arguments, .. } => arguments.iter().any(|a| walk(a, slot)),
+                _ => false,
+            }
+        }
+        walk(expression, slot)
+    }
+
+    /// One float assignment: when the slot holds an xmm home and the value
+    /// does not read the slot, the expression evaluates directly into the
+    /// home - no xmm0 round trip, no final store. Otherwise the value lands
+    /// in xmm0 and stores through `store_float_slot`.
+    fn emit_float_assignment(&mut self, slot: i64, value: &Expr, homes: &[(i64, &str)]) {
+        let home = self.float_homes.iter()
+            .find(|(found, _)| *found == slot)
+            .map(|(_, register)| register.clone());
+        let compound = matches!(
+            crate::optimize::peel_parens(Some(value)).unwrap(),
+            Expr::FBinary { .. },
+        );
+        if let Some(home) = home {
+            if !Self::float_expr_reads_slot(value, slot) {
+                self.emit_float_expr_into(value, &home, homes);
+                return;
+            }
+            if compound {
+                // The value reads its own target: evaluate into xmm1 (no
+                // result copy at any depth) and store once at the end.
+                self.emit_float_expr_into(value, "xmm1", homes);
+                self.assembler.movsd_reg(&home, "xmm1");
+                return;
+            }
+        }
+        self.emit_float_expr(value, homes);
+        self.store_float_slot(slot);
+    }
+
+    /// The float operand dance shared by arithmetic and comparisons: xmm1
+    /// ends holding the left operand and xmm0 the right, with no stack
+    /// traffic when the right operand is a leaf.
+    fn park_float_operands(&mut self, left: &Expr, right: &Expr, homes: &[(i64, &str)]) {
+        let right_leaf = matches!(
+            crate::optimize::peel_parens(Some(right)).unwrap(),
+            Expr::Name { .. } | Expr::FLit { .. },
+        );
+        if right_leaf {
+            // The left operand evaluates straight into xmm1 (a compound left
+            // lands there with no result copy; a home name is one move), then
+            // the leaf right rides xmm0.
+            self.emit_float_expr_into(left, "xmm1", homes);
+            self.emit_float_expr(right, homes);
+        } else {
+            self.emit_float_expr(left, homes);
+            self.assembler.sub_rsp(8);
+            self.depth += 8;
+            self.assembler.movsd_store_rsp("xmm0");
+            self.emit_float_expr(right, homes);
+            self.assembler.movsd_load_rsp("xmm1");
+            self.assembler.add_rsp(8);
+            self.depth -= 8;
+        }
     }
 
     /// Materialize a float literal once in `.rodata`, deduplicated by its bits.
@@ -3603,14 +3811,7 @@ impl<'a> CodeGenerator<'a> {
     /// carry or zero flag; '>' and '>=' read flags the unordered case clears.
     fn emit_float_compare_value(&mut self, op: &str, left: &Expr, right: &Expr,
                                 homes: &[(i64, &str)]) {
-        self.emit_float_expr(left, homes);
-        self.assembler.sub_rsp(8);
-        self.depth += 8;
-        self.assembler.movsd_store_rsp("xmm0");
-        self.emit_float_expr(right, homes);
-        self.assembler.movsd_load_rsp("xmm1");
-        self.assembler.add_rsp(8);
-        self.depth -= 8;
+        self.park_float_operands(left, right, homes);
         // ucomisd xmm1, xmm0 describes xmm1 (left) against xmm0 (right).
         self.assembler.ucomisd("xmm1", "xmm0");
         match op {
@@ -3651,14 +3852,7 @@ impl<'a> CodeGenerator<'a> {
     /// unordered-pair semantics as the value form.
     fn emit_float_compare_condition(&mut self, op: &str, left: &Expr, right: &Expr,
                                     target: &str, homes: &[(i64, &str)], when_true: bool) {
-        self.emit_float_expr(left, homes);
-        self.assembler.sub_rsp(8);
-        self.depth += 8;
-        self.assembler.movsd_store_rsp("xmm0");
-        self.emit_float_expr(right, homes);
-        self.assembler.movsd_load_rsp("xmm1");
-        self.assembler.add_rsp(8);
-        self.depth -= 8;
+        self.park_float_operands(left, right, homes);
         self.assembler.ucomisd("xmm1", "xmm0");
         match (op, when_true) {
             (">", true) => self.assembler.jcc("a", target),

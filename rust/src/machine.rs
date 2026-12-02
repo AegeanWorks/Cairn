@@ -36,6 +36,11 @@ pub fn eight_bit(name: &str) -> u8 {
 pub fn xmm_register(name: &str) -> u8 {
     match name {
         "xmm0" => 0, "xmm1" => 1, "xmm2" => 2, "xmm3" => 3,
+        // The float home registers; every xmm emitter carries the REX bits
+        // these codes need (codes 8-15 set REX.X/B through the >>3 shifts).
+        "xmm4" => 4, "xmm5" => 5, "xmm6" => 6, "xmm7" => 7,
+        "xmm8" => 8, "xmm9" => 9, "xmm10" => 10, "xmm11" => 11,
+        "xmm12" => 12, "xmm13" => 13, "xmm14" => 14, "xmm15" => 15,
         other => panic!("unknown xmm register {}", other),
     }
 }
@@ -824,14 +829,15 @@ impl Assembler {
     pub fn sqrtsd(&mut self, destination: &str, source: &str) {
         let dst = xmm_register(destination);
         let src = xmm_register(source);
-        self.emit([0xF2, 0x0F, 0x51, modrm_byte(3, dst, src)]);
+        self.emit([0xF2, rex(false, dst >> 3, 0, src >> 3), 0x0F, 0x51,
+                   modrm_byte(3, dst, src)]);
     }
 
     /// cvttsd2si: scalar double to signed 64-bit integer, truncating.
     pub fn cvttsd2si(&mut self, destination: &str, source: &str) {
         let dst = register(destination);
         let src = xmm_register(source);
-        self.emit([0xF2, rex(true, dst >> 3, 0, 0), 0x0F, 0x2C,
+        self.emit([0xF2, rex(true, dst >> 3, 0, src >> 3), 0x0F, 0x2C,
                    modrm_byte(3, dst, src)]);
     }
 
@@ -846,21 +852,22 @@ impl Assembler {
     /// movsd xmm, [rbp+offset]: load a scalar double from a frame slot.
     pub fn movsd_load_rbp(&mut self, destination: &str, offset: i64) {
         let dst = xmm_register(destination);
-        self.emit([0xF2, 0x0F, 0x10]);
+        self.emit([0xF2, rex(false, dst >> 3, 0, 0), 0x0F, 0x10]);
         self.emit_rbp_displacement(dst, offset);
     }
 
     /// movsd [rbp+offset], xmm: store a scalar double into a frame slot.
     pub fn movsd_store_rbp(&mut self, offset: i64, source: &str) {
         let src = xmm_register(source);
-        self.emit([0xF2, 0x0F, 0x11]);
+        self.emit([0xF2, rex(false, src >> 3, 0, 0), 0x0F, 0x11]);
         self.emit_rbp_displacement(src, offset);
     }
 
     /// movsd xmm, [rip+target]: load a scalar double constant from `.rodata`.
     pub fn movsd_load_rip(&mut self, destination: &str, target: &str) {
         let dst = xmm_register(destination);
-        self.emit([0xF2, 0x0F, 0x10, (dst & 7) << 3 | 5]);
+        self.emit([0xF2, rex(false, dst >> 3, 0, 0), 0x0F, 0x10,
+                   (dst & 7) << 3 | 5]);
         self.rel32(target);
     }
 
@@ -868,14 +875,16 @@ impl Assembler {
     pub fn arithsd(&mut self, opcode: u8, destination: &str, source: &str) {
         let dst = xmm_register(destination);
         let src = xmm_register(source);
-        self.emit([0xF2, 0x0F, opcode, modrm_byte(3, dst, src)]);
+        self.emit([0xF2, rex(false, dst >> 3, 0, src >> 3), 0x0F, opcode,
+                   modrm_byte(3, dst, src)]);
     }
 
     /// ucomisd xmm, xmm: ordered unordered compare, flags like a float `cmp`.
     pub fn ucomisd(&mut self, destination: &str, source: &str) {
         let dst = xmm_register(destination);
         let src = xmm_register(source);
-        self.emit([0x66, 0x0F, 0x2E, modrm_byte(3, dst, src)]);
+        self.emit([0x66, rex(false, dst >> 3, 0, src >> 3), 0x0F, 0x2E,
+                   modrm_byte(3, dst, src)]);
     }
 
     /// setcc into any 8-bit register (the plain setcc always targets al).
@@ -924,13 +933,15 @@ impl Assembler {
     /// movsd [rsp], xmm: park a scalar double at the top of the stack.
     pub fn movsd_store_rsp(&mut self, source: &str) {
         let src = xmm_register(source);
-        self.emit([0xF2, 0x0F, 0x11, (src & 7) << 3 | 0x04, 0x24]);
+        self.emit([0xF2, rex(false, src >> 3, 0, 0), 0x0F, 0x11,
+                   (src & 7) << 3 | 0x04, 0x24]);
     }
 
     /// movsd xmm, [rsp]: recall a scalar double parked at the top of the stack.
     pub fn movsd_load_rsp(&mut self, destination: &str) {
         let dst = xmm_register(destination);
-        self.emit([0xF2, 0x0F, 0x10, (dst & 7) << 3 | 0x04, 0x24]);
+        self.emit([0xF2, rex(false, dst >> 3, 0, 0), 0x0F, 0x10,
+                   (dst & 7) << 3 | 0x04, 0x24]);
     }
 
     /// movzx r64, al: zero-extend al into a 64-bit register after a setcc chain.
