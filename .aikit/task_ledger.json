@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796291534.05853,
+    "lease_until": 1796293261.86355,
     "owner": "vibe",
     "started_by": "vibe:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed",
-    "updated_at": 1796284334.05853,
+    "updated_at": 1796286061.86355,
     "workspaces": [
       {
         "name": "cairn",
@@ -114,17 +114,6 @@
       "task_id": "cairn-speed",
       "timestamp": 1796232097.38239,
       "timestamp_str": "2026-12-02 20:21:37"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[2/4] Phase 4: xmm float homes + emit_float_expr_into landed; mandelbrot_f 3.15x to 1.60x vs C same-window (program 2.6x faster); twins byte-identical; golden re-frozen 133 digests with zero runjson drift; suite 214/0/1 both profiles; wide sweep green; checklists: passed",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed",
-      "timestamp": 1796235139.80645,
-      "timestamp_str": "2026-12-02 21:12:19"
     },
     {
       "agent": "vibe:cairn",
@@ -322,6 +311,23 @@
       "task_id": "cairn-speed",
       "timestamp": 1796284334.05853,
       "timestamp_str": "2026-12-03 10:52:14",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "vibe",
+      "description": "wave-17: while-body element carry (condition's element load reused from rax) committed; sort shift 10->9 instrs, 0.92-1.02x of C (was 1.086x); 217/0/1; wide sweep green",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed",
+      "timestamp": 1796286061.86355,
+      "timestamp_str": "2026-12-03 11:21:01",
       "workspaces": [
         {
           "name": "cairn",
