@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796252367.87146,
+    "lease_until": 1796288514.10996,
     "owner": "vibe",
     "started_by": "vibe:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed",
-    "updated_at": 1796245167.87146,
+    "updated_at": 1796281314.10996,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,35 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Done: the widened sweep caught two latent compiler bugs and both are fixed with regression tests - the rotate slow path stored its value into the destination before reading a count naming that destination (rotl/rotr), and the two-operand builtin arm for an rax destination accepted a leaf-binary second operand the leaf lowering refused, clobbering rax (saturating_sub of a literal shift); listing gained --no-optimize; suite 207 + pre-existing golden_parity only, wide sweep green both modes, README 39,996/40,000, ADR-358 in the same commit",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-differential-refs",
-      "timestamp": 1796200946.69372,
-      "timestamp_str": "2026-12-02 11:42:26"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-differential-refs' completed successfully.",
-      "head": "cfd98a17a50054efb48205a0b3ef719cbd045744",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-differential-refs",
-      "timestamp": 1796200992.32934,
-      "timestamp_str": "2026-12-02 11:43:12"
-    },
     {
       "agent": "vibe:cairn",
       "description": "[1/2] Refresh parity/golden.sha256: re-freeze all 591 canonical dumps from the current Rust binary after per-entry semantic verification, restoring the gate signal the 264-entry staleness masked",
@@ -313,6 +284,40 @@
       "task_id": "cairn-speed",
       "timestamp": 1796245167.87146,
       "timestamp_str": "2026-12-02 23:59:27",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "vibe",
+      "description": "wave-12: SSE2 packed-lane fusion of adjacent f64 element stores committed as 2961b8b; 216/0/1 both profiles; differential sweep clean",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed",
+      "timestamp": 1796280013.32521,
+      "timestamp_str": "2026-12-03 09:40:13",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "vibe",
+      "description": "wave-13: range-proven builtins (abs-chain drop, 32-bit div, unrolled pow, isqrt sign-drop) committed as e3424c5; cmath 1185->900ms, 0.98x of Rust; 217/0/1 both profiles; wide sweep green",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed",
+      "timestamp": 1796281314.10996,
+      "timestamp_str": "2026-12-03 10:01:54",
       "workspaces": [
         {
           "name": "cairn",
