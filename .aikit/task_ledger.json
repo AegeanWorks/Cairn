@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796293744.7526,
+    "lease_until": 1796294104.16334,
     "owner": "vibe",
     "started_by": "vibe:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed",
-    "updated_at": 1796286544.7526,
+    "updated_at": 1796286904.16334,
     "workspaces": [
       {
         "name": "cairn",
@@ -114,17 +114,6 @@
       "task_id": "cairn-speed",
       "timestamp": 1796232097.38239,
       "timestamp_str": "2026-12-02 20:21:37"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[4/4] Phase 4: ordered float comparisons branch once via swapped ucomisd; mandelbrot_f 41.6 vs C 37.7 (1.10x, from 3.15x); suite 214/0/1 both profiles; wide sweep green; checklists: passed",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed",
-      "timestamp": 1796239695.81214,
-      "timestamp_str": "2026-12-02 22:28:15"
     },
     {
       "agent": "vibe:cairn",
@@ -334,6 +323,23 @@
       "task_id": "cairn-speed",
       "timestamp": 1796286544.7526,
       "timestamp_str": "2026-12-03 11:29:04",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "vibe",
+      "description": "wave-17a: element-carry lifetime fix (take at emit_statement top) + regression test; 218/0/1 both profiles; wide sweep green",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed",
+      "timestamp": 1796286904.16334,
+      "timestamp_str": "2026-12-03 11:35:04",
       "workspaces": [
         {
           "name": "cairn",
