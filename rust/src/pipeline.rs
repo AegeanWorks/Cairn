@@ -26,6 +26,7 @@ pub enum Stage {
     Induction,
     Hoist,
     LoopDuplicate,
+    FloatPair,
     Rotate,
     Generate,
     Done,
@@ -50,7 +51,8 @@ impl Stage {
             Self::ShiftUnroll => Self::Induction,
             Self::Induction => Self::Hoist,
             Self::Hoist => Self::LoopDuplicate,
-            Self::LoopDuplicate => Self::Rotate,
+            Self::LoopDuplicate => Self::FloatPair,
+            Self::FloatPair => Self::Rotate,
             Self::Rotate => Self::Generate,
             Self::Generate | Self::Done => Self::Done,
         }
@@ -78,6 +80,7 @@ impl Stage {
             Self::ShiftUnroll => "shift-unroll",
             Self::Induction => "induction",
             Self::LoopDuplicate => "loop-duplicate",
+            Self::FloatPair => "float-pair",
             Self::Rotate => "rotate",
             Self::Generate => "generate",
             Self::Done => "done",
@@ -145,6 +148,10 @@ impl Stage {
             Self::LoopDuplicate if !facts.has_while => StageOutcome::unchanged(),
             Self::LoopDuplicate => {
                 StageOutcome::from_change(optimize::apply_counted_loop_duplication(program) > 0)
+            }
+            Self::FloatPair if !facts.has_while => StageOutcome::unchanged(),
+            Self::FloatPair => {
+                StageOutcome::from_change(optimize::apply_float_pair_rotation(program) > 0)
             }
             Self::Rotate if !facts.has_while => StageOutcome::unchanged(),
             Self::Rotate => {
@@ -264,7 +271,8 @@ mod tests {
         while !stage.is_terminal() {
             stage = stage.next();
             count += 1;
-            assert!(count <= 18);
+            // One step per stage; the chain ends at Done.
+            assert!(count <= 19);
         }
         assert_eq!(stage, Stage::Done);
         assert_eq!(Stage::Done.next(), Stage::Done);

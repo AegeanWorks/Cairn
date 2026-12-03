@@ -271,3 +271,36 @@ fn main() -> i64 {
 "#;
     run_both(source, "f64_array", "-8.000000\n-8.000000\n-1.125000\n");
 }
+
+#[test]
+fn f64_element_store_loops_pack_into_paired_lanes() {
+    // The counted-loop duplication's chained copies, the float-pair
+    // rotation's reorder, and the generator's packed fusion must all
+    // compose: 3 passes of (a[i] += b[i]; b[i] *= 2) over 40 elements,
+    // trip too large for the constant unroller, leave a[i] = 7 everywhere,
+    // so the sum is 280. Both pipelines must agree with the hand value.
+    let source = r#"fn main() -> i64 {
+    var a: [40]f64 = [0.0; 40];
+    var b: [40]f64 = [1.0; 40];
+    var pass: i64 = 0;
+    while pass < 3 {
+        var i: i64 = 0;
+        while i < 40 {
+            a[i] = a[i] + b[i];
+            b[i] = b[i] * 2.0;
+            i = i + 1;
+        }
+        pass = pass + 1;
+    }
+    var sum: f64 = 0.0;
+    var j: i64 = 0;
+    while j < 40 {
+        sum = sum + a[j];
+        j = j + 1;
+    }
+    print(sum as i64);
+    return 0;
+}
+"#;
+    run_both(source, "f64_pack", "280\n");
+}

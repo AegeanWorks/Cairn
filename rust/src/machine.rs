@@ -890,6 +890,62 @@ impl Assembler {
         self.rel32(target);
     }
 
+    /// movupd xmm, [rbp+offset]: load a pair of doubles from the frame.
+    pub fn movupd_load_rbp_disp(&mut self, destination: &str, offset: i64) {
+        let dst = xmm_register(destination);
+        self.emit([0x66, rex(false, dst >> 3, 0, 0), 0x0F, 0x28]);
+        self.emit_rbp_displacement(dst, offset);
+    }
+
+    /// movupd [rbp+offset], xmm: store a pair of doubles into the frame.
+    pub fn movupd_store_rbp_disp(&mut self, offset: i64, source: &str) {
+        let src = xmm_register(source);
+        self.emit([0x66, rex(false, src >> 3, 0, 0), 0x0F, 0x29]);
+        self.emit_rbp_displacement(src, offset);
+    }
+
+    /// movupd xmm, [base+index*8+offset]: load a pair of doubles with SIB.
+    pub fn movupd_load_sib(&mut self, destination: &str, base: &str, index: &str,
+                           scale_log2: u8, offset: i64) {
+        let dst = xmm_register(destination);
+        let base_code = register(base);
+        let index_code = register(index);
+        let prefix = rex(false, dst >> 3, (index_code >> 3) & 1, (base_code >> 3) & 1);
+        self.emit([0x66, prefix, 0x0F, 0x28,
+                   0x80 | (dst << 3) | 4,
+                   (scale_log2 << 6) | ((index_code & 7) << 3) | (base_code & 7)]);
+        self.emit(((offset as u32) & 0xFFFFFFFF).to_le_bytes());
+    }
+
+    /// movupd [base+index*8+offset], xmm: store a pair of doubles with SIB.
+    pub fn movupd_store_sib(&mut self, base: &str, index: &str, scale_log2: u8,
+                            offset: i64, source: &str) {
+        let src = xmm_register(source);
+        let base_code = register(base);
+        let index_code = register(index);
+        let prefix = rex(false, src >> 3, (index_code >> 3) & 1, (base_code >> 3) & 1);
+        self.emit([0x66, prefix, 0x0F, 0x29,
+                   0x80 | (src << 3) | 4,
+                   (scale_log2 << 6) | ((index_code & 7) << 3) | (base_code & 7)]);
+        self.emit(((offset as u32) & 0xFFFFFFFF).to_le_bytes());
+    }
+
+    /// Packed-double arithmetic: 0x58 addpd, 0x59 mulpd, 0x5C subpd, 0x5E divpd.
+    pub fn packed_arith(&mut self, opcode: u8, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0x66, rex(false, dst >> 3, 0, src >> 3), 0x0F, opcode,
+                   modrm_byte(3, dst, src)]);
+    }
+
+    /// unpcklpd xmm, xmm: broadcast the low double into both lanes.
+    pub fn unpcklpd(&mut self, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0x66, rex(false, dst >> 3, 0, src >> 3), 0x0F, 0x14,
+                   modrm_byte(3, dst, src)]);
+    }
+
     /// movsd xmm, [base+index*8+offset]: load a scalar double array element.
     /// The scale is fixed by the caller-passed log2, so f64 (8-byte) elements
     /// use 3. SIB addressing with a disp32, mirroring movdqu_load_indexed.

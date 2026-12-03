@@ -504,6 +504,46 @@ fn home_for<'a>(slot: i64, homes: &'a [(i64, &'a str)]) -> Option<&'a str> {
     homes.iter().find(|(found, _)| *found == slot).map(|(_, register)| *register)
 }
 
+/// Whether one expression is exactly the plain induction read `i`.
+fn is_plain_i(expression: &Expr, i_slot: i64) -> bool {
+    matches!(crate::optimize::peel_parens(Some(expression)).unwrap(),
+        Expr::Name { slot, .. } if *slot == i_slot)
+}
+
+/// Whether one expression is exactly the stepped read `i + 1`.
+fn is_stepped_i(expression: &Expr, i_slot: i64) -> bool {
+    let crate::syntax::ExprPair { left, right } = match
+        crate::optimize::peel_parens(Some(expression)).unwrap()
+    {
+        Expr::Binary { op, children, .. } if op.as_str() == "+" => &**children,
+        _ => return false,
+    };
+    is_plain_i(left, i_slot)
+        && matches!(crate::optimize::peel_parens(Some(right)).unwrap(),
+            Expr::IntLiteral { value: 1, .. })
+}
+
+/// One operand of a packed pair, as the `i` and `i+1` lanes read it.
+#[derive(Debug, Clone, PartialEq)]
+enum PackedOperand {
+    /// Element reads of one array at i and i+1: its base slot, element
+    /// count, and whether the slot holds a caller array's pointer.
+    Elements { slot: i64, size: usize, reference: bool },
+    /// One scalar in both lanes.
+    Scalar { slot: i64 },
+    /// One literal in both lanes.
+    Literal { value: f64 },
+}
+
+/// The matched shape of two adjacent f64 element stores: the packed opcode
+/// and both operands' lane plans.
+#[derive(Debug, Clone, PartialEq)]
+struct PackedPairPlan {
+    opcode: u8,
+    left: PackedOperand,
+    right: PackedOperand,
+}
+
 /// Builtins that neither write output, consume input, stop the program nor trap.
 const PURE_BUILTINS: &[&str] = &[
     "argc", "arg_byte", "str_len", "str_byte", "popcount", "clz", "ctz", "bswap", "rotl",
@@ -2739,10 +2779,163 @@ impl<'a> CodeGenerator<'a> {
                 index += 2;
                 continue;
             }
+            if index + 1 < statements.len()
+                && self.try_emit_packed_float_pair(
+                    &statements[index], &statements[index + 1], homes)
+            {
+                index += 2;
+                continue;
+            }
             self.emit_statement(&statements[index], tail && index + 1 == statements.len(), homes);
             index += 1;
         }
     }
+
+    /// Lower two adjacent f64 element stores into one packed-double
+    /// sequence when they write consecutive elements of the same local
+    /// array through the same induction variable with parallel values:
+    /// `a[i] = l op r` then `a[i+1] = l' op' r'` (same op; each operand
+    /// pair is the same scalar, the same literal, or element reads of one
+    /// array at i and i+1). Every packed read precedes the single packed
+    /// write and no read position equals a write position, so the fusion
+    /// is exact even when the arrays alias. Answers false when anything
+    /// about the shape does not match; the scalar pair lowering runs.
+    fn try_emit_packed_float_pair(&mut self, first: &Stmt, second: &Stmt,
+                                  homes: &[(i64, &str)]) -> bool {
+        use crate::syntax::ExprPair;
+        let Stmt::Assign { slot: target_a, value: value_a,
+                           index: Some(index_a), array_size: Some(size_a),
+                           float: true, .. } = first else { return false };
+        let Stmt::Assign { slot: target_b, value: value_b,
+                           index: Some(index_b), array_size: Some(size_b),
+                           float: true, .. } = second else { return false };
+        if target_a != target_b || size_a != size_b
+            || self.ref_arrays.iter().any(|(base, _)| *base == *target_a) {
+            return false;
+        }
+        // The induction variable: the first store indexes it plainly, the
+        // second as `i + 1` - the shape the counted-loop duplication's
+        // rewritten copies carry.
+        let Expr::Name { slot: i_slot, .. } =
+            crate::optimize::peel_parens(Some(index_a)).unwrap() else { return false };
+        let Expr::Binary { op, children, .. } =
+            crate::optimize::peel_parens(Some(index_b)).unwrap() else { return false };
+        if op.as_str() != "+" { return false; }
+        let ExprPair { left: step_name, right: step_amount } = &**children;
+        let matches_step = matches!(
+            (crate::optimize::peel_parens(Some(step_name)).unwrap(),
+             crate::optimize::peel_parens(Some(step_amount)).unwrap()),
+            (Expr::Name { slot: found, .. }, Expr::IntLiteral { value: 1, .. })
+                if *found == *i_slot);
+        if !matches_step { return false; }
+        let Some(plan) = self.packed_pair_plan(value_a, value_b, *i_slot)
+            else { return false };
+        // One address for the whole pair: element i occupies [i*8,
+        // i*8+8), exactly the 16 bytes movupd moves.
+        let index_home = match home_for(*i_slot, homes) {
+            Some(home) => home,
+            None => {
+                self.load_slot(*i_slot, "rax", homes);
+                "rax"
+            }
+        };
+        self.emit_packed_operand(&plan.left, "xmm0", index_home, homes);
+        self.emit_packed_operand(&plan.right, "xmm1", index_home, homes);
+        self.assembler.packed_arith(plan.opcode, "xmm0", "xmm1");
+        let displacement = crate::codegen::array_element_base(*target_a, *size_a as i64);
+        self.assembler.movupd_store_sib("rbp", index_home, 3, displacement, "xmm0");
+        true
+    }
+
+    /// Match two f64 store values as parallel lanes: same opcode, each
+    /// operand pair either the same scalar, the same literal, or element
+    /// reads of one array at the induction variable i (first value) and
+    /// i+1 (second value). Answers the packed opcode and the lane plans.
+    fn packed_pair_plan(&self, first: &Expr, second: &Expr, i_slot: i64)
+            -> Option<PackedPairPlan> {
+        let Expr::FBinary { op, children: pair_a, .. } =
+            crate::optimize::peel_parens(Some(first)).unwrap() else { return None };
+        let Expr::FBinary { op: op_b, children: pair_b, .. } =
+            crate::optimize::peel_parens(Some(second)).unwrap() else { return None };
+        if op.as_str() != op_b.as_str() { return None; }
+        let opcode = match op.as_str() {
+            "+" => 0x58, "*" => 0x59, "-" => 0x5C, "/" => 0x5E, _ => return None,
+        };
+        let crate::syntax::ExprPair { left: left_a, right: right_a } = &**pair_a;
+        let crate::syntax::ExprPair { left: left_b, right: right_b } = &**pair_b;
+        let left = self.packed_operand_plan(left_a, left_b, i_slot)?;
+        let right = self.packed_operand_plan(right_a, right_b, i_slot)?;
+        Some(PackedPairPlan { opcode, left, right })
+    }
+
+    /// One operand's lane plan: the same scalar or literal in both lanes,
+    /// or one array read at i and at i+1.
+    fn packed_operand_plan(&self, lane_i: &Expr, lane_next: &Expr, i_slot: i64)
+            -> Option<PackedOperand> {
+        let a = crate::optimize::peel_parens(Some(lane_i)).unwrap();
+        let b = crate::optimize::peel_parens(Some(lane_next)).unwrap();
+        match (a, b) {
+            (Expr::Name { slot: first, .. }, Expr::Name { slot: second, .. })
+                if first == second =>
+                Some(PackedOperand::Scalar { slot: *first }),
+            (Expr::FLit { value: first, .. }, Expr::FLit { value: second, .. })
+                if first.to_bits() == second.to_bits() =>
+                Some(PackedOperand::Literal { value: *first }),
+            (Expr::Index { slot: first, size: first_size, index: index_a, .. },
+             Expr::Index { slot: second, size: second_size, index: index_b, .. })
+                if first == second && first_size == second_size
+                && is_plain_i(index_a, i_slot) && is_stepped_i(index_b, i_slot) =>
+                Some(PackedOperand::Elements {
+                    slot: *first, size: *first_size,
+                    reference: self.ref_arrays.iter().any(|(base, _)| *base == *first),
+                }),
+            _ => None,
+        }
+    }
+
+    /// One packed operand pair: how the `i` and `i+1` lanes of one
+    /// operand read.
+    fn emit_packed_operand(&mut self, operand: &PackedOperand, destination: &str,
+                           index_home: &str, homes: &[(i64, &str)]) {
+        match operand {
+            PackedOperand::Elements { slot, size, reference } => {
+                if *reference {
+                    self.load_slot(*slot, "rdx", homes);
+                    self.assembler.movupd_load_sib(destination, "rdx", index_home, 3, 0);
+                } else {
+                    let displacement = crate::codegen::array_element_base(*slot, *size as i64);
+                    self.assembler.movupd_load_sib(destination, "rbp", index_home, 3,
+                                                   displacement);
+                }
+            }
+            PackedOperand::Scalar { slot } => {
+                // One scalar in both lanes: load it once, then broadcast.
+                if let Some(home) = self.float_homes.iter()
+                    .find(|(found, _)| found == slot)
+                    .map(|(_, register)| register.as_str())
+                {
+                    self.assembler.movapd_reg(destination, home);
+                } else {
+                    self.assembler.movsd_load_rbp(
+                        destination, crate::codegen::slot_offset(*slot));
+                }
+                self.assembler.unpcklpd(destination, destination);
+            }
+            PackedOperand::Literal { value } => {
+                // A hoisted loop constant already lives in a register;
+                // the `.rodata` load is the fallback. Either way the
+                // broadcast fills both lanes from the low double.
+                if let Some(home) = self.float_hoist_imm.get(&value.to_bits()).cloned() {
+                    self.assembler.movapd_reg(destination, &home);
+                } else {
+                    let label = self.float_label(*value);
+                    self.assembler.movsd_load_rip(destination, &label);
+                }
+                self.assembler.unpcklpd(destination, destination);
+            }
+        }
+    }
+
 
     /// Lower `while i < N { a[i] = a[i] + r; i = i + 1; }` with two SSE2 lanes.
     /// Emit a fused odd-pair Collatz loop as one unconditional half-step.

@@ -2069,8 +2069,12 @@ fn is_duplicable_body(body: &Block, counter: i64) -> bool {
 
 fn duplicable_statement(statement: &Stmt) -> bool {
     match statement {
-        // An element store breaks the shapes the vectoriser and the array-fill helper
-        // recognise, and a call makes the body expensive to repeat, so both stay alone.
+        // A float element store duplicates safely: the per-copy counter
+        // chaining advances the store's index like any other read, and the
+        // float-pair rotation then pairs the copies for the generator's
+        // packed fusion. An integer element store stays alone - its shapes
+        // feed the array-fill helper, which the copies would break.
+        Stmt::Assign { index: Some(_), float: true, .. } => true,
         Stmt::Assign { index: Some(_), .. } => false,
         Stmt::Let { value, .. } | Stmt::Assign { value, .. } => {
             !has_call(Some(value), DUPLICATED_BODY_BUILTINS)
@@ -4166,4 +4170,359 @@ fn rewrite_continues(block: &mut Block, name: &str, slot: i64) {
             _ => {}
         }
     }
+}
+
+/// The element-index kind of one array access, relative to the pair's
+/// induction variable: the plain `i` of the first lane or the `i + 1` of
+/// the second. Any other index shape refuses the pair.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LaneKind {
+    Plain,
+    Stepped,
+}
+
+/// Whether one expression reads exactly the plain induction read `i`.
+fn is_plain_lane(expression: &Expr, i_slot: i64) -> bool {
+    matches!(peel_parens(Some(expression)).unwrap(),
+        Expr::Name { slot, .. } if *slot == i_slot)
+}
+
+/// Whether one expression reads exactly the stepped induction read `i + 1`.
+fn is_stepped_lane(expression: &Expr, i_slot: i64) -> bool {
+    let crate::syntax::ExprPair { left, right } = match
+        peel_parens(Some(expression)).unwrap()
+    {
+        Expr::Binary { op, children, .. } if op.as_str() == "+" => &**children,
+        _ => return false,
+    };
+    is_plain_lane(left, i_slot)
+        && matches!(peel_parens(Some(right)).unwrap(),
+            Expr::IntLiteral { value: 1, .. })
+}
+
+/// One statement's accesses, in the lane model of one pair.
+/// Rewrite every plain `i` in one expression to the explicit `i + 1`: the
+/// chained form's second lane reads the counter after the run's increment,
+/// so when the run moves behind the pair the reads must spell the offset
+/// themselves.
+fn rewrite_plain_to_stepped(expression: &mut Expr, i_slot: i64) {
+    match expression {
+        Expr::Name { slot, .. } if *slot == i_slot => {
+            let span = expression.span();
+            *expression = Expr::Binary { span,
+                op: crate::syntax::Op::lit("+"),
+                children: Box::new(crate::syntax::ExprPair {
+                    left: Expr::Name { span, name: Cow::Borrowed("i"), slot: i_slot },
+                    right: Expr::IntLiteral { span, value: 1 },
+                }) };
+        }
+        Expr::Index { index, .. } => rewrite_plain_to_stepped(index, i_slot),
+        Expr::FBinary { children, .. } | Expr::Binary { children, .. } => {
+            let crate::syntax::ExprPair { left, right } = &mut **children;
+            rewrite_plain_to_stepped(left, i_slot);
+            rewrite_plain_to_stepped(right, i_slot);
+        }
+        Expr::Unary { operand, .. } => rewrite_plain_to_stepped(operand, i_slot),
+        Expr::Parens { inner, .. } => rewrite_plain_to_stepped(inner, i_slot),
+        Expr::Cast { inner, .. } => rewrite_plain_to_stepped(inner, i_slot),
+        _ => {}
+    }
+}
+
+/// Collect one expression's memory reads in the lane model. Element reads
+/// land as `(slot, kind)`; a bare value read of the induction variable
+/// lands in `value_scalars` when it is ordering-sensitive. `chained` marks
+/// the second lane of the counter-chained form: its plain `i` reads
+/// evaluate after the run's increment, so they are semantically Stepped,
+/// and a bare value read of `i` differs between the lanes, which the
+/// packed fusion cannot express. `false` means the shape rides an index
+/// or read the lane model cannot name.
+fn expression_reads(expression: &Expr, i_slot: i64, chained: bool,
+                    elements: &mut Vec<(i64, LaneKind)>,
+                    value_scalars: &mut Vec<i64>,
+                    index_scalars: &mut Vec<i64>) -> bool {
+    match expression.unwrap_parens() {
+        Expr::Index { slot, index, .. } => {
+            let kind = if is_plain_lane(index, i_slot) {
+                if chained { LaneKind::Stepped } else { LaneKind::Plain }
+            } else if is_stepped_lane(index, i_slot) {
+                LaneKind::Stepped
+            } else {
+                return false;
+            };
+            elements.push((*slot, kind));
+            index_scalars.push(i_slot);
+            true
+        }
+        Expr::Name { slot, .. } => {
+            if chained && *slot == i_slot {
+                return false;
+            }
+            value_scalars.push(*slot);
+            true
+        }
+        Expr::FLit { .. } | Expr::IntLiteral { .. } => true,
+        Expr::FBinary { children, .. } | Expr::Binary { children, .. } => {
+            let crate::syntax::ExprPair { left, right } = &**children;
+            expression_reads(left, i_slot, chained, elements, value_scalars, index_scalars)
+                && expression_reads(right, i_slot, chained, elements, value_scalars, index_scalars)
+        }
+        Expr::Unary { operand, .. } => {
+            expression_reads(operand, i_slot, chained, elements, value_scalars, index_scalars)
+        }
+        Expr::Parens { inner, .. } => {
+            expression_reads(inner, i_slot, chained, elements, value_scalars, index_scalars)
+        }
+        Expr::Cast { inner, .. } => {
+            expression_reads(inner, i_slot, chained, elements, value_scalars, index_scalars)
+        }
+        _ => false,
+    }
+}
+
+/// One statement's accesses, in the lane model of one pair.
+struct Accesses {
+    element_writes: Vec<(i64, LaneKind)>,
+    scalar_writes: Vec<i64>,
+    element_reads: Vec<(i64, LaneKind)>,
+    value_scalar_reads: Vec<i64>,
+    index_scalar_reads: Vec<i64>,
+}
+
+/// The accesses one movable statement may make. Only scalar stores and f64
+/// element stores are reasoned about; every other statement shape refuses
+/// the rotation. Run statements always read the counter's pre-update value
+/// for plain indexes (the increment inside the run keeps its position
+/// relative to them), so they analyse as the unchained first lane.
+fn statement_accesses(statement: &Stmt, i_slot: i64) -> Option<Accesses> {
+    match statement {
+        Stmt::Assign { slot, value, index: None, .. } => {
+            let mut accesses = Accesses {
+                element_writes: Vec::new(),
+                scalar_writes: vec![*slot],
+                element_reads: Vec::new(),
+                value_scalar_reads: Vec::new(),
+                index_scalar_reads: Vec::new(),
+            };
+            if !expression_reads(value, i_slot, false, &mut accesses.element_reads,
+                                 &mut accesses.value_scalar_reads,
+                                 &mut accesses.index_scalar_reads) {
+                return None;
+            }
+            Some(accesses)
+        }
+        Stmt::Assign { slot, value, index: Some(_), array_size: Some(_),
+                        float: true, .. } => {
+            let mut accesses = Accesses {
+                element_writes: vec![(*slot, LaneKind::Plain)],
+                scalar_writes: Vec::new(),
+                element_reads: Vec::new(),
+                value_scalar_reads: Vec::new(),
+                index_scalar_reads: Vec::new(),
+            };
+            if !expression_reads(value, i_slot, false, &mut accesses.element_reads,
+                                 &mut accesses.value_scalar_reads,
+                                 &mut accesses.index_scalar_reads) {
+                return None;
+            }
+            Some(accesses)
+        }
+        _ => None,
+    }
+}
+
+fn disjoint_elements(left: &[(i64, LaneKind)], right: &[(i64, LaneKind)]) -> bool {
+    left.iter().all(|read| !right.contains(read))
+}
+
+/// Rotate an `(i+1)`-element store up next to its `i` partner so the
+/// generator's packed fusion sees an adjacent pair. Two shapes occur. The
+/// direct form has the partner indexing `i + 1` itself. The chained form
+/// - what the counted-loop duplication emits - has both stores indexing
+/// the bare `i`, the second one reading the counter after the run's own
+/// `i = i + 1`; there the pass rewrites the partner's plain reads to the
+/// explicit `i + 1` and requires the run to carry exactly that one
+/// increment, as its last statement. The run (up to three statements)
+/// moves after the pair when every run statement touches no element of
+/// the partner's lane and writes no scalar the partner reads as a value;
+/// it moves before the pair (direct form only) when every run
+/// statement's writes are disjoint from everything the first lane reads
+/// and no run statement reads the first lane's already-written `i`
+/// element. The counter's own update may move after the pair because the
+/// second lane's index spells the `+ 1` itself, but never before it,
+/// where the first lane's bare-`i` index would shift. Every read the
+/// move repositions stays on the same side of every write it depends
+/// on, so the rotation preserves observable behaviour. Both stores'
+/// target must be a local array: reference parameters share the caller's
+/// memory and can alias.
+pub fn apply_float_pair_rotation(program: &mut Program) -> usize {
+    const RUN_LIMIT: usize = 3;
+    fn visit(block: &mut Block, references: &[i64]) -> usize {
+        let mut changed = 0;
+        let mut index = 0;
+        while index + 2 < block.statements.len() {
+            let (Stmt::Assign { slot: first_slot, value: first_value,
+                                index: Some(first_index), .. },)
+                = (&block.statements[index],)
+                else { index += 1; continue };
+            let (first_slot, first_value) = (*first_slot, first_value);
+            let Expr::Name { slot: i_slot, .. } =
+                peel_parens(Some(first_index)).unwrap()
+                else { index += 1; continue };
+            let i_slot = *i_slot;
+            if references.contains(&first_slot) {
+                index += 1;
+                continue;
+            }
+            // Lane 1's reads, before anything mutates the block.
+            let mut lane1_elements = Vec::new();
+            let mut lane1_value_scalars = Vec::new();
+            let mut lane1_index_scalars = Vec::new();
+            if !expression_reads(first_value, i_slot, false, &mut lane1_elements,
+                                 &mut lane1_value_scalars, &mut lane1_index_scalars) {
+                index += 1;
+                continue;
+            }
+            // The partner: same local target, within the run window, in
+            // either the direct (stepped index) or the chained (plain
+            // index) form. Everything between is the movable run.
+            let mut partner = None;
+            let mut chained = false;
+            for offset in 1..=RUN_LIMIT + 1 {
+                let position = index + offset;
+                if position >= block.statements.len() {
+                    break;
+                }
+                if let Stmt::Assign { slot: found_slot, index: Some(found_index), .. }
+                    = &block.statements[position]
+                {
+                    if *found_slot != first_slot {
+                        continue;
+                    }
+                    if is_stepped_lane(found_index, i_slot) {
+                        partner = Some(position);
+                        break;
+                    }
+                    if is_plain_lane(found_index, i_slot) {
+                        partner = Some(position);
+                        chained = true;
+                        break;
+                    }
+                }
+            }
+            let Some(partner) = partner else { index += 1; continue };
+            let run: Vec<Option<Accesses>> = block.statements[index + 1..partner]
+                .iter()
+                .map(|statement| statement_accesses(statement, i_slot))
+                .collect();
+            if run.iter().any(|accesses| accesses.is_none()) {
+                index += 1;
+                continue;
+            }
+            if chained {
+                // The increment must be in the run, exactly once, as the
+                // run's last statement (`i = i + 1`); no other run
+                // statement may write the counter. The rewrite below
+                // spells the second lane's reads explicitly, which
+                // compensates the moved update.
+                let counter_writes = run.iter().flatten()
+                    .filter(|accesses| accesses.scalar_writes.contains(&i_slot))
+                    .count();
+                let last_step = matches!(counter_step(&block.statements[partner - 1], i_slot),
+                                        Some(Step::Add(1)));
+                if counter_writes != 1 || !last_step {
+                    index += 1;
+                    continue;
+                }
+                if let Stmt::Assign { value, index: Some(partner_index), .. }
+                    = &mut block.statements[partner]
+                {
+                    rewrite_plain_to_stepped(partner_index, i_slot);
+                    rewrite_plain_to_stepped(value, i_slot);
+                }
+            }
+            // Lane 2's reads, after the chained rewrite when one happened:
+            // its plain `i` reads are semantically the `i + 1` element.
+            let mut lane2_elements = Vec::new();
+            let mut lane2_value_scalars = Vec::new();
+            let mut lane2_index_scalars = Vec::new();
+            if !expression_reads(pair_value(&block.statements[partner]), i_slot,
+                                 chained, &mut lane2_elements,
+                                 &mut lane2_value_scalars, &mut lane2_index_scalars) {
+                index += 1;
+                continue;
+            }
+            let partner_write = (first_slot, LaneKind::Stepped);
+            let plain_write = (first_slot, LaneKind::Plain);
+            // After the pair: lane 2's reads move from behind the run to
+            // ahead of it; the run must write nothing they read (the
+            // counter's own update is exempt in the chained form - the
+            // rewrite spells the reads explicitly), and the run's own
+            // reads must not jump behind lane 2's write.
+            let after = run.iter().flatten().all(|accesses: &Accesses| {
+                accesses.element_reads.iter().all(|read| read != &partner_write)
+                    && disjoint_elements(&lane2_elements, &accesses.element_writes)
+                    && lane2_value_scalars.iter()
+                        .all(|slot| !accesses.scalar_writes.contains(slot))
+            });
+            // Before the pair (direct form only): lane 1's reads move from
+            // ahead of the run to behind it, so the run must write nothing
+            // lane 1 reads - value or index, because lane 1's address is
+            // the bare `i` - and the run's own reads must not jump behind
+            // lane 1's write. The chained form refuses outright: its run
+            // carries the counter's update, and moving that ahead of the
+            // first lane's bare-`i` index shifts the address.
+            let before = !chained && !after
+                && run.iter().flatten().all(|accesses: &Accesses| {
+                    accesses.element_reads.iter().all(|read| read != &plain_write)
+                        && disjoint_elements(&lane1_elements, &accesses.element_writes)
+                        && lane1_value_scalars.iter()
+                            .all(|slot| !accesses.scalar_writes.contains(slot))
+                        && lane1_index_scalars.iter()
+                            .all(|slot| !accesses.scalar_writes.contains(slot))
+                });
+            if after {
+                // [first, run..., partner] -> [first, partner, run...]:
+                // the partner jumps the run, landing next to the first.
+                block.statements[index + 1..=partner].rotate_right(1);
+                changed += 1;
+            } else if before {
+                // [first, run..., partner] -> [run..., first, partner]:
+                // the run slips ahead of the first lane.
+                block.statements[index..partner].rotate_left(1);
+                changed += 1;
+            }
+            index += 1;
+        }
+        for statement in &mut block.statements {
+            match statement {
+                Stmt::While { body, .. } => changed += visit(body, references),
+                Stmt::If { then_block, else_block, .. } => {
+                    changed += visit(then_block, references);
+                    if let Some(otherwise) = else_block {
+                        changed += visit(otherwise, references);
+                    }
+                }
+                Stmt::Block(inner) => changed += visit(inner, references),
+                _ => {}
+            }
+        }
+        changed
+    }
+    let mut changed = 0;
+    for function in &mut program.functions {
+        let references: Vec<i64> = function.parameters.iter()
+            .filter(|p| p.array_size.is_some())
+            .map(|p| p.slot)
+            .collect();
+        changed += visit(&mut function.body, &references);
+    }
+    changed
+}
+
+/// The stored value of an element-store statement.
+fn pair_value(statement: &Stmt) -> &Expr {
+    let Stmt::Assign { value, .. } = statement
+        else { unreachable!("pair members are element stores") };
+    value
 }
