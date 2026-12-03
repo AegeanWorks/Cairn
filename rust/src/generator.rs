@@ -824,6 +824,14 @@ pub struct CodeGenerator<'a> {
     copy_home_used: bool,
     /// Whether the one-slot operand stash currently holds a parked value.
     stash_busy: bool,
+    /// When set, (array slot, index slot): rax already holds that element on
+    /// entry to a while body. Both entry paths — the guard's fall-through and
+    /// the latch's back-edge — end with the condition's element load in rax
+    /// when the condition ends with an element-vs-name compare; every
+    /// short-circuit path that skips the load exits the loop instead. The
+    /// body's first statement may reuse it; the first statement emission
+    /// clears it.
+    rax_carries: Option<(i64, i64)>,
     /// Destination home for a tail return inside the current inline copy.
     copy_return: Option<String>,
     /// Whether the current frame reserved a pad slot usable as a call left-hold.
@@ -1015,6 +1023,7 @@ impl<'a> CodeGenerator<'a> {
             copy_home: None,
             copy_home_used: false,
             stash_busy: false,
+            rax_carries: None,
             copy_return: None,
             pad_slot_active: false,
             extra_homes: Vec::new(),
@@ -2633,6 +2642,52 @@ impl<'a> CodeGenerator<'a> {
                 // a value that reads the array or calls cannot disturb it, then the value
                 // is evaluated into rax and stored through the element address.
                 let displacement = crate::codegen::array_element_base(*slot, *size as i64);
+                // The while body's element carry: when rax provably holds the
+                // value element on entry, the value load is redundant. The
+                // anchor must not have touched rax on the way (home, constant
+                // or the lea fast path only).
+                let carried = self.rax_carries.take().filter(|(array_slot, index_slot)| {
+                    let carried = match crate::optimize::peel_parens(Some(value)).unwrap() {
+                        Expr::Index { slot: value_slot, index: value_index,
+                                      float: false, .. } if value_slot == array_slot => {
+                            matches!(
+                                crate::optimize::peel_parens(Some(value_index)).unwrap(),
+                                Expr::Name { slot: value_index_slot, .. }
+                                    if value_index_slot == index_slot)
+                        }
+                        _ => false,
+                    };
+                    // The anchor emissions before the value load: a home or
+                    // constant emits nothing; a register anchor is rax-safe
+                    // only through emit_into's lea fast path, which fires
+                    // exactly for name-in-home +/- an in-range literal.
+                    carried && match crate::optimize::peel_parens(Some(index)).unwrap() {
+                        Expr::Name { slot: anchor_slot, .. } =>
+                            home_for(*anchor_slot, homes).is_some(),
+                        Expr::IntLiteral { .. } => true,
+                        Expr::Binary { op, children, .. } if op.as_str() == "+"
+                            || op.as_str() == "-" => {
+                            let (target, amount) =
+                                match (children.left.as_ref(), children.right.as_ref()) {
+                                    (_, Expr::IntLiteral { value, .. }) =>
+                                        (children.left.as_ref(), *value),
+                                    (Expr::IntLiteral { value, .. }, _)
+                                        if op.as_str() == "+" =>
+                                        (children.right.as_ref(), *value),
+                                    _ => return false,
+                                };
+                            let effective = if op.as_str() == "-" { -amount } else { amount };
+                            let Expr::Name { slot: anchor_slot, .. } =
+                                crate::optimize::peel_parens(Some(target)).unwrap()
+                            else {
+                                return false;
+                            };
+                            effective >= -0x80000000 && effective < 0x80000000
+                                && home_for(*anchor_slot, homes).is_some()
+                        }
+                        _ => false,
+                    }
+                });
                 enum Anchor<'a> { Home(&'a str), Constant(i128), Register(&'a str), Pushed }
                 let anchor = match crate::optimize::peel_parens(Some(index)).unwrap() {
                     Expr::Name { slot: index_slot, .. }
@@ -2656,7 +2711,13 @@ impl<'a> CodeGenerator<'a> {
                         }
                     }
                 };
-                self.emit_expression(value, homes);
+                if carried.is_some() {
+                    // The guard's fall-through and the latch's back-edge both
+                    // loaded this element into rax last: nothing runs between
+                    // but the anchor's rax-safe emission, so reload nothing.
+                } else {
+                    self.emit_expression(value, homes);
+                }
                 if self.ref_arrays.iter().any(|(s, _)| *s == *slot) {
                     // A reference-array store: the base is the pointer its
                     // slot holds - used directly from its home when it has
@@ -3323,12 +3384,63 @@ impl<'a> CodeGenerator<'a> {
         let latch = self.fresh("while.latch");
         self.break_targets.push(end.clone());
         self.continue_targets.push(latch.clone());
+        // Element carry: when the condition ends with an element-vs-name
+        // compare, its element load is the last value-writing emission on
+        // every path that reaches the body, so the body's first element
+        // store of the same element reads rax instead of reloading.
+        self.rax_carries = Self::index_carry_condition(condition, homes);
         self.emit_block(body, false, homes);
+        self.rax_carries = None;
         self.break_targets.pop();
         self.continue_targets.pop();
         self.assembler.label(&latch);
         self.emit_condition_polarity(condition, &start, homes, true);
         self.assembler.label(&end);
+    }
+
+    /// The (array slot, index slot) a while condition's last conjunct loads
+    /// into rax, when both loop-entry paths leave it there: an `&&` chain
+    /// (or a bare comparison) ending with `a[j] <op> name-with-home`, the
+    /// element load the final value-writing emission before the body. A
+    /// short-circuit path that skips the load has the whole condition false
+    /// and exits the loop, never reaching the body; the index must live in
+    /// a home so its register survives from the condition to the store.
+    fn index_carry_condition(condition: &Expr, homes: &[(i64, &str)]) -> Option<(i64, i64)> {
+        let mut current = crate::optimize::peel_parens(Some(condition)).unwrap();
+        loop {
+            match current {
+                Expr::Binary { op, children, .. } if op.as_str() == "&&" => {
+                    current = crate::optimize::peel_parens(Some(&children.right)).unwrap();
+                }
+                _ => break,
+            }
+        }
+        let Expr::Binary { op, children, .. } = current else {
+return None;
+        };
+        match op.as_str() {
+            ">" | "<" | ">=" | "<=" => {}
+_ => return None,
+        }
+        // The element rides the left side: the comparison's general path
+        // loads it into rax and keeps rax through the flag test. A literal
+        // right side compares without materializing rax, so it never
+        // carries.
+        let left = crate::optimize::peel_parens(Some(&children.left)).unwrap();
+        let right = crate::optimize::peel_parens(Some(&children.right)).unwrap();
+        let Expr::Index { slot, index, float: false, .. } = left else {
+            return None;
+        };
+        let Expr::Name { slot: index_slot, .. } =
+            crate::optimize::peel_parens(Some(index)).unwrap()
+else {
+            return None;
+        };
+        home_for(*index_slot, homes)?;
+        let Expr::Name { .. } = right else {
+            return None;
+        };
+Some((*slot, *index_slot))
     }
 
     /// Emit a comparison that jumps to `target` when the relation holds.
