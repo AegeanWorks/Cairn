@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796289603.02848,
+    "lease_until": 1796290485.02705,
     "owner": "vibe",
     "started_by": "vibe:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed",
-    "updated_at": 1796282403.02848,
+    "updated_at": 1796283285.02705,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,18 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "checklists": "passed",
-      "description": "[2/2] Done: 591/591 golden checks pass; suite 208 passed 0 failed 1 ignored; char_stream's envelope-normalized stdout is excluded from the twin cross-check because its raw bytes are already byte-verified by twin_parity, and parity/specs exit codes are main's return values by design",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-golden-refresh",
-      "timestamp": 1796202829.26585,
-      "timestamp_str": "2026-12-02 12:13:49"
-    },
     {
       "agent": "vibe:cairn",
       "delivery": {
@@ -317,6 +305,23 @@
       "task_id": "cairn-speed",
       "timestamp": 1796282403.02848,
       "timestamp_str": "2026-12-03 10:20:03",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "vibe",
+      "description": "wave-15: leaf float operands with homes ride ops/compares directly (no xmm0 fetch), committed as 6e79a60; mandelbrot_f loop 24->17 instrs (gcc 18), parity with C; 217/0/1; wide sweep green",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed",
+      "timestamp": 1796283285.02705,
+      "timestamp_str": "2026-12-03 10:34:45",
       "workspaces": [
         {
           "name": "cairn",
