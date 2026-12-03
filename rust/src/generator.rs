@@ -4177,19 +4177,42 @@ impl<'a> CodeGenerator<'a> {
                     crate::optimize::peel_parens(Some(right)).unwrap(),
                     Expr::Name { .. } | Expr::FLit { .. },
                 );
+                // A leaf right operand with a register home rides the
+                // arithmetic directly: the fetch into xmm0 disappears and the
+                // op reads the home in place. The home always survives the
+                // left side's evaluation (expressions are pure and calls keep
+                // xmm4+ live), and it can never equal the destination here:
+                // the direct-into-home caller refuses values that read their
+                // own target slot, so a Name right operand's home differs
+                // from any destination home.
+                let right_home = if right_leaf { self.float_leaf_home(right) } else { None };
                 if right_leaf && destination != "xmm0" {
                     // The result accumulates in the destination while leaf
-                    // right operands ride xmm0: no copies at any depth.
+                    // right operands ride their home, or xmm0 as before.
                     self.emit_float_expr_into(left, destination, homes);
-                    self.emit_float_expr(right, homes);
-                    self.assembler.arithsd(opcode, destination, "xmm0");
+                    match &right_home {
+                        Some(home) => self.assembler.arithsd(opcode, destination, home),
+                        None => {
+                            self.emit_float_expr(right, homes);
+                            self.assembler.arithsd(opcode, destination, "xmm0");
+                        }
+                    }
                 } else if right_leaf {
-                    // xmm0 is both the contract destination and the right
-                    // operand's register, so the left side stages in xmm1.
-                    self.emit_float_expr_into(left, "xmm1", homes);
-                    self.emit_float_expr(right, homes);
-                    self.assembler.arithsd(opcode, "xmm1", "xmm0");
-                    self.assembler.movapd_reg("xmm0", "xmm1");
+                    // xmm0 is the contract destination; with a home-riding
+                    // right operand it stays free, so the left side evaluates
+                    // straight into it and the result copy drops too.
+                    match &right_home {
+                        Some(home) => {
+                            self.emit_float_expr_into(left, "xmm0", homes);
+                            self.assembler.arithsd(opcode, "xmm0", home);
+                        }
+                        None => {
+                            self.emit_float_expr_into(left, "xmm1", homes);
+                            self.emit_float_expr(right, homes);
+                            self.assembler.arithsd(opcode, "xmm1", "xmm0");
+                            self.assembler.movapd_reg("xmm0", "xmm1");
+                        }
+                    }
                 } else {
                     self.park_float_operands(left, right, homes);
                     self.assembler.arithsd(opcode, "xmm1", "xmm0");
@@ -4228,6 +4251,20 @@ impl<'a> CodeGenerator<'a> {
     /// only, so the walk never meets an integer lowering.
     fn emit_float_expr(&mut self, expression: &Expr, homes: &[(i64, &str)]) {
         self.emit_float_expr_into(expression, "xmm0", homes)
+    }
+
+    /// The xmm home a leaf float operand can ride an arithmetic op through:
+    /// a Name with an xmm home, or a hoisted literal's pool register. A Name
+    /// on the stack or an unhoisted literal has none and fetches into xmm0
+    /// as before.
+    fn float_leaf_home(&self, expr: &Expr) -> Option<String> {
+        match crate::optimize::peel_parens(Some(expr)).unwrap() {
+            Expr::Name { slot, .. } => self.float_homes.iter()
+                .find(|(found, _)| found == slot)
+                .map(|(_, register)| register.clone()),
+            Expr::FLit { value, .. } => self.float_hoist_imm.get(&value.to_bits()).cloned(),
+            _ => None,
+        }
     }
 
     /// Stores xmm0 into a float slot: the xmm home when one is assigned, the
@@ -4459,21 +4496,20 @@ impl<'a> CodeGenerator<'a> {
             _ => self.emit_float_expr_into(left, "xmm1", homes),
         }
         // The right operand materializes into xmm0 unless it is a literal;
-        // the match arms do the work, the bound value no longer matters.
-        let _right_in_xmm0 = match crate::optimize::peel_parens(Some(right)).unwrap() {
+        // the match arms do the work, the bound value no longer matters. A
+        // Name with an xmm home compares from its own register and fetches
+        // nothing.
+        let mut right_source: Option<String> = match crate::optimize::peel_parens(Some(right)).unwrap() {
             Expr::FLit { value, .. } => None,
             Expr::Name { slot, .. } => {
                 let home = self.float_homes.iter()
                     .find(|(found, _)| found == slot)
                     .map(|(_, register)| register.as_str());
                 match home {
-                    Some(found) => {
-                        self.assembler.movapd_reg("xmm0", found);
-                        Some("xmm0")
-                    }
+                    Some(found) => Some(found.to_string()),
                     None => {
                         self.assembler.movsd_load_rbp("xmm0", crate::codegen::slot_offset(*slot));
-                        Some("xmm0")
+                        Some("xmm0".to_string())
                     }
                 }
             }
@@ -4486,7 +4522,7 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.movsd_load_rsp("xmm1");
                 self.assembler.add_rsp(8);
                 self.depth -= 8;
-                Some("xmm0")
+                Some("xmm0".to_string())
             }
         };
         // `>`/`>=` describe left against right (xmm1 against the source);
@@ -4520,13 +4556,16 @@ impl<'a> CodeGenerator<'a> {
                 let label = self.float_label(value);
                 self.assembler.ucomisd_mem("xmm1", &label);
             }
-        } else if swapped {
-            // The right operand sits in xmm0 and the left in xmm1; the swap
-            // makes the right the compare's destination.
-            self.assembler.ucomisd("xmm0", "xmm1");
         } else {
-            // Left against right, the relation's own orientation.
-            self.assembler.ucomisd("xmm1", "xmm0");
+            // The right operand's register: its own home when it rode that,
+            // otherwise xmm0. The swap makes the right the compare's
+            // destination; any xmm register can be the destination.
+            let right_reg = right_source.as_deref().unwrap_or("xmm0");
+            if swapped {
+                self.assembler.ucomisd(right_reg, "xmm1");
+            } else {
+                self.assembler.ucomisd("xmm1", right_reg);
+            }
         }
         match (op, when_true) {
             (">", true) => self.assembler.jcc("a", target),
