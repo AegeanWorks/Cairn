@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796290485.02705,
+    "lease_until": 1796291534.05853,
     "owner": "vibe",
     "started_by": "vibe:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed",
-    "updated_at": 1796283285.02705,
+    "updated_at": 1796284334.05853,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,23 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-golden-refresh' completed successfully.",
-      "head": "4775ac05645752eb94625fdb9251f54afcb10be8",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-golden-refresh",
-      "timestamp": 1796202928.16559,
-      "timestamp_str": "2026-12-02 12:15:28"
-    },
     {
       "agent": "vibe:cairn",
       "description": "[1/6] Planning the f64 type: float literals, xmm0-3 argument ABI by position, xmm0 returns, frame-slot float locals, SSE2 scalar encoders, dedicated FBinary/FLit/Cast syntax nodes so no integer peephole ever sees a float, i64<->f64 only via explicit 'as', and a fixed-format runtime float printer",
@@ -322,6 +305,23 @@
       "task_id": "cairn-speed",
       "timestamp": 1796283285.02705,
       "timestamp_str": "2026-12-03 10:34:45",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "vibe",
+      "description": "wave-16: gcd/lcm dynamic 32-bit narrowing committed; lcm 349->290ms = 1.00x Rust (was 1.19x), gcd 1.00x; 217/0/1; wide sweep green",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed",
+      "timestamp": 1796284334.05853,
+      "timestamp_str": "2026-12-03 10:52:14",
       "workspaces": [
         {
           "name": "cairn",
