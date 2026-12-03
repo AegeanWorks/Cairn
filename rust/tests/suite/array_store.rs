@@ -70,3 +70,22 @@ fn a_literal_too_wide_for_an_immediate_is_stored_at_its_index() {
         "8589934592",
     );
 }
+
+#[test]
+fn the_element_carry_dies_when_the_first_body_statement_clobbers_rax() {
+    // The while condition ends with `a[j] > 4`, so the loop entry puts the
+    // element in rax - but the body's first statement is `j * 100`, whose
+    // imul overwrites rax. The later same-element store must reload, not
+    // trust the stale carry: with a correct reload every element stays 9,
+    // and the two loops print 27 and 45. With a stale carry the stores
+    // would write the products instead.
+    assert_both(
+        "fn main() -> i64 { var a: [8]i64 = [9; 8]; var j: i64 = 2; \
+         while j >= 0 && a[j] > 4 { var q: i64 = j * 100; a[j] = a[j]; j = j - 1; } \
+         var b: [8]i64 = [7; 8]; var k: i64 = 3; \
+         while k >= 0 && b[k] > 4 { var u: i64 = k * 100; var w: i64 = u + 5; b[k] = b[k]; k = k - 1; } \
+         print(a[0] + a[1] + a[2]); print(b[0] + b[1] + b[2] + b[3]); return 0; }",
+        "carry_clobber",
+        "27 28",
+    );
+}

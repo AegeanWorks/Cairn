@@ -2579,6 +2579,10 @@ impl<'a> CodeGenerator<'a> {
     }
 
     fn emit_statement(&mut self, statement: &Stmt, tail: bool, homes: &[(i64, &str)]) {
+        // The while body's element carry lives only for the FIRST statement:
+        // anything else may clobber rax, so every statement emission takes
+        // the carry and a statement that cannot use it simply drops it.
+        let carried = self.rax_carries.take();
         match statement {
             Stmt::Return { value, .. } => {
                 // Inside a copy whose result goes to a destination home, an early return
@@ -2646,7 +2650,7 @@ impl<'a> CodeGenerator<'a> {
                 // value element on entry, the value load is redundant. The
                 // anchor must not have touched rax on the way (home, constant
                 // or the lea fast path only).
-                let carried = self.rax_carries.take().filter(|(array_slot, index_slot)| {
+                let carried = carried.filter(|(array_slot, index_slot)| {
                     let carried = match crate::optimize::peel_parens(Some(value)).unwrap() {
                         Expr::Index { slot: value_slot, index: value_index,
                                       float: false, .. } if value_slot == array_slot => {
