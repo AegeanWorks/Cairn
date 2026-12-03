@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796293261.86355,
+    "lease_until": 1796293744.7526,
     "owner": "vibe",
     "started_by": "vibe:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed",
-    "updated_at": 1796286061.86355,
+    "updated_at": 1796286544.7526,
     "workspaces": [
       {
         "name": "cairn",
@@ -114,17 +114,6 @@
       "task_id": "cairn-speed",
       "timestamp": 1796232097.38239,
       "timestamp_str": "2026-12-02 20:21:37"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[3/4] Phase 4: float hoist pool (innermost-first, xmm12-15) + movapd rule for all reg-reg float moves (merging movsd built false dependence chains - A/B verified); mandelbrot_f 42.6ms vs C 35.5 (1.20x, from 3.15x); suite 214/0/1 both profiles; wide sweep green; checklists: passed",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed",
-      "timestamp": 1796236867.72959,
-      "timestamp_str": "2026-12-02 21:41:07"
     },
     {
       "agent": "vibe:cairn",
@@ -328,6 +317,23 @@
       "task_id": "cairn-speed",
       "timestamp": 1796286061.86355,
       "timestamp_str": "2026-12-03 11:21:01",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "vibe",
+      "description": "golden-parity temp-file race fixed (per-chunk rejected-program names); 5/5 gates",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed",
+      "timestamp": 1796286544.7526,
+      "timestamp_str": "2026-12-03 11:29:04",
       "workspaces": [
         {
           "name": "cairn",
