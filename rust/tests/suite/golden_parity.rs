@@ -61,7 +61,7 @@ fn rust_output_matches_frozen_reference_hashes() {
     let mut results: Vec<Option<String>> = Vec::new();
     std::thread::scope(|scope| {
         let mut handles = Vec::new();
-        for chunk in lines.chunks(per_worker) {
+        for (chunk_id, chunk) in lines.chunks(per_worker).enumerate() {
             let bin = &bin;
             handles.push(scope.spawn(move || {
                 let mut local: Vec<Option<String>> = Vec::new();
@@ -79,7 +79,13 @@ fn rust_output_matches_frozen_reference_hashes() {
                             .take_while(|c| c.is_ascii_digit())
                             .collect();
                         let index: usize = digits.parse().unwrap();
-                        let path = std::env::temp_dir().join(format!("cairn-golden-rejected-{}.crn", index));
+                        // The name carries the worker chunk: two chunks can
+                        // hash the same rejected program (one per pipeline
+                        // command), and sharing one path let one chunk's
+                        // truncate-then-write race the other's compiler read,
+                        // feeding it a partial file and failing the digest.
+                        let path = std::env::temp_dir().join(format!(
+                            "cairn-golden-rejected-{}-{}.crn", index, chunk_id));
                         std::fs::write(&path, REJECTED[index]).unwrap();
                         Some(path)
                     } else {
