@@ -1441,7 +1441,11 @@ impl<'a> CodeGenerator<'a> {
                         if let Some(otherwise) = else_block { block(otherwise, depth, ranks); }
                     }
                     Stmt::While { condition, body, .. } => {
-                        expression(condition, depth, ranks);
+                        // The latch re-evaluates the condition on every
+                        // iteration, so its operands work at the body's
+                        // depth: a while condition's names outrank any
+                        // depth-zero code when register homes are scarce.
+                        expression(condition, depth + 1, ranks);
                         block(body, depth + 1, ranks);
                     }
                     Stmt::Return { value, .. } | Stmt::ExprStmt { expression: value, .. } => {
