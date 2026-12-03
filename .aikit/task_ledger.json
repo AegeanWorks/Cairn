@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796288514.10996,
+    "lease_until": 1796289603.02848,
     "owner": "vibe",
     "started_by": "vibe:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed",
-    "updated_at": 1796281314.10996,
+    "updated_at": 1796282403.02848,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,24 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/2] Refresh parity/golden.sha256: re-freeze all 591 canonical dumps from the current Rust binary after per-entry semantic verification, restoring the gate signal the 264-entry staleness masked",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "gates return to 5/5; any future dump drift fails the build again",
-        "mitigation": "the semantic gate refused the refresh until every runjson entry verified; the twin manifest cross-check covers every benchmark's stdout",
-        "risks": "contract: the manifest re-freeze must not freeze wrong outputs - every runjson entry is checked for a consistent ok flag, an exit-code returncode, clean-run stderr, and benchmark stdout digests against the twin-verified manifest; dependency: none; concurrency: none; state: the manifest is a frozen artifact, refreshed deliberately under ADR-359",
-        "why": "the gate has failed since the codegen campaign began, so it can no longer catch new regressions in the programs it covers"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "b5d517e4ef88a35488283ebc572b7c63c8039a4b4d024fbffb3121a3d7b2e217",
-      "status": "in_progress",
-      "task_id": "cairn-golden-refresh",
-      "timestamp": 1796202828.97097,
-      "timestamp_str": "2026-12-02 12:13:48"
-    },
     {
       "agent": "vibe:cairn",
       "checklists": "passed",
@@ -318,6 +300,23 @@
       "task_id": "cairn-speed",
       "timestamp": 1796281314.10996,
       "timestamp_str": "2026-12-03 10:01:54",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "vibe",
+      "description": "wave-14: while-condition operands rank at body depth (latch reload eliminated), committed as 12f11ae; quicksort 52.5->48.4ms = parity with C; 217/0/1 both profiles; wide sweep green",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed",
+      "timestamp": 1796282403.02848,
+      "timestamp_str": "2026-12-03 10:20:03",
       "workspaces": [
         {
           "name": "cairn",
