@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1796311318.31289,
+    "completed_head": "1f1b5b4ea9da0a8d2c544e53bfd8308816ffff43",
+    "completed_tree": "cdaa8c9efccf265dc73abf8e8f299ea5f2b6fda5",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1796294104.16334,
     "owner": "vibe",
     "started_by": "vibe:cairn",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-speed",
     "updated_at": 1796286904.16334,
     "workspaces": [
@@ -114,17 +117,6 @@
       "task_id": "cairn-speed",
       "timestamp": 1796232097.38239,
       "timestamp_str": "2026-12-02 20:21:37"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[5/5] Phase 4: doubling fold and same-home square fold; mandelbrot_f 39.5 vs C 35.6 (~1.10x, from 3.15x); suite 214/0/1 both profiles; wide sweep green; checklists: passed",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed",
-      "timestamp": 1796240171.59796,
-      "timestamp_str": "2026-12-02 22:36:11"
     },
     {
       "agent": "vibe",
@@ -346,6 +338,23 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "vibe",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-speed' completed successfully.",
+      "head": "1f1b5b4ea9da0a8d2c544e53bfd8308816ffff43",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-speed",
+      "timestamp": 1796311318.31289,
+      "timestamp_str": "2026-12-03 18:21:58"
     }
   ],
   "version": 1
