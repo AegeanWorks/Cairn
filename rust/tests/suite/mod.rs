@@ -2,6 +2,7 @@
 
 pub mod array_store;
 pub mod backend;
+pub mod builtin_ranges;
 pub mod cli_surface;
 pub mod differential;
 pub mod float_ops;

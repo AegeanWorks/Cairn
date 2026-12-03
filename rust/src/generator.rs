@@ -552,6 +552,49 @@ const PURE_BUILTINS: &[&str] = &[
     "saturating_abs", "abs_diff", "saturating_div", "str_chr", "str_str",
 ];
 
+/// The syntactic upper bound of an expression's value when the expression is
+/// provably non-negative, or `None` when no proof exists. Only two shapes
+/// carry the proof, and both leave the upper register halves clean in the
+/// emitted code, so the bound is also a register-level zero-extension fact:
+///
+/// - a non-negative integer literal: the value is the literal itself;
+/// - `e & mask` with a non-negative literal mask on either side: every result
+///   bit outside the mask is cleared, so the value lies in `[0, mask]`;
+/// - `a + b` where both sides carry bounds whose sum stays within `i64::MAX`:
+///   no wrap can occur, so the sum of the bounds holds.
+///
+/// Shifts and names prove nothing: `>>` on Cairn's i64 is arithmetic and
+/// keeps the sign, and a variable's range is unknown at a call site.
+fn proven_nonnegative_bound(expr: &Expr) -> Option<u128> {
+    match expr.unwrap_parens() {
+        Expr::IntLiteral { value, .. } if *value >= 0 => Some(*value as u128),
+        Expr::Binary { op, children, .. } => match op.as_str() {
+            "&" => {
+                for side in [&children.left, &children.right] {
+                    if let Expr::IntLiteral { value, .. } = side.unwrap_parens() {
+                        if *value >= 0 && *value <= i64::MAX as i128 {
+                            return Some(*value as u128);
+                        }
+                    }
+                }
+                None
+            }
+            "+" => {
+                let left = proven_nonnegative_bound(children.left.unwrap_parens())?;
+                let right = proven_nonnegative_bound(children.right.unwrap_parens())?;
+                let sum = left.checked_add(right)?;
+                if sum <= i64::MAX as u128 {
+                    Some(sum)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Whether evaluating an expression can be observed: it calls a builtin or function that
 /// prints, reads or exits, or it divides and so may trap. Calls to `pure` functions are
 /// unobservable, so their relative order is free.
@@ -6160,11 +6203,36 @@ impl<'a> CodeGenerator<'a> {
                     self.assembler.pop("rax");
                     self.depth -= 8;
                 }
+                let exponent_bound = proven_nonnegative_bound(&arguments[1]);
+                if let Some(bound) = exponent_bound.filter(|b| *b <= 15) {
+                    // The proof caps the exponent under 16, so a straight-line
+                    // bit chain replaces the loop and the negative-exponent
+                    // check drops: one 5-instruction step per possible bit,
+                    // each selecting between the identity and the current base
+                    // with CMOV and squaring the base for the next bit.
+                    let bits = (u128::BITS - bound.leading_zeros()) as usize;
+                    self.assembler.mov_imm32("rdx", 1);
+                    for bit in 0..bits {
+                        // The identity must be reloaded every step: a clear
+                        // bit multiplies by 1, not by the running result.
+                        self.assembler.mov_imm32("r8", 1);
+                        self.assembler.test_imm("rcx", 1 << bit);
+                        self.assembler.cmov("ne", "r8", "rax");
+                        self.assembler.imul("rdx", "r8");
+                        if bit + 1 < bits {
+                            self.assembler.imul("rax", "rax");
+                        }
+                    }
+                    self.assembler.mov_reg_reg("rax", "rdx");
+                    return;
+                }
                 let zero = self.fresh("pow.zero");
                 let loop_label = self.fresh("pow.loop");
                 let end = self.fresh("pow.end");
-                self.assembler.test("rcx");
-                self.assembler.jcc("s", &zero);
+                if exponent_bound.is_none() {
+                    self.assembler.test("rcx");
+                    self.assembler.jcc("s", &zero);
+                }
                 self.assembler.mov_imm32("rdx", 1);
                 self.assembler.label(&loop_label);
                 // Multiply by the base only when the current bit is set, using
@@ -6180,8 +6248,10 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.jcc("ne", &loop_label);
                 self.assembler.mov_reg_reg("rax", "rdx");
                 self.assembler.jmp(&end);
-                self.assembler.label(&zero);
-                self.assembler.xor_zero("rax");
+                if exponent_bound.is_none() {
+                    self.assembler.label(&zero);
+                    self.assembler.xor_zero("rax");
+                }
                 self.assembler.label(&end);
                 return;
             }
@@ -6206,25 +6276,51 @@ impl<'a> CodeGenerator<'a> {
                     self.assembler.pop("rax");
                     self.depth -= 8;
                 }
-                // |a| lands directly in rax and |b| directly in rcx through
-                // the SAR-mask XOR-SUB chain. The masks travel in r9 and r8:
-                // scratch registers that can never be a variable home, since
-                // a home may occupy r10 or r11 and must survive the builtin.
-                self.assembler.mov_reg_reg("r9", "rax");
-                self.assembler.mov_reg_reg("r8", "rcx");
-                self.assembler.shift_imm(7, "r9", 63);
-                self.assembler.shift_imm(7, "r8", 63);
-                self.assembler.binary(0x31, "rax", "r9");
-                self.assembler.binary(0x29, "rax", "r9");
-                self.assembler.binary(0x31, "rcx", "r8");
-                self.assembler.binary(0x29, "rcx", "r8");
+                // Range provenance: when both arguments are provably
+                // non-negative (a literal or a value masked by one) the
+                // SAR-mask XOR-SUB abs chain is dead and drops. When both are
+                // additionally under 2^32 the remainder loop divides in 32
+                // bits, about twice the throughput of a 64-bit div; the
+                // loop-carried values stay under 2^32 because every remainder
+                // is below its divisor.
+                let bound_a = proven_nonnegative_bound(&arguments[0]);
+                let bound_b = proven_nonnegative_bound(&arguments[1]);
+                let small = matches!(
+                    (bound_a, bound_b),
+                    (Some(a), Some(b)) if a < 1u128 << 32 && b < 1u128 << 32
+                );
+                if bound_a.is_none() || bound_b.is_none() {
+                    // |a| lands directly in rax and |b| directly in rcx through
+                    // the SAR-mask XOR-SUB chain. The masks travel in r9 and r8:
+                    // scratch registers that can never be a variable home, since
+                    // a home may occupy r10 or r11 and must survive the builtin.
+                    self.assembler.mov_reg_reg("r9", "rax");
+                    self.assembler.mov_reg_reg("r8", "rcx");
+                    self.assembler.shift_imm(7, "r9", 63);
+                    self.assembler.shift_imm(7, "r8", 63);
+                    self.assembler.binary(0x31, "rax", "r9");
+                    self.assembler.binary(0x29, "rax", "r9");
+                    self.assembler.binary(0x31, "rcx", "r8");
+                    self.assembler.binary(0x29, "rcx", "r8");
+                }
+                if small {
+                    // Defensive zero-extends: the proof shapes already leave
+                    // the upper halves clean, but two 3-byte moves make the
+                    // 32-bit loop's precondition explicit.
+                    self.assembler.mov_reg_reg32("rax", "rax");
+                    self.assembler.mov_reg_reg32("rcx", "rcx");
+                }
                 let loop_label = self.fresh("gcd.loop");
                 let done = self.fresh("gcd.done");
                 self.assembler.label(&loop_label);
                 self.assembler.test("rcx");
                 self.assembler.jcc("z", &done);
                 self.assembler.xor_zero("rdx");
-                self.assembler.divide("rcx", false);
+                if small {
+                    self.assembler.divide32("rcx");
+                } else {
+                    self.assembler.divide("rcx", false);
+                }
                 self.assembler.mov_reg_reg("rax", "rcx");
                 self.assembler.mov_reg_reg("rcx", "rdx");
                 self.assembler.jmp(&loop_label);
@@ -6252,21 +6348,42 @@ impl<'a> CodeGenerator<'a> {
                     self.assembler.pop("rax");
                     self.depth -= 8;
                 }
-                // The magnitudes use the same in-place SAR-mask XOR-SUB
-                // chain as gcd, in r8 and r9 only: scratch registers that
-                // can never be a variable home, since a home may occupy
-                // r10 or r11 and must survive the builtin.
-                self.assembler.mov_reg_reg("r9", "rax");
-                self.assembler.mov_reg_reg("r8", "rcx");
-                self.assembler.shift_imm(7, "r9", 63);
-                self.assembler.shift_imm(7, "r8", 63);
-                self.assembler.binary(0x31, "rax", "r9");
-                self.assembler.binary(0x29, "rax", "r9");
-                self.assembler.binary(0x31, "rcx", "r8");
-                self.assembler.binary(0x29, "rcx", "r8");
+                // Range provenance, as in gcd: proven non-negative
+                // arguments drop the abs chain; both under 2^32 switch the
+                // remainder loop and the final quotient to 32-bit divides.
+                // The loop-carried g and the divisor copy stay under 2^32
+                // because every remainder is below its divisor.
+                let bound_a = proven_nonnegative_bound(&arguments[0]);
+                let bound_b = proven_nonnegative_bound(&arguments[1]);
+                let small = matches!(
+                    (bound_a, bound_b),
+                    (Some(a), Some(b)) if a < 1u128 << 32 && b < 1u128 << 32
+                );
+                if bound_a.is_none() || bound_b.is_none() {
+                    // The magnitudes use the same in-place SAR-mask XOR-SUB
+                    // chain as gcd, in r8 and r9 only: scratch registers that
+                    // can never be a variable home, since a home may occupy
+                    // r10 or r11 and must survive the builtin.
+                    self.assembler.mov_reg_reg("r9", "rax");
+                    self.assembler.mov_reg_reg("r8", "rcx");
+                    self.assembler.shift_imm(7, "r9", 63);
+                    self.assembler.shift_imm(7, "r8", 63);
+                    self.assembler.binary(0x31, "rax", "r9");
+                    self.assembler.binary(0x29, "rax", "r9");
+                    self.assembler.binary(0x31, "rcx", "r8");
+                    self.assembler.binary(0x29, "rcx", "r8");
+                }
                 // r8 keeps |a| and r9 keeps |b| for the final multiply.
                 self.assembler.mov_reg_reg("r8", "rax");
                 self.assembler.mov_reg_reg("r9", "rcx");
+                if small {
+                    self.assembler.mov_reg_reg32("rax", "rax");
+                    self.assembler.mov_reg_reg32("rcx", "rcx");
+                    // The keepers must be zero-extended too: they feed the
+                    // 32-bit quotient's multiply.
+                    self.assembler.mov_reg_reg32("r8", "r8");
+                    self.assembler.mov_reg_reg32("r9", "r9");
+                }
                 let loop_label = self.fresh("lcm.loop");
                 let done = self.fresh("lcm.done");
                 let zero = self.fresh("lcm.zero");
@@ -6275,7 +6392,11 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.test("rcx");
                 self.assembler.jcc("z", &done);
                 self.assembler.xor_zero("rdx");
-                self.assembler.divide("rcx", false);
+                if small {
+                    self.assembler.divide32("rcx");
+                } else {
+                    self.assembler.divide("rcx", false);
+                }
                 self.assembler.mov_reg_reg("rax", "rcx");
                 self.assembler.mov_reg_reg("rcx", "rdx");
                 self.assembler.jmp(&loop_label);
@@ -6287,7 +6408,11 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.mov_reg_reg("rcx", "rax");
                 self.assembler.mov_reg_reg("rax", "r8");
                 self.assembler.xor_zero("rdx");
-                self.assembler.divide("rcx", false);
+                if small {
+                    self.assembler.divide32("rcx");
+                } else {
+                    self.assembler.divide("rcx", false);
+                }
                 self.assembler.imul("rax", "r9");
                 self.assembler.jmp(&end);
                 self.assembler.label(&zero);
@@ -6307,8 +6432,11 @@ impl<'a> CodeGenerator<'a> {
                 let zero = self.fresh("isqrt.zero");
                 let up = self.fresh("isqrt.up");
                 let end = self.fresh("isqrt.end");
-                self.assembler.test("rax");
-                self.assembler.jcc("s", &zero);
+                let proven = proven_nonnegative_bound(&arguments[0]).is_some();
+                if !proven {
+                    self.assembler.test("rax");
+                    self.assembler.jcc("s", &zero);
+                }
                 self.assembler.pxor("xmm0", "xmm0");
                 self.assembler.cvtsi2sd("xmm0", "rax");
                 self.assembler.sqrtsd("xmm0", "xmm0");
@@ -6332,8 +6460,10 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.jcc("g", &end);
                 self.assembler.step("rax", false);
                 self.assembler.jmp(&end);
-                self.assembler.label(&zero);
-                self.assembler.xor_zero("rax");
+                if !proven {
+                    self.assembler.label(&zero);
+                    self.assembler.xor_zero("rax");
+                }
                 self.assembler.label(&end);
                 return;
             }

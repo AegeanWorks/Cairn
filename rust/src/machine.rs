@@ -287,6 +287,17 @@ impl Assembler {
         self.emit([rex(true, src >> 3, 0, dst >> 3), 0x89, modrm_byte(3, src, dst)]);
     }
 
+    pub fn mov_reg_reg32(&mut self, destination: &str, source: &str) {
+        // 32-bit register-to-register move; writing a 32-bit register zeroes
+        // the upper half, so this doubles as an explicit zero-extend.
+        let dst = register(destination);
+        let src = register(source);
+        if dst >= 8 || src >= 8 {
+            self.emit([rex(false, src >> 3, 0, dst >> 3)]);
+        }
+        self.emit([0x89, modrm_byte(3, src, dst)]);
+    }
+
     pub fn mov_imm64(&mut self, reg: &str, value: i64) {
         let code = register(reg);
         let prefix = [rex(true, 0, 0, code >> 3)];
