@@ -6355,14 +6355,33 @@ impl<'a> CodeGenerator<'a> {
                 }
                 let loop_label = self.fresh("gcd.loop");
                 let done = self.fresh("gcd.done");
+                let wide = self.fresh("gcd.wide");
+                let step = self.fresh("gcd.step");
                 self.assembler.label(&loop_label);
                 self.assembler.test("rcx");
                 self.assembler.jcc("z", &done);
-                self.assembler.xor_zero("rdx");
                 if small {
+                    self.assembler.xor_zero("rdx");
                     self.assembler.divide32("rcx");
                 } else {
+                    // Dynamic narrowing, the shape rustc emits for `u64 %`:
+                    // `(x | y) >> 32 == 0` costs a dead rdx probe (div
+                    // overwrites it anyway) and, when both operands sit
+                    // under 2^32, a 32-bit divide runs at about twice the
+                    // throughput. The Euclid remainder is below its divisor,
+                    // so once the pair narrows it stays narrow; the probe
+                    // re-verifies every iteration.
+                    self.assembler.mov_reg_reg("rdx", "rax");
+                    self.assembler.binary(0x09, "rdx", "rcx");
+                    self.assembler.shift_imm(5, "rdx", 32);
+                    self.assembler.jcc("ne", &wide);
+                    self.assembler.xor_zero("rdx");
+                    self.assembler.divide32("rcx");
+                    self.assembler.jmp(&step);
+                    self.assembler.label(&wide);
+                    self.assembler.xor_zero("rdx");
                     self.assembler.divide("rcx", false);
+                    self.assembler.label(&step);
                 }
                 self.assembler.mov_reg_reg("rax", "rcx");
                 self.assembler.mov_reg_reg("rcx", "rdx");
@@ -6431,14 +6450,29 @@ impl<'a> CodeGenerator<'a> {
                 let done = self.fresh("lcm.done");
                 let zero = self.fresh("lcm.zero");
                 let end = self.fresh("lcm.end");
+                let wide = self.fresh("lcm.wide");
+                let step = self.fresh("lcm.step");
+                let final_wide = self.fresh("lcm.final_wide");
+                let final_step = self.fresh("lcm.final_step");
                 self.assembler.label(&loop_label);
                 self.assembler.test("rcx");
                 self.assembler.jcc("z", &done);
-                self.assembler.xor_zero("rdx");
                 if small {
+                    self.assembler.xor_zero("rdx");
                     self.assembler.divide32("rcx");
                 } else {
+                    // Dynamic narrowing, as in gcd.
+                    self.assembler.mov_reg_reg("rdx", "rax");
+                    self.assembler.binary(0x09, "rdx", "rcx");
+                    self.assembler.shift_imm(5, "rdx", 32);
+                    self.assembler.jcc("ne", &wide);
+                    self.assembler.xor_zero("rdx");
+                    self.assembler.divide32("rcx");
+                    self.assembler.jmp(&step);
+                    self.assembler.label(&wide);
+                    self.assembler.xor_zero("rdx");
                     self.assembler.divide("rcx", false);
+                    self.assembler.label(&step);
                 }
                 self.assembler.mov_reg_reg("rax", "rcx");
                 self.assembler.mov_reg_reg("rcx", "rdx");
@@ -6450,11 +6484,23 @@ impl<'a> CodeGenerator<'a> {
                 // takes rcx and the multiply reads both keepers.
                 self.assembler.mov_reg_reg("rcx", "rax");
                 self.assembler.mov_reg_reg("rax", "r8");
-                self.assembler.xor_zero("rdx");
                 if small {
+                    self.assembler.xor_zero("rdx");
                     self.assembler.divide32("rcx");
                 } else {
+                    // The quotient runs once per lcm; the same probe still
+                    // pays when both operands sit under 2^32.
+                    self.assembler.mov_reg_reg("rdx", "rax");
+                    self.assembler.binary(0x09, "rdx", "rcx");
+                    self.assembler.shift_imm(5, "rdx", 32);
+                    self.assembler.jcc("ne", &final_wide);
+                    self.assembler.xor_zero("rdx");
+                    self.assembler.divide32("rcx");
+                    self.assembler.jmp(&final_step);
+                    self.assembler.label(&final_wide);
+                    self.assembler.xor_zero("rdx");
                     self.assembler.divide("rcx", false);
+                    self.assembler.label(&final_step);
                 }
                 self.assembler.imul("rax", "r9");
                 self.assembler.jmp(&end);
