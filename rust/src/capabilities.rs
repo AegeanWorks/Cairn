@@ -189,6 +189,9 @@ fn capabilities() -> Json {
             ("length", Json::string("slice_len(s)")),
             ("literal", Json::string("b\"...\"")),
             ("from_array", Json::string("a[..]")),
+            ("parameters", Json::string("[]T parameter: data then count, two argument words")),
+            ("return", Json::string("[]T return: data in rax, count in rdx")),
+            ("element_stride", Json::string("1 for []u8, 4 for []u32, 8 otherwise")),
         ])),
         ("arrays", object(vec![
             ("declaration", Json::string("[N]i64, [N]f64, [N]usize, [N]u8, [N]u32 or [N]u64")),

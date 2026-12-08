@@ -276,7 +276,7 @@ impl Analyzer {
         self.slots = 0;
         self.loop_depth = 0;
         self.current_return = function.return_type.clone();
-        if function.return_type != "i64" && function.return_type != "f64" && function.return_type != "usize" && width_of_type(&function.return_type) == 0 {
+        if function.return_type != "i64" && function.return_type != "f64" && function.return_type != "usize" && width_of_type(&function.return_type) == 0 && !function.return_type.starts_with("[]") {
             self.report(
                 "E2002",
                 &format!("unknown return type '{}'", function.return_type),
@@ -307,6 +307,11 @@ impl Analyzer {
                 continue;
             }
             parameter.slot = self.new_slot();
+            if parameter.type_name.starts_with("[]") {
+                // A slice parameter is data plus length: two consecutive slots
+                // and two argument words (ADR-391).
+                self.new_slot();
+            }
             self.forget_binding_cache();
             self.bindings.insert(
                 parameter.name.clone(),
@@ -323,7 +328,7 @@ impl Analyzer {
                     unsigned: parameter.type_name == "usize",
                     width: width_of_type(&parameter.type_name),
                     slice: parameter.type_name.starts_with("[]"),
-                    slice_width: 1,
+                    slice_width: slice_stride(&parameter.type_name),
                 },
             );
         }
@@ -647,7 +652,20 @@ impl Analyzer {
         } else if declared_slice {
             match value.unwrap_parens() {
                 Expr::StrLiteral { bytes: true, .. } | Expr::Name { .. } => {}
-                Expr::Index { slice_all: true, width, .. } if *width == 1 || *width == 0 => {}
+                Expr::Index { slice_all: true, .. } => {}
+                Expr::Call { name: callee, .. } => {
+                    let returns_slice = self.returns.get(callee.as_ref())
+                        .is_some_and(|declared| declared.starts_with("[]"));
+                    if !returns_slice {
+                        self.report(
+                            "E3020",
+                            &format!("the initializer of slice '{}' is not a slice", name),
+                            "Use a byte literal, another slice name, or a function that returns a slice.",
+                            *span,
+                            path,
+                        );
+                    }
+                }
                 _ => self.report(
                     "E3020",
                     &format!("the initializer of slice '{}' is not a slice", name),
@@ -706,7 +724,7 @@ impl Analyzer {
             unsigned: declared_usize,
             width: declared_width,
             slice: declared_slice,
-            slice_width: if declared_slice { 1 } else { 0 },
+            slice_width: if declared_slice { slice_stride(type_name) } else { 0 },
         });
         self.literal_max = saved_literal_max;
     }
@@ -1593,6 +1611,16 @@ fn width_of_type(name: &str) -> u8 {
         "u32" => 2,
         "u64" => 3,
         _ => 0,
+    }
+}
+
+/// The byte stride of one slice element: `[]u8` is one byte, `[]u32` four,
+/// every other slice element is eight.
+fn slice_stride(type_name: &str) -> u8 {
+    match type_name {
+        "[]u8" => 1,
+        "[]u32" => 4,
+        _ => 8,
     }
 }
 

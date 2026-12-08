@@ -50,7 +50,7 @@ return 0;
   `ucmp_lt/le/gt/ge`, `udiv`, `umod` and `ushr` for unsigned comparison, division,
   remainder and logical shift above `i64.max`.
 - `true` is `1`, `false` is `0`. String literals (`"bytes"`) are read-only `i64` handles.
-- `[]u8` is a checked byte slice; `a[..]` slices an array, `b"..."` is a byte-literal slice, and `slice_len(s)` is its length; an out-of-range index exits 3.
+- `[]T` is a checked slice; `a[..]` slices an array, `b"..."` is a byte-literal slice, and `slice_len(s)` is its element count; an out-of-range index exits 3. A slice passes as two argument words (address, count) and returns address in rax, count in rdx.
 - `expr as T` is the only explicit conversion; `T` is `i64`, `f64`, `usize`, `u8`,
   `u32` or `u64`. `i64 as f64`
   rounds to nearest, `f64 as i64` truncates toward zero (NaN or out-of-range answers
@@ -88,7 +88,7 @@ Math: `abs(x)` (wraps at `i64.min`), `sign(x)`, `min(a, b)`, `max(a, b)`,
 `clamp(x, lo, hi)`, `pow(b, e)` (negative e is 0), `gcd(a, b)`, `lcm(a, b)`,
 `isqrt(x)` (negative x is 0), `saturating_add/sub/mul/div` (zero divisor 0,
 `i64.min / -1` = `i64.max`), `saturating_abs(x)`, `abs_diff(a, b)`, `mulhi(a, b)`.
-Slices: `[]u8` is data plus length; every index is checked and an out-of-range access exits 3; `a[..]` slices an array, `b"..."` is a byte-literal slice; `slice_len(s)` answers its length.
+Slices: `[]T` is data plus element count; every index is checked and an out-of-range access exits 3; `a[..]` slices an array, `b"..."` is a byte-literal slice; `slice_len(s)` answers the count; stride is 1/4/8 by element type. Slice arguments and returns are two words: address then count, returned in rax/rdx.
 Unsigned: `ucmp_lt/le/gt/ge(a, b)` return 1/0 for unsigned order; `udiv(a, b)` and
 `umod(a, b)` are unsigned division and remainder; `ushr(a, n)` is a logical right shift.
 `flush()` drains stdout and answers bytes written. `exit(code)` stops the process at once

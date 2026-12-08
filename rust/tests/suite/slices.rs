@@ -100,3 +100,94 @@ fn array_to_slice_works() {
         "3\n6\n"
     );
 }
+
+#[test]
+fn slice_parameter_reads_elements() {
+    assert_eq!(
+        run_source("param-first", "fn first(s: []u8) -> i64 {\n\
+            return s[0];\n\
+        }\n\
+        fn main() -> i64 {\n\
+            print(first(b\"xyz\"));\n\
+            return 0;\n\
+        }"),
+        "120\n"
+    );
+}
+
+#[test]
+fn slice_parameter_shifts_later_arguments() {
+    assert_eq!(
+        run_source("param-at", "fn at(s: []u8, i: i64) -> i64 {\n\
+            return s[i];\n\
+        }\n\
+        fn main() -> i64 {\n\
+            print(at(b\"abc\", 1));\n\
+            return 0;\n\
+        }"),
+        "98\n"
+    );
+}
+
+#[test]
+fn slice_return_transfers_two_words() {
+    assert_eq!(
+        run_source("return-slice", "fn payload() -> []u8 {\n\
+            return b\"wxyz\";\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let s: []u8 = payload();\n\
+            print(slice_len(s));\n\
+            print(s[0]);\n\
+            return 0;\n\
+        }"),
+        "4\n119\n"
+    );
+}
+
+#[test]
+fn slice_after_four_scalars_rides_the_stack() {
+    assert_eq!(
+        run_source("param-stack", "fn pick(a: i64, b: i64, c: i64, d: i64, s: []u8) -> i64 {\n\
+            return s[2] + a + b + c + d;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            print(pick(1, 2, 3, 4, b\"mnop\"));\n\
+            return 0;\n\
+        }"),
+        "121\n"
+    );
+}
+
+#[test]
+fn u32_slice_reads_with_a_four_byte_stride() {
+    assert_eq!(
+        run_source("u32-slice", "fn second(s: []u32) -> i64 {\n\
+            return s[1] as i64;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            var a: [3]u32 = [7, 40, 9];\n\
+            let s: []u32 = a[..];\n\
+            print(slice_len(s));\n\
+            print(second(s));\n\
+            return 0;\n\
+        }"),
+        "3\n40\n"
+    );
+}
+
+#[test]
+fn i64_slice_uses_the_eight_byte_stride() {
+    assert_eq!(
+        run_source("i64-slice", "fn sum(s: []i64) -> i64 {\n\
+            return s[0] + s[1];\n\
+        }\n\
+        fn main() -> i64 {\n\
+            var a: [2]i64 = [5, 7];\n\
+            let s: []i64 = a[..];\n\
+            print(sum(s));\n\
+            return 0;\n\
+        }"),
+        "12\n"
+    );
+}

@@ -234,7 +234,7 @@ impl Parser {
         }
         self.expect_symbol(")")?;
         self.expect_symbol("->")?;
-        let (_size, return_type) = self.parse_type(false)?;
+        let (_size, return_type) = self.parse_type(false, true)?;
         let body = self.parse_block()?;
         let span = Span::join(start.span, body.span);
         Ok(Function {
@@ -252,7 +252,7 @@ impl Parser {
     fn parse_parameter(&mut self) -> Result<Parameter, DiagnosticError> {
         let name = self.expect_ident("a parameter name")?;
         self.expect_symbol(":")?;
-        let (size, type_name) = self.parse_type(true)?;
+        let (size, type_name) = self.parse_type(true, true)?;
         let previous = self.last_span;
         Ok(Parameter {
             span: Span::join(name.span, previous),
@@ -264,7 +264,7 @@ impl Parser {
     }
 
     /// One type: `i64`, or `[N]i64` where arrays are allowed; answers `(size, name)`.
-    fn parse_type(&mut self, allow_array: bool) -> Result<(Option<usize>, String), DiagnosticError> {
+    fn parse_type(&mut self, allow_array: bool, allow_slice: bool) -> Result<(Option<usize>, String), DiagnosticError> {
         if self.peek().is_symbol("[") {
             let open_bracket = self.advance();
             if self.peek().is_symbol("]") {
@@ -274,7 +274,7 @@ impl Parser {
                     return Err(self.expected("an element type name"));
                 }
                 self.advance();
-                if !allow_array {
+                if !allow_slice {
                     return Err(fail(
                         "E2002",
                         "a slice type needs a local, parameter or return position",
@@ -452,7 +452,7 @@ impl Parser {
         let keyword = self.advance();
         let name = self.expect_ident("a binding name")?;
         self.expect_symbol(":")?;
-        let (size, type_name) = self.parse_type(true)?;
+        let (size, type_name) = self.parse_type(true, true)?;
         self.expect_symbol("=")?;
         let value = if size.is_some() && self.peek().is_symbol("[") {
             self.parse_array_literal()?
@@ -723,7 +723,7 @@ impl Parser {
     fn parse_cast_suffix(&mut self, mut left: Expr) -> Result<Expr, DiagnosticError> {
         while self.peek().is_keyword("as") {
             let as_token = self.advance();
-            let (_, type_name) = self.parse_type(false)?;
+            let (_, type_name) = self.parse_type(false, false)?;
             let to_float = type_name == "f64";
             left = Expr::Cast {
                 span: Span::join(left.span(), as_token.span),

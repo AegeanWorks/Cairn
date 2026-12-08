@@ -907,6 +907,8 @@ pub struct CodeGenerator<'a> {
     float_homes: Vec<(i64, String)>,
     /// Whether the current function returns an f64 (in xmm0).
     current_return_float: bool,
+    /// Whether the current function returns a slice: data in rax, length in rdx.
+    current_return_slice: bool,
     /// f64 literal bits -> the `.rodata` label that materializes them.
     float_labels: std::collections::BTreeMap<u64, String>,
     /// Per-loop float hoist plans (statement pointer -> bits + xmm hoist register).
@@ -1090,6 +1092,7 @@ impl<'a> CodeGenerator<'a> {
             float_slots: std::collections::BTreeSet::new(),
             float_homes: Vec::new(),
             current_return_float: false,
+            current_return_slice: false,
             float_labels: std::collections::BTreeMap::new(),
             float_hoist_plans: std::collections::BTreeMap::new(),
             float_hoist_imm: std::collections::BTreeMap::new(),
@@ -1553,6 +1556,7 @@ impl<'a> CodeGenerator<'a> {
         let array_spans = facts.arrays.clone();
         self.float_slots = collect_float_slots(function);
         self.current_return_float = function.return_type == "f64";
+        self.current_return_slice = function.return_type.starts_with("[]");
         let mut ranked = Self::home_slots(function, &array_spans);
         // A float slot never takes a general-purpose home (routing its value
         // through rax would lose the low bits); it takes an xmm home instead,
@@ -1586,8 +1590,12 @@ impl<'a> CodeGenerator<'a> {
                 .zip(crate::codegen::EXTRA_HOME_REGISTERS.iter().take(extra_count))
                 .map(|(slot, register)| (*slot, *register)),
         );
+        let argument_words: i64 = function.parameters.iter()
+            .map(|p| if p.type_name.starts_with("[]") { 2 } else { 1 })
+            .sum();
         let frame_function = function.slots > callee_homes
-            || function.parameters.len() > 4
+            || argument_words > 4
+            || function.return_type.starts_with("[]")
             || !array_spans.is_empty()
             || !self.float_slots.is_empty();
         let has_floats = !self.float_slots.is_empty();
@@ -1792,16 +1800,18 @@ impl<'a> CodeGenerator<'a> {
             }
         }
         self.depth = 0;
-        for (index, parameter) in function.parameters.iter().enumerate() {
+        let mut word = 0i64;
+        for parameter in function.parameters.iter() {
+            let parameter_slice = parameter.type_name.starts_with("[]");
             let parameter_float = self.float_slots.contains(&parameter.slot);
             let float_home = self.float_homes.iter()
                 .find(|(slot, _)| *slot == parameter.slot)
                 .map(|(_, register)| register.clone());
-            if index < 4 {
+            if word < 4 {
                 if parameter_float {
                     // A float parameter rides the xmm register of its position
                     // and lands in its xmm home when one is assigned.
-                    let source = ["xmm0", "xmm1", "xmm2", "xmm3"][index];
+                    let source = ["xmm0", "xmm1", "xmm2", "xmm3"][word as usize];
                     if let Some(home) = &float_home {
                         self.assembler.movapd_reg(home, source);
                     } else {
@@ -1809,12 +1819,19 @@ impl<'a> CodeGenerator<'a> {
                             crate::codegen::slot_offset(parameter.slot), source);
                     }
                 } else {
-                    let source = ["rcx", "rdx", "r8", "r9"][index];
+                    let source = crate::codegen::ARGUMENT_REGISTERS[word as usize];
                     self.store_slot(parameter.slot, source, &homes);
+                }
+                if parameter_slice && word + 1 < 4 {
+                    let source = crate::codegen::ARGUMENT_REGISTERS[(word + 1) as usize];
+                    self.store_slot(parameter.slot + 1, source, &homes);
+                } else if parameter_slice && frame_function {
+                    self.assembler.mov_load_rbp("rax", 16);
+                    self.store_slot(parameter.slot + 1, "rax", &homes);
                 }
             } else if frame_function {
                 if parameter_float {
-                    self.assembler.movsd_load_rbp("xmm0", 16 + 8 * (index - 4) as i64);
+                    self.assembler.movsd_load_rbp("xmm0", 16 + 8 * (word - 4) as i64);
                     if let Some(home) = &float_home {
                         self.assembler.movapd_reg(home, "xmm0");
                     } else {
@@ -1822,10 +1839,15 @@ impl<'a> CodeGenerator<'a> {
                             crate::codegen::slot_offset(parameter.slot), "xmm0");
                     }
                 } else {
-                    self.assembler.mov_load_rbp("rax", 16 + 8 * (index - 4) as i64);
+                    self.assembler.mov_load_rbp("rax", 16 + 8 * (word - 4) as i64);
                     self.store_slot(parameter.slot, "rax", &homes);
+                    if parameter_slice {
+                        self.assembler.mov_load_rbp("rax", 16 + 8 * (word - 3) as i64);
+                        self.store_slot(parameter.slot + 1, "rax", &homes);
+                    }
                 }
             }
+            word += if parameter_slice { 2 } else { 1 };
         }
         if let (Some(base), Some(cursor)) = (self.stdin_base.clone(), self.stdin_cursor.clone()) {
             self.assembler.lea_rip(&base, crate::runtime::STDIN_BUFFER_LABEL);
@@ -2582,6 +2604,44 @@ impl<'a> CodeGenerator<'a> {
         self.store_compact(width, "rcx", 0);
     }
 
+    /// Emit a slice in the two-word convention: data in rax, length in rdx (ADR-391).
+    /// Emit the length word of a slice argument into rax.
+    fn emit_slice_length(&mut self, argument: &Expr, homes: &[(i64, &str)]) {
+        match crate::optimize::peel_parens(Some(argument)).unwrap() {
+            Expr::Name { slot, .. } => self.load_slot(*slot + 1, "rax", homes),
+            Expr::StrLiteral { bytes: true, text, .. } => {
+                self.assembler.mov_imm64("rax", text.len() as i64)
+            }
+            Expr::Index { slice_all: true, size, .. } => {
+                self.assembler.mov_imm64("rax", *size as i64)
+            }
+            other => self.emit_expression(other, homes),
+        }
+    }
+
+    fn emit_slice_value(&mut self, value: &Expr, homes: &[(i64, &str)]) {
+        match crate::optimize::peel_parens(Some(value)).unwrap() {
+            Expr::Name { slot, .. } => {
+                self.load_slot(*slot, "rax", homes);
+                self.load_slot(*slot + 1, "rdx", homes);
+            }
+            Expr::StrLiteral { bytes: true, text, .. } => {
+                let label = self.bytes_label(text);
+                self.assembler.lea_rip("rax", &label);
+                self.assembler.mov_imm64("rdx", text.len() as i64);
+            }
+            Expr::Index { slice_all: true, slot, size, .. } => {
+                if self.ref_arrays.iter().any(|(base, _)| base == slot) {
+                    self.load_slot(*slot, "rax", homes);
+                } else {
+                    self.assembler.lea_rbp("rax", self.array_base_disp(*slot, *size));
+                }
+                self.assembler.mov_imm64("rdx", *size as i64);
+            }
+            other => self.emit_expression(other, homes),
+        }
+    }
+
     fn emit_value(&mut self, slot: i64, expression: &Expr, homes: &[(i64, &str)]) {
         if self.float_arrays.contains(&slot) {
             self.emit_float_array_init(slot, expression, homes);
@@ -2769,7 +2829,9 @@ impl<'a> CodeGenerator<'a> {
                 // Inside a copy whose result goes to a destination home, an early return
                 // must write that home too, not only rax. A float function returns
                 // through xmm0; its copies never take the home path.
-                if self.current_return_float {
+                if self.current_return_slice {
+                    self.emit_slice_value(value, homes);
+                } else if self.current_return_float {
                     self.emit_float_expr(value, homes);
                 } else if let Some(destination) = self.copy_return.clone() {
                     self.emit_into(value, &destination, homes);
@@ -2782,7 +2844,7 @@ impl<'a> CodeGenerator<'a> {
                 }
             }
             Stmt::ExprStmt { expression, .. } => self.emit_expression(expression, homes),
-            Stmt::Let { slot, type_name, value, .. } if type_name == "[]u8" => {
+            Stmt::Let { slot, type_name, value, .. } if type_name.starts_with("[]") => {
                 match value {
                     Expr::StrLiteral { bytes: true, text, .. } => {
                         let label = self.bytes_label(text);
@@ -2796,6 +2858,11 @@ impl<'a> CodeGenerator<'a> {
                         self.store_slot(*slot, "rax", homes);
                         self.load_slot(*source + 1, "rcx", homes);
                         self.store_slot(*slot + 1, "rcx", homes);
+                    }
+                    Expr::Call { .. } => {
+                        self.emit_expression(value, homes);
+                        self.store_slot(*slot, "rax", homes);
+                        self.store_slot(*slot + 1, "rdx", homes);
                     }
                     Expr::Index { slice_all: true, slot: source, size, .. } => {
                         if self.ref_arrays.iter().any(|(base, _)| base == source) {
@@ -4204,7 +4271,7 @@ Some((*slot, *index_slot))
                     _ => self.emit_binary("+", left, right, homes),
                 }
             }
-            Expr::Index { index, slot, slice: true, .. } => {
+            Expr::Index { index, slot, width, slice: true, .. } => {
                 self.emit_expression(index, homes);
                 self.load_slot(*slot + 1, "rcx", homes);
                 self.assembler.cmp_reg_reg("rax", "rcx");
@@ -4215,8 +4282,21 @@ Some((*slot, *index_slot))
                 self.assembler.hlt();
                 self.assembler.label(&ok);
                 self.load_slot(*slot, "rdx", homes);
-                self.assembler.lea_scale("rdx", "rdx", "rax", 0, 0);
-                self.assembler.mov_load8_zx("rax", "rdx", 0);
+                // `width` is the element stride in bytes (ADR-391).
+                match *width {
+                    1 => {
+                        self.assembler.lea_scale("rdx", "rdx", "rax", 0, 0);
+                        self.assembler.mov_load8_zx("rax", "rdx", 0);
+                    }
+                    4 => {
+                        self.assembler.lea_scale("rdx", "rdx", "rax", 2, 0);
+                        self.assembler.mov_load32("rax", "rdx", 0);
+                    }
+                    _ => {
+                        self.assembler.lea_scale("rdx", "rdx", "rax", 3, 0);
+                        self.assembler.mov_load("rax", "rdx");
+                    }
+                }
             }
             Expr::Index { index, slot, size, width, .. } if *width == 1 || *width == 2 => {
                 self.emit_compact_index_load(*slot, *size, *width, index, homes);
@@ -4744,6 +4824,15 @@ Some((*slot, *index_slot))
     }
 
     /// Whether any register parameter of the named user function is an f64.
+    /// A call whose callee has a slice parameter or a slice return always takes
+    /// the ordered two-word path; one register per argument would drop a word.
+    fn call_takes_slice(&self, name: &str) -> bool {
+        self.functions.iter()
+            .filter(|f| f.name.as_ref() == name)
+            .any(|f| f.return_type.starts_with("[]")
+                || f.parameters.iter().any(|p| p.type_name.starts_with("[]")))
+    }
+
     fn call_takes_float(&self, name: &str, arguments: &[Expr]) -> bool {
         if arguments.len() > 4 {
             return false;
@@ -5553,6 +5642,13 @@ Some((*slot, *index_slot))
         // An `[N]i64` parameter receives an address, not a value: the copy
         // machinery moves argument values only, so such callees are not inlined.
         if callee.parameters.iter().any(|p| p.array_size.is_some()) {
+            return false;
+        }
+        // A slice parameter or return is two words; the copy machinery moves one
+        // word per parameter, so slice callees always take the real call (ADR-391).
+        if callee.return_type.starts_with("[]")
+            || callee.parameters.iter().any(|p| p.type_name.starts_with("[]"))
+        {
             return false;
         }
         let parameters = callee.parameters.len();
@@ -7627,6 +7723,10 @@ Some((*slot, *index_slot))
                 // A float parameter also rides the ordered path: its
                 // positional xmm register is set after the general-purpose
                 // pops, so the fast binding path cannot serve it.
+                if self.call_takes_slice(name) {
+                    self.emit_ordered_call(name, arguments, homes);
+                    return;
+                }
                 if self.call_takes_float(name, arguments) {
                     self.emit_ordered_call(name, arguments, homes);
                     return;
@@ -7725,7 +7825,21 @@ Some((*slot, *index_slot))
     /// `[rbp + 16 + 8(k-4)]` (SPEC Â§12).
     fn emit_ordered_call(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)]) {
         let registers = crate::codegen::ARGUMENT_REGISTERS;
-        let stack_count = arguments.len().saturating_sub(4) as i64;
+        // Word width of each argument: a slice is two words (data, length).
+        let slice_flags: Vec<bool> = self.functions.iter()
+            .find(|f| f.name.as_ref() == name)
+            .map(|f| f.parameters.iter()
+                .map(|p| p.type_name.starts_with("[]"))
+                .collect())
+            .unwrap_or_default();
+        let mut words: Vec<i64> = Vec::with_capacity(arguments.len());
+        let mut total_words = 0i64;
+        for index in 0..arguments.len() {
+            words.push(total_words);
+            total_words += if slice_flags.get(index).copied().unwrap_or(false) { 2 } else { 1 };
+        }
+        // Signed saturating_sub clamps at i64::MIN, not zero: clamp explicitly.
+        let stack_count = (total_words - 4).max(0);
         let extras = self.extra_homes.clone();
         if stack_count > 0 {
             // Caller-saved homes are saved above the outgoing area, not between it and
@@ -7751,6 +7865,7 @@ Some((*slot, *index_slot))
             .unwrap_or_default();
         let mut parked = 0i64;
         for (index, argument) in arguments.iter().enumerate() {
+            let word = words[index];
             if float_flags.get(index).copied().unwrap_or(false) {
                 // The float's bits travel like an integer's and land in the
                 // positional xmm register after the pops.
@@ -7759,23 +7874,38 @@ Some((*slot, *index_slot))
             } else {
                 self.emit_call_argument(argument, homes);
             }
-            if index < 4 {
+            if word < 4 {
                 self.assembler.push("rax");
                 self.depth += 8;
                 parked += 1;
             } else {
-                let offset = 8 * parked + 8 * (index as i64 - 4);
+                let offset = 8 * parked + 8 * (word - 4);
                 self.assembler.mov_store_rsp_disp(offset, "rax");
             }
+            if slice_flags.get(index).copied().unwrap_or(false) {
+                self.emit_slice_length(argument, homes);
+                let length_word = word + 1;
+                if length_word < 4 {
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                    parked += 1;
+                } else {
+                    let offset = 8 * parked + 8 * (length_word - 4);
+                    self.assembler.mov_store_rsp_disp(offset, "rax");
+                }
+            }
         }
-        for index in (0..arguments.len().min(4)).rev() {
-            self.assembler.pop(registers[index]);
+        for word in (0..total_words.min(4)).rev() {
+            self.assembler.pop(registers[word as usize]);
             self.depth -= 8;
         }
-        for index in 0..arguments.len().min(4) {
+        for index in 0..arguments.len() {
             if float_flags.get(index).copied().unwrap_or(false) {
-                self.assembler.movq_from_reg(
-                    &format!("xmm{}", index), registers[index]);
+                let word = words[index];
+                if word < 4 {
+                    self.assembler.movq_from_reg(
+                        &format!("xmm{}", word), registers[word as usize]);
+                }
             }
         }
         if stack_count == 0 {
