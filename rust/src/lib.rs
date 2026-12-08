@@ -1,9 +1,10 @@
-//! A Rust rewrite of the Cairn compiler.
+//! The Cairn compiler.
 //!
-//! The Python compiler under `../cairn/` is the reference oracle. This crate mirrors its modules
-//! bottom-up so every stage can be checked against the same contract: `codes`, `diagnostics`,
-//! `values` and `version` are leaves; `syntax`, `lexer` and `parser` build on them. Later stages
-//! (`sema`, `machine`, `codegen`, `optimize`, `cli`) are added in their own tasks.
+//! `parity/golden.sha256` is the frozen oracle: it was captured once from the retired Python
+//! reference and is now asserted only against this binary. The crate keeps one module per stage
+//! so every stage can be checked against the same contract: `codes`, `diagnostics`, `values` and
+//! `version` are leaves; `syntax`, `lexer` and `parser` build on them; `sema`, `machine`,
+//! `generator`, `optimize`, `pe` and `cli` complete the pipeline.
 
 pub mod builder;
 pub mod codegen;

@@ -4,8 +4,9 @@ You write Cairn v0.1 only. Follow `SPEC.md` as law; when any doubt remains,
 `rust/target/release/cairn-rs.exe capabilities` is the machine source of truth.
 
 ## Identity
-Cairn = one integer type + one real x86-64 backend (Windows PE32+, no C toolchain).
-Keyword for routines is `fn`. Never `function`.
+Cairn = two numeric types (`i64`, `f64`) with one explicit cast + one real
+x86-64 backend (Windows PE32+, no C toolchain). Keyword for routines is `fn`.
+Never `function`.
 
 ## File rules
 - Files end in `.crn`
@@ -16,13 +17,14 @@ Keyword for routines is `fn`. Never `function`.
 
 ```
 fn name(a: i64, b: i64) -> i64 { return a + b; }
+fn scale(x: i64) -> f64 { return x as f64 * 0.5; }
 let x: i64 = 1;
-var y: i64 = 1;
+var y: f64 = 1.5;
 var a: [8]i64 = [0; 8];
-var b: [3]i64 = [2, 4, 6];
-a[0] = a[1] + b[2];
-y = y + 1;
-print(x);
+var b: [3]f64 = [2.0, 4.0, 6.0];
+a[0] = a[1] + b[2] as i64;
+y = y + 1.0;
+print(x); print_float(y);
 if x < 2 { return x; }
 while i < 10 { i = i + 1; }
 for j in 0..10 { total = total + j; }
@@ -33,74 +35,72 @@ return 0;
 ```
 
 ## Types and limits
-One type: `i64` (`-9223372036854775808..9223372036854775807`).
-`true` is `1`, `false` is `0`. String literals (`"bytes"`) are read-only
-`i64` handles. Arrays are `[N]i64` with N in 1..65536, initialized by a fill
-`[v; N]` or an aggregate `[e0, e1, ...]` of exactly N elements (`E3014`);
-index with `a[i]`, store with `a[i] = expr;`; a literal index outside
-`0..N-1` is `E3017` and dynamic indices are never bounds-checked.
-At most 8 parameters: the first 4 travel in registers, the rest
-in the caller's outgoing stack area. ASCII names, no shadowing, flat function
-scope, every slot zeroed on entry.
+- `i64`: signed 64-bit, `-9223372036854775808..9223372036854775807`; overflow wraps.
+- `f64`: IEEE-754 double. Literals: `1.5`, `2.0e-2`, `1e3`; they must be finite (`E1005`).
+- `true` is `1`, `false` is `0`. String literals (`"bytes"`) are read-only `i64` handles.
+- `expr as T` is the only bridge: `i64 as f64` rounds to nearest, `f64 as i64` truncates
+  toward zero (NaN or out-of-range answers `i64.min`). Mixing without a cast is `E3019`
+  or `E3020`.
+- Float operators: `+ - * /`, the six comparisons, unary `-`. `%`, bitwise and shifts
+  have no f64 form (`E3019`). Float `/` by zero follows IEEE-754 (infinity/NaN); only
+  integer `/` traps (stderr, exit 3).
+- Float comparisons are ordered: NaN makes `== < <= > >=` false and `!=` true.
+- Arrays: `[N]i64` or `[N]f64`, N in 1..65536. Fill `[v; N]` or aggregate
+  `[e0, e1, ...]` of exactly N elements (`E3014`); the element type is strict (`E3020`).
+  `a[i]` reads, `a[i] = expr;` writes; literal indices are bounds-checked (`E3017`),
+  dynamic indices are not. Elements are 8 bytes; element 0 is lowest.
+- At most 8 parameters: the first 4 ride their positional register (`rcx`, `rdx`, `r8`,
+  `r9` for integers; `xmm0`..`xmm3` for floats at the same position), the rest in the
+  caller's 8-byte outgoing stack slots. An `[N]T` parameter passes the caller's array by
+  reference. Return type is `i64` or `f64` (float returns in `xmm0`). ASCII names, no
+  shadowing, flat function scope, every slot zeroed on entry.
 
 ## Builtins (the whole standard library)
-`print(x)` decimal + newline; `print_char(c)` one byte; `print_hex(x)` lowercase
-hex; `print_str(s)` raw literal bytes; `argc()` token count; `arg_byte(i, j)`
-byte `j` of token `i` (`-1` past any bound); `read_char()` next stdin byte or
-`-1` at end; `str_len(s)` NUL-terminated length; `str_byte(s, j)` byte at `j`
-or `-1` when `j` is negative or the byte at `j` is the NUL terminator
-(past-the-end reads are undefined); `flush()` drains stdout at once, answers
-bytes written; `popcount(x)` set-bit count of the unsigned 64-bit reading;
-`clz(x)` leading-zero count of the unsigned 64-bit reading;
-`ctz(x)` trailing-zero count of the unsigned 64-bit reading;
- `bswap(x)` reverses the eight bytes of the i64 reading;
- `rotl(x, n)` rotates the i64 reading left by `n`, whose count masks to 63.
- `abs(x)` returns the magnitude of `x` (NEG plus CMOVS); `abs(i64.min)` stays `i64.min`.
- `sign(x)` returns -1, 0 or 1 for a negative, zero or positive `x`, branchlessly.
- `min(a, b)` is the signed smaller of the two values, one CMP plus CMOVG.
- `max(a, b)` is the signed larger of the two values, one CMP plus CMOVL.
- `clamp(x, lo, hi)` is `min(max(x, lo), hi)`; if `lo > hi` the result is `hi`.
- `pow(b, e)` raises `b` to `e` by squaring, wrapping; negative `e` is 0 and `0^0` is 1.
- `gcd(a, b)` is the non-negative GCD of the magnitudes; `gcd(i64.min, 0)` is `i64.min`.
- `str_eq(a, b)` answers 1 when the two NUL-terminated texts are byte-identical, 0 otherwise.
- `lcm(a, b)` is the non-negative LCM of the magnitudes; `lcm(0, 0)` is 0.
- `isqrt(x)` is floor(sqrt(x)); a negative `x` answers 0.
- `rotr(x, n)` rotates the i64 reading right by `n`, whose count masks to 63.
- `str_cmp(a, b)` answers -1, 0 or 1 for the lexicographic order of two NUL-terminated texts.
- `str_chr(text, byte)` answers the first occurrence's index of `byte & 255`, or -1; a zero byte answers the length. `str_str(text, sub)` answers the index of the first occurrence of the NUL-terminated `sub`, 0 for an empty `sub`, -1 when absent.
- `saturating_add/sub/mul(a, b)` clamp at `i64.min`/`i64.max` instead of wrapping.
- `saturating_abs(x)` is `abs(x)` with `i64.max` for `i64.min`.
- `abs_diff(a, b)` is `|a - b|` as a 64-bit unsigned magnitude; `abs_diff(i64.min, i64.max)` reads as `-1`.
- `saturating_div(a, b)` divides without trapping: `b = 0` answers 0, `i64.min / -1` answers `i64.max`.
- mulhi(a, b) is the signed high 64 bits of the 128-bit product, one IMUL.
+Printers (return their argument): `print(x)` decimal + newline; `print_char(c)` one byte,
+no newline; `print_hex(x)` lowercase hex, no newline; `print_float(f)` six decimal places
++ newline, truncating beyond six; `print_str(s)` raw literal bytes.
+Input: `argc()` token count (program path included); `arg_byte(i, j)` byte `j` of token
+`i` (`-1` past any bound); `read_char()` next stdin byte or `-1` at end.
+Strings (NUL-terminated handles): `str_len(s)` length; `str_byte(s, j)` byte or `-1`
+at/past the terminator; `str_eq(a, b)` 1/0; `str_cmp(a, b)` -1/0/1; `str_chr(text, byte)`
+first index, `str_rchr` last, `-1` when absent (a zero byte answers the length);
+`str_str(text, sub)` first substring index, 0 for empty, -1 when absent;
+`str_starts_with(text, pre)` / `str_ends_with(text, suf)` 1/0.
+Bits: `popcount`, `clz`, `ctz`, `bswap`, `rotl(x, n)`, `rotr(x, n)` (count masks to 63).
+Math: `abs(x)` (wraps at `i64.min`), `sign(x)`, `min(a, b)`, `max(a, b)`,
+`clamp(x, lo, hi)`, `pow(b, e)` (negative e is 0), `gcd(a, b)`, `lcm(a, b)`,
+`isqrt(x)` (negative x is 0), `saturating_add/sub/mul/div` (zero divisor 0,
+`i64.min / -1` = `i64.max`), `saturating_abs(x)`, `abs_diff(a, b)`, `mulhi(a, b)`.
+`flush()` drains stdout and answers bytes written. `exit(code)` stops the process at once
+and is a statement, never a value (`E3013`). A builtin's bare name is never a value
+(`E3012`).
 
-Printers share one 64 KiB stdout buffer (drained on exit, on `main`'s return,
-and when full). All return their argument (or the value answered) except
-`exit(code)`, which stops the process at once and is a statement, never a value
-(`E3013` elsewhere). A builtin's bare name is never a value (`E3012`).
+Printers share one 64 KiB stdout buffer, drained on `exit`, on `main`'s return and when
+full.
 
 ## Operators (C precedence)
-`|| && | ^ & == != < <= > >= << >> + - * / %`, unary `- ! ~`.
-Comparisons yield `0`/`1`. `&& ||` short-circuit. Overflow wraps.
-Division by zero traps (stderr, exit 3). One statement per idea; a bare
-expression must be a call.
+`|| && | ^ & == != < <= > >= << >> + - * / %`, unary `- ! ~`, and the postfix cast
+`as T`, which binds tighter than every binary operator. Comparisons yield `0`/`1`;
+`&& ||` short-circuit; evaluation is left to right. Conditions are `i64` (a float
+condition is `E3020`). One statement per idea; a bare expression must be a call.
 
 ## What does not exist
-Floats, string variables, structs, classes, interfaces, pointers,
-generics, closures, `match`, `Result`, `use`, `#if target`, `extern`,
-exceptions, GC, threads, or any builtin beyond the list above.
+String variables, structs, classes, interfaces, pointers, generics, closures, `match`,
+`Result`, `use`, `#if target`, `extern`, exceptions, GC, threads, or any builtin beyond
+the list above. There is no implicit int/float conversion.
 
 ## Forbidden emissions
 `function func def impl trait dyn unsafe match use extern #if $name ->method`
-any type besides `i64` or `[N]i64`, any import, any shadowing.
+any type besides `i64`, `f64`, `[N]i64` or `[N]f64`, any import, any shadowing, any
+implicit conversion between `i64` and `f64`.
 
 ## When asked to "build"
 1. Emit one complete `.crn` file.
-2. Typecheck against `SPEC.md` §16 (all nine boxes).
+2. Typecheck against `SPEC.md` §16 (all boxes).
 3. Report:
    `rust/target/release/cairn-rs.exe check file.crn --json`: ok or the `E####` list.
    `rust/target/release/cairn-rs.exe verify file.crn`: verified or the `V####` list.
-   `rust/target/release/cairn-rs.exe run file.crn`: printed integers + exit code.
+   `rust/target/release/cairn-rs.exe run file.crn`: printed output + exit code.
 4. If it does not check, name the failing §16 box, do not invent semantics.
 
 Canonical hello prints `42` and exits `0`:

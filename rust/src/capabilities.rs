@@ -146,9 +146,17 @@ fn capabilities() -> Json {
             ("imports", imports),
         ])),
         ("types", Json::Array(TYPE_NAMES.iter().map(|name| Json::string(name)).collect())),
+        ("casts", object(vec![
+            ("syntax", Json::string("expr as T")),
+            ("targets", Json::Array(TYPE_NAMES.iter().map(|name| Json::string(name)).collect())),
+            ("i64_to_f64", Json::string("rounds to the nearest f64")),
+            ("f64_to_i64", Json::string("truncates toward zero; NaN or out-of-range gives i64.min")),
+        ])),
         ("literals", object(vec![
             ("integer", Json::string("decimal, signed 64-bit")),
+            ("float", Json::string("digits with a fraction or exponent, finite IEEE-754 double")),
             ("boolean", Json::string("true is 1, false is 0")),
+            ("string", Json::string("double-quoted, NUL-terminated, an i64 handle")),
         ])),
         ("statements", Json::Array([
             "let", "var", "assignment", "if/else", "while", "for", "return",
@@ -162,12 +170,14 @@ fn capabilities() -> Json {
             ("parameters_per_function", Json::number(MAX_PARAMETERS)),
             ("integer_min", Json::number(INT64_MIN)),
             ("integer_max", Json::number(INT64_MAX)),
+            ("float_range", Json::string("finite f64, about -1.8e308 .. 1.8e308")),
             ("elements_per_array", Json::number(65536)),
             ("identifiers", Json::string("ASCII letters, digits and underscore; no shadowing")),
         ])),
         ("arrays", object(vec![
-            ("declaration", Json::string("[N]i64")),
-            ("element_type", Json::string("i64")),
+            ("declaration", Json::string("[N]i64 or [N]f64")),
+            ("element_type", Json::string("i64 or f64")),
+            ("element_size", Json::string("8 bytes")),
             ("initializers", Json::Array([
                 Json::string("[v; N]"), Json::string("[e0, e1, ...]"),
             ].to_vec())),
@@ -177,7 +187,10 @@ fn capabilities() -> Json {
         ("semantics", object(vec![
             ("overflow", Json::string("wraps")),
             ("division", Json::string("truncates toward zero")),
-            ("division_by_zero", Json::string("trap, exit code 3")),
+            ("division_by_zero", Json::string("integer division traps with exit code 3")),
+            ("float_division_by_zero", Json::string("IEEE-754 infinity or NaN; no trap")),
+            ("float_comparison", Json::string("ordered; NaN makes ==, <, <=, > and >= false, and != true")),
+            ("int_float_mix", Json::string("E3019 without an explicit cast")),
             ("right_shift", Json::string("arithmetic, shift count masked to 63 in folding and hardware")),
             ("comparison_result", Json::string("0 or 1")),
             ("evaluation", Json::string("left to right")),
@@ -207,7 +220,7 @@ fn capabilities() -> Json {
             ("summary", Json::string(entry.summary)),
         ])).collect())),
         ("guarantees", Json::Array([
-            "no undefined behaviour: integer overflow wraps, division by zero traps",
+            "no undefined behaviour: integer overflow wraps, integer division by zero traps; f64 arithmetic follows IEEE-754",
             "deterministic output: the same source produces byte-identical executables",
             "no external toolchain: no assembler, linker, C compiler or runtime library",
             "no third-party dependency: the compiler imports only the Rust standard library",

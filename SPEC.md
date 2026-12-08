@@ -17,18 +17,23 @@ task re-verifies every claim below against those sources.
 
 ## 1. Design axioms
 
-1. One type: `i64`. Every value is a signed 64-bit integer; comparisons yield `0` or `1`.
-   Arrays are homogeneous `i64` collections declared `[N]i64` (§5.2, §6.4).
+1. Two scalar types: `i64` and `f64`. Every `i64` value is a signed 64-bit integer and
+   every `f64` an IEEE-754 double; comparisons yield `0` or `1`. Arrays are homogeneous
+   collections of one declared element type, `[N]i64` or `[N]f64` (§5.2, §6.4). The only
+   bridge between the scalar types is an explicit cast, `expr as T` (§6.1).
 2. One binding form per intent: `let` is immutable, `var` is assignable. No shadowing.
 3. One scope: flat and function-wide. A name declared in any block is visible after it.
-4. One function form: `fn name(a: i64, ...) -> i64`. At most eight parameters.
-5. One effect family: the §10 builtins. Decimal, byte and hex printers write to stdout;
-   `read_char` reads stdin, `argc`/`arg_byte` read the command line, `str_len`/`str_byte`
-   read string literals, `print_str` writes a literal, `exit` stops the process. Each
-   returns its argument (or the value it answered) unless it is `exit`, which returns
-   to no one.
-6. No hidden behaviour: overflow wraps, division by zero traps, every frame slot reads as `0` on entry.
-7. No toolchain: the compiler is Python standard library only; the artifact is a Windows PE32+ console executable needing nothing else.
+4. One function form: `fn name(a: T, ...) -> T`, where every `T` is `i64` or `f64`.
+   At most eight parameters.
+5. One effect family: the §10 builtins. Decimal, float, byte and hex printers write to
+   stdout; `read_char` reads stdin, `argc`/`arg_byte` read the command line, the `str_*`
+   reads inspect string literals, `print_str` writes a literal, `exit` stops the process.
+   Each returns its argument (or the value it answered) unless it is `exit`, which
+   returns to no one.
+6. No hidden behaviour: integer overflow wraps, integer division by zero traps, `f64`
+   follows IEEE-754, and every frame slot reads as `0` on entry.
+7. No toolchain: the compiler is Rust standard library only and emits a Windows PE32+
+   console executable; the artifact needs nothing else.
 
 ## 2. Lexical grammar
 
@@ -36,14 +41,19 @@ task re-verifies every claim below against those sources.
 comment      ::= "//" ~[\n]*
 ident        ::= [A-Za-z_][A-Za-z0-9_]*        (ASCII only)
 int          ::= [0-9]+                          (decimal only, must fit in i64)
-keyword      ::= fn | let | var | if | else | while | for | in | return | break | continue | true | false
+float        ::= [0-9]+ "." [0-9]+ [exponent] | [0-9]+ exponent
+exponent     ::= ("e" | "E") ["+" | "-"] [0-9]+
+str          ::= "\"" { char | escape } "\""       (NUL-terminated at the boundary)
+keyword      ::= fn | let | var | if | else | while | for | in | as | return | break | continue | true | false
 symbol       ::= "..=" | ".." | "->" | "==" | "!=" | "<=" | ">=" | "&&" | "||" | "<<" | ">>"
                | "(" | ")" | "{" | "}" | "," | ":" | ";" | "=" | "+" | "-" | "*" | "/" | "%"
                | "<" | ">" | "!" | "&" | "|" | "^" | "~"
 ```
 
 Whitespace separates tokens. Anything else is `E1001`. An integer above
-`9223372036854775808` is `E1003`. `9223372036854775808` itself lexes so that
+`9223372036854775808` is `E1003`. A malformed float, or one outside the finite `f64`
+range, is `E1005`. A float needs digits on both sides of the dot (`1.5`, not `.5` or
+`1.`); `1e3` is a float, while `2e` is the integer `2` followed by the name `e`. `9223372036854775808` itself lexes so that
 unary minus can spell `i64.min` (bare `-9223372036854775808` or parenthesised
 `-(9223372036854775808)`), and is `E1003` anywhere else. `true` is `1`,
 `false` is `0`.
@@ -56,24 +66,29 @@ compilation. Two files are never joined: what the file declares is the program.
 
 ## 4. Types
 
-The scalar type is `i64`; arrays are `[N]i64`. Any other scalar type name is `E2002`.
-There are no strings-as-values, floats, structs, classes, interfaces, pointers,
-generics, function types, enums, or `Result`. Values that other languages put
-in those types are packed into `i64` by the author until a later specification
-adds them.
+The scalar types are `i64` (signed 64-bit integer) and `f64` (IEEE-754 double). Any
+other scalar type name is `E2002`. Arrays are homogeneous collections of one declared
+element type, `[N]i64` or `[N]f64` (§5.2). There are no strings-as-values (a string
+literal is a NUL-terminated `i64` handle), no structs, classes, interfaces, pointers,
+generics, function types, enums, or `Result`. The two scalars never mix implicitly:
+an `i64` where `f64` is expected, or the reverse, is `E3020`; an operator with no form
+for the operand type is `E3019`. `expr as T` is the only bridge (§6.1).
 
 ## 5. Declarations
 
 ### 5.1 Functions
 
 ```
-fn name(a: i64, b: i64) -> i64 { block }
+fn name(a: i64, b: f64) -> f64 { block }
 ```
 
-- The keyword is always `fn`.
-- Every function declares `-> i64` and every path through its body ends in `return expr;`, else `E3009`.
-- At most eight parameters (`E3010`); the first four travel in registers and the rest in the
-  caller's outgoing stack area. Parameters are mutable slots.
+- The keyword is always `fn`. Each parameter and the return type names `i64` or `f64`.
+- Every function declares `-> i64` or `-> f64`, and every path through its body ends in
+  `return expr;` of that declared type, else `E3009` or `E3020`.
+- At most eight parameters (`E3010`); the first four ride their positional register
+  (`rcx`, `rdx`, `r8`, `r9` for integers; `xmm0`..`xmm3` for floats at the same position)
+  and the rest in the caller's 8-byte outgoing stack slots. Parameters are mutable slots.
+  An `[N]i64` or `[N]f64` parameter passes the caller's array by reference.
 - Redefining any §10 builtin is `E3012`. Duplicating a function is `E3001`.
 - `fn main() -> i64` with no parameters is the entry point (`E3011` when missing or ill-formed). Its return value is the process exit code.
 
@@ -81,21 +96,24 @@ fn name(a: i64, b: i64) -> i64 { block }
 
 ```
 let x: i64 = expr;
-var y: i64 = expr;
+var y: f64 = expr;
 var a: [N]i64 = [v; N];
-var b: [N]i64 = [e0, e1, ...];
+var b: [N]f64 = [e0, e1, ...];
 ```
 
-- Every binding names its scalar type (`i64`), has an initializer, and gets one frame slot.
+- Every binding names its scalar type (`i64` or `f64`), has an initializer of exactly
+  that type (`E3020` otherwise), and gets one frame slot.
 - `let` cannot be assigned after init (`E3005`). `var` can.
-- An array binding declares `[N]i64` with a literal initializer: `[v; N]` fills N
-  elements with one literal, `[e0, e1, ...]` lists them in evaluation order every
-  element once. N is 1..65536 (`E3014`); a fill or aggregate must match N exactly
-  (`E3014`); an empty `[v; 0]` or literal is refused the same way. The elements
-  occupy N consecutive frame slots; element 0 sits at the span's lowest address
-  and element `i` eight bytes above it.
-- Arrays never narrow to scalars: a whole-array use as a value is `E3016`, and
-  parameters and return types stay `i64` (`E2002` refuses `[N]i64` there).
+- An array binding declares `[N]i64` or `[N]f64` with a literal initializer: `[v; N]`
+  fills N elements with one literal, `[e0, e1, ...]` lists them in evaluation order
+  every element once. N is 1..65536 (`E3014`); a fill or aggregate must match N exactly
+  (`E3014`), and every element must match the declared element type (`E3020`). An empty
+  `[v; 0]` or literal is refused the same way. The elements occupy N consecutive frame
+  slots of 8 bytes each; element 0 sits at the span's lowest address and element `i`
+  eight bytes above it, for both element types.
+- A whole-array use as a value is `E3016`. An `[N]T` parameter passes a reference and
+  must receive an array of exactly N elements of the same type (`E3018`); return types
+  stay scalar (`E2002` refuses an array there).
 - A name already declared in the function cannot be redeclared (`E3006`), including parameters. There is no shadowing.
 - Reading an undeclared name is `E3007`. A builtin's bare name is never a value (`E3012`): every
   use is a call.
@@ -107,11 +125,19 @@ var b: [N]i64 = [e0, e1, ...];
 ```
 ||  &&  |  ^  &  == !=  < <= > >=  << >>  + -  * / %
 unary - ! ~
+cast  expr as T
 ```
 
-Comparison yields `0` or `1` and is usable as an integer or a condition.
-`&&` and `||` short-circuit and yield `0` or `1`. Evaluation is left to right;
-a `print` inside an argument list runs in argument order.
+Comparison yields `0` or `1` and is usable as an integer or a condition. `&&`
+and `||` require `i64` operands and short-circuit to `0` or `1`. Evaluation is
+left to right; a `print` inside an argument list runs in argument order.
+
+`expr as T` binds tighter than every binary operator and may chain; `T` is `i64`
+or `f64` (any other name is `E2002`). It is the only conversion: `i64 as f64`
+rounds to the nearest representable double, `f64 as i64` truncates toward zero
+(NaN or an out-of-range magnitude answers `i64.min`). The integer operators
+`% & | ^ ~ << >>` have no `f64` form (`E3019`); `f64` arithmetic is `+ - * /`
+with IEEE-754 results, and `f64 / 0.0` is infinity or NaN, never a trap.
 
 ### 6.2 Calls
 
@@ -122,6 +148,8 @@ print(x)
 
 - A call names a declared `fn` or one of the builtins (`§10`).
 - Arity must match exactly (`E3004`); unknown callees are `E3003`.
+- Every argument must match its parameter's type exactly (`E3019`/`E3020`). A float
+  argument rides the `xmm` register of its parameter position.
 - Statement position accepts only an assignment or a call; any other bare expression is `E2004`. Only a name is assignable (`E2003`).
 
 ### 6.3 Control
@@ -138,7 +166,8 @@ return expr;
 
 No `match`, no exceptions. `break`/`continue` outside `while` or `for` is
 `E3008`. An `if` condition that is a comparison branches directly; `!cond`
-flips the branch.
+flips the branch. Every condition and every `for` bound is `i64`; a float there
+is `E3020`, and the counted loop variable is always `i64`.
 
 A `for` declares one scoped, mutable loop variable: the start bound is
 evaluated once in the enclosing scope, the end bound is re-evaluated before
@@ -161,7 +190,8 @@ a[i] = expr;   store into element i
 - A literal index outside `0 .. N-1` is `E3017` at analysis time. A dynamic index is
   scaled by 8 and added to the element span's lowest displacement, so element `i` sits
   at the same frame slot a static analysis would name; there is no runtime bounds check,
-  and an out-of-range dynamic index addresses foreign frame slots or beyond.
+  and an out-of-range dynamic index addresses foreign frame slots or beyond. The eight-
+  byte step is the same for `[N]i64` and `[N]f64`; an `f64` element moves through `xmm0`.
 - A static element store writes its frame slot directly. A dynamic one writes through
   the scaled address; when the value is a literal or a name already in a register, that
   write is one memory-operand instruction, and otherwise the element address is parked
@@ -172,9 +202,17 @@ a[i] = expr;   store into element i
 
 | Question | Answer (no undefined behaviour here) |
 |---|---|
-| Overflow | Wraps two's complement |
-| Division by zero | Trap: message on stderr, exit code 3 |
-| Division rounding | Truncates toward zero; `%` keeps the dividend's sign |
+| Integer overflow | Wraps two's complement |
+| Integer division by zero | Trap: message on stderr, exit code 3 |
+| Integer division rounding | Truncates toward zero; `%` keeps the dividend's sign || Float literal | A finite `f64`; `1.5`, `2.0e-2` or `1e3`; malformed or out of range is `E1005` |
+| Float arithmetic | IEEE-754 double for `+ - * /`; `%`, bitwise and shifts have no `f64` form (`E3019`) |
+| Float division by zero | IEEE-754 infinity or NaN; only integer division traps |
+| Float comparison | Ordered: NaN makes `== < <= > >=` false and `!=` true; the result is `0` or `1` |
+| Cast `i64` to `f64` | Rounds to the nearest representable double (CVTSI2SD) |
+| Cast `f64` to `i64` | Truncates toward zero (CVTTSD2SI); NaN or an out-of-range magnitude answers `i64.min` |
+| `print_float(f)` | Writes `f` as six decimal places plus a newline (`2.500000`); digits beyond six truncate, and magnitudes at or above about 9.2e12 are outside the printer's range |
+| Float array element | 8 bytes, like an `i64` element; element `i` sits at the span's lowest displacement plus `8i` |
+| Int/float mix | Rejected (`E3019`) unless the cast is explicit; assigning across the types is `E3020` |
 | `print_char(c)` | Writes the low byte of `c` (`c & 0xFF`), no newline; returns `c` |
 | `print_hex(x)` | Writes `x` as lowercase hex of its unsigned 64-bit value, no leading zeros, `0` for zero, no newline; returns `x` |
 | `print_str(s)` | Writes the bytes of the string literal `s` with no newline; returns `s` |
@@ -204,7 +242,7 @@ a[i] = expr;   store into element i
 | rotr(x, n) | `x` rotated right by `n`, whose count masks to six bits like a shift, emitted as one ROR instruction (baseline x86-64) |
 | str_cmp(a, b) | Lexicographic byte order of two NUL-terminated texts: -1, 0 or 1, decided by the first unequal byte or by the shared terminator (baseline x86-64) |
 | str_chr(text, byte) | The 0-based index of the first byte equal to `byte & 255` in the NUL-terminated text, -1 when absent; a zero `byte` finds the terminator, so it answers the text's length (baseline x86-64) |
-| str_str(text, sub) | The 0-based index of the first occurrence of the NUL-terminated `sub` in the text, 0 for an empty `sub`, -1 when absent (baseline x86-64) |
+- `str_str(text: i64, sub: i64) -> i64` - the 0-based index of the first occurrence of the NUL-terminated `sub`, 0 for an empty `sub`, -1 when absent.
 | saturating_add(a, b) | `a + b` clamped to `i64.max` or `i64.min` on overflow, selected by one CMOVO |
 | saturating_sub(a, b) | `a - b` clamped to `i64.max` or `i64.min` on overflow |
 | saturating_mul(a, b) | `a * b` clamped to `i64.max` or `i64.min` when the 128-bit product does not fit |
@@ -230,27 +268,31 @@ One target only: Windows x86-64, PE32+ console, sections `.text` (code),
 Imports are exactly `GetStdHandle`, `WriteFile`, `ReadFile`, `GetCommandLineA`,
 `ExitProcess` from `kernel32.dll`. There is no `#if target`, no `extern`, no triple flag.
 Header timestamps are zero, so identical sources give identical bytes.
-Calls use the Windows x64 register block (`rcx`, `rdx`, `r8`, `r9`) and a private
-contract for the rest: stack parameter `j` rides at `[rbp+16+8j]` in the callee, in
-the caller's padded outgoing area, without Microsoft's 32-byte shadow store. There is
-no foreign code to call, so the contract only has to satisfy itself; a debugger sees
-rbp-chained frames either way.
+Calls use the Windows x64 register block by parameter position: an integer parameter
+at position 0..3 rides `rcx`, `rdx`, `r8`, `r9`; a float parameter at the same position
+rides `xmm0`..`xmm3`. Parameter `j` at position 4 or above rides at `[rbp+16+8(j-4)]`
+in the callee, in the caller's padded outgoing area, as one 8-byte slot whether it is
+an `i64` or an `f64`. A float return is in `xmm0`. There is no Microsoft 32-byte shadow
+store: no foreign code is called, so the private contract only has to satisfy itself;
+a debugger sees rbp-chained frames either way.
 
 ## 9. No dependency injection, no prelude
 
 There is no container, no interface, no `use`, no standard library beyond
-§10. A program that needs a service takes an `i64`, returns an `i64`, or
-prints one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
+§10. A program that needs a service takes an `i64`/`f64`, returns one, or prints
+one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
 
 ## 10. Standard surface (the whole of it)
 
-- Types: `i64`. Literals: decimal integer; `true`/`false`; read-only string literals
-  (`"bytes"`, double-quoted, NUL-terminated, strengthened to an `i64` handle).
+- Types: `i64` and `f64`. Literals: decimal integer; float (`1.5`, `2.0e-2`, `1e3`,
+  finite only); `true`/`false`; read-only string literals (`"bytes"`, double-quoted,
+  NUL-terminated, strengthened to an `i64` handle). Casts: `expr as i64|f64`.
 - Statements: `let`, `var`, assignment, `if`/`else`, `while`, `for` (counted range), `return`, `break`, `continue`, block.
 - Builtins (every name, arity and behaviour the manifest publishes):
   - `print(x: i64) -> i64` — decimal plus newline.
   - `print_char(c: i64) -> i64` — single byte, no newline.
   - `print_hex(x: i64) -> i64` — lowercase hex, no newline.
+  - `print_float(f: f64) -> f64` — six decimal places plus a newline; digits beyond six truncate.
   - `print_str(s: i64) -> i64` — the literal's raw bytes, no newline.
   - `argc() -> i64` — command-line token count, program path included.
   - `arg_byte(i: i64, j: i64) -> i64` — byte `j` of token `i`, `-1` past any bound.
@@ -277,7 +319,10 @@ prints one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
 - rotr(x: i64, n: i64) -> i64 - `x` rotated right by `n` (the count masks to 63).
 - str_cmp(a: i64, b: i64) -> i64 - -1, 0 or 1 for the lexicographic order of two NUL-terminated texts.
 - str_chr(text: i64, byte: i64) -> i64 - the first occurrence's index of `byte & 255`, or -1; a zero byte answers the length.
-| str_str(text, sub) | The 0-based index of the first occurrence of the NUL-terminated `sub` in the text, 0 for an empty `sub`, -1 when absent (baseline x86-64) |
+- str_rchr(text: i64, byte: i64) -> i64 - the last occurrence's index of `byte & 255`, or -1; a zero byte answers the length.
+- str_starts_with(text: i64, pre: i64) -> i64 - 1 when the text starts with the prefix, 0 otherwise.
+- str_ends_with(text: i64, suf: i64) -> i64 - 1 when the text ends with the suffix, 0 otherwise.
+- `str_str(text: i64, sub: i64) -> i64` - the 0-based index of the first occurrence of the NUL-terminated `sub`, 0 for an empty `sub`, -1 when absent.
 - saturating_add(a: i64, b: i64) -> i64 - `a + b` clamped at the i64 bounds.
 - saturating_sub(a: i64, b: i64) -> i64 - `a - b` clamped at the i64 bounds.
 - saturating_mul(a: i64, b: i64) -> i64 - `a * b` clamped at the i64 bounds.
@@ -286,13 +331,13 @@ prints one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
 - saturating_div(a: i64, b: i64) -> i64 - truncating division that never traps: `b = 0` answers 0, `i64.min / -1` answers `i64.max`.
 - mulhi(a: i64, b: i64) -> i64 - the signed high 64 bits of the 128-bit product a * b.
 - Comments: `//` to end of line.
-- Limits: 8 parameters (the first four in registers, the rest in the caller's outgoing
-  stack area); `i64` range `-9223372036854775808..9223372036854775807`; ASCII identifiers,
-  no shadowing.
-- (Divergence from Alloy SPEC §§4, 6, 10: no floats, pointers, classes, interfaces,
-  `Result`, `match`, closures, or IO interfaces beyond `§10`. `print(i64)` replaces
-  `Writer`/`write_str`; string literals and the read builtins above are the whole
-  standard library.)
+- Limits: 8 parameters (the first four in positional registers, the rest in the caller's
+  8-byte outgoing stack slots); `i64` range `-9223372036854775808..9223372036854775807`;
+  finite `f64`; ASCII identifiers, no shadowing.
+- (Divergence from Alloy SPEC §§4, 6, 10: no pointers, classes, interfaces, `Result`,
+  `match`, closures, or IO interfaces beyond `§10`. `print(i64)` and `print_float(f64)`
+  replace `Writer`/`write_str`; string literals and the read builtins above are the
+  whole standard library.)
 
 ## 11. Programs and entry
 
@@ -309,22 +354,25 @@ rust/target/release/cairn-rs.exe check <file>.crn [--json]
 rust/target/release/cairn-rs.exe run <file>.crn [--timeout S] [--no-optimize] [--json]
 rust/target/release/cairn-rs.exe verify <target.exe|file.crn> [--json]
 rust/target/release/cairn-rs.exe listing <file>.crn [--json]
+rust/target/release/cairn-rs.exe dump <file>.crn
 rust/target/release/cairn-rs.exe capabilities [--json]
 ```
 
-- `build` writes a PE; `check` compiles in memory and writes nothing; `run` builds to a temp file, runs it, and forwards its exit code; `verify` decides the ten `V0001`–`V0010` artifact rules from bytes alone; `listing` prints `.text` bytes grouped by label; `capabilities` prints §10 plus codes, limits, and guarantees as JSON.
+- `build` writes a PE; `check` compiles in memory and writes nothing; `run` builds to a temp file, runs it, and forwards its exit code; `verify` decides the ten `V0001`–`V0010` artifact rules from bytes alone; `listing` prints `.text` bytes grouped by label; `dump` prints the canonical AST dump; `capabilities` prints §10 plus codes, limits, and guarantees as JSON.
 - Exit codes: `0` ok, `1` source did not compile or program failed to start, `2` usage or unreadable input. (Cf. Alloy SPEC §12, whose `alloy build/check/run` is emit-and-typecheck without a backend; Cairn's verbs execute a real backend.)
 
 ## 13. Concrete syntax summary
 
 ```
 program      ::= { function-item }
-function-item::= "fn" ident "(" [ params ] ")" "->" "i64" block
+function-item::= "fn" ident "(" [ params ] ")" "->" scalar-type block
 params       ::= param { "," param }
-param        ::= ident ":" "i64"
+param        ::= ident ":" scalar-type
+scalar-type  ::= "i64" | "f64"
 block        ::= "{" { stmt } "}"
 stmt         ::= let-stmt | if-stmt | while-stmt | for-stmt | return-stmt | break-stmt | continue-stmt | block | expr-stmt
-let-stmt     ::= ("let" | "var") ident ":" "i64" "=" expr ";"
+let-stmt     ::= ("let" | "var") ident ":" binding-type "=" expr ";"
+binding-type ::= scalar-type | "[" int "]" scalar-type
 if-stmt      ::= "if" expr block [ "else" (if-stmt | block) ]
 while-stmt   ::= "while" expr block
 for-stmt     ::= "for" ident "in" expr ( ".." | "..=" ) expr block
@@ -333,13 +381,15 @@ break-stmt   ::= "break" ";"
 continue-stmt ::= "continue" ";"
 expr-stmt    ::= expr ";"
 expr         ::= binary-expr
-binary-expr  ::= unary-expr { binop unary-expr }
+cast-expr    ::= unary-expr { "as" scalar-type }
+binary-expr  ::= cast-expr { binop cast-expr }
 unary-expr   ::= ("-" | "!" | "~") unary-expr | primary
-primary      ::= int | "true" | "false" | ident | call | "(" expr ")"
+primary      ::= int | float | "true" | "false" | ident | call | "(" expr ")"
 call         ::= ident "(" [ expr { "," expr } ] ")"
 ```
 
-An `expr-stmt` is valid only when `expr` is an assignment to a name
+A float literal needs digits on both sides of its dot; `0..10` stays an integer
+range because the dot is followed by another dot. An `expr-stmt` is valid only when `expr` is an assignment to a name
 (`E2003` otherwise) or a call, optionally parenthesised (`E2004` otherwise).
 Operator precedence and associativity follow the tiers in §6.1; `-x`, `!x`
 and `~x` bind tightest and nest right-associatively.
@@ -349,7 +399,7 @@ and `~x` bind tightest and nest right-associatively.
 An LLM writing Cairn MUST:
 
 1. Use `fn`, never `function`/`func`/`def`.
-2. Declare every binding with `: i64` and an initializer; end every function path with `return expr;`.
+2. Declare every binding with `: i64` or `: f64` and an initializer of that type; end every function path with `return expr;`.
 3. Call with exact arity; use `print(x)` only as a call, never as a value.
 4. Keep one flat scope: never redeclare a name in the same function.
 5. Put `main` as `fn main() -> i64` with no parameters.
@@ -391,10 +441,13 @@ is the backend probe's starting exhibit.)
 
 A source file is valid Cairn 0.1 if every box ticks:
 
-- [ ] Every routine uses `fn` and declares `-> i64`
-- [ ] Every binding is `let name: i64 = expr;`, `var name: i64 = expr;`, or an array form
-      `var name: [N]i64 = [v; N];` / `var name: [N]i64 = [e0, e1, ...];`, never redeclared
-- [ ] No scalar type name besides `i64` appears (`[N]i64` array annotations excepted)
+- [ ] Every routine uses `fn` and declares `-> i64` or `-> f64`
+- [ ] Every binding is `let name: T = expr;`, `var name: T = expr;`, or an array form
+      `var name: [N]T = [v; N];` / `var name: [N]T = [e0, e1, ...];` with `T` either
+      `i64` or `f64`, never redeclared
+- [ ] No scalar type name besides `i64` and `f64` appears (`[N]T` array annotations excepted)
+- [ ] Every `i64`/`f64` crossing is an explicit `as` cast; no implicit mix (`E3019`/`E3020`)
+- [ ] Float literals are finite and use digits on both sides of the dot
 - [ ] Every array index is a literal in `0 .. N-1`, or reads or overwrites no slot outside the array
 - [ ] Every call has exact arity per §10 (`exit` sits only as its own statement)
 - [ ] `fn main() -> i64` exists, takes no parameters, and every function ends in `return`
@@ -403,8 +456,7 @@ A source file is valid Cairn 0.1 if every box ticks:
 - [ ] `rust/target/release/cairn-rs.exe verify file.crn` reports verified (same ten `V####` rules as a built `.exe`)
 - [ ] `rust/target/release/cairn-rs.exe run file.crn` prints the expected integers and forwards the expected exit code
 
-Non-goals for 0.1 (explicit): floats, structs, modules,
-closures, generics, exceptions, threads, GC, pointers, interfaces, DI,
-conditional compilation, foreign declarations, and any standard library
-beyond §10's named builtins. Each is a new specification task with its own ADR, not an
-interpretation of this one.
+Non-goals for 0.1 (explicit): structs, modules, closures, generics, exceptions,
+threads, GC, pointers, interfaces, DI, conditional compilation, foreign declarations,
+and any standard library beyond §10's named builtins. Each is a new specification task
+with its own ADR, not an interpretation of this one. `f64` is part of 0.1.

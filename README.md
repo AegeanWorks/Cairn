@@ -89,8 +89,9 @@ fn main() -> i64 {
 - **Two types**: `i64` and `f64`. Every `i64` value is a signed 64-bit integer and every `f64`
   value an IEEE-754 double; comparisons yield `0` or `1`. Float literals take `1.5`, `2.0e-2`
   or `1e3` form; float arithmetic uses `+ - * /` and the six comparisons at C precedence.
-  The only bridge between the types is an explicit cast: `x as f64` converts exactly,
-  `f as i64` truncates toward zero; mixing without a cast is a compile error (E3019).
+  The only bridge between the types is an explicit cast: `x as f64` rounds to the
+  nearest f64, `f as i64` truncates toward zero (NaN or an out-of-range magnitude answers
+  `i64.min`); mixing without a cast is a compile error (E3019).
   Floats pass in the positional xmm registers (`f(a: i64, x: f64)` takes `x` in `xmm1`).
   Arrays come in both element types: a `[N]i64` literal like `[1, 2, 3]` and an
   `[N]f64` literal like `[1.5, 2.0]`; `a[i]` reads and (in `var` arrays) writes one
@@ -217,7 +218,6 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3018 | A call argument does not match an array parameter's element count or kind |
 | E3019 | `i64` and `f64` mixed without a cast, or an operator with no `f64` form |
 | E3020 | A float value where `i64` is required (or the reverse) |
-| E3021 | A float array; arrays hold `i64` elements |
 
 `E1002` and `E3002` are reserved for future stages and must not be reused.
 
@@ -785,6 +785,7 @@ cairn/
 │   │       ├── builtin_ranges.rs
 │   │       ├── cli_surface.rs
 │   │       ├── differential.rs
+│   │       ├── docs.rs
 │   │       ├── float_ops.rs
 │   │       ├── front_end.rs
 │   │       ├── golden_parity.rs

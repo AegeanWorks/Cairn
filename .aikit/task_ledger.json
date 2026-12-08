@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1796311318.31289,
-    "completed_head": "1f1b5b4ea9da0a8d2c544e53bfd8308816ffff43",
-    "completed_tree": "cdaa8c9efccf265dc73abf8e8f299ea5f2b6fda5",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796294104.16334,
-    "owner": "vibe",
-    "started_by": "vibe:cairn",
-    "status": "completed",
-    "task_id": "cairn-speed",
-    "updated_at": 1796286904.16334,
+    "lease_until": 1796761707.66169,
+    "owner": "opencode:roadmap-phase0",
+    "started_by": "opencode:roadmap-phase0",
+    "status": "in_progress",
+    "task_id": "cairn-selfhost-phase0",
+    "updated_at": 1796754507.66169,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,138 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/6] Planning the f64 type: float literals, xmm0-3 argument ABI by position, xmm0 returns, frame-slot float locals, SSE2 scalar encoders, dedicated FBinary/FLit/Cast syntax nodes so no integer peephole ever sees a float, i64<->f64 only via explicit 'as', and a fixed-format runtime float printer",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "float arithmetic and comparisons at C speed; the plan's Phase 1 lands; a new mandelbrot_f benchmark family",
-        "mitigation": "float ops isolated in new syntax nodes no integer peephole matches; NaN comparison semantics via the parity-aware setcc pattern; probes verified against Python-computed values; twin family verified against C/Rust/C++; golden manifest refreshed with the same semantic gate as ADR-359",
-        "risks": "contract: every expression now carries a type - sema must type-check mixing and the call/return ABI must track per-position xmm registers; state: float locals take frame slots (xmm are caller-saved, no float register homes in v1); dependency: none new; concurrency: none",
-        "why": "the one-type i64 wall is the language's biggest measured deficit: no numeric computing, no mandelbrot twin, the cmath family unwritable"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "82359168719d75db5e2fa4e7abc1b326a0ce0c3a6bdf5b6fe453b046694c6338",
-      "status": "in_progress",
-      "task_id": "cairn-f64",
-      "timestamp": 1796203362.14839,
-      "timestamp_str": "2026-12-02 12:22:42"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[2/6] f64 implemented end to end: lexer/parser/sema/generator/runtime + float_ops suite + mandelbrot_f twin + README + ADR-360; suite 213/0/1; golden re-frozen; mandelbrot_f 3.5x behind C (stack-park v1)",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "float milestone committable; twin manifest and golden current",
-        "mitigation": "float_ops suite both modes; twin parity; golden semantic gate",
-        "risks": "contract: xmm ABI positional; state: float slots frame-resident; dependency: none; concurrency: none",
-        "why": "milestone gate before commit"
-      },
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-f64",
-      "timestamp": 1796207817.36488,
-      "timestamp_str": "2026-12-02 13:36:57"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "checklists: passed - aikit check cairn 5/5 gates (hygiene, guidelines, secrets, test 213/0/1, front-end-parity) before the f64 commit",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "commit authorized",
-        "mitigation": "none",
-        "risks": "none",
-        "why": "PRINCIPLE-001 R8 requires the gate outcome on the checkpoint"
-      },
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-f64",
-      "timestamp": 1796208026.66842,
-      "timestamp_str": "2026-12-02 13:40:26"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[6/6] Phase 4 verification: differential float generation landed (float slots, FLit/FBinary/FCmp, print_float, type-directed shrinker); the 1000-seed sweep caught and fixed the setnp-cl clobber of rcx-parked operands in emit_float_compare_value; suite 214/0/1 both profiles; checklists: passed",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-f64",
-      "timestamp": 1796209977.90169,
-      "timestamp_str": "2026-12-02 14:12:57"
-    },
-    {
-      "agent": "vibe:cairn",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-f64' completed successfully.",
-      "head": "154d8ef19628253971172557c4a9e030cea8abd5",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-f64",
-      "timestamp": 1796210098.71447,
-      "timestamp_str": "2026-12-02 14:14:58"
-    },
-    {
-      "agent": "vibe:cairn",
-      "description": "[1/4] Plan: close the speed gap to C — (1) xmm register homes for float locals/temps so float chains stop stack-parking, (2) array element addressing speedups for quicksort, (3) verify against benchmark harness + full gates",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "biggest measurable perf win: float code in registers; array addressing closer to C's",
-        "mitigation": "keep stack-park as fallback for spill/complex cases; float_ops + differential + mandelbrot twin gate every step; benchmark harness before/after",
-        "risks": "contract: float ABI (xmm0-3 args, xmm0 return, frame slots) must not change; dependency: home allocator shared with integer homes; concurrency: none; state: benchmark history append-only",
-        "why": "mandelbrot_f is 3.15x slower than C and quicksort 1.85x; the session goal is to speed up Cairn compared to other languages"
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "933997de4486ae4ad55d2e60d8ebebea16175a7a2558198261679edd00133357",
-      "status": "in_progress",
-      "task_id": "cairn-speed",
-      "timestamp": 1796232097.38239,
-      "timestamp_str": "2026-12-02 20:21:37"
-    },
-    {
-      "agent": "vibe",
-      "description": "[7/7] wave 7: honest-benchmark audit — de-folded the str_len Rust twin (typed .len() folded to constant 43; now a real black-boxed terminator scan). Printed total unchanged (2150000000), twin_expected stays valid. Interleaved A/B: rust 0.60s vs cairn 0.26s -> str_len goal line flips from a fake 12.8x deficit to Cairn 2.3x faster. Audited all other Rust twins for fold artifacts (str_chr/str_str LCG-state needles, str_scan per-byte black_box, argv_walk runtime argv) — clean. Committed fe34869; cargo test 214/0/1; check cairn 5/5.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed",
-      "timestamp": 1796241661.33407,
-      "timestamp_str": "2026-12-02 23:01:01",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "vibe",
-      "description": "[8/8] wave 8: f64 arrays landed (ADR-368, commit 498624e). [N]f64 is a first-class array form: literal/fill initialisers, index loads, element stores (stack-parked index), f64 array parameters by the same element-0 reference as i64; sema fills a float fact on Index/Assign; new movsd_load/store_indexed SIB encoders; ordered-call float path keys on f64-scalar so array args keep the GP pointer route; strict element types at every bridge (E3020 both directions, E3018 at call sites), casts the only crossing. Fixed a caller bug found by the first end-to-end test (float array arg took the movq value path - garbage pointer, segfault). README updated and trimmed back under 40k. cargo test 215/0/1 both profiles; check cairn 5/5. Unblocks wave 9: float-loop vectorization.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed",
-      "timestamp": 1796243133.80655,
-      "timestamp_str": "2026-12-02 23:25:33",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "vibe",
       "description": "[9/9] wave 9: SIMD str_len (commit 355207f). Replaced the repne scasb byte-walk with str_chr's SSE2 chunk scan (pcmpeqb zero broadcast + movmskb + tzcnt): str_len twin 224ms -> 60ms (3.7x), ~10x ahead of the honest C/Rust twins. Golden manifest re-frozen via a semantic-gated regold (3 structural digests of str_scan, stdout digests unchanged). cargo test 215/0/1 both profiles; 1000-seed differential sweep passed; check cairn 5/5. Remaining worst ratios vs best baseline (history @86b54cd, pre-wave-7): str_str 1.7x, str_chr 1.7x (vs rust only; both 4x ahead of C), cmath 1.27x, gcd 1.11x.",
@@ -355,6 +220,217 @@
       "task_id": "cairn-speed",
       "timestamp": 1796311318.31289,
       "timestamp_str": "2026-12-03 18:21:58"
+    },
+    {
+      "agent": "vibe",
+      "description": "[1/6] Plan the f32 type: single-precision scalars through lexer/parser/sema/generator; 'as' is the only bridge (f32<->f64, i64<->f32); [N]f32 arrays with 4-byte elements; comiss/ucomiss compares with the same NaN-parity pattern as f64; f32 args ride xmm0-3 by position, returns xmm0; printing via 'as f64' reuses the fixed six-decimal printer; dedicated F32 nodes never reach integer peepholes",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "halved array bandwidth for f32 workloads; full float surface; parity with C float semantics",
+        "mitigation": "f32 isolated in its own syntax nodes like FBinary/FLit; strict E-code mixing rules both directions; differential suite + twin family verified against C/Rust/C++; golden re-freeze behind the semantic gate",
+        "risks": "contract: every expression node needs a second float width - sema mixing rules and the call/return ABI must track element width; state: f32 arrays need new element addressing (scale 2, 4-byte stores); dependency: none new; concurrency: none",
+        "why": "float types were the plan's remaining item after f64; f32 halves data size for array workloads and completes the numeric surface"
+      },
+      "phase": "phase 1",
+      "phase_num": 1,
+      "status": "in_progress",
+      "task_id": "cairn-f32",
+      "timestamp": 1796311361.30014,
+      "timestamp_str": "2026-12-03 18:22:41",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "continued_from": "vibe",
+      "description": "[take-over] f32 work paused under the self-hosting roadmap: Phase 0 requires a specified 0.2 contract before more 0.2 features land (roadmap s3.11, s5 Phase 0). Current diff is plan-only: parser/sema/syntax/dump carry f32 syntax and typing; generator/machine unchanged; no tests written.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "git diff --stat 75 insertions, 45 deletions across 4 source files",
+        "failed": "none recorded",
+        "next": "resume cairn-f32 after ADR-372..375 are approved and Phase 0 lands",
+        "open": "f32 codegen, ABI, tests, golden re-freeze",
+        "state": "parked, parser/sema/syntax/dump modified, generator/machine untouched"
+      },
+      "phase": "phase 1",
+      "phase_num": 1,
+      "status": "in_progress",
+      "task_id": "cairn-f32",
+      "timestamp": 1796753452.59744,
+      "timestamp_str": "2026-12-08 21:10:52",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode",
+      "description": "Task 'cairn-f32' suspended: Parked by the self-hosting roadmap Phase 0: 0.2 must be specified before further 0.2 implementation (roadmap s3.11). Work is stashed and recoverable with --resume-task cairn-f32 --restore.",
+      "parked": [
+        {
+          "files": [
+            "rust/src/dump.rs",
+            "rust/src/parser.rs",
+            "rust/src/sema.rs",
+            "rust/src/syntax.rs"
+          ],
+          "stash": "28459883eca524d72af02c2f74f74d7d329c47b8",
+          "workspace": "E:\\CodingWorkspace\\ProgramFiles\\AIKit\\projects\\cairn"
+        }
+      ],
+      "phase": "suspended",
+      "phase_num": 1,
+      "status": "suspended",
+      "task_id": "cairn-f32",
+      "timestamp": 1796753453.54729,
+      "timestamp_str": "2026-12-08 21:10:53"
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "description": "[1/6] Phase 0 contract reconciliation for the committed surface: (1) SPEC/LLM_SYSTEM/lib.rs/version.rs describe i64+f64, arrays and 'as' casts; (2) a guard test binds the SPEC type list to parser::TYPE_NAMES; (3) ADR-372..375 record type/memory, aggregate/const, backend/IR and gate tiers; (4) seed manifest schema; (5) gates and CI-or-local decision; (6) baseline re-audit and roadmap update.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "A frozen contract that agents and the self-hosted compiler can both target; capabilities and SPEC agree; the seed becomes hash-identifiable before any new language work.",
+        "mitigation": "Freeze only what is committed (i64+f64); document casts and floats against code constants; add a guard test so the SPEC cannot drift again; keep the parked f32 stash and resume it after the ADRs are approved.",
+        "risks": "contract: every later phase depends on the 0.2 surface, so a wrong freeze is expensive; dependency: none new, docs and one test only; concurrency: the stale cairn-f32 task is parked, no other agent writes this project; state: the working tree is clean apart from bookkeeping, and f32 stays out of the frozen surface until resumed.",
+        "why": "The roadmap's Phase 0 is the prerequisite for all self-hosting work: SPEC.md declares one type and a Python oracle while the committed compiler exposes i64+f64, arrays and casts; ADR ids must start at 372 and the seed has no manifest."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "6b85d0db637729f66bea2331e92b461f1151aed4b1e7ecf37cdead685c184bf0",
+      "status": "in_progress",
+      "task_id": "cairn-selfhost-phase0",
+      "timestamp": 1796753470.61448,
+      "timestamp_str": "2026-12-08 21:11:10",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "checklists": "passed",
+      "description": "Phase 4 verification: cargo test --quiet --manifest-path rust/Cargo.toml -> 221 passed, 0 failed, 1 ignored (the 1000-seed differential sweep); golden parity 591/591; aikit check cairn -> 6/6 gates (hygiene, guidelines, secrets, test, detected rust-test, front-end-parity), delivery not ready only because the change is uncommitted. G-004 benchmark evidence is not applicable: no lexer, parser, optimizer or code generator path changed; only contract metadata, one dead diagnostic entry and a docs test did.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "221/0/1, 591 golden, 6/6 gates",
+        "failed": "none",
+        "next": "commit on authorization, then ADR-376 type/memory for 0.2 and the seed manifest",
+        "open": "commit, seed manifest, CI decision",
+        "state": "contract green, f32 parked"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-selfhost-phase0",
+      "timestamp": 1796754270.20323,
+      "timestamp_str": "2026-12-08 21:24:30",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "description": "[2/6] Contract reconciliation landed for the committed 0.1 surface: SPEC.md now states i64/f64, [N]f64 arrays, expr as i64|f64, float literals, float division/NaN rules and the float ABI; LLM_SYSTEM.md, README.md, values.rs and lib.rs/version.rs match. capabilities publishes the same object (types, casts, float literals, 8-byte arrays of either element type, float semantics) and the dead E3021 code is retired. A new suite/docs.rs guard fails when SPEC stops naming a TYPE_NAMES entry, claims the Python oracle or capabilities deny float arrays. capjson re-frozen once; ADR-372..375 record the decisions.",
+      "files_affected": [
+        ".aikit/codebase_map.md",
+        ".aikit/decisions.md",
+        ".aikit/project.json",
+        ".aikit/task_ledger.json",
+        ".aikit/task_ledger_archive.jsonl",
+        "LLM_SYSTEM.md",
+        "README.md",
+        "SPEC.md",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/codes.rs",
+        "rust/src/lib.rs",
+        "rust/src/values.rs",
+        "rust/src/version.rs",
+        "rust/tests/suite/front_end.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/tests/suite/docs.rs"
+      ],
+      "handoff": {
+        "evidence": "cargo test 221 passed 0 failed 1 ignored, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "commit the contract reconciliation after authorization",
+        "open": "commit authorization, seed manifest, CI-or-local decision",
+        "state": "14 files changed, f32 parked in cairn-f32"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-selfhost-phase0",
+      "timestamp": 1796754281.88463,
+      "timestamp_str": "2026-12-08 21:24:41",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "checklists": "passed",
+      "description": "Phase 4 verification: cargo test --quiet --manifest-path rust/Cargo.toml -> 221 passed, 0 failed, 1 ignored (the 1000-seed differential sweep); golden parity 591/591; aikit check cairn -> 6/6 gates (hygiene, guidelines, secrets, test, detected rust-test, front-end-parity), delivery not ready only because the change is uncommitted. G-004 benchmark evidence is not applicable: no lexer, parser, optimizer or code generator path changed; only contract metadata, one dead diagnostic entry and a docs test did.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "221 passed 0 failed 1 ignored, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "commit on authorization, then ADR-376 type/memory for 0.2 and the seed manifest",
+        "open": "commit, seed manifest, CI decision",
+        "state": "contract green, f32 parked"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-selfhost-phase0",
+      "timestamp": 1796754282.44708,
+      "timestamp_str": "2026-12-08 21:24:42",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "checklists": "passed",
+      "description": "Phase 4 re-verified after the ADR register repair: cargo test 221 passed / 0 failed / 1 ignored; golden 591/591; aikit check cairn 6/6 gates (hygiene, guidelines, secrets, test, detected rust-test, front-end-parity), exit 3 only because the change is uncommitted. Live contract probes: an f64 program checks ok, mixed i64/f64 is E3020, [2]f64 checks ok, f32 is E2002 while parked, and '2.9 as i64' runs as 2.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "221 passed 0 failed 1 ignored, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "commit the reconciliation once authorized, then ADR-376 type/memory and the seed manifest",
+        "open": "commit authorization, seed manifest, CI-or-local decision",
+        "state": "contract green and uncommitted, f32 parked"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-selfhost-phase0",
+      "timestamp": 1796754507.66169,
+      "timestamp_str": "2026-12-08 21:28:27",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
     }
   ],
   "version": 1

@@ -50,7 +50,7 @@ pub const REGISTRY: &[Code] = &[
     Code::new("E3018", "semantics", "Call argument does not match an array parameter"),
     Code::new("E3019", "semantics", "i64 and f64 mixed without a cast"),
     Code::new("E3020", "semantics", "Float value where i64 is required"),
-    Code::new("E3021", "semantics", "Float arrays are not supported"),
+
     Code::new("V0001", "verify", "DOS or PE signature is missing"),
     Code::new("V0002", "verify", "COFF header does not describe an amd64 image"),
     Code::new("V0003", "verify", "Optional header is not PE32+ console"),

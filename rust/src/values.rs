@@ -36,8 +36,9 @@ pub const VALUES: &[Value] = &[
     Value {
         key: "easily-understandable",
         name: "Easily Understandable",
-        claim: "One numeric type, one binding form per intent, one flat scope, no implicit \
-                conversion and no case an agent must look up in a long reference.",
+        claim: "Two numeric types joined by one explicit cast, one binding form per intent, \
+                one flat scope, no implicit conversion and no case an agent must look up in a \
+                long reference.",
         evidence: "rust/target/release/cairn-rs.exe capabilities",
         guard: "rust/tests/suite/golden_parity.rs::rust_output_matches_frozen_reference_hashes",
     },
