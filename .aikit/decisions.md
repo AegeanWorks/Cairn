@@ -3128,3 +3128,43 @@ external compiler and was verified end to end.
 - **Context**: u8 and u32 landed as storage widths (ADR-383) but every array still reserved one 8-byte frame slot per element, so a 16-byte source buffer cost 128 bytes. The frame model addressed elements by slot index and assumed an eight-byte stride in every load, store and initializer.
 - **Decision**: An array's element size is 1 for u8, 4 for u32 and 8 for i64, f64, usize and u64. Its span occupies ceil(N * element_size / 8) frame slots; element i sits at the span's lowest displacement plus i * element_size. Index carries the element width and an array store carries elem_size, so the generator has a compact load/store path: movzx for a byte, a 32-bit load for u32, byte or dword stores, and a SIB scale of 1 or 4. Initializers, fills, aggregate literals, dynamic indices, and array parameters all use the same byte address. The eight-byte paths are untouched, so existing i64/f64 output is unchanged. Array bounds still count elements, not bytes. `size_of` remains an ADR-376 builtin for a later slice; this decision only fixes the layout.
 - **Consequences**: `[16]u8` costs two frame slots, `[4]u32` two, and `[N]i64` N, so the compiler can hold source bytes without an eight-fold tax. Costs: compact elements need the narrow-memory opcodes and a generic address path instead of the eight-byte peepholes; an array parameter must carry its element width; and the optimizer tests on compact arrays now run in both optimized and --no-optimize modes. Existing golden output is unchanged because no frozen program uses a compact array; capjson records the new element-size rule.
+
+### ADR-386: Cairn separates checked slices from unchecked arrays
+
+- **Date**: 2026-12-08
+- **Status**: Accepted
+- **Context**: ADR-376 names a slice as `{data:*T,len}` while also declaring one raw byte pointer and no typed pointer. The existing `[N]T` dynamic index is unchecked, and the array programs are pinned by 591 golden hashes and by the benchmark identity. A silent retrofit of bounds checks would change codegen shape and measured performance.
+- **Decision**: A slice is `[]T` with representation `{data:*u8, len:usize}` plus a static element type; element `i` is at `data + i * size_of(T)`. Every slice index and sub-slice is bounds-checked and traps with exit code 3 when out of range; `a[..]` creates a slice from an array, and `len(s)` answers the length. `[N]T` keeps its existing unchecked dynamic index and is documented as the low-level form. `*u8` is the only raw pointer; it may be null, is dereferenced only through explicit raw operations, and safe values have no null. There is no typed `*T`. A slice is two words; a slice return uses `rax`/`rdx`. Checked arrays are a separate decision gate that requires a measured prototype, a deliberate golden re-freeze and a benchmark comparison.
+- **Consequences**: The compiler gains a safe buffer view without changing existing program shape or array benchmarks; `capjson` is re-frozen once for the slice surface. The array safety hole remains explicit rather than hidden, and two access forms exist by design: checked `[]T` and unchecked `[N]T`. Slice returns and mixed slice/register parameters require call-site and optimizer work before they ship.
+
+### ADR-387: The arena and its buffers have one handle discipline
+
+- **Date**: 2026-12-08
+- **Status**: Accepted
+- **Context**: ADR-376/378 choose an arena and one-field `Buf`/`Map` handles, but Cairn has no borrow checker. Buffer growth and arena release can invalidate interior slices, and an ordinary `arena_release` call can dangle every handle.
+- **Decision**: There is one allocator, `Arena`, a one-field handle. `Buf` and `Map` are one-field handles into arena state. `buf_get`/`buf_set` are the default element access and are bounds-checked; `buf_view` returns a scoped view that is valid only until the next mutation of that buffer, and the invalidation rule is documented and tested. `arena_reset` is allowed at a compilation boundary; `arena_release` is a top-level operation, not an ordinary call. No operator or builtin allocates implicitly; allocation failure traps with exit code 3. Generation counters are added before any long-lived server use.
+- **Consequences**: The supported API has no stale-view path and no hidden allocation, and deterministic iteration is preserved. Cairn does not claim Rust-level safety: retaining a view across mutation or release is a use-after-free bug, because there is no aliasing analysis. The tests must include stale-view and release cases.
+
+### ADR-388: Traps are for invariants; recoverable errors are deferred
+
+- **Date**: 2026-12-08
+- **Status**: Accepted
+- **Context**: Cairn has `exit(code)`, compile-time diagnostics, and runtime traps. The compiler source needs file and allocation failures, but adding exceptions or a generic `Result` would import a large error system before the language has structs or generics.
+- **Decision**: A trap is reserved for an invariant violation: integer division by zero, an out-of-bounds slice access, or a failed arena reservation; each exits 3 with a fixed runtime message. `exit(code)` is the only process-exit statement. Exceptions and unwinding are rejected. Recoverable errors are deferred until a compiler-shaped program demonstrates a concrete need; if added, they use one concrete outcome enum with a code payload, not a generic `Result`, and traps remain reserved for invariants.
+- **Consequences**: There is one rule with three visible behaviours: compile diagnostics, invariant traps, and process exit. The first self-hosted compiler can use traps and exit codes; it cannot yet model a recoverable parse or I/O error as a value. That is an explicit limitation, not an accident.
+
+### ADR-389: Features pay a justification budget
+
+- **Date**: 2026-12-08
+- **Status**: Accepted
+- **Context**: The strength-adoption review showed that merging every attractive feature produces a second way to do everything. Cairn's value is a small predictable surface, so growth needs a budget rather than a wish list.
+- **Decision**: Soft caps, reviewed per release: at most 8 scalar types and 64 builtins. `[]T` and `*u8` are type constructors, not scalars. Every feature must name the demonstrated failure it removes, the second way it introduces, whether it fits on one screen, whether it needs inference or hidden control flow, its golden/benchmark effect, and its exit criterion. A feature that needs another feature to be usable, adds an alias, or changes golden shape without a version bump is rejected. Diagnostics keep stable IDs; a new check needs a code, README row and capabilities publication.
+- **Consequences**: The caps are review triggers, not laws; a justified exception is recorded in an ADR. The budget makes surface growth visible in review and prevents “merge all strengths” from becoming the language's design.
+
+### ADR-390: Tooling and certificates follow the bootstrap
+
+- **Date**: 2026-12-08
+- **Status**: Accepted
+- **Context**: Go and zena show the value of a canonical formatter, test runner and linter; X07 shows certifiable build records; the existing `bootstrap/manifest.json` already records seed identity. None of these is required to reach C2/C3, and each adds surface or maintenance.
+- **Decision**: A canonical, option-free formatter, a test runner, linting and a build certificate are post-C0-C3 work. The certificate extends `bootstrap/manifest.json` with source, compiler, target, flags, output and test-result hashes; it does not create a parallel artifact. No formatter, linter or test runner lands before the fixed point, and no LLM participates in compilation or certification.
+- **Consequences**: The bootstrap keeps a narrow critical path and the certificate reuses the seed manifest. Tooling waits until the compiler is self-hosted, at the cost of agent ergonomics during early development.
