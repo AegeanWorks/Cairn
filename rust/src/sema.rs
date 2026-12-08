@@ -118,7 +118,20 @@ struct Binding {
     slice: bool,
     /// Element width of a slice: 1 = u8.
     slice_width: u8,
+    /// Index into the declared-struct table, or `NO_STRUCT`.
+    struct_id: u16,
 }
+
+/// The resolved layout of one `struct`: its total frame slots and, per field,
+/// the name, slot offset inside the run, byte width and whether it is f64.
+#[derive(Debug, Clone)]
+struct StructLayout {
+    slots: i64,
+    fields: Vec<(Cow<'static, str>, i64, u8, bool)>,
+}
+
+/// No struct: the value is a scalar, array or slice.
+const NO_STRUCT: u16 = u16::MAX;
 
 /// One pass over a parsed program, mutating slots and collecting diagnostics.
 pub struct Analyzer {
@@ -133,6 +146,10 @@ pub struct Analyzer {
     param_widths: HashMap<Cow<'static, str>, Vec<u8>>,
     /// Each function's declared return type.
     returns: HashMap<Cow<'static, str>, String>,
+    /// Every declared `struct`, by name, with its field layout (ADR-392).
+    structs: HashMap<Cow<'static, str>, StructLayout>,
+    /// Struct names in declaration order; `Binding::struct_id` indexes this list.
+    struct_names: Vec<Cow<'static, str>>,
     /// The return type of the function being checked.
     current_return: String,
     bindings: HashMap<Cow<'static, str>, Binding>,
@@ -153,6 +170,8 @@ impl Analyzer {
             param_floats: HashMap::new(),
             param_widths: HashMap::new(),
             returns: HashMap::new(),
+            structs: HashMap::new(),
+            struct_names: Vec::new(),
             current_return: "i64".to_string(),
             bindings: HashMap::new(),
             binding_cache: [None, None],
@@ -165,6 +184,7 @@ impl Analyzer {
 
     /// Check the whole program; return every diagnostic at once if any was found.
     pub fn analyze(mut self, program: &mut Program, path: &str) -> Result<(), DiagnosticError> {
+        self.collect_structs(program, path);
         self.collect_functions(program, path);
         self.check_entry_point(program, path);
         for function in &mut program.functions {
@@ -181,6 +201,61 @@ impl Analyzer {
         self.diagnostics.push(Diagnostic::new(code, message, fix, span, path));
     }
 
+    /// The struct id a declared type name refers to, if any.
+    fn struct_id(&self, type_name: &str) -> Option<u16> {
+        self.struct_names.iter().position(|name| name == type_name).map(|id| id as u16)
+    }
+
+    /// The declared layout of a binding, or None for a scalar, array or slice.
+    fn binding_struct(&self, binding: Binding) -> Option<&StructLayout> {
+        if binding.struct_id == NO_STRUCT { return None; }
+        let name = self.struct_names.get(binding.struct_id as usize)?;
+        self.structs.get(name)
+    }
+    /// Register every `struct`, rejecting duplicate fields and a name that
+    /// collides with a type or a function (ADR-392).
+    fn collect_structs(&mut self, program: &Program, path: &str) {
+        for declared in &program.structs {
+            if self.structs.contains_key(&declared.name) {
+                self.report("E3025", &format!("struct '{}' is defined twice", declared.name), "Keep one definition, or rename one of them.", declared.span, path);
+                continue;
+            }
+            if self.arities.contains_key(&declared.name) || is_builtin(&declared.name) {
+                self.report("E3025", &format!("'{}' is already a function or builtin", declared.name), "Rename the struct.", declared.span, path);
+                continue;
+            }
+            let mut fields: Vec<(Cow<'static, str>, i64, u8, bool)> = Vec::new();
+            let mut slots = 0i64;
+            for field in &declared.fields {
+                if is_builtin(&field.name) {
+                    self.report("E3025", &format!("field '{}' is a builtin name", field.name), "Rename the field.", field.span, path);
+                    continue;
+                }
+                if fields.iter().any(|(name, ..)| name == &field.name) {
+                    self.report("E3026", &format!("field '{}' is declared twice", field.name), "Give each field a distinct name.", field.span, path);
+                    continue;
+                }
+                let width = width_of_type(&field.type_name);
+                let float = field.type_name == "f64";
+                let scalar = matches!(field.type_name.as_str(), "i64" | "usize" | "u8" | "u32" | "u64");
+                if !scalar {
+                    self.report("E3027", &format!("field '{}' has type '{}'", field.name, field.type_name), "A field is one integer scalar type in this wave; f64 and nested structs arrive later.", field.span, path);
+                    continue;
+                }
+                let _ = width;
+                fields.push((field.name.clone(), slots, 1, float));
+                slots += 1;
+            }
+            self.struct_names.push(declared.name.clone());
+            self.structs.insert(declared.name.clone(), StructLayout { slots, fields });
+        }
+        // A function and a struct cannot share a name: `Point(...)` would be ambiguous.
+        for function in &program.functions {
+            if self.structs.contains_key(&function.name) {
+                self.report("E3025", &format!("'{}' is both a struct and a function", function.name), "Rename one of them.", function.span, path);
+            }
+        }
+    }
     /// Register top-level names and reject duplicates, redefinitions and arity overflow.
     fn collect_functions(&mut self, program: &Program, path: &str) {
         for function in &program.functions {
@@ -329,6 +404,7 @@ impl Analyzer {
                     width: width_of_type(&parameter.type_name),
                     slice: parameter.type_name.starts_with("[]"),
                     slice_width: slice_stride(&parameter.type_name),
+                    struct_id: NO_STRUCT,
                 },
             );
         }
@@ -485,7 +561,7 @@ impl Analyzer {
         self.forget_binding_cache();
         self.bindings.insert(
             name.clone(),
-            Binding { slot: *slot, mutable: true, array_size: None, float: false, unsigned: false, width: 0, slice: false, slice_width: 0 },
+            Binding { slot: *slot, mutable: true, array_size: None, float: false, unsigned: false, width: 0, slice: false, slice_width: 0, struct_id: NO_STRUCT },
         );
         self.check_expression(end, path);
         if self.float_of(start) || self.float_of(end) {
@@ -519,6 +595,13 @@ impl Analyzer {
         else {
             return;
         };
+        let known_type = matches!(type_name.as_str(),
+            "i64" | "f64" | "usize" | "u8" | "u32" | "u64")
+            || type_name.starts_with("[]")
+            || self.struct_id(type_name).is_some();
+        if !known_type {
+            self.report("E2002", &format!("unknown type '{}'", type_name), "Cairn has six scalar types, '[]T' slices and declared structs.", *span, path);
+        }
         let declared_float = type_name == "f64";
         let declared_usize = type_name == "usize";
         let declared_width = width_of_type(type_name);
@@ -552,6 +635,7 @@ impl Analyzer {
             return;
         }
         let mut size = *array_size;
+        let struct_id = if size.is_none() && !declared_slice { self.struct_id(type_name) } else { None };
         if let Some(count) = size {
             if !(1..=MAX_ARRAY_ELEMENTS).contains(&count) {
                 self.report(
@@ -563,6 +647,9 @@ impl Analyzer {
                 );
                 size = None;
             }
+        }
+        if let Some(id) = struct_id {
+            self.rewrite_struct_literal(value, type_name, id, path);
         }
         self.check_binding_initializer(value, name, *span, size, path);
         if size.is_some() {
@@ -674,6 +761,18 @@ impl Analyzer {
                     path,
                 ),
             }
+        } else if let Some(id) = struct_id {
+            match value.unwrap_parens() {
+                Expr::StructLiteral { .. } => {}
+                Expr::Name { name: source, span: at, .. } => {
+                    let same = self.lookup_binding(source)
+                        .is_some_and(|binding| binding.struct_id == id);
+                    if !same {
+                        self.report("E3028", &format!("the initializer of struct '{}' is not that struct", name), "Construct it as 'Type(...)', or copy another binding of the same struct.", *at, path);
+                    }
+                }
+                other => self.report("E3028", &format!("the initializer of struct '{}' is not a struct", name), "Construct it as 'Type(value, ...)' in field order.", *span, path),
+            }
         } else {
             let value_float = self.float_of(value);
             if declared_float && !value_float {
@@ -713,6 +812,12 @@ impl Analyzer {
                 match declared_width { 1 => 1, 2 => 4, _ => 8 },
             ),
             None if declared_slice => self.new_array_slots(2, 8),
+            None if struct_id.is_some() => {
+                let count = struct_id
+                    .and_then(|id| self.structs.get(&self.struct_names[id as usize]).map(|layout| layout.slots))
+                    .unwrap_or(1);
+                self.new_array_slots(count.max(1) as usize, 8)
+            }
             None => self.new_slot(),
         };
         self.forget_binding_cache();
@@ -725,10 +830,41 @@ impl Analyzer {
             width: declared_width,
             slice: declared_slice,
             slice_width: if declared_slice { slice_stride(type_name) } else { 0 },
+            struct_id: struct_id.unwrap_or(NO_STRUCT),
         });
         self.literal_max = saved_literal_max;
     }
 
+    /// `Type(a, b)` in a struct binding becomes a `StructLiteral`, with each
+    /// argument checked against its field's type (ADR-392).
+    fn rewrite_struct_literal(&mut self, value: &mut Expr, type_name: &str, id: u16, path: &str) {
+        let mut rewrite = None;
+        if let Expr::Call { name: callee, arguments, span } = value {
+            if callee.as_ref() == type_name {
+                let layout = match self.structs.get(type_name) {
+                    Some(layout) => layout.clone(),
+                    None => return,
+                };
+                if arguments.len() != layout.fields.len() {
+                    self.report("E3028", &format!("'{}' takes {} field value(s), found {}", type_name, layout.fields.len(), arguments.len()), "Pass one value per field, in declaration order.", *span, path);
+                }
+                for (index, argument) in arguments.iter_mut().enumerate() {
+                    self.check_expression(argument, path);
+                    if let Some((field_name, _, _, field_float)) = layout.fields.get(index) {
+                        if self.float_of(argument) != *field_float {
+                            let want = if *field_float { "f64" } else { "i64" };
+                            self.report("E3020", &format!("field '{}' of '{}' is {}", field_name, type_name, want), "Pass a value of the field's type, casting if needed.", argument.span(), path);
+                        }
+                    }
+                }
+                rewrite = Some((*span, callee.clone(), std::mem::take(arguments)));
+            }
+        }
+        if let Some((span, name, arguments)) = rewrite {
+            *value = Expr::StructLiteral { span, name, arguments, base_slot: -1 };
+        }
+        let _ = id;
+    }
     /// Check one binding's initializer against the declared shape. `size is None` means a scalar
     /// initializer or a refused array declaration: elements are still walked for their own errors.
     fn check_binding_initializer(
@@ -740,6 +876,12 @@ impl Analyzer {
         path: &str,
     ) {
         match value.unwrap_parens_mut() {
+            Expr::Field { span: at, .. } => {
+                self.report("E3024", "a struct field initializes only a struct binding", "Bind the struct first and assign the field.", *at, path);
+            }
+            Expr::StructLiteral { arguments, .. } => {
+                for argument in arguments.iter_mut() { self.check_expression(argument, path); }
+            }
             Expr::ArrayLiteral { elements, .. } => {
                 for element in elements.iter_mut() {
                     self.check_expression(element, path);
@@ -851,7 +993,7 @@ impl Analyzer {
 
     /// Assignment requires an existing `var` binding; `a[i] = e;` a `var` array.
     fn check_assign(&mut self, statement: &mut Stmt, path: &str) {
-        let Stmt::Assign { name, span, value, slot, index, temp_slot, array_size, float, elem_size } = statement
+        let Stmt::Assign { name, span, value, slot, index, field, temp_slot, array_size, float, elem_size } = statement
         else {
             return;
         };
@@ -867,6 +1009,50 @@ impl Analyzer {
         } else {
             self.lookup_binding(name)
         };
+        if let Some(target) = field.as_deref() {
+            let field_name = match target {
+                Expr::Name { name: field_name, span: field_span, .. } => (field_name.clone(), *field_span),
+                other => return self.report("E3029", "only a field name can be assigned", "Write 'p.x = value;'.", other.span(), path),
+            };
+            match binding {
+                None => {
+                    self.report("E3007", &format!("'{}' is not declared", name), "Declare the struct binding first.", *span, path);
+                    return;
+                }
+                Some(binding) if binding.struct_id == NO_STRUCT => {
+                    self.report("E3029", &format!("'{}' is not a struct", name), "Field assignment needs a struct binding.", field_name.1, path);
+                    return;
+                }
+                Some(binding) if !binding.mutable => {
+                    self.report("E3005", &format!("'{}' is immutable", name), "Declare it with 'var' to change its fields.", *span, path);
+                    return;
+                }
+                Some(binding) => {
+                    let layout = self.binding_struct(binding).cloned();
+                    let found = layout.and_then(|layout| layout.fields.iter()
+                        .find(|(field, ..)| *field == field_name.0)
+                        .cloned());
+                    match found {
+                        Some((_, offset, field_width, field_float)) => {
+                            *slot = binding.slot + offset;
+                            *float = field_float;
+                            *elem_size = 8;
+                            self.check_expression(value, path);
+                            let value_float = self.float_of(value);
+                            if field_float && !value_float {
+                                self.report("E3020", &format!("an i64 value is stored into f64 field '{}'", field_name.0), "Cast it: 'p.x = expr as f64;'.", *span, path);
+                            }
+                            if !field_float && value_float {
+                                self.report("E3020", &format!("an f64 value is stored into i64 field '{}'", field_name.0), "Cast it: 'p.x = expr as i64;'.", *span, path);
+                            }
+                            let _ = field_width;
+                        }
+                        None => self.report("E3029", &format!("this struct has no field '{}'", field_name.0), "Use a field declared in the struct.", field_name.1, path),
+                    }
+                }
+            }
+            return;
+        }
         if index.is_some() {
             self.check_element_store(
                 name,
@@ -1110,7 +1296,51 @@ impl Analyzer {
     /// The match stays in this one function so a deeply nested expression
     /// costs a single frame per level (ADR-003's 12,000-paren cap).
     fn check_expression(&mut self, expression: &mut Expr, path: &str) {
+        if let Expr::Field { operand, name, slot, width, float, span } = expression {
+            self.check_expression(operand, path);
+            let resolved = match operand.as_ref() {
+                Expr::Name { name: base, .. } => match self.lookup_binding(base) {
+                    Some(binding) if binding.struct_id != NO_STRUCT => {
+                        let layout = self.binding_struct(binding).cloned();
+                        match layout.and_then(|layout| layout.fields.iter()
+                            .find(|(field, ..)| field == name)
+                            .cloned())
+                        {
+                            Some((_, offset, field_width, field_float)) =>
+                                Some((binding.slot + offset, field_width, field_float)),
+                            None => {
+                                self.report("E3029", &format!("this struct has no field '{}'", name), "Use a field declared in the struct.", *span, path);
+                                None
+                            }
+                        }
+                    }
+                    Some(_) => {
+                        self.report("E3029", &format!("'{}' is not a struct", base), "Field access needs a struct binding.", *span, path);
+                        None
+                    }
+                    None => {
+                        self.report("E3007", &format!("'{}' is not declared", base), "Declare the struct binding first.", *span, path);
+                        None
+                    }
+                },
+                other => {
+                    self.report("E3029", "only a struct name can be followed by a field", "Write 'p.x'.", other.span(), path);
+                    None
+                }
+            };
+            if let Some((found, field_width, field_float)) = resolved {
+                *slot = found;
+                *width = field_width;
+                *float = field_float;
+            }
+            return;
+        }
         match expression {
+            // A field is resolved above; the match only proves exhaustion.
+            Expr::Field { .. } => {}
+            Expr::StructLiteral { arguments, .. } => {
+                for argument in arguments.iter_mut() { self.check_expression(argument, path); }
+            }
             Expr::IntLiteral { span, value } => {
                 if *value > self.literal_max {
                     self.report(
@@ -1214,6 +1444,7 @@ impl Analyzer {
                 matches!(op.as_str(), "+" | "-" | "*" | "/")
             }
             Expr::Cast { to_float, .. } => *to_float,
+            Expr::Field { float, .. } => *float,
             Expr::Name { name, .. } => {
                 self.bindings.get(name).map_or(false, |binding| binding.float)
             }

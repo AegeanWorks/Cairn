@@ -1,0 +1,89 @@
+//! P2 aggregates: struct layout, construction, field reads and writes (ADR-392).
+
+use std::path::PathBuf;
+
+fn root() -> PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
+}
+
+fn binary() -> PathBuf {
+    let base = root().join("rust").join("target").join("debug").join("cairn-rs");
+    if base.is_file() { base } else { base.with_extension("exe") }
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("cairn-aggregates-{}-{}", std::process::id(), name));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+fn run_output(name: &str, source: &str) -> (Option<i32>, String, String) {
+    let folder = scratch(name);
+    let path = folder.join("program.crn");
+    std::fs::write(&path, source).unwrap();
+    let output = std::process::Command::new(binary())
+        .arg("run").arg(&path)
+        .output().expect("build the Rust binary before running this test");
+    let _ = std::fs::remove_dir_all(&folder);
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+fn run_source(name: &str, source: &str) -> String {
+    let (code, stdout, stderr) = run_output(name, source);
+    assert_eq!(code, Some(0), "stderr: {stderr}");
+    stdout
+}
+
+
+#[test]
+fn struct_fields_read_write_and_copy() {
+    assert_eq!(
+        run_source("struct-basic", "struct Point { x: i64, y: i64 }\n\
+        fn main() -> i64 {\n\
+            var p: Point = Point(3, 4);\n\
+            print(p.x + p.y);\n\
+            p.x = 10;\n\
+            print(p.x + p.y);\n\
+            let q: Point = p;\n\
+            print(q.x);\n\
+            return 0;\n\
+        }"),
+        "7\n14\n10\n"
+    );
+}
+
+#[test]
+fn struct_unknown_field_is_refused() {
+    let error = match cairn_rs::parser::parse(
+        "struct Point { x: i64, y: i64 }\nfn main() -> i64 { let p: Point = Point(1, 2); print(p.z); return 0; }",
+        "<test>",
+    )
+    .and_then(|mut program| cairn_rs::sema::analyze(&mut program, "<test>").map(|_| program))
+    {
+        Ok(_) => panic!("expected a diagnostic error"),
+        Err(error) => error.diagnostics[0].clone(),
+    };
+    assert_eq!(error.code, "E3029");
+}
+#[test]
+fn struct_fields_survive_a_loop() {
+    assert_eq!(
+        run_source("struct-loop", "struct Counter { hits: i64, step: i64 }\n\
+        fn main() -> i64 {\n\
+            var c: Counter = Counter(0, 3);\n\
+            var i: i64 = 0;\n\
+            while i < 4 {\n\
+                c.hits = c.hits + c.step;\n\
+                i = i + 1;\n\
+            }\n\
+            print(c.hits);\n\
+            return 0;\n\
+        }"),
+        "12\n"
+    );
+}

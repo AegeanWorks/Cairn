@@ -193,7 +193,13 @@ fn capabilities() -> Json {
             ("return", Json::string("[]T return: data in rax, count in rdx")),
             ("element_stride", Json::string("1 for []u8, 4 for []u32, 8 otherwise")),
         ])),
-        ("arrays", object(vec![
+        ("structs", object(vec![
+            ("declaration", Json::string("struct Name { field: T, ... }")),
+            ("layout", Json::string("declaration order, one 8-byte slot per integer field, no padding")),
+            ("construction", Json::string("Name(value, ...) in field order")),
+            ("access", Json::string("p.x reads, p.x = value writes")),
+            ("fields", Json::string("i64, usize, u8, u32 or u64 in this wave")),
+        ])),        ("arrays", object(vec![
             ("declaration", Json::string("[N]i64, [N]f64, [N]usize, [N]u8, [N]u32 or [N]u64")),
             ("element_type", Json::string("i64, f64, usize, u8, u32 or u64")),
             ("element_size", Json::string("1 byte for u8, 4 for u32, 8 for i64/f64/usize/u64")),

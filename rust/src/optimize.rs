@@ -275,9 +275,10 @@ impl Optimizer {
                 value: self.expression(value), slot: *slot, array_size: *array_size,
                 type_name: type_name.clone(),
             },
-            Stmt::Assign { name, value, slot, index, temp_slot, array_size, float, elem_size, span } => Stmt::Assign {
+            Stmt::Assign { name, value, slot, index, field, temp_slot, array_size, float, elem_size, span } => Stmt::Assign {
                 span: *span, name: name.clone(), value: self.expression(value), slot: *slot,
                 index: index.as_deref().map(|index| Box::new(self.expression(index))),
+                field: field.as_deref().map(|field| Box::new(self.expression(field))),
                 temp_slot: *temp_slot, array_size: *array_size, float: *float, elem_size: *elem_size,
             },
             Stmt::Return { span, value } => Stmt::Return { span: *span, value: self.expression(value) },
@@ -647,6 +648,8 @@ fn increment(name: &str, slot: i64, span: crate::diagnostics::Span) -> Stmt {
             children: Box::new(crate::syntax::ExprPair { left: Expr::Name { span, name: Cow::Owned(name.to_string()), slot }, right: Expr::IntLiteral { span, value: 1 } })},
         slot,
         index: None,
+
+        field: None,
         temp_slot: None,
         array_size: None,
         float: false,
@@ -657,6 +660,10 @@ fn increment(name: &str, slot: i64, span: crate::diagnostics::Span) -> Stmt {
 /// Add every slot an expression reads to `acc`.
 fn read_slots(expression: &Expr, acc: &mut BTreeSet<i64>) {
     match expression {
+        Expr::Field { operand, .. } => read_slots(operand, acc),
+        Expr::StructLiteral { arguments, .. } => {
+            for argument in arguments { read_slots(argument, acc); }
+        }
             Expr::Name { slot, .. } => {
             acc.insert(*slot);
         }
@@ -693,6 +700,9 @@ fn read_slots(expression: &Expr, acc: &mut BTreeSet<i64>) {
 /// Whether a statement or expression reads or writes the variable in `slot`.
 fn mentions_slot_expr(expression: &Expr, slot: i64) -> bool {
     match expression {
+        Expr::Field { operand, .. } => mentions_slot_expr(operand, slot),
+        Expr::StructLiteral { arguments, .. } =>
+            arguments.iter().any(|argument| mentions_slot_expr(argument, slot)),
             Expr::Name { slot: found, .. } => *found == slot,
         Expr::Unary { operand, .. } | Expr::Parens { inner: operand, .. } => {
             mentions_slot_expr(operand, slot)
@@ -749,6 +759,9 @@ fn mentions_slot_stmt(statement: &Stmt, slot: i64) -> bool {
 
 fn count_reads_expr(expression: &Expr, slot: i64) -> usize {
     match expression {
+        Expr::Field { operand, .. } => count_reads_expr(operand, slot),
+        Expr::StructLiteral { arguments, .. } =>
+            arguments.iter().map(|argument| count_reads_expr(argument, slot)).sum(),
             Expr::Name { slot: found, .. } => usize::from(*found == slot),
         Expr::Unary { operand, .. } | Expr::Parens { inner: operand, .. } => {
             count_reads_expr(operand, slot)
@@ -843,6 +856,10 @@ impl ReadCounts {
 /// read exactly once" does not rescan the whole function once per statement.
 fn add_read_counts_expr(expression: &Expr, counts: &mut ReadCounts) {
     match expression {
+        Expr::Field { operand, .. } => add_read_counts_expr(operand, counts),
+        Expr::StructLiteral { arguments, .. } => {
+            for argument in arguments { add_read_counts_expr(argument, counts); }
+        }
             Expr::Name { slot, .. } => counts.bump(*slot),
         Expr::Unary { operand, .. } | Expr::Parens { inner: operand, .. } => {
             add_read_counts_expr(operand, counts)
@@ -1133,6 +1150,10 @@ fn substitute_once(reads: &ReadCounts, block: &mut Block) -> bool {
 /// Replace every read of `slot` inside `expression` with `replacement`.
 fn replace_slot_expr(expression: &mut Expr, slot: i64, replacement: &Expr) {
     match expression {
+        Expr::Field { operand, .. } => replace_slot_expr(operand, slot, replacement),
+        Expr::StructLiteral { arguments, .. } => {
+            for argument in arguments.iter_mut() { replace_slot_expr(argument, slot, replacement); }
+        }
             Expr::Name { slot: found, .. } if *found == slot => *expression = replacement.clone(),
         Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
             replace_slot_expr(inner, slot, replacement);
@@ -1346,6 +1367,8 @@ fn collect_chain(expression: &Expr) -> Option<Expr> {
 /// Expand constant coefficients over add-chains and collect like terms, in place.
 fn algebraic_expression_in_place(expression: &mut Expr) -> bool {
     match expression {
+        Expr::Field { operand, .. } => algebraic_expression_in_place(operand),
+        Expr::StructLiteral { .. } => false,
             Expr::IntLiteral { .. } | Expr::Name { .. } | Expr::StrLiteral { .. }
         | Expr::ArrayLiteral { .. } | Expr::ArrayFill { .. } | Expr::Index { .. } => false,
         Expr::FLit { .. } | Expr::FBinary { .. } => false,
@@ -2222,6 +2245,14 @@ fn jumps(statements: &[Stmt]) -> bool {
 
 fn clone_with_literal(expression: &Expr, slot: i64, value: i128) -> Expr {
     match expression {
+        Expr::Field { span, operand, name, slot: found, width, float } => Expr::Field {
+            span: *span, operand: Box::new(clone_with_literal(operand, slot, value)),
+            name: name.clone(), slot: *found, width: *width, float: *float,
+        },
+        Expr::StructLiteral { span, name, arguments, base_slot } => Expr::StructLiteral {
+            span: *span, name: name.clone(), base_slot: *base_slot,
+            arguments: arguments.iter().map(|argument| clone_with_literal(argument, slot, value)).collect(),
+        },
             Expr::Name { span, name, slot: found } if *found == slot => {
             Expr::IntLiteral { span: *span, value }
         }
@@ -2296,11 +2327,12 @@ fn clone_statement(statement: &Stmt, slot: i64, value: i128) -> Stmt {
                 value: clone_with_literal(expr, slot, value), slot: *found, array_size: *array_size,
                 type_name: type_name.clone(),
             },
-        Stmt::Assign { span, name, value: expr, slot: found, index, temp_slot, array_size, float, elem_size } =>
+        Stmt::Assign { span, name, value: expr, slot: found, index, field, temp_slot, array_size, float, elem_size } =>
             Stmt::Assign {
                 span: *span, name: name.clone(), value: clone_with_literal(expr, slot, value),
                 slot: *found,
                 index: index.as_deref().map(|index| Box::new(clone_with_literal(index, slot, value))),
+                field: field.as_deref().map(|field| Box::new(clone_with_literal(field, slot, value))),
                 temp_slot: *temp_slot, array_size: *array_size, float: *float, elem_size: *elem_size,
             },
         Stmt::Return { span, value: expr } => Stmt::Return {
@@ -2380,6 +2412,8 @@ fn unrolled_loop(statement: &Stmt, loop_statement: Option<&Stmt>, function_name:
         value: Expr::IntLiteral { span: *loop_span, value: current },
         slot: *slot,
         index: None,
+
+        field: None,
         temp_slot: None,
         array_size: None,
         float: false,
@@ -2570,6 +2604,8 @@ fn widen_shift_assignment(statement: &Stmt, tested: &[&Expr]) -> Option<Stmt> {
             children: Box::new(crate::syntax::ExprPair { left: left.clone(), right: Expr::IntLiteral { span: *value_span, value: 2 } })},
         slot: *slot,
         index: None,
+
+        field: None,
         temp_slot: None,
         array_size: *array_size,
         float: false,
@@ -2617,6 +2653,9 @@ const INLINE_ROUNDS: usize = 8;
 
 fn node_count(expression: &Expr) -> usize {
     match expression {
+        Expr::Field { operand, .. } => 1 + node_count(operand),
+        Expr::StructLiteral { arguments, .. } =>
+            1 + arguments.iter().map(node_count).sum::<usize>(),
             Expr::IntLiteral { .. } | Expr::Name { .. } | Expr::StrLiteral { .. } => 1,
         Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
             1 + node_count(inner)
@@ -3056,6 +3095,8 @@ fn fuse_odd_pair(statement: &mut Stmt) -> bool {
                 op: Op::lit("/"),
                 children: Box::new(crate::syntax::ExprPair { left: odd_value.clone(), right: Expr::IntLiteral { span: zero.span(), value: 2 } })},
             index: None,
+
+            field: None,
             temp_slot: None,
             array_size: None,
             float: false,
@@ -3072,6 +3113,8 @@ fn fuse_odd_pair(statement: &mut Stmt) -> bool {
                     slot: inc_slot,
                 }, right: Expr::IntLiteral { span: increment_span, value: level } })},
             index: None,
+
+            field: None,
             temp_slot: None,
             array_size: None,
             float: false,
@@ -3591,7 +3634,7 @@ fn induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
                         }, right: Expr::IntLiteral {
                             span: statement.span(), value: multiplier,
                         } })},
-                    index: None, temp_slot: None, array_size: None, float: false, elem_size: 8,
+                    index: None, field: None, temp_slot: None, array_size: None, float: false, elem_size: 8,
                 });
             }
             let mut rewritten = Vec::new();
@@ -4000,6 +4043,8 @@ fn scale_induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
                     op: Op::lit("+"),
                     children: Box::new(crate::syntax::ExprPair { left: Expr::Name { span: value_span, name, slot }, right: scale })},
                 index: None,
+
+                field: None,
                 temp_slot: None,
                 array_size: None,
                 float: false,
@@ -4085,6 +4130,9 @@ fn scale_induction_plan(statement: &Stmt) -> Option<(i64, Vec<Expr>)> {
 /// short-circuits; it allocates nothing and stops at the first product.
 fn expression_has_multiply(expression: &Expr) -> bool {
     match expression {
+        Expr::Field { operand, .. } => expression_has_multiply(operand),
+        Expr::StructLiteral { arguments, .. } =>
+            arguments.iter().any(|argument| expression_has_multiply(argument)),
             Expr::Binary {op, children, ..} => {
                 let crate::syntax::ExprPair { left: left, right: right } = &**children;
             op == "*" || expression_has_multiply(left) || expression_has_multiply(right)

@@ -22,6 +22,18 @@ fn expr(node: &Expr) -> String {
     match node {
         Expr::IntLiteral { span: at, value } => format!("INT[{}][{}]", value, span(*at)),
         Expr::FLit { span: at, value } => format!("FLIT[{}][{}]", value, span(*at)),
+        Expr::Field { span: at, operand, name, .. } => format!(
+            "FIELD[{}][{}]({})",
+            span(*at),
+            crate::diagnostics::json_string(name),
+            expr(operand)
+        ),
+        Expr::StructLiteral { span: at, name, arguments, .. } => format!(
+            "STRUCT[{}][{}]({})",
+            span(*at),
+            crate::diagnostics::json_string(name),
+            arguments.iter().map(expr).collect::<Vec<_>>().join(",")
+        ),
         Expr::FBinary { span: at, op, children } => {
             let crate::syntax::ExprPair { left, right } = &**children;
             format!(

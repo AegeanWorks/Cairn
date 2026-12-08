@@ -12,7 +12,7 @@ use crate::diagnostics::{fail, DiagnosticError, Span};
 /// The fixed keywords of Cairn 0.1.
 pub const KEYWORDS: &[&str] = &[
     "fn", "let", "var", "if", "else", "while", "for", "in", "return", "break", "continue",
-    "true", "false", "as",
+    "true", "false", "as", "struct",
 ];
 
 /// Multi-character symbols, longest first so `..=` wins over `..`.
@@ -21,7 +21,7 @@ pub const MULTI_CHAR_SYMBOLS: &[&str] = &[
 ];
 
 /// Single-character punctuation and operators.
-pub const SINGLE_CHAR_SYMBOLS: &str = "(){}:,;=+-*/%<>!&|^~[]";
+pub const SINGLE_CHAR_SYMBOLS: &str = "(){}:,;=+-*/%<>!&|^~[].";
 
 /// The largest literal the scanner admits. `2**63` is allowed so unary minus can fold i64::MIN.
 pub const INT64_MAX: i128 = 9_223_372_036_854_775_807;
@@ -54,14 +54,14 @@ fn is_single_char_symbol(byte: u8) -> bool {
     matches!(byte,
         b'(' | b')' | b'{' | b'}' | b':' | b',' | b';' | b'=' | b'+' | b'-'
         | b'*' | b'/' | b'%' | b'<' | b'>' | b'!' | b'&' | b'|' | b'^' | b'~'
-        | b'[' | b']')
+        | b'[' | b']' | b'.')
 }
 
 /// Whether an identifier spelling is one of the fixed keywords.
 fn is_keyword(text: &str) -> bool {
     matches!(text,
         "fn" | "let" | "var" | "if" | "else" | "while" | "for" | "in"
-        | "return" | "break" | "continue" | "true" | "false" | "as")
+        | "return" | "break" | "continue" | "true" | "false" | "as" | "struct")
 }
 
 /// A single-pass scanner over source text.

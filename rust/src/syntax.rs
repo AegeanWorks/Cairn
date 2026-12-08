@@ -70,6 +70,12 @@ pub enum Expr {
     ArrayFill { span: Span, value: Box<Expr>, count: usize },
     /// `a[i]`; `slot`, `size` and `float` (an f64 element) are filled in by semantic analysis.
     Index { span: Span, operand: Box<Expr>, index: Box<Expr>, slot: i64, size: usize, float: bool, width: u8, slice: bool, slice_all: bool },
+    /// `p.x`: a struct field. `slot` is filled in by semantic analysis with
+    /// the field's absolute frame slot; `width` and `float` describe it.
+    Field { span: Span, operand: Box<Expr>, name: Cow<'static, str>, slot: i64, width: u8, float: bool },
+    /// `Point(1, 2)` rewritten from a call by semantic analysis: a struct
+    /// literal is valid only as a binding initializer in this wave.
+    StructLiteral { span: Span, name: Cow<'static, str>, arguments: Vec<Expr>, base_slot: i64 },
     /// A float literal; codegen materializes its bits from `.rodata`.
     FLit { span: Span, value: f64 },
     /// Float arithmetic `+ - * /`, created by semantic analysis when both
@@ -99,6 +105,8 @@ impl Expr {
             | Self::ArrayLiteral { span, .. }
             | Self::ArrayFill { span, .. }
             | Self::Index { span, .. }
+            | Self::Field { span, .. }
+            | Self::StructLiteral { span, .. }
             | Self::FLit { span, .. }
             | Self::FBinary { span, .. }
             | Self::Cast { span, .. } => *span,
@@ -172,6 +180,8 @@ pub enum Stmt {
         // Array stores are rare; keeping the index expression behind a box
         // holds `Stmt` down to the size of its largest common variant.
         index: Option<Box<Expr>>,
+        // A field store target, `p.x = e`; resolved to `slot` by semantic analysis.
+        field: Option<Box<Expr>>,
         temp_slot: Option<usize>,
         array_size: Option<usize>,
         // True when the store target is an f64 array element; filled in by
@@ -258,9 +268,27 @@ pub struct Function {
     pub slots: usize,
 }
 
+/// One field of a `struct` declaration: a name and a scalar type.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FieldDecl {
+    pub span: Span,
+    pub name: Cow<'static, str>,
+    pub type_name: String,
+}
+
+/// A top-level `struct Name { field: T, ... }` declaration. Fields occupy
+/// consecutive frame slots in declaration order (ADR-392).
+#[derive(Debug, Clone, PartialEq)]
+pub struct StructDecl {
+    pub span: Span,
+    pub name: Cow<'static, str>,
+    pub fields: Vec<FieldDecl>,
+}
+
 /// A whole source file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
     pub span: Span,
     pub functions: Vec<Function>,
+    pub structs: Vec<StructDecl>,
 }

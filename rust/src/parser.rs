@@ -7,8 +7,8 @@
 use crate::diagnostics::{fail, DiagnosticError, Span};
 use std::mem::ManuallyDrop;
 use std::borrow::Cow;
-use crate::lexer::{Lexer, Token};
-use crate::syntax::{Block, Expr, Function, Op, Parameter, Program, Stmt};
+use crate::lexer::{tokenize, Lexer, Token};
+use crate::syntax::{Block, Expr, FieldDecl, Function, Op, Parameter, Program, Stmt, StructDecl};
 
 /// The smallest i64, spelled as negated `2**63` in source.
 pub const INT64_MIN: i128 = -9_223_372_036_854_775_808;
@@ -81,6 +81,9 @@ pub struct Parser {
     /// capped so a pathological source raises E2006 instead of exhausting
     /// the thread stack.
     depth: u32,
+    /// Struct names declared anywhere in the file, collected before parsing so
+    /// a struct is a valid type name in every position.
+    declared_structs: std::collections::BTreeSet<String>,
 }
 
 /// The nesting cap: a paren's descent costs one unary frame plus the
@@ -108,11 +111,20 @@ impl Parser {
             eof_at: 0,
             last_span: Span::point(0, 1, 1),
             depth: 0,
+            declared_structs: std::collections::BTreeSet::new(),
         }
     }
 
     /// Streaming parser: only a six-token window is ever materialised.
     pub fn from_source(source: &'static str, path: &str) -> Self {
+        // A file with a struct needs its declared names before the declaration
+        // is parsed, so it takes the materialised path; everything else keeps
+        // the six-token streaming window.
+        if source.contains("struct") {
+            if let Ok(tokens) = tokenize(source, path) {
+                return Self::new(tokens, path);
+            }
+        }
         let eof = Token { kind: "eof", text: std::borrow::Cow::Borrowed(""),
                           span: Span::point(0, 1, 1), value: 0 };
         let tokens: Vec<ManuallyDrop<Token>> =
@@ -128,6 +140,7 @@ impl Parser {
             eof_at: usize::MAX,
             last_span: Span::point(0, 1, 1),
             depth: 0,
+            declared_structs: std::collections::BTreeSet::new(),
         };
         for k in 0..6 {
             let token = if parser.eof_at != usize::MAX {
@@ -204,19 +217,74 @@ impl Parser {
                 &self.path,
             ));
         }
+        if !self.streaming {
+            self.collect_struct_names();
+        }
         let mut functions = Vec::new();
+        let mut structs = Vec::new();
+        let mut first_span: Option<Span> = None;
+        let mut last_span: Option<Span> = None;
         while !self.at_end() {
-            if !self.peek().is_keyword("fn") {
+            if self.peek().is_keyword("struct") {
+                let declared = self.parse_struct()?;
+                if first_span.is_none() { first_span = Some(declared.span); }
+                last_span = Some(declared.span);
+                structs.push(declared);
+            } else if self.peek().is_keyword("fn") {
+                let function = self.parse_function()?;
+                if first_span.is_none() { first_span = Some(function.span); }
+                last_span = Some(function.span);
+                functions.push(function);
+            } else {
                 return Err(self.expected("a function, starting with 'fn'"));
             }
-            functions.push(self.parse_function()?);
         }
-        let span = if let (Some(first), Some(last)) = (functions.first(), functions.last()) {
-            Span::join(first.span, last.span)
-        } else {
-            self.peek().span
+        let span = match (first_span, last_span) {
+            (Some(first), Some(last)) => Span::join(first, last),
+            _ => self.peek().span,
         };
-        Ok(Program { span, functions })
+        Ok(Program { span, functions, structs })
+    }
+
+    /// Pre-scan the token list for `struct Name` so the name is a valid type
+    /// before its declaration is parsed.
+    fn collect_struct_names(&mut self) {
+        for index in 0..self.tokens.len().saturating_sub(1) {
+            if self.tokens[index].is_keyword("struct")
+                && self.tokens[index + 1].kind == "ident"
+            {
+                self.declared_structs.insert(self.tokens[index + 1].text.to_string());
+            }
+        }
+    }
+    /// `struct Name { field: T, ... }`, fields in declaration order.
+    fn parse_struct(&mut self) -> Result<StructDecl, DiagnosticError> {
+        let start = self.expect_keyword("struct")?;
+        let name = self.expect_ident("a struct name")?;
+        self.expect_symbol("{")?;
+        let mut fields = Vec::new();
+        while !self.peek().is_symbol("}") && !self.at_end() {
+            let field = self.expect_ident("a field name")?;
+            self.expect_symbol(":")?;
+            let (_size, type_name) = self.parse_type(false, false)?;
+            let previous = self.last_span;
+            fields.push(FieldDecl {
+                span: Span::join(field.span, previous),
+                name: field.text,
+                type_name,
+            });
+            if self.peek().is_symbol(",") {
+                self.advance();
+            } else {
+                break;
+            }
+        }
+        let close = self.expect_symbol("}")?;
+        Ok(StructDecl {
+            span: Span::join(start.span, close.span),
+            name: name.text,
+            fields,
+        })
     }
 
     /// `fn name(a: i64, ...) -> i64 { ... }`.
@@ -329,7 +397,10 @@ impl Parser {
         if token.kind != "ident" {
             return Err(self.expected("a type name"));
         }
-        if !TYPE_NAMES.contains(&token.text.as_ref()) {
+        // A struct name is a valid type in every position; anything else is a typo.
+        if !TYPE_NAMES.contains(&token.text.as_ref())
+            && !self.declared_structs.contains(token.text.as_ref())
+        {
             return Err(fail(
                 "E2002",
                 &format!("unknown type '{}'", token.text),
@@ -593,6 +664,7 @@ impl Parser {
                 value,
                 slot: -1,
                 index: None,
+                field: None,
                 temp_slot: None,
                 array_size: None,
                 float: false,
@@ -624,6 +696,34 @@ impl Parser {
                     value,
                     slot: -1,
                     index: Some(Box::new(index)),
+                    field: None,
+                    temp_slot: None,
+                    array_size: None,
+                    float: false,
+                    elem_size: 8,
+                });
+            }
+            if let Expr::Field { span: field_span, operand, name: field_name, .. } = expression {
+                let name = match *operand {
+                    Expr::Name { name, .. } => name,
+                    other => return Err(fail(
+                        "E2003",
+                        "only a variable field can be assigned",
+                        "Write 'p.x = value;' with `p` a 'var' struct.",
+                        other.span(),
+                        &self.path,
+                    )),
+                };
+                self.advance();
+                let value = self.parse_expression(1)?;
+                let semi = self.expect_symbol(";")?;
+                return Ok(Stmt::Assign {
+                    span: Span::join(start_span, semi.span),
+                    name,
+                    value,
+                    slot: -1,
+                    index: None,
+                    field: Some(Box::new(Expr::Name { span: field_span, name: field_name, slot: -1 })),
                     temp_slot: None,
                     array_size: None,
                     float: false,
@@ -649,6 +749,7 @@ impl Parser {
                 value,
                 slot: -1,
                 index: None,
+                field: None,
                 temp_slot: None,
                 array_size: None,
                 float: false,
@@ -801,14 +902,29 @@ impl Parser {
                 // Cow into the node avoids the allocation an into_owned copy made.
                 let name = token.text;
                 let span = token.span;
-                if self.peek().is_symbol("(") {
-                    self.parse_call(span, name)
+                let mut primary = if self.peek().is_symbol("(") {
+                    self.parse_call(span, name)?
                 } else if self.peek().is_symbol("[") {
                     let base = Expr::Name { span, name, slot: -1 };
-                    self.parse_index(base)
+                    self.parse_index(base)?
                 } else {
-                    Ok(Expr::Name { span, name, slot: -1 })
+                    Expr::Name { span, name, slot: -1 }
+                };
+                // `p.x` binds tighter than any operator; chain it so `a[i].x` works.
+                while self.peek().is_symbol(".") {
+                    self.advance();
+                    let field = self.expect_ident("a field name")?;
+                    let span = Span::join(primary.span(), field.span);
+                    primary = Expr::Field {
+                        span,
+                        operand: Box::new(primary),
+                        name: field.text,
+                        slot: -1,
+                        width: 0,
+                        float: false,
+                    };
                 }
+                Ok(primary)
             }
             _ if token.is_symbol("(") => {
                 let span = token.span;

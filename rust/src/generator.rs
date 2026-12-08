@@ -865,6 +865,8 @@ pub struct CodeGenerator<'a> {
     continue_targets: Vec<String>,
     /// All functions in the program, for code-generation-time foreign inlining.
     functions: &'a [crate::syntax::Function],
+    /// Frame slots of every declared struct, by name (ADR-392).
+    struct_slots: std::collections::BTreeMap<String, usize>,
     /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
     pure_functions: std::collections::BTreeSet<Cow<'static, str>>,
     /// Slots provably non-negative by literal seeding and non-negative increments.
@@ -1076,6 +1078,7 @@ impl<'a> CodeGenerator<'a> {
             break_targets: Vec::new(),
             continue_targets: Vec::new(),
             functions: &[],
+            struct_slots: std::collections::BTreeMap::new(),
             pure_functions: std::collections::BTreeSet::new(),
             nonnegative_slots: std::collections::BTreeSet::new(),
             value_slot: -1,
@@ -2053,6 +2056,10 @@ impl<'a> CodeGenerator<'a> {
     fn reads_slot_in_home(expression: &Expr, destination: &str,
                           homes: &[(i64, &str)]) -> bool {
         match crate::optimize::peel_parens(Some(expression)).unwrap() {
+            Expr::Field { operand, .. } => Self::reads_slot_in_home(operand, destination, homes),
+            Expr::StructLiteral { arguments, .. } => arguments
+                .iter()
+                .any(|argument| Self::reads_slot_in_home(argument, destination, homes)),
             Expr::Name { slot, .. } => home_for(*slot, homes) == Some(destination),
             Expr::Binary {children, ..} => {
                 let crate::syntax::ExprPair { left: left, right: right } = &**children;
@@ -2844,7 +2851,30 @@ impl<'a> CodeGenerator<'a> {
                 }
             }
             Stmt::ExprStmt { expression, .. } => self.emit_expression(expression, homes),
-            Stmt::Let { slot, type_name, value, .. } if type_name.starts_with("[]") => {
+            // A struct binding reserves its whole slot run; the literal stores
+            // each argument into its field slot and a name copies the run (ADR-392).
+            Stmt::Let { slot, type_name, value, .. } if self.struct_slots.contains_key(type_name) => {
+                let count = self.struct_slots[type_name];
+                match value {
+                    Expr::StructLiteral { arguments, .. } => {
+                        for (index, argument) in arguments.iter().enumerate() {
+                            self.emit_expression(argument, homes);
+                            self.store_slot(*slot + index as i64, "rax", homes);
+                        }
+                    }
+                    Expr::Name { slot: source, .. } => {
+                        for index in 0..count as i64 {
+                            self.load_slot(*source + index, "rax", homes);
+                            self.store_slot(*slot + index, "rax", homes);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            // A field store resolves to the field's absolute slot in sema.
+            Stmt::Assign { slot, field: Some(_), value, .. } => {
+                self.emit_value(*slot, value, homes);
+            }            Stmt::Let { slot, type_name, value, .. } if type_name.starts_with("[]") => {
                 match value {
                     Expr::StrLiteral { bytes: true, text, .. } => {
                         let label = self.bytes_label(text);
@@ -4252,6 +4282,10 @@ Some((*slot, *index_slot))
                 self.assembler.lea_rip("rax", &label);
             }
             Expr::Name { slot, .. } => self.load_slot(*slot, "rax", homes),
+            Expr::Field { slot, .. } => self.load_slot(*slot, "rax", homes),
+            // A struct literal is handled by the binding initializer; elsewhere
+            // semantic analysis rejects it.
+            Expr::StructLiteral { .. } => self.assembler.xor_zero("rax"),
             Expr::Call { name, arguments, .. } => self.emit_call(name, arguments, homes),
             Expr::Binary { op, children, .. }
                 if { let crate::syntax::ExprPair { left, right } = &**children;
@@ -7953,6 +7987,9 @@ Some((*slot, *index_slot))
     pub fn generate(mut self, program: &'a Program) -> Artifact {
         self.assembler.size_only = self.size_only;
         self.functions = &program.functions;
+        self.struct_slots = program.structs.iter()
+            .map(|declared| (declared.name.to_string(), declared.fields.len()))
+            .collect();
         self.pure_functions = pure_functions(&program.functions);
         self.emit_entry();
         for function in &program.functions {
