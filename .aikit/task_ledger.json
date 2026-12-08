@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1796758845.99858,
+    "completed_head": "351ed1a929f7b62c0be208e767188760c46a7c1a",
+    "completed_tree": "36ff5219ee2a0ae85882609c4910325d051b84c5",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1796765979.30648,
     "owner": "opencode:roadmap-phase0",
     "started_by": "opencode:roadmap-phase0",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-phase1-narrow",
     "updated_at": 1796758779.30648,
     "workspaces": [
@@ -17,23 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode:roadmap-phase0",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-selfhost-phase0' completed successfully.",
-      "head": "bcb0dfd8ea077b0059036f0eccb9c461656d50f9",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-selfhost-phase0",
-      "timestamp": 1796755838.68552,
-      "timestamp_str": "2026-12-08 21:50:38"
-    },
     {
       "agent": "opencode:roadmap-phase0",
       "description": "[1/6] Specify Cairn 0.2 before implementing it: (1) ADR-376 widths, casts, slices, one raw byte pointer and the arena; (2) ADR-377 aggregate layout and const tables; (3) ADR-378 core library (buffer, deterministic map, JSON); (4) ADR-379 FFI ABI; (5) ADR-380 bootstrap/seed policy; (6) ADR-381 target boundary, then resume the parked f32 task under them.",
@@ -531,6 +517,23 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-phase1-narrow' completed successfully.",
+      "head": "351ed1a929f7b62c0be208e767188760c46a7c1a",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-phase1-narrow",
+      "timestamp": 1796758845.99858,
+      "timestamp_str": "2026-12-08 22:40:45"
     }
   ],
   "version": 1
