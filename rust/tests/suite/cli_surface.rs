@@ -92,15 +92,22 @@ fn run_reuses_a_content_addressed_cache_and_heals_a_corrupt_entry() {
     return 0;
 }
 ").unwrap();
+    // The run cache lives under the OS temp directory, which every test binary
+    // on the machine shares. Give the child its own TEMP/TMP so corrupting an
+    // entry here cannot race a concurrent test run of the same cache.
+    let cache_root = folder.join("temp");
+    std::fs::create_dir_all(&cache_root).unwrap();
     let run = || {
         let output = std::process::Command::new(binary())
             .arg("run").arg(&source)
+            .env("TEMP", &cache_root)
+            .env("TMP", &cache_root)
             .output().unwrap();
         (String::from_utf8_lossy(&output.stdout).into_owned(), output.status.code())
     };
     assert_eq!(run(), ("42
 ".to_string(), Some(0)), "first run");
-    let cache = std::env::temp_dir().join("cairn-run-cache");
+    let cache = cache_root.join("cairn-run-cache");
     let entries: Vec<_> = std::fs::read_dir(&cache).unwrap()
         .filter_map(|entry| entry.ok())
         .filter(|entry| entry.path().extension().map(|e| e == "exe").unwrap_or(false))
