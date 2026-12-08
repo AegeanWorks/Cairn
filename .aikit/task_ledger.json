@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796763974.30001,
+    "lease_until": 1796764046.76039,
     "owner": "opencode:roadmap-phase0",
     "started_by": "opencode:roadmap-phase0",
     "status": "in_progress",
     "task_id": "cairn-02-design",
-    "updated_at": 1796756774.30001,
+    "updated_at": 1796756846.76039,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,52 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode",
-      "description": "Task 'cairn-f32' suspended: Parked by the self-hosting roadmap Phase 0: 0.2 must be specified before further 0.2 implementation (roadmap s3.11). Work is stashed and recoverable with --resume-task cairn-f32 --restore.",
-      "parked": [
-        {
-          "files": [
-            "rust/src/dump.rs",
-            "rust/src/parser.rs",
-            "rust/src/sema.rs",
-            "rust/src/syntax.rs"
-          ],
-          "stash": "28459883eca524d72af02c2f74f74d7d329c47b8",
-          "workspace": "E:\\CodingWorkspace\\ProgramFiles\\AIKit\\projects\\cairn"
-        }
-      ],
-      "phase": "suspended",
-      "phase_num": 1,
-      "status": "suspended",
-      "task_id": "cairn-f32",
-      "timestamp": 1796753453.54729,
-      "timestamp_str": "2026-12-08 21:10:53"
-    },
-    {
-      "agent": "opencode:roadmap-phase0",
-      "description": "[1/6] Phase 0 contract reconciliation for the committed surface: (1) SPEC/LLM_SYSTEM/lib.rs/version.rs describe i64+f64, arrays and 'as' casts; (2) a guard test binds the SPEC type list to parser::TYPE_NAMES; (3) ADR-372..375 record type/memory, aggregate/const, backend/IR and gate tiers; (4) seed manifest schema; (5) gates and CI-or-local decision; (6) baseline re-audit and roadmap update.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "A frozen contract that agents and the self-hosted compiler can both target; capabilities and SPEC agree; the seed becomes hash-identifiable before any new language work.",
-        "mitigation": "Freeze only what is committed (i64+f64); document casts and floats against code constants; add a guard test so the SPEC cannot drift again; keep the parked f32 stash and resume it after the ADRs are approved.",
-        "risks": "contract: every later phase depends on the 0.2 surface, so a wrong freeze is expensive; dependency: none new, docs and one test only; concurrency: the stale cairn-f32 task is parked, no other agent writes this project; state: the working tree is clean apart from bookkeeping, and f32 stays out of the frozen surface until resumed.",
-        "why": "The roadmap's Phase 0 is the prerequisite for all self-hosting work: SPEC.md declares one type and a Python oracle while the committed compiler exposes i64+f64, arrays and casts; ADR ids must start at 372 and the seed has no manifest."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "6b85d0db637729f66bea2331e92b461f1151aed4b1e7ecf37cdead685c184bf0",
-      "status": "in_progress",
-      "task_id": "cairn-selfhost-phase0",
-      "timestamp": 1796753470.61448,
-      "timestamp_str": "2026-12-08 21:11:10",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:roadmap-phase0",
       "checklists": "passed",
@@ -523,6 +477,57 @@
       "task_id": "cairn-02-design",
       "timestamp": 1796756774.30001,
       "timestamp_str": "2026-12-08 22:06:14",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "description": "[6/6] ADR-381 recorded: the shared front end and lowering emit target-independent units behind one Target interface (name, pointer_width, abi, emit, imports, entry_symbol, verify); the driver selects one target; no #if target or triple flag; Windows is the Win64/PE32+ target and Linux is a later SysV/ELF64 target; target constants come from the target, and the self-hosted compiler implements the same interface.",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "handoff": {
+        "evidence": "6 of 6 gates",
+        "failed": "none",
+        "next": "review ADR-376..381 with the user, then resume f32 and Phase 1 implementation",
+        "open": "approval, implementation",
+        "state": "six design ADRs recorded"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-02-design",
+      "timestamp": 1796756845.80086,
+      "timestamp_str": "2026-12-08 22:07:25",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "checklists": "passed",
+      "description": "Phase 4 for ADR-381: aikit check cairn 6/6 gates; register append-only (+8 lines), every citation resolves; ADR-372..381 now cover the 0.1 contract, backend/IR order, single TU, gate tiers, 0.2 widths/memory, aggregates/const, core library, FFI, bootstrap and the target boundary.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "6 of 6 gates",
+        "failed": "none",
+        "next": "review ADR-376..381, then Phase 1 implementation",
+        "open": "approval, implementation",
+        "state": "design set complete"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-02-design",
+      "timestamp": 1796756846.76039,
+      "timestamp_str": "2026-12-08 22:07:26",
       "workspaces": [
         {
           "name": "cairn",
