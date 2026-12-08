@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796763873.51087,
+    "lease_until": 1796763974.30001,
     "owner": "opencode:roadmap-phase0",
     "started_by": "opencode:roadmap-phase0",
     "status": "in_progress",
     "task_id": "cairn-02-design",
-    "updated_at": 1796756673.51087,
+    "updated_at": 1796756774.30001,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,54 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "vibe",
-      "description": "[1/6] Plan the f32 type: single-precision scalars through lexer/parser/sema/generator; 'as' is the only bridge (f32<->f64, i64<->f32); [N]f32 arrays with 4-byte elements; comiss/ucomiss compares with the same NaN-parity pattern as f64; f32 args ride xmm0-3 by position, returns xmm0; printing via 'as f64' reuses the fixed six-decimal printer; dedicated F32 nodes never reach integer peepholes",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "halved array bandwidth for f32 workloads; full float surface; parity with C float semantics",
-        "mitigation": "f32 isolated in its own syntax nodes like FBinary/FLit; strict E-code mixing rules both directions; differential suite + twin family verified against C/Rust/C++; golden re-freeze behind the semantic gate",
-        "risks": "contract: every expression node needs a second float width - sema mixing rules and the call/return ABI must track element width; state: f32 arrays need new element addressing (scale 2, 4-byte stores); dependency: none new; concurrency: none",
-        "why": "float types were the plan's remaining item after f64; f32 halves data size for array workloads and completes the numeric surface"
-      },
-      "phase": "phase 1",
-      "phase_num": 1,
-      "status": "in_progress",
-      "task_id": "cairn-f32",
-      "timestamp": 1796311361.30014,
-      "timestamp_str": "2026-12-03 18:22:41",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap-phase0",
-      "continued_from": "vibe",
-      "description": "[take-over] f32 work paused under the self-hosting roadmap: Phase 0 requires a specified 0.2 contract before more 0.2 features land (roadmap s3.11, s5 Phase 0). Current diff is plan-only: parser/sema/syntax/dump carry f32 syntax and typing; generator/machine unchanged; no tests written.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "git diff --stat 75 insertions, 45 deletions across 4 source files",
-        "failed": "none recorded",
-        "next": "resume cairn-f32 after ADR-372..375 are approved and Phase 0 lands",
-        "open": "f32 codegen, ABI, tests, golden re-freeze",
-        "state": "parked, parser/sema/syntax/dump modified, generator/machine untouched"
-      },
-      "phase": "phase 1",
-      "phase_num": 1,
-      "status": "in_progress",
-      "task_id": "cairn-f32",
-      "timestamp": 1796753452.59744,
-      "timestamp_str": "2026-12-08 21:10:52",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode",
       "description": "Task 'cairn-f32' suspended: Parked by the self-hosting roadmap Phase 0: 0.2 must be specified before further 0.2 implementation (roadmap s3.11). Work is stashed and recoverable with --resume-task cairn-f32 --restore.",
@@ -520,6 +472,57 @@
       "task_id": "cairn-02-design",
       "timestamp": 1796756673.51087,
       "timestamp_str": "2026-12-08 22:04:33",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "description": "[5/6] ADR-380 recorded: C0 is the pinned Rust seed, C1-C3 are the self-hosted stages, and C2/C3 byte equality is the fixed point; C1 versus C2 may differ with an explained codegen difference; releases require versions, the behavioural corpus, PE verification and a second identical build; the seed ships as an asset with the manifest; bootstrap scripts never invoke Cargo or a native toolchain; determinism lists timestamps, import order, map order and build-time inputs.",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "handoff": {
+        "evidence": "6 of 6 gates",
+        "failed": "none",
+        "next": "ADR-381 target boundary",
+        "open": "ADR-381 then design review",
+        "state": "ADR-380 appended (+8 lines)"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-02-design",
+      "timestamp": 1796756773.27931,
+      "timestamp_str": "2026-12-08 22:06:13",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "checklists": "passed",
+      "description": "Phase 4 for ADR-380: aikit check cairn 6/6 gates; register append-only (+8 lines), every citation resolves.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "6 of 6 gates",
+        "failed": "none",
+        "next": "ADR-381 target boundary",
+        "open": "ADR-381",
+        "state": "ADR-380 green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-02-design",
+      "timestamp": 1796756774.30001,
+      "timestamp_str": "2026-12-08 22:06:14",
       "workspaces": [
         {
           "name": "cairn",
