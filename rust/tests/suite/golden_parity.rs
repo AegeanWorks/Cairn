@@ -11,7 +11,7 @@ use std::process::Command;
 
 const REJECTED: &[&str] = &[
     "let x: i64 = 9223372036854775809;",
-    "fn main() -> u64 { return 0; }",
+    "fn main() -> u128 { return 0; }",
     "fn main() -> i64 { 1; return 0; }",
     "fn main() -> i64 { return 0 }",
     "fn main() -> i64 { for i in 0 10 { } return 0; }",

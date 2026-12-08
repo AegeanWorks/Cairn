@@ -36,7 +36,7 @@ pub const VALUES: &[Value] = &[
     Value {
         key: "easily-understandable",
         name: "Easily Understandable",
-        claim: "Five scalar types joined by one explicit cast, one binding form per intent, \
+        claim: "Six scalar types joined by one explicit cast, one binding form per intent, \
                 one flat scope, no implicit conversion and no case an agent must look up in a \
                 long reference.",
         evidence: "rust/target/release/cairn-rs.exe capabilities",

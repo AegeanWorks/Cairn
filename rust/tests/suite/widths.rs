@@ -216,3 +216,100 @@ fn u8_arithmetic_widens_until_an_explicit_cast() {
         "300\n44\n"
     );
 }
+
+#[test]
+fn u64_holds_the_max_literal_and_compares_equal() {
+    assert_eq!(
+        run_source("u64-max", "fn main() -> i64 {\n\
+            let x: u64 = 18446744073709551615;\n\
+            print(x == x);\n\
+            return 0;\n\
+        }"),
+        "1\n"
+    );
+}
+
+#[test]
+fn u64_unsigned_greater_than_works_above_i64_max() {
+    assert_eq!(
+        run_source("u64-gt", "fn main() -> i64 { print(ucmp_gt(18446744073709551615, 0)); return 0; }"),
+        "1\n"
+    );
+}
+
+#[test]
+fn u64_unsigned_less_than_works_above_i64_max() {
+    assert_eq!(
+        run_source("u64-lt", "fn main() -> i64 { print(ucmp_lt(0, 18446744073709551615)); return 0; }"),
+        "1\n"
+    );
+}
+
+#[test]
+fn u64_unsigned_division_is_not_signed() {
+    assert_eq!(
+        run_source("u64-div", "fn main() -> i64 { print(udiv(18446744073709551615, 2)); return 0; }"),
+        "9223372036854775807\n"
+    );
+}
+
+#[test]
+fn u64_unsigned_remainder_is_not_signed() {
+    assert_eq!(
+        run_source("u64-mod", "fn main() -> i64 { print(umod(18446744073709551615, 2)); return 0; }"),
+        "1\n"
+    );
+}
+
+#[test]
+fn u64_logical_shift_is_not_arithmetic() {
+    assert_eq!(
+        run_source("u64-shr", "fn main() -> i64 { print(ushr(18446744073709551615, 63)); return 0; }"),
+        "1\n"
+    );
+}
+
+#[test]
+fn u64_negative_is_e3022() {
+    assert_eq!(
+        first_code("u64-neg", "fn main() -> i64 { let x: u64 = -1; return 0; }"),
+        "E3022"
+    );
+}
+
+#[test]
+fn u64_requires_a_cast_from_i64() {
+    assert_eq!(
+        first_code("u64-i64", "fn main() -> i64 { let y: i64 = 1; let x: u64 = y; return 0; }"),
+        "E3020"
+    );
+}
+
+#[test]
+fn u64_cast_round_trip_reaches_the_unsigned_range() {
+    assert_eq!(
+        run_source("u64-cast", "fn main() -> i64 {\n\
+            let x: u64 = (0 - 1) as u64;\n\
+            print(ucmp_gt(x, 0));\n\
+            return 0;\n\
+        }"),
+        "1\n"
+    );
+}
+
+#[test]
+fn u64_parameter_and_return_work() {
+    assert_eq!(
+        run_source("u64-call", "fn id(x: u64) -> u64 { return x; }\n\
+            fn main() -> i64 { print(ucmp_gt(id(18446744073709551615), 0)); return 0; }"),
+        "1\n"
+    );
+}
+
+#[test]
+fn u64_literal_one_past_max_is_rejected() {
+    assert_eq!(
+        first_code("u64-over", "fn main() -> i64 { let x: u64 = 18446744073709551616; return 0; }"),
+        "E1003"
+    );
+}

@@ -54,6 +54,13 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("str_starts_with", 2),
     ("str_ends_with", 2),
     ("print_float", 1),
+    ("ucmp_lt", 2),
+    ("ucmp_le", 2),
+    ("ucmp_gt", 2),
+    ("ucmp_ge", 2),
+    ("udiv", 2),
+    ("umod", 2),
+    ("ushr", 2),
 ];
 
 /// `exit(code)` stops the program, so it has no value and may only stand as its own statement.
@@ -78,7 +85,8 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         "arg_byte" | "str_byte" | "rotl" | "mulhi" | "min" | "max" | "pow" | "gcd"
         | "lcm" | "rotr" | "str_eq" | "str_cmp" | "saturating_add" | "saturating_sub"
         | "saturating_mul" | "abs_diff" | "saturating_div" | "str_chr" | "str_str"
-        | "str_rchr" | "str_starts_with" | "str_ends_with" => Some(2),
+        | "str_rchr" | "str_starts_with" | "str_ends_with" | "ucmp_lt" | "ucmp_le"
+        | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr" => Some(2),
         _ => None,
     }
 }
@@ -126,6 +134,8 @@ pub struct Analyzer {
     binding_cache_slot: usize,
     slots: i64,
     loop_depth: usize,
+    /// The largest integer literal the current context accepts; u64 subtrees raise it.
+    literal_max: i128,
 }
 
 impl Analyzer {
@@ -143,6 +153,7 @@ impl Analyzer {
             binding_cache_slot: 0,
             slots: 0,
             loop_depth: 0,
+            literal_max: i64::MAX as i128,
         }
     }
 
@@ -379,6 +390,10 @@ impl Analyzer {
             }
             Stmt::For { .. } => self.check_for(statement, path),
             Stmt::Return { value, .. } => {
+                let saved_literal_max = self.literal_max;
+                if width_of_type(&self.current_return) == 3 {
+                    self.literal_max = u64::MAX as i128;
+                }
                 self.check_expression(value, path);
                 let value_float = self.float_of(value);
                 if self.current_return == "f64" && !value_float {
@@ -406,6 +421,7 @@ impl Analyzer {
                     let callee = self.current_return_name().into_owned();
                     self.check_width_value(value, return_width, &callee, value.span(), path, "is returned from");
                 }
+                self.literal_max = saved_literal_max;
             }
             Stmt::Break { span } if self.loop_depth == 0 => self.report(
                 "E3008",
@@ -493,6 +509,10 @@ impl Analyzer {
         let declared_float = type_name == "f64";
         let declared_usize = type_name == "usize";
         let declared_width = width_of_type(type_name);
+        let saved_literal_max = self.literal_max;
+        if declared_width == 3 {
+            self.literal_max = u64::MAX as i128;
+        }
         if is_builtin(name) {
             self.report(
                 "E3012",
@@ -502,6 +522,7 @@ impl Analyzer {
                 path,
             );
             self.check_binding_initializer(value, name, *span, None, path);
+            self.literal_max = saved_literal_max;
             return;
         }
         if self.bindings.contains_key(name) {
@@ -513,6 +534,7 @@ impl Analyzer {
                 path,
             );
             self.check_binding_initializer(value, name, *span, None, path);
+            self.literal_max = saved_literal_max;
             return;
         }
         let mut size = *array_size;
@@ -659,6 +681,7 @@ impl Analyzer {
             unsigned: declared_usize,
             width: declared_width,
         });
+        self.literal_max = saved_literal_max;
     }
 
     /// Check one binding's initializer against the declared shape. `size is None` means a scalar
@@ -835,6 +858,10 @@ impl Analyzer {
             ),
             Some(binding) => *slot = binding.slot,
         }
+        let saved_literal_max = self.literal_max;
+        if binding.map_or(false, |binding| binding.width == 3) {
+            self.literal_max = u64::MAX as i128;
+        }
         // The generated self-update shape names the target again on the left of
         // the sum. Its binding was resolved above, so reuse it instead of
         // repeating the builtin test and hash lookup in check_name.
@@ -883,6 +910,7 @@ impl Analyzer {
                 if binding.width > 0 {
                     self.check_width_value(value, binding.width, name, *span, path, "is stored into");
                 }
+                self.literal_max = saved_literal_max;
                 if binding.float && !value_float {
                     self.report(
                         "E3020",
@@ -952,6 +980,10 @@ impl Analyzer {
         if *slot >= 0 {
             *array_size = size;
         }
+        let saved_literal_max = self.literal_max;
+        if binding.map_or(false, |binding| binding.width == 3) {
+            self.literal_max = u64::MAX as i128;
+        }
         let dynamic = index.as_ref().and_then(|index| literal_index(index)).is_none();
         if let Some(index) = index {
             self.check_element_index(index, size, path);
@@ -997,6 +1029,7 @@ impl Analyzer {
         if *slot >= 0 && size.is_some() && dynamic {
             *temp_slot = Some(self.new_slot() as usize);
         }
+        self.literal_max = saved_literal_max;
     }
 
     /// Check one index expression; a literal index must land inside the array. A dynamic index
@@ -1027,7 +1060,7 @@ impl Analyzer {
     fn check_expression(&mut self, expression: &mut Expr, path: &str) {
         match expression {
             Expr::IntLiteral { span, value } => {
-                if *value > INT64_MAX {
+                if *value > self.literal_max {
                     self.report(
                         "E1003",
                         &format!("integer literal {} does not fit in i64", value),
@@ -1085,7 +1118,12 @@ impl Analyzer {
     /// Enforce an exact unsigned width at a binding, call, return or element store.
     /// A literal is range-checked; any other expression must already have the width.
     fn check_width_value(&mut self, value: &Expr, width: u8, name: &str, span: Span, path: &str, action: &str) {
-        let type_name = if width == 1 { "u8" } else { "u32" };
+        let type_name = match width {
+            1 => "u8",
+            2 => "u32",
+            3 => "u64",
+            _ => "unsigned",
+        };
         if let Some(literal) = literal_value(value) {
             if literal < 0 {
                 self.report(
@@ -1336,6 +1374,12 @@ impl Analyzer {
         let kinds = self.param_arrays.get(name).cloned();
         let float_args = self.param_floats.get(name).cloned();
         let width_args = self.param_widths.get(name).cloned();
+        let unsigned_call = width_args.as_ref().map_or(false, |widths| widths.iter().any(|w| *w == 3))
+            || matches!(name.as_ref(), "ucmp_lt" | "ucmp_le" | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr");
+        let saved_literal_max = self.literal_max;
+        if unsigned_call {
+            self.literal_max = u64::MAX as i128;
+        }
         for (index, argument) in arguments.iter_mut().enumerate() {
             match kinds.as_ref().and_then(|k| k.get(index)).copied().flatten() {
                 Some(want) => self.check_array_argument(argument, name, index, want, path),
@@ -1378,6 +1422,7 @@ impl Analyzer {
                 }
             }
         }
+        self.literal_max = saved_literal_max;
         if name == "print_float"
             && arguments.len() == 1
             && !self.float_of(&arguments[0])
@@ -1496,6 +1541,7 @@ fn width_of_type(name: &str) -> u8 {
     match name {
         "u8" => 1,
         "u32" => 2,
+        "u64" => 3,
         _ => 0,
     }
 }
@@ -1505,6 +1551,7 @@ fn width_max(width: u8) -> i128 {
     match width {
         1 => 255,
         2 => 4_294_967_295,
+        3 => u64::MAX as i128,
         _ => i64::MAX as i128,
     }
 }

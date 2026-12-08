@@ -376,13 +376,13 @@ impl Lexer {
         let text = self.text_from(start.start as usize);
         let significant = text.trim_start_matches('0');
         let significant = if significant.is_empty() { "0" } else { significant };
-        let too_big = significant.len() > 19
-            || text.parse::<i128>().map_or(true, |value| value > INT64_MAX + 1);
+        let too_big = significant.len() > 20
+            || text.parse::<u128>().map_or(true, |value| value > u64::MAX as u128);
         if too_big {
             return Err(fail(
                 "E1003",
-                &format!("integer literal {} does not fit in i64", text),
-                "Write a value between -9223372036854775808 and 9223372036854775807.",
+                &format!("integer literal {} does not fit in 64 bits", text),
+                "Write a value between -9223372036854775808 and 18446744073709551615.",
                 self.span_from(start),
                 &self.path,
             ));

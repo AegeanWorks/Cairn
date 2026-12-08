@@ -5916,6 +5916,50 @@ Some((*slot, *index_slot))
                 self.call_site(crate::runtime::PRINT_FLOAT_LABEL);
                 return;
             }
+            "ucmp_lt" | "ucmp_le" | "ucmp_gt" | "ucmp_ge" => {
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.cmp_reg_reg("rax", "rcx");
+                let condition = match name {
+                    "ucmp_lt" => "b",
+                    "ucmp_le" => "be",
+                    "ucmp_gt" => "a",
+                    _ => "ae",
+                };
+                self.assembler.setcc(condition);
+                return;
+            }
+            "udiv" | "umod" => {
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.xor_zero("rdx");
+                self.assembler.divide("rcx", false);
+                if name == "umod" {
+                    self.assembler.mov_reg_reg("rax", "rdx");
+                }
+                return;
+            }
+            "ushr" => {
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_expression(&arguments[1], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.shift_cl(5);
+                return;
+            }
             "clz" => {
                 self.emit_expression(&arguments[0], homes);
                 self.assembler.lzcnt("rax", "rax");

@@ -157,9 +157,9 @@ fn range_symbols_lex_before_the_number_boundary() {
 
 #[test]
 fn integer_beyond_i64_is_a_positioned_error() {
-    let diagnostic = error_of(tokenize("let x: i64 = 9223372036854775809;", "<source>"));
+    let diagnostic = error_of(tokenize("let x: u64 = 18446744073709551616;", "<source>"));
     assert_eq!(diagnostic.code, "E1003");
-    assert!(diagnostic.message.contains("i64"));
+    assert!(diagnostic.message.contains("64 bits"));
 }
 
 #[test]
@@ -317,12 +317,12 @@ fn bare_literal_is_e2004() {
 }
 
 #[test]
-fn unknown_type_is_refused_with_the_two_types_cairn_has() {
+fn unknown_type_is_refused_with_the_types_cairn_has() {
     assert_eq!(
-        error_of(parse("fn main() -> u64 { return 0; }", "<source>")).code,
+        error_of(parse("fn main() -> u128 { return 0; }", "<source>")).code,
         "E2002"
     );
-    // f64 is one of the two legal types; only the cast bridges the two.
+    // f64 is one of the legal types; only the cast bridges i64 and f64.
     assert_eq!(
         error_of(cairn_rs::sema::analyze_source(
             "fn main() -> i64 { return 1.5; }", "<source>"
