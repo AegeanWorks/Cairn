@@ -136,10 +136,11 @@ var d: [N]u8 = [e0, e1, ...];
   fills N elements with one literal, `[e0, e1, ...]` lists them in evaluation order
   every element once. N is 1..65536 (`E3014`); a fill or aggregate must match N exactly
   (`E3014`), and every element must match the declared element type (`E3020`). An empty
-  `[v; 0]` or literal is refused the same way. The elements occupy N consecutive frame
-  slots of 8 bytes each; element 0 sits at the span's lowest address and element `i`
-  eight bytes above it, for all six element types. (Compact element sizes are a later
-  ADR; `[N]u8` currently uses one 8-byte slot per byte.)
+  `[v; 0]` or literal is refused the same way. The elements are packed: element `i` sits
+  at the span's lowest address plus `i * size_of(T)`, where `size_of` is 1 for `u8`, 4 for
+  `u32` and 8 for `i64`, `f64`, `usize` and `u64`. The span occupies
+  `ceil(N * size_of(T) / 8)` frame slots, so `[16]u8` takes two slots, `[4]u32` two slots
+  and `[N]i64` N slots.
 - A whole-array use as a value is `E3016`. An `[N]T` parameter passes a reference and
   must receive an array of exactly N elements of the same type (`E3018`); return types
   stay scalar (`E2002` refuses an array there).
@@ -292,7 +293,7 @@ a[i] = expr;   store into element i
 | Uninitialised reads | Impossible: initializers are mandatory and every frame slot is zeroed on entry |
 | Branch never taken | A binding declared inside it reads as `0` |
 | Undeclared read | Rejected before code generation (`E3007`) |
-| Array element address | Element `i` sits at the element span's lowest displacement plus `8i`; static indices are bounds-checked at analysis time (`E3017`), dynamic indices are never re-checked at runtime |
+| Array element address | Element `i` sits at the element span's lowest displacement plus `i * size_of(T)` (1 for u8, 4 for u32, 8 for the rest); static indices are bounds-checked at analysis time (`E3017`), dynamic indices are never re-checked at runtime |
 | Array element store order | `index`, then `value`; a literal or register value writes in one indexed memory instruction, any other value's address is parked in the frame across its evaluation |
 
 Folding (`optimize.rs`) preserves these answers exactly: it never folds a zero

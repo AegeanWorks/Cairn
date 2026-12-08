@@ -441,6 +441,47 @@ impl Assembler {
         }
     }
 
+    /// Load a byte and zero-extend it from `[base + disp]`.
+    pub fn mov_load8_zx(&mut self, destination: &str, base: &str, displacement: i64) {
+        let dst = register(destination);
+        let base_code = register(base);
+        let wide = !(-128..=127).contains(&displacement);
+        self.emit([rex(false, dst >> 3, 0, base_code >> 3), 0x0F, 0xB6,
+                   modrm_byte(if wide { 2 } else { 1 }, dst, base_code)]);
+        if wide {
+            self.emit(((displacement as u32) & 0xFFFFFFFF).to_le_bytes());
+        } else {
+            self.emit([displacement as u8 & 0xFF]);
+        }
+    }
+
+    /// Load a 32-bit word and zero-extend it from `[base + disp]`.
+    pub fn mov_load32(&mut self, destination: &str, base: &str, displacement: i64) {
+        self.memory_base(0x8B, register(destination), base, displacement, false);
+    }
+
+    /// Store the low byte of `source` at `[base + disp]`.
+    pub fn mov_store8(&mut self, base: &str, displacement: i64, source: &str) {
+        self.memory_base(0x88, register(source), base, displacement, false);
+    }
+
+    /// Store the low 32 bits of `source` at `[base + disp]`.
+    pub fn mov_store32(&mut self, base: &str, displacement: i64, source: &str) {
+        self.memory_base(0x89, register(source), base, displacement, false);
+    }
+
+    fn memory_base(&mut self, opcode: u8, reg: u8, base: &str, displacement: i64, rex_w: bool) {
+        let base_code = register(base);
+        let wide = !(-128..=127).contains(&displacement);
+        self.emit([rex(rex_w, reg >> 3, 0, base_code >> 3), opcode,
+                   modrm_byte(if wide { 2 } else { 1 }, reg, base_code)]);
+        if wide {
+            self.emit(((displacement as u32) & 0xFFFFFFFF).to_le_bytes());
+        } else {
+            self.emit([displacement as u8 & 0xFF]);
+        }
+    }
+
     pub fn mov_load_indexed(&mut self, destination: &str, base: &str, index: &str,
                             scale_log2: u8, displacement: i64) {
         self.indexed_memory(0x8B, register(destination), base, index, scale_log2, displacement);

@@ -185,7 +185,8 @@ fn capabilities() -> Json {
         ("arrays", object(vec![
             ("declaration", Json::string("[N]i64, [N]f64, [N]usize, [N]u8, [N]u32 or [N]u64")),
             ("element_type", Json::string("i64, f64, usize, u8, u32 or u64")),
-            ("element_size", Json::string("8 bytes")),
+            ("element_size", Json::string("1 byte for u8, 4 for u32, 8 for i64/f64/usize/u64")),
+            ("layout", Json::string("compact: element i sits at the span base plus i * element_size")),
             ("initializers", Json::Array([
                 Json::string("[v; N]"), Json::string("[e0, e1, ...]"),
             ].to_vec())),

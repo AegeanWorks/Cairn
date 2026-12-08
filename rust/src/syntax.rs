@@ -177,6 +177,8 @@ pub enum Stmt {
         // True when the store target is an f64 array element; filled in by
         // semantic analysis so codegen routes the store through xmm.
         float: bool,
+        /// Element size in bytes for an array store: 1 = u8, 4 = u32, 8 = the rest.
+        elem_size: u8,
     },
     /// `if cond { ... } else { ... }`.
     If {

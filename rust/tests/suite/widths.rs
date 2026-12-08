@@ -313,3 +313,128 @@ fn u64_literal_one_past_max_is_rejected() {
         "E1003"
     );
 }
+
+fn slots_of(source: &str) -> usize {
+    let mut program = cairn_rs::parser::parse(source, "<compact>").expect("parse");
+    cairn_rs::sema::analyze(&mut program, "<compact>").expect("analyze");
+    program.functions[0].slots
+}
+
+#[test]
+fn compact_u8_array_reserves_bytes_not_slots() {
+    assert_eq!(
+        slots_of("fn main() -> i64 { var a: [16]u8 = [0; 16]; return 0; }"),
+        2,
+        "16 u8 elements must occupy two 8-byte frame slots"
+    );
+    assert_eq!(
+        slots_of("fn main() -> i64 { var a: [3]u8 = [1, 2, 3]; return 0; }"),
+        1,
+        "3 u8 elements must occupy one frame slot"
+    );
+}
+
+#[test]
+fn compact_u32_array_reserves_four_bytes_per_element() {
+    assert_eq!(
+        slots_of("fn main() -> i64 { var a: [4]u32 = [1, 2, 3, 4]; return 0; }"),
+        2,
+        "4 u32 elements occupy 16 bytes, two frame slots"
+    );
+    assert_eq!(
+        slots_of("fn main() -> i64 { var a: [2]u32 = [1, 2]; return 0; }"),
+        1,
+        "2 u32 elements occupy 8 bytes, one frame slot"
+    );
+}
+
+#[test]
+fn compact_u8_array_reads_static_and_dynamic_indices() {
+    assert_eq!(
+        run_source("compact-u8-read", "fn main() -> i64 {\n\
+            var a: [4]u8 = [1, 2, 3, 4];\n\
+            var sum: i64 = 0;\n\
+            for i in 0..4 { sum = sum + a[i]; }\n\
+            print(a[2]);\n\
+            print(sum);\n\
+            return 0;\n\
+        }"),
+        "3\n10\n"
+    );
+}
+
+#[test]
+fn compact_u8_array_stores_bytes_without_overwriting_neighbours() {
+    assert_eq!(
+        run_source("compact-u8-store", "fn main() -> i64 {\n\
+            var a: [4]u8 = [1, 2, 3, 4];\n\
+            var keep: i64 = 77;\n\
+            a[1] = 255;\n\
+            a[3] = 9;\n\
+            print(a[0]);\n\
+            print(a[1]);\n\
+            print(a[2]);\n\
+            print(a[3]);\n\
+            print(keep);\n\
+            return 0;\n\
+        }"),
+        "1\n255\n3\n9\n77\n"
+    );
+}
+
+#[test]
+fn compact_u32_array_reads_and_writes_above_i64_max() {
+    assert_eq!(
+        run_source("compact-u32", "fn main() -> i64 {\n\
+            var a: [3]u32 = [1, 2, 3];\n\
+            var keep: i64 = 88;\n\
+            a[1] = 4294967295 as u32;\n\
+            print(a[0]);\n\
+            print(a[1]);\n\
+            print(a[2]);\n\
+            print(keep);\n\
+            return 0;\n\
+        }"),
+        "1\n4294967295\n3\n88\n"
+    );
+}
+
+fn run_no_optimize(name: &str, source: &str) -> String {
+    let folder = scratch(name);
+    let path = folder.join("program.crn");
+    std::fs::write(&path, source).unwrap();
+    let output = std::process::Command::new(binary())
+        .arg("run").arg(&path).arg("--no-optimize")
+        .output().expect("build the Rust binary before running this test");
+    let _ = std::fs::remove_dir_all(&folder);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+#[test]
+fn compact_u8_array_parameter_works_in_both_modes() {
+    let source = "fn sum(a: [4]u8) -> i64 {\n\
+        return a[0] as i64 + a[1] as i64 + a[2] as i64 + a[3] as i64;\n\
+    }\n\
+    fn main() -> i64 {\n\
+        var a: [4]u8 = [1, 2, 3, 4];\n\
+        print(sum(a));\n\
+        return 0;\n\
+    }";
+    assert_eq!(run_source("compact-param-opt", source), "10\n");
+    assert_eq!(run_no_optimize("compact-param-noopt", source), "10\n");
+}
+
+#[test]
+fn compact_u8_array_fill_and_dynamic_store_work() {
+    let source = "fn main() -> i64 {\n\
+        var a: [8]u8 = [0; 8];\n\
+        for i in 0..8 { a[i] = (i + 1) as u8; }\n\
+        var sum: i64 = 0;\n\
+        for i in 0..8 { sum = sum + a[i]; }\n\
+        print(sum);\n\
+        return 0;\n\
+    }";
+    assert_eq!(run_source("compact-fill-opt", source), "36\n");
+    assert_eq!(run_no_optimize("compact-fill-noopt", source), "36\n");
+}

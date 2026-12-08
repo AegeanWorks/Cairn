@@ -60,7 +60,7 @@ return 0;
   integer `/` traps (stderr, exit 3).
 - Float comparisons are ordered: NaN makes `== < <= > >=` false and `!=` true.
 - Arrays: `[N]i64`, `[N]f64`, `[N]usize`, `[N]u8`, `[N]u32` or `[N]u64`, N in
-  1..65536. Fill `[v; N]` or aggregate
+  1..65536. Elements are packed at 1 byte (u8), 4 bytes (u32) or 8 bytes (the rest). Fill `[v; N]` or aggregate
   `[e0, e1, ...]` of exactly N elements (`E3014`); the element type is strict (`E3020`).
   `a[i]` reads, `a[i] = expr;` writes; literal indices are bounds-checked (`E3017`),
   dynamic indices are not. Elements are 8 bytes; element 0 is lowest.

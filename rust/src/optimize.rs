@@ -275,10 +275,10 @@ impl Optimizer {
                 value: self.expression(value), slot: *slot, array_size: *array_size,
                 type_name: type_name.clone(),
             },
-            Stmt::Assign { name, value, slot, index, temp_slot, array_size, float, span } => Stmt::Assign {
+            Stmt::Assign { name, value, slot, index, temp_slot, array_size, float, elem_size, span } => Stmt::Assign {
                 span: *span, name: name.clone(), value: self.expression(value), slot: *slot,
                 index: index.as_deref().map(|index| Box::new(self.expression(index))),
-                temp_slot: *temp_slot, array_size: *array_size, float: *float,
+                temp_slot: *temp_slot, array_size: *array_size, float: *float, elem_size: *elem_size,
             },
             Stmt::Return { span, value } => Stmt::Return { span: *span, value: self.expression(value) },
             Stmt::ExprStmt { span, expression } => Stmt::ExprStmt {
@@ -650,6 +650,7 @@ fn increment(name: &str, slot: i64, span: crate::diagnostics::Span) -> Stmt {
         temp_slot: None,
         array_size: None,
         float: false,
+        elem_size: 8,
     }
 }
 
@@ -2294,12 +2295,12 @@ fn clone_statement(statement: &Stmt, slot: i64, value: i128) -> Stmt {
                 value: clone_with_literal(expr, slot, value), slot: *found, array_size: *array_size,
                 type_name: type_name.clone(),
             },
-        Stmt::Assign { span, name, value: expr, slot: found, index, temp_slot, array_size, float } =>
+        Stmt::Assign { span, name, value: expr, slot: found, index, temp_slot, array_size, float, elem_size } =>
             Stmt::Assign {
                 span: *span, name: name.clone(), value: clone_with_literal(expr, slot, value),
                 slot: *found,
                 index: index.as_deref().map(|index| Box::new(clone_with_literal(index, slot, value))),
-                temp_slot: *temp_slot, array_size: *array_size, float: *float,
+                temp_slot: *temp_slot, array_size: *array_size, float: *float, elem_size: *elem_size,
             },
         Stmt::Return { span, value: expr } => Stmt::Return {
             span: *span, value: clone_with_literal(expr, slot, value),
@@ -2381,6 +2382,7 @@ fn unrolled_loop(statement: &Stmt, loop_statement: Option<&Stmt>, function_name:
         temp_slot: None,
         array_size: None,
         float: false,
+        elem_size: 8,
     });
     Some(steps)
 }
@@ -2570,6 +2572,7 @@ fn widen_shift_assignment(statement: &Stmt, tested: &[&Expr]) -> Option<Stmt> {
         temp_slot: None,
         array_size: *array_size,
         float: false,
+        elem_size: 8,
     })
 }
 
@@ -3054,6 +3057,7 @@ fn fuse_odd_pair(statement: &mut Stmt) -> bool {
             temp_slot: None,
             array_size: None,
             float: false,
+            elem_size: 8,
         };
         let counted = |level: i128| Stmt::Assign {
             span: increment_span,
@@ -3069,6 +3073,7 @@ fn fuse_odd_pair(statement: &mut Stmt) -> bool {
             temp_slot: None,
             array_size: None,
             float: false,
+            elem_size: 8,
             slot: inc_slot,
         };
         let Stmt::If { then_block: target_then, else_block: target_else, .. } =
@@ -3584,7 +3589,7 @@ fn induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
                         }, right: Expr::IntLiteral {
                             span: statement.span(), value: multiplier,
                         } })},
-                    index: None, temp_slot: None, array_size: None, float: false,
+                    index: None, temp_slot: None, array_size: None, float: false, elem_size: 8,
                 });
             }
             let mut rewritten = Vec::new();
@@ -3996,6 +4001,7 @@ fn scale_induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
                 temp_slot: None,
                 array_size: None,
                 float: false,
+                elem_size: 8,
             });
         }
         if initializers.is_empty() {

@@ -92,8 +92,8 @@ fn main() -> i64 {
   `u64` a 64-bit unsigned value; comparisons yield `0` or `1`. In 0.2.0 `usize` is backed by `i64`, so its range is
   `0..9223372036854775807` and a negative literal is `E3022`; `i64 as usize` and
   `usize as i64` are the identity. `u8` and `u32` are storage widths: arithmetic widens
-  to `i64`, a cast truncates, an out-of-range literal is `E3023`, and `[N]u8`/`[N]u32`
-  arrays currently use 8-byte slots. `u64` holds the full unsigned range; its operators
+  to `i64`, a cast truncates, an out-of-range literal is `E3023`, and `[N]u8` uses one byte
+  per element and `[N]u32` four; the frame span rounds up to an 8-byte slot. `u64` holds the full unsigned range; its operators
   use the i64/bit-pattern path, and `ucmp_lt/le/gt/ge`, `udiv`, `umod` and `ushr` carry
   the unsigned comparison, division, remainder and logical shift. Float literals take `1.5`, `2.0e-2`
   or `1e3` form; float arithmetic uses `+ - * /` and the six comparisons at C precedence.
@@ -103,7 +103,8 @@ fn main() -> i64 {
   Floats pass in the positional xmm registers (`f(a: i64, x: f64)` takes `x` in `xmm1`).
   Arrays come in all six element types: a `[N]i64` literal like `[1, 2, 3]`, an
   `[N]f64` literal like `[1.5, 2.0]`, an `[N]usize` literal like `[1, 2]`, and
-  `[N]u8`/`[N]u32` literals like `[255, 0]` or `[4000000000]`; `a[i]` reads and (in `var` arrays) writes one
+  `[N]u8`/`[N]u32` literals like `[255, 0]` or `[4000000000]`; elements are packed
+  at 1 or 4 bytes and the span rounds up to an 8-byte slot; `a[i]` reads and (in `var` arrays) writes one
   element of the declared element type, and casts bridge between them.
 - **One binding form per intent**: `let` is immutable, `var` is assignable. No shadowing.
 - **One function form**: `fn name(a: i64, b: i64) -> i64 { ... }`, up to eight parameters:

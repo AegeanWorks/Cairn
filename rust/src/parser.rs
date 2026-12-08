@@ -560,6 +560,7 @@ impl Parser {
                 temp_slot: None,
                 array_size: None,
                 float: false,
+                elem_size: 8,
             });
         }
         let expression = self.parse_expression(1)?;
@@ -590,6 +591,7 @@ impl Parser {
                     temp_slot: None,
                     array_size: None,
                     float: false,
+                    elem_size: 8,
                 });
             }
             let name = match expression {
@@ -614,6 +616,7 @@ impl Parser {
                 temp_slot: None,
                 array_size: None,
                 float: false,
+                elem_size: 8,
             });
         }
         let semi = self.expect_symbol(";")?;

@@ -91,6 +91,63 @@ fn assigned_slots(block: &crate::syntax::Block) -> std::collections::BTreeSet<i6
     found
 }
 
+/// The compact width of a type name: 1 = u8, 2 = u32, 0 = an 8-byte element.
+fn compact_width(type_name: &str) -> u8 {
+    match type_name {
+        "u8" => 1,
+        "u32" => 2,
+        _ => 0,
+    }
+}
+
+fn element_bytes(width: u8) -> i64 {
+    match width {
+        1 => 1,
+        2 => 4,
+        _ => 8,
+    }
+}
+
+fn array_slot_count(size: usize, width: u8) -> i64 {
+    ((size as i64 * element_bytes(width) + 7) / 8).max(1)
+}
+
+fn scale_of(element: i64) -> u8 {
+    match element {
+        1 => 0,
+        2 => 1,
+        4 => 2,
+        _ => 3,
+    }
+}
+
+fn collect_array_widths(block: &crate::syntax::Block, found: &mut std::collections::BTreeMap<i64, u8>) {
+    for statement in &block.statements {
+        match statement {
+            Stmt::Let { slot, type_name, array_size: Some(_), .. } => {
+                found.insert(*slot, compact_width(type_name));
+            }
+            Stmt::If { then_block, else_block, .. } => {
+                collect_array_widths(then_block, found);
+                if let Some(otherwise) = else_block {
+                    collect_array_widths(otherwise, found);
+                }
+            }
+            Stmt::While { body, .. } | Stmt::For { body, .. } | Stmt::Block(body) => {
+                collect_array_widths(body, found);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn literal_offset(expression: &Expr) -> Option<i64> {
+    match crate::optimize::peel_parens(Some(expression)).unwrap() {
+        Expr::IntLiteral { value, .. } => Some(*value as i64),
+        _ => None,
+    }
+}
+
 fn in_array(slot: i64, arrays: &[(i64, usize)]) -> bool {
     arrays.iter().any(|(base, size)| slot >= *base && slot < *base + *size as i64)
 }
@@ -786,6 +843,8 @@ pub struct CodeGenerator<'a> {
     /// of these slots loads and stores through the pointer instead of the
     /// frame, and every rbp-relative array fast path must check it first.
     ref_arrays: Vec<(i64, usize)>,
+    /// Element width of every array slot in the function: 1 = u8, 2 = u32, 0 = 8-byte.
+    array_widths: std::collections::BTreeMap<i64, u8>,
     /// Base slots of the current function's `[N]f64` arrays, local or
     /// parameter: element access moves scalar doubles through xmm.
     float_arrays: std::collections::BTreeSet<i64>,
@@ -1003,6 +1062,7 @@ impl<'a> CodeGenerator<'a> {
             }),
             arrays: Vec::new(),
             ref_arrays: Vec::new(),
+            array_widths: std::collections::BTreeMap::new(),
             float_arrays: std::collections::BTreeSet::new(),
             hoist_plans: std::collections::BTreeMap::new(),
             hoist_imm: std::collections::BTreeMap::new(),
@@ -1555,6 +1615,12 @@ impl<'a> CodeGenerator<'a> {
         self.ref_arrays = function.parameters.iter()
             .filter_map(|p| p.array_size.map(|size| (p.slot, size)))
             .collect();
+        let mut array_widths = std::collections::BTreeMap::new();
+        for parameter in function.parameters.iter().filter(|p| p.array_size.is_some()) {
+            array_widths.insert(parameter.slot, compact_width(&parameter.type_name));
+        }
+        collect_array_widths(&function.body, &mut array_widths);
+        self.array_widths = array_widths;
         let mut float_arrays = std::collections::BTreeSet::new();
         collect_float_arrays(&function.body, &mut float_arrays);
         for parameter in function.parameters.iter()
@@ -2401,6 +2467,115 @@ impl<'a> CodeGenerator<'a> {
         true
     }
 
+    fn array_base_disp(&self, slot: i64, size: usize) -> i64 {
+        let width = self.array_widths.get(&slot).copied().unwrap_or(0);
+        crate::codegen::array_element_base(slot, array_slot_count(size, width))
+    }
+
+    fn store_compact(&mut self, width: u8, base: &str, displacement: i64) {
+        if width == 1 {
+            self.assembler.mov_store8(base, displacement, "rax");
+        } else {
+            self.assembler.mov_store32(base, displacement, "rax");
+        }
+    }
+
+    fn load_compact(&mut self, width: u8, base: &str, displacement: i64) {
+        if width == 1 {
+            self.assembler.mov_load8_zx("rax", base, displacement);
+        } else {
+            self.assembler.mov_load32("rax", base, displacement);
+        }
+    }
+
+    fn emit_compact_array_init(&mut self, slot: i64, size: usize, width: u8,
+                               value: &Expr, homes: &[(i64, &str)]) {
+        let element = element_bytes(width);
+        let base = self.array_base_disp(slot, size);
+        match value {
+            Expr::ArrayFill { value: fill, count, .. } => {
+                if let Expr::IntLiteral { value: literal, .. } = &**fill {
+                    self.emit_literal(*literal, "rax");
+                    self.assembler.mov_imm64("rdx", *count as i64);
+                    self.assembler.lea_rbp("rcx", base);
+                    let again = self.fresh("compact_fill");
+                    self.assembler.label(&again);
+                    self.store_compact(width, "rcx", 0);
+                    self.assembler.add_imm("rcx", element);
+                    self.assembler.sub_imm("rdx", 1);
+                    self.assembler.jcc("nz", &again);
+                } else {
+                    for index in 0..*count {
+                        self.emit_expression(fill, homes);
+                        self.assembler.lea_rbp("rcx", base + index as i64 * element);
+                        self.store_compact(width, "rcx", 0);
+                    }
+                }
+            }
+            Expr::ArrayLiteral { elements, .. } => {
+                for (index, element_expr) in elements.iter().enumerate() {
+                    self.emit_expression(element_expr, homes);
+                    self.assembler.lea_rbp("rcx", base + index as i64 * element);
+                    self.store_compact(width, "rcx", 0);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn emit_compact_index_load(&mut self, slot: i64, size: usize, width: u8,
+                               index: &Expr, homes: &[(i64, &str)]) {
+        let element = element_bytes(width);
+        let base = self.array_base_disp(slot, size);
+        let reference = self.ref_arrays.iter().any(|(found, _)| *found == slot);
+        if let Some(offset) = literal_offset(index) {
+            if reference {
+                self.load_slot(slot, "rcx", homes);
+                self.assembler.lea_imm("rcx", "rcx", offset * element);
+            } else {
+                self.assembler.lea_rbp("rcx", base + offset * element);
+            }
+        } else {
+            self.emit_expression(index, homes);
+            if reference {
+                self.load_slot(slot, "rcx", homes);
+                self.assembler.lea_scale("rcx", "rcx", "rax", scale_of(element), 0);
+            } else {
+                self.assembler.lea_scale("rcx", "rbp", "rax", scale_of(element), base);
+            }
+        }
+        self.load_compact(width, "rcx", 0);
+    }
+
+    fn emit_compact_index_store(&mut self, slot: i64, size: usize, width: u8,
+                                index: &Expr, value: &Expr, homes: &[(i64, &str)]) {
+        let element = element_bytes(width);
+        let base = self.array_base_disp(slot, size);
+        let reference = self.ref_arrays.iter().any(|(found, _)| *found == slot);
+        if let Some(offset) = literal_offset(index) {
+            if reference {
+                self.load_slot(slot, "rcx", homes);
+                self.assembler.lea_imm("rcx", "rcx", offset * element);
+            } else {
+                self.assembler.lea_rbp("rcx", base + offset * element);
+            }
+        } else {
+            self.emit_expression(index, homes);
+            if reference {
+                self.load_slot(slot, "rcx", homes);
+                self.assembler.lea_scale("rcx", "rcx", "rax", scale_of(element), 0);
+            } else {
+                self.assembler.lea_scale("rcx", "rbp", "rax", scale_of(element), base);
+            }
+        }
+        self.assembler.push("rcx");
+        self.depth += 8;
+        self.emit_expression(value, homes);
+        self.assembler.pop("rcx");
+        self.depth -= 8;
+        self.store_compact(width, "rcx", 0);
+    }
+
     fn emit_value(&mut self, slot: i64, expression: &Expr, homes: &[(i64, &str)]) {
         if self.float_arrays.contains(&slot) {
             self.emit_float_array_init(slot, expression, homes);
@@ -2601,6 +2776,17 @@ impl<'a> CodeGenerator<'a> {
                 }
             }
             Stmt::ExprStmt { expression, .. } => self.emit_expression(expression, homes),
+            Stmt::Let { slot, value, array_size: Some(size), type_name, .. }
+                if compact_width(type_name) > 0 =>
+            {
+                self.emit_compact_array_init(*slot, *size, compact_width(type_name), value, homes);
+            }
+            Stmt::Assign { slot, value, index: Some(index), array_size: Some(size),
+                           elem_size, .. } if *elem_size < 8 =>
+            {
+                let width = if *elem_size == 1 { 1 } else { 2 };
+                self.emit_compact_index_store(*slot, *size, width, index, value, homes);
+            }
             // An f64 element store: the index parks on the stack across the
             // value's evaluation (float lowering may call, and a call clobbers
             // every argument register), then movsd stores through the element
@@ -3983,6 +4169,9 @@ Some((*slot, *index_slot))
                     // left rax holding the previous statement's value (ADR-223).
                     _ => self.emit_binary("+", left, right, homes),
                 }
+            }
+            Expr::Index { index, slot, size, width, .. } if *width == 1 || *width == 2 => {
+                self.emit_compact_index_load(*slot, *size, *width, index, homes);
             }
             Expr::Index { operand, index, slot: base, .. }
                 if matches!(operand.as_ref(), Expr::Name { .. })
@@ -7428,8 +7617,7 @@ Some((*slot, *index_slot))
                             {
                                 // An array argument lowers to its element-0
                                 // address: the reference the callee receives.
-                                self.assembler.lea_rbp(register,
-                                    crate::codegen::array_element_base(*base, *size as i64));
+                                self.assembler.lea_rbp(register, self.array_base_disp(*base, *size));
                             } else if let Some(home) = home_for(*slot, homes) {
                                 if *slot == self.delta_slot && self.delta_value != 0 {
                                     self.assembler.lea_imm(register, home, -self.delta_value);

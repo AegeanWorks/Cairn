@@ -340,9 +340,9 @@ impl Analyzer {
     }
 
     /// Allocate `count` consecutive 8-byte frame slots; the first is the base.
-    fn new_array_slots(&mut self, count: usize) -> i64 {
+    fn new_array_slots(&mut self, count: usize, element_size: usize) -> i64 {
         let slot = self.slots;
-        self.slots += count as i64;
+        self.slots += ((count * element_size + 7) / 8) as i64;
         slot
     }
 
@@ -669,7 +669,10 @@ impl Analyzer {
             }
         }
         *slot = match size {
-            Some(count) => self.new_array_slots(count),
+            Some(count) => self.new_array_slots(
+                count,
+                match declared_width { 1 => 1, 2 => 4, _ => 8 },
+            ),
             None => self.new_slot(),
         };
         self.forget_binding_cache();
@@ -806,7 +809,7 @@ impl Analyzer {
 
     /// Assignment requires an existing `var` binding; `a[i] = e;` a `var` array.
     fn check_assign(&mut self, statement: &mut Stmt, path: &str) {
-        let Stmt::Assign { name, span, value, slot, index, temp_slot, array_size, float } = statement
+        let Stmt::Assign { name, span, value, slot, index, temp_slot, array_size, float, elem_size } = statement
         else {
             return;
         };
@@ -832,6 +835,7 @@ impl Analyzer {
                 temp_slot,
                 array_size,
                 float,
+                elem_size,
                 *span,
                 path,
             );
@@ -946,6 +950,7 @@ impl Analyzer {
         temp_slot: &mut Option<usize>,
         array_size: &mut Option<usize>,
         float: &mut bool,
+        elem_size: &mut u8,
         span: Span,
         path: &str,
     ) {
@@ -974,6 +979,11 @@ impl Analyzer {
             Some(binding) => {
                 *slot = binding.slot;
                 *float = binding.float;
+                *elem_size = match binding.width {
+                    1 => 1,
+                    2 => 4,
+                    _ => 8,
+                };
             }
         }
         let size = binding.and_then(|binding| binding.array_size);
