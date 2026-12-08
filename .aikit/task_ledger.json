@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1796760854.42331,
+    "completed_head": "28d2538ae8abb1fbf417821398611e84e9937974",
+    "completed_tree": "edf0048fed3bed4be1e0dfa6eb91c1913d0d2a22",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1796767992.48927,
     "owner": "opencode:roadmap-phase0",
     "started_by": "opencode:roadmap-phase0",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-phase1-compact",
     "updated_at": 1796760792.48927,
     "workspaces": [
@@ -17,32 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode:roadmap-phase0",
-      "description": "[5/6] ADR-380 recorded: C0 is the pinned Rust seed, C1-C3 are the self-hosted stages, and C2/C3 byte equality is the fixed point; C1 versus C2 may differ with an explained codegen difference; releases require versions, the behavioural corpus, PE verification and a second identical build; the seed ships as an asset with the manifest; bootstrap scripts never invoke Cargo or a native toolchain; determinism lists timestamps, import order, map order and build-time inputs.",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "handoff": {
-        "evidence": "6 of 6 gates",
-        "failed": "none",
-        "next": "ADR-381 target boundary",
-        "open": "ADR-381 then design review",
-        "state": "ADR-380 appended (+8 lines)"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-02-design",
-      "timestamp": 1796756773.27931,
-      "timestamp_str": "2026-12-08 22:06:13",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:roadmap-phase0",
       "checklists": "passed",
@@ -551,6 +528,23 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-phase1-compact' completed successfully.",
+      "head": "28d2538ae8abb1fbf417821398611e84e9937974",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-phase1-compact",
+      "timestamp": 1796760854.42331,
+      "timestamp_str": "2026-12-08 23:14:14"
     }
   ],
   "version": 1
