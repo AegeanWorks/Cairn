@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1796760038.21417,
+    "completed_head": "0a61dcd6c1ff6a53c31a28f62a9149c4e7450551",
+    "completed_tree": "d92587cbcfba478ab44a32d7be4300ae97ad3770",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1796767170.34643,
     "owner": "opencode:roadmap-phase0",
     "started_by": "opencode:roadmap-phase0",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-phase1-u64",
     "updated_at": 1796759970.34643,
     "workspaces": [
@@ -17,32 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode:roadmap-phase0",
-      "description": "[3/6] ADR-378 recorded: Buf and Map are arena-handle structs, not inline containers or typed pointers; Map is a sorted byte-key array with FNV-1a acceleration and deterministic iteration; JSON escaping and integer formatting are one library rule; sort_u64 and sort_slices order ascending; no generics, function pointers or randomized hashing.",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "handoff": {
-        "evidence": "6 of 6 gates",
-        "failed": "none",
-        "next": "ADR-379 FFI ABI",
-        "open": "ADR-379..381",
-        "state": "ADR-378 appended (+8 lines)"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-02-design",
-      "timestamp": 1796756569.38952,
-      "timestamp_str": "2026-12-08 22:02:49",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:roadmap-phase0",
       "checklists": "passed",
@@ -547,6 +524,23 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-phase1-u64' completed successfully.",
+      "head": "0a61dcd6c1ff6a53c31a28f62a9149c4e7450551",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-phase1-u64",
+      "timestamp": 1796760038.21417,
+      "timestamp_str": "2026-12-08 23:00:38"
     }
   ],
   "version": 1
