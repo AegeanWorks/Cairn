@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796763770.34644,
+    "lease_until": 1796763873.51087,
     "owner": "opencode:roadmap-phase0",
     "started_by": "opencode:roadmap-phase0",
     "status": "in_progress",
     "task_id": "cairn-02-design",
-    "updated_at": 1796756570.34644,
+    "updated_at": 1796756673.51087,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,40 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "vibe",
-      "description": "wave-17a: element-carry lifetime fix (take at emit_statement top) + regression test; 218/0/1 both profiles; wide sweep green",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed",
-      "timestamp": 1796286904.16334,
-      "timestamp_str": "2026-12-03 11:35:04",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "vibe",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-speed' completed successfully.",
-      "head": "1f1b5b4ea9da0a8d2c544e53bfd8308816ffff43",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-speed",
-      "timestamp": 1796311318.31289,
-      "timestamp_str": "2026-12-03 18:21:58"
-    },
     {
       "agent": "vibe",
       "description": "[1/6] Plan the f32 type: single-precision scalars through lexer/parser/sema/generator; 'as' is the only bridge (f32<->f64, i64<->f32); [N]f32 arrays with 4-byte elements; comiss/ucomiss compares with the same NaN-parity pattern as f64; f32 args ride xmm0-3 by position, returns xmm0; printing via 'as f64' reuses the fixed six-decimal printer; dedicated F32 nodes never reach integer peepholes",
@@ -503,6 +469,57 @@
       "task_id": "cairn-02-design",
       "timestamp": 1796756570.34644,
       "timestamp_str": "2026-12-08 22:02:50",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "description": "[4/6] ADR-379 recorded: one extern form pins the DLL; parameters are scalars or a raw byte pointer; addr_of is the only way to point at a local; extern calls use the real Win64 ABI with shadow space, alignment, stack arguments and nonvolatile preservation; imports are deduplicated and sorted before the IAT; no variadics, callbacks or by-value aggregates.",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "handoff": {
+        "evidence": "6 of 6 gates",
+        "failed": "none",
+        "next": "ADR-380 bootstrap and seed policy",
+        "open": "ADR-380..381",
+        "state": "ADR-379 appended (+8 lines)"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-02-design",
+      "timestamp": 1796756671.77222,
+      "timestamp_str": "2026-12-08 22:04:31",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "checklists": "passed",
+      "description": "Phase 4 for ADR-379: aikit check cairn 6/6 gates; the register is append-only (+8 lines) and every ADR citation resolves.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "6 of 6 gates",
+        "failed": "none",
+        "next": "ADR-380 bootstrap and seed policy",
+        "open": "ADR-380..381",
+        "state": "ADR-379 green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-02-design",
+      "timestamp": 1796756673.51087,
+      "timestamp_str": "2026-12-08 22:04:33",
       "workspaces": [
         {
           "name": "cairn",
