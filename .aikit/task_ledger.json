@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796777464.6677,
+    "lease_until": 1796779207.69465,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796770264.6677,
+    "updated_at": 1796772007.69465,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,47 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode:roadmap-phase0",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-phase1-narrow' completed successfully.",
-      "head": "351ed1a929f7b62c0be208e767188760c46a7c1a",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-phase1-narrow",
-      "timestamp": 1796758845.99858,
-      "timestamp_str": "2026-12-08 22:40:45"
-    },
-    {
-      "agent": "opencode:roadmap-phase0",
-      "description": "[1/6] Add u64 as a storage width with literals up to 18446744073709551615, casts, bindings/parameters/returns/arrays, and explicit unsigned operations: ucmp_lt/le/gt/ge, udiv, umod, ushr. Operators on u64 remain bit-pattern/i64 for 0.2.0; the u* builtins are the unsigned semantics. Compact u8/u32 element layout is a separate frame-model slice and stays documented as 8-byte slots for now.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "u64 values and unsigned compare/divide/shift exist above i64.max without restructuring the operator type system; the backend gains reusable unsigned instructions; existing i64/f64/u8/u32 paths stay untouched.",
-        "mitigation": "Add a literal-limit guard only in u64 contexts; keep operators signed/i64 and name the unsigned builtins explicitly; test max literals, unsigned gt/lt, udiv/umod/ushr, casts and E3020/E3022; add ADR-384.",
-        "risks": "contract: large literals need a context limit and the u* builtins are a staged surface; dependency: none; concurrency: none; state: tree clean at 40b780b; compact arrays remain 8-byte.",
-        "why": "Hashes and offsets need the full 64-bit unsigned range. Signed comparison and IDIV give wrong answers above i64.max, so the language needs an unsigned path before the compiler can use u64 keys."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "e5d741cbe5808dd0c5b58d8896c3390c40a2c17d69ff9dac8e2f4b6fbddb1b68",
-      "status": "in_progress",
-      "task_id": "cairn-phase1-u64",
-      "timestamp": 1796759082.11862,
-      "timestamp_str": "2026-12-08 22:44:42",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:roadmap-phase0",
       "description": "[2/6] u64 landed: lexer accepts literals to 18446744073709551615, sema raises the literal limit in u64 contexts, width 3 flows through bindings/parameters/returns/arrays/casts, and the unsigned builtins ucmp_lt/le/gt/ge, udiv, umod and ushr use unsigned conditions, DIV and SHR. Eleven u64 tests cover max literal, unsigned order, division, remainder, logical shift, E3022/E3020, cast round-trip, params and E1003 above max. The frozen rejection case -> u64 is replaced by -> u128 and its two hashes regenerated; ADR-384 records operators staying i64/bit-pattern in 0.2.0.",
@@ -572,6 +531,71 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796770264.6677,
       "timestamp_str": "2026-12-09 01:51:04",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[6/7] P2 M2 enums landed: enum Name { Variant, Variant(T, ...) } as one tag slot plus the widest payload (ADR-393); Variant(a, b) construction rewritten by sema with payload type checks; exhaustive statement match with one arm per variant, duplicate-variant and missing-variant diagnostics; arm bindings are immutable aliases of payload slots and match takes an immutable let binding; variant names share one file-wide namespace because constructors are plain calls; enum programs take the frame path because the optimizer does not model tags; aggregate parameters are refused with E3035 until the aggregate ABI wave.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "LLM_SYSTEM.md",
+        "SPEC.md",
+        "parity/golden.sha256",
+        "rust/src/builder.rs",
+        "rust/src/capabilities.rs",
+        "rust/src/cli.rs",
+        "rust/src/dump.rs",
+        "rust/src/generator.rs",
+        "rust/src/lexer.rs",
+        "rust/src/optimize.rs",
+        "rust/src/parser.rs",
+        "rust/src/sema.rs",
+        "rust/src/syntax.rs",
+        "rust/tests/suite/aggregates.rs"
+      ],
+      "handoff": {
+        "evidence": "275/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P2 M4 const tables or the aggregate ABI",
+        "open": "enum/struct params+returns, f64 payloads, nested enums",
+        "state": "275 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796772003.96198,
+      "timestamp_str": "2026-12-09 02:20:03",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P2 M2 verified: cargo test 275 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the enum and match surface; aikit check cairn 6/6. Seven aggregate tests cover struct construct/read/write/copy, struct fields across a loop, the unknown-field diagnostic, enum payload matching (7/12/42), non-exhaustive match E3033, cross-enum variant E3034 and refused aggregate parameter E3035.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "275/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P2 M4",
+        "open": "commit, aggregate ABI",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796772007.69465,
+      "timestamp_str": "2026-12-09 02:20:07",
       "workspaces": [
         {
           "name": "cairn",
