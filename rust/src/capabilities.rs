@@ -182,6 +182,13 @@ fn capabilities() -> Json {
             ("elements_per_array", Json::number(65536)),
             ("identifiers", Json::string("ASCII letters, digits and underscore; no shadowing")),
         ])),
+        ("slices", object(vec![
+            ("syntax", Json::string("[]u8")),
+            ("representation", Json::string("{data:*u8, len:usize}")),
+            ("bounds", Json::string("every index is checked; out of range exits 3")),
+            ("length", Json::string("slice_len(s)")),
+            ("literal", Json::string("b\"...\"")),
+        ])),
         ("arrays", object(vec![
             ("declaration", Json::string("[N]i64, [N]f64, [N]usize, [N]u8, [N]u32 or [N]u64")),
             ("element_type", Json::string("i64, f64, usize, u8, u32 or u64")),

@@ -21,7 +21,12 @@ pub fn check_json(source: &str, path: &str) -> (String, bool) {
         return (compile_error(path, &error.diagnostics), false);
     }
     let functions = program.functions.len();
-    let folded = Pipeline::new().run(&mut program, path).folded;
+    let folded = if crate::builder::has_slices(&program) {
+        program = crate::optimize::lower_for_loops(&program);
+        0
+    } else {
+        Pipeline::new().run(&mut program, path).folded
+    };
     let image_bytes = match crate::pe::linked_size(&CodeGenerator::new().generate_size(&program)) {
         Ok(size) => size,
         Err(_) => 0,

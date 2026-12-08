@@ -186,6 +186,12 @@ impl Lexer {
         if ch.is_ascii_digit() {
             return self.number(start);
         }
+        if ch == 'b' && self.source.as_bytes().get(self.offset + 1) == Some(&b'"') {
+            self.advance('b');
+            let mut token = self.string(start)?;
+            token.kind = "bytes";
+            return Ok(token);
+        }
         if ch.is_ascii_alphabetic() || ch == '_' {
             return Ok(self.identifier(start));
         }

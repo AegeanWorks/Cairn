@@ -61,6 +61,7 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("udiv", 2),
     ("umod", 2),
     ("ushr", 2),
+    ("slice_len", 1),
 ];
 
 /// `exit(code)` stops the program, so it has no value and may only stand as its own statement.
@@ -87,6 +88,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "saturating_mul" | "abs_diff" | "saturating_div" | "str_chr" | "str_str"
         | "str_rchr" | "str_starts_with" | "str_ends_with" | "ucmp_lt" | "ucmp_le"
         | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr" => Some(2),
+        "slice_len" => Some(1),
         _ => None,
     }
 }
@@ -112,6 +114,10 @@ struct Binding {
     unsigned: bool,
     /// The binding width: 0 = i64/usize identity, 1 = u8, 2 = u32.
     width: u8,
+    /// The binding is a checked slice.
+    slice: bool,
+    /// Element width of a slice: 1 = u8.
+    slice_width: u8,
 }
 
 /// One pass over a parsed program, mutating slots and collecting diagnostics.
@@ -316,6 +322,8 @@ impl Analyzer {
                     float: parameter.type_name == "f64",
                     unsigned: parameter.type_name == "usize",
                     width: width_of_type(&parameter.type_name),
+                    slice: parameter.type_name.starts_with("[]"),
+                    slice_width: 1,
                 },
             );
         }
@@ -472,7 +480,7 @@ impl Analyzer {
         self.forget_binding_cache();
         self.bindings.insert(
             name.clone(),
-            Binding { slot: *slot, mutable: true, array_size: None, float: false, unsigned: false, width: 0 },
+            Binding { slot: *slot, mutable: true, array_size: None, float: false, unsigned: false, width: 0, slice: false, slice_width: 0 },
         );
         self.check_expression(end, path);
         if self.float_of(start) || self.float_of(end) {
@@ -509,6 +517,7 @@ impl Analyzer {
         let declared_float = type_name == "f64";
         let declared_usize = type_name == "usize";
         let declared_width = width_of_type(type_name);
+        let declared_slice = type_name.starts_with("[]");
         let saved_literal_max = self.literal_max;
         if declared_width == 3 {
             self.literal_max = u64::MAX as i128;
@@ -635,6 +644,17 @@ impl Analyzer {
                     _ => {}
                 }
             }
+        } else if declared_slice {
+            match value.unwrap_parens() {
+                Expr::StrLiteral { bytes: true, .. } | Expr::Name { .. } => {}
+                _ => self.report(
+                    "E3020",
+                    &format!("the initializer of slice '{}' is not a slice", name),
+                    "Use a byte literal or another slice name.",
+                    *span,
+                    path,
+                ),
+            }
         } else {
             let value_float = self.float_of(value);
             if declared_float && !value_float {
@@ -673,6 +693,7 @@ impl Analyzer {
                 count,
                 match declared_width { 1 => 1, 2 => 4, _ => 8 },
             ),
+            None if declared_slice => self.new_array_slots(2, 8),
             None => self.new_slot(),
         };
         self.forget_binding_cache();
@@ -683,6 +704,8 @@ impl Analyzer {
             float: declared_float,
             unsigned: declared_usize,
             width: declared_width,
+            slice: declared_slice,
+            slice_width: if declared_slice { 1 } else { 0 },
         });
         self.literal_max = saved_literal_max;
     }
@@ -1281,7 +1304,7 @@ impl Analyzer {
 
     /// `a[i]` loads one element; it needs a declared array, never a scalar.
     fn check_index_load(&mut self, expression: &mut Expr, path: &str) {
-        let Expr::Index { operand, index, slot, size, float, width, .. } = expression else {
+        let Expr::Index { operand, index, slot, size, float, width, slice, .. } = expression else {
             return;
         };
         let mut binding = None;
@@ -1301,7 +1324,7 @@ impl Analyzer {
                     *span,
                     path,
                 ),
-                Some(found) if found.array_size.is_none() => self.report(
+                Some(found) if found.array_size.is_none() && !found.slice => self.report(
                     "E3015",
                     &format!("'{}' is not an array", name),
                     "Index only arrays declared as '[N]i64' or '[N]f64'.",
@@ -1323,8 +1346,9 @@ impl Analyzer {
         if let Some(binding) = binding {
             *slot = binding.slot;
             *size = array_size.unwrap_or(0);
-            *float = binding.float;
-            *width = binding.width;
+            *float = binding.float && !binding.slice;
+            *width = if binding.slice { binding.slice_width } else { binding.width };
+            *slice = binding.slice;
         }
     }
 

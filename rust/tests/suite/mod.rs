@@ -15,6 +15,7 @@ pub mod machine;
 pub mod optimize;
 pub mod runtime;
 pub mod sema;
+pub mod slices;
 pub mod twin_parity;
 pub mod values;
 pub mod vec_wide;

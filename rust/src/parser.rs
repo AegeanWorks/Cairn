@@ -267,6 +267,24 @@ impl Parser {
     fn parse_type(&mut self, allow_array: bool) -> Result<(Option<usize>, String), DiagnosticError> {
         if self.peek().is_symbol("[") {
             let open_bracket = self.advance();
+            if self.peek().is_symbol("]") {
+                self.advance();
+                let element = self.peek().clone();
+                if element.kind != "ident" || !TYPE_NAMES.contains(&element.text.as_ref()) {
+                    return Err(self.expected("an element type name"));
+                }
+                self.advance();
+                if !allow_array {
+                    return Err(fail(
+                        "E2002",
+                        "a slice type needs a local, parameter or return position",
+                        "Write '[]u8' in a declaration.",
+                        open_bracket.span,
+                        &self.path,
+                    ));
+                }
+                return Ok((None, format!("[]{}", element.text)));
+            }
             let count = self.peek().clone();
             if count.kind != "int" {
                 return Err(self.expected("an array length"));
@@ -288,6 +306,24 @@ impl Parser {
                 ));
             }
             return Ok((Some(count.value as usize), element.text.into_owned()));
+        }
+        if self.peek().is_symbol("*") {
+            let star = self.advance();
+            let element = self.peek().clone();
+            if element.kind != "ident" || element.text.as_ref() != "u8" {
+                return Err(self.expected("the pointer type '*u8'"));
+            }
+            self.advance();
+            if !allow_array {
+                return Err(fail(
+                    "E2002",
+                    "a pointer type needs a local, parameter or return position",
+                    "Write '*u8' in a declaration.",
+                    star.span,
+                    &self.path,
+                ));
+            }
+            return Ok((None, "*u8".to_string()));
         }
         let token = self.peek().clone();
         if token.kind != "ident" {
@@ -748,6 +784,13 @@ impl Parser {
                 span: token.span,
                 text: token.text.into_owned(),
                 label: String::new(),
+                bytes: false,
+            }),
+            "bytes" => Ok(Expr::StrLiteral {
+                span: token.span,
+                text: token.text.into_owned(),
+                label: String::new(),
+                bytes: true,
             }),
             "keyword" if token.text == "true" || token.text == "false" => {
                 let value = if token.text == "true" { 1 } else { 0 };
@@ -794,6 +837,7 @@ impl Parser {
             size: 0,
             float: false,
             width: 0,
+            slice: false,
         })
     }
 

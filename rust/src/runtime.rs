@@ -577,6 +577,8 @@ pub fn emit_div_zero(asm: &mut Assembler) {
     asm.hlt();
 }
 
+/// Emit the trap taken when a slice index is out of bounds.
+
 /// Emit `print_float`: write the double in xmm0 as a fixed six-decimal figure
 /// with a newline, in the shape of C's `%f`. The value is scaled by 10^6 and
 /// truncated, then the digits are laid out with the same backwards walk the

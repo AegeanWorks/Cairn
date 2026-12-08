@@ -1416,6 +1416,12 @@ impl<'a> CodeGenerator<'a> {
         label
     }
 
+    fn bytes_label(&mut self, text: &str) -> String {
+        let label = self.fresh("bytes");
+        self.rodata.add(&label, text.as_bytes());
+        label
+    }
+
     /// A call padded so rsp stays 16-byte aligned at the ABI boundary.
     fn call_site(&mut self, target: &str) {
         for home in &self.extra_homes {
@@ -2776,6 +2782,24 @@ impl<'a> CodeGenerator<'a> {
                 }
             }
             Stmt::ExprStmt { expression, .. } => self.emit_expression(expression, homes),
+            Stmt::Let { slot, type_name, value, .. } if type_name == "[]u8" => {
+                match value {
+                    Expr::StrLiteral { bytes: true, text, .. } => {
+                        let label = self.bytes_label(text);
+                        self.assembler.lea_rip("rax", &label);
+                        self.store_slot(*slot, "rax", homes);
+                        self.assembler.mov_imm64("rcx", text.len() as i64);
+                        self.store_slot(*slot + 1, "rcx", homes);
+                    }
+                    Expr::Name { slot: source, .. } => {
+                        self.load_slot(*source, "rax", homes);
+                        self.store_slot(*slot, "rax", homes);
+                        self.load_slot(*source + 1, "rcx", homes);
+                        self.store_slot(*slot + 1, "rcx", homes);
+                    }
+                    _ => {}
+                }
+            }
             Stmt::Let { slot, value, array_size: Some(size), type_name, .. }
                 if compact_width(type_name) > 0 =>
             {
@@ -4169,6 +4193,20 @@ Some((*slot, *index_slot))
                     // left rax holding the previous statement's value (ADR-223).
                     _ => self.emit_binary("+", left, right, homes),
                 }
+            }
+            Expr::Index { index, slot, slice: true, .. } => {
+                self.emit_expression(index, homes);
+                self.load_slot(*slot + 1, "rcx", homes);
+                self.assembler.cmp_reg_reg("rax", "rcx");
+                let ok = self.fresh("slice.ok");
+                self.assembler.jcc("b", &ok);
+                self.assembler.mov_imm32("rcx", 3);
+                self.assembler.call_indirect_iat("ExitProcess");
+                self.assembler.hlt();
+                self.assembler.label(&ok);
+                self.load_slot(*slot, "rdx", homes);
+                self.assembler.lea_scale("rdx", "rdx", "rax", 0, 0);
+                self.assembler.mov_load8_zx("rax", "rdx", 0);
             }
             Expr::Index { index, slot, size, width, .. } if *width == 1 || *width == 2 => {
                 self.emit_compact_index_load(*slot, *size, *width, index, homes);
@@ -6147,6 +6185,22 @@ Some((*slot, *index_slot))
                 self.assembler.pop("rax");
                 self.depth -= 8;
                 self.assembler.shift_cl(5);
+                return;
+            }
+            "slice_len" => {
+                match &arguments[0] {
+                    Expr::Name { slot, .. } => {
+                        if let Some((_, size)) = self.arrays.iter().find(|(base, _)| base == slot) {
+                            self.assembler.mov_imm64("rax", *size as i64);
+                        } else {
+                            self.load_slot(*slot + 1, "rax", homes);
+                        }
+                    }
+                    Expr::StrLiteral { text, .. } => {
+                        self.assembler.mov_imm64("rax", text.len() as i64);
+                    }
+                    _ => self.assembler.xor_zero("rax"),
+                }
                 return;
             }
             "clz" => {

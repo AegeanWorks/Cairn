@@ -23,11 +23,29 @@ pub struct Build {
     pub folded: usize,
 }
 
+/// True when a program declares a slice; the optimizer does not yet understand slice lets.
+pub fn has_slices(program: &Program) -> bool {
+    fn walk(block: &crate::syntax::Block) -> bool {
+        block.statements.iter().any(|statement| match statement {
+            crate::syntax::Stmt::Let { type_name, .. } => type_name.starts_with("[]"),
+            crate::syntax::Stmt::If { then_block, else_block, .. } => walk(then_block) || else_block.as_ref().is_some_and(|b| walk(b)),
+            crate::syntax::Stmt::While { body, .. } | crate::syntax::Stmt::For { body, .. } => walk(body),
+            crate::syntax::Stmt::Block(inner) => walk(inner),
+            _ => false,
+        })
+    }
+    program.functions.iter().any(|function| {
+        function.return_type.starts_with("[]")
+            || function.parameters.iter().any(|p| p.type_name.starts_with("[]"))
+            || walk(&function.body)
+    })
+}
+
 /// Run every stage over one source text and return the executable image.
 pub fn compile_source(source: &str, path: &str, optimise: bool) -> Result<Build, DiagnosticError> {
     let mut program = parse(source, path)?;
     analyze(&mut program, path)?;
-    let folded = if optimise {
+    let folded = if optimise && !has_slices(&program) {
         Pipeline::new().run(&mut program, path).folded
     } else {
         program = optimize::lower_for_loops(&program);

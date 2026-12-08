@@ -53,7 +53,7 @@ pub enum Expr {
     /// A decimal integer literal, already range-checked by the lexer.
     IntLiteral { span: Span, value: i128 },
     /// A quoted string literal: read-only NUL-terminated bytes; `label` is filled in by codegen.
-    StrLiteral { span: Span, text: String, label: String },
+    StrLiteral { span: Span, text: String, label: String, bytes: bool },
     /// A reference to a parameter or local; `slot` is filled in by semantic analysis.
     Name { span: Span, name: Cow<'static, str>, slot: i64 },
     /// `-x`, `!x` or `~x`.
@@ -69,7 +69,7 @@ pub enum Expr {
     // A large uniform integer fill is kept as one node instead of N literals.
     ArrayFill { span: Span, value: Box<Expr>, count: usize },
     /// `a[i]`; `slot`, `size` and `float` (an f64 element) are filled in by semantic analysis.
-    Index { span: Span, operand: Box<Expr>, index: Box<Expr>, slot: i64, size: usize, float: bool, width: u8 },
+    Index { span: Span, operand: Box<Expr>, index: Box<Expr>, slot: i64, size: usize, float: bool, width: u8, slice: bool },
     /// A float literal; codegen materializes its bits from `.rodata`.
     FLit { span: Span, value: f64 },
     /// Float arithmetic `+ - * /`, created by semantic analysis when both
