@@ -1,0 +1,36 @@
+{
+    "schema_version":  1,
+    "release":  false,
+    "compiler":  {
+                     "name":  "cairn",
+                     "version":  "0.1.0"
+                 },
+    "language_version":  "cairn/0.1",
+    "target":  {
+                   "os":  "windows",
+                   "arch":  "x86-64",
+                   "format":  "PE32+ console"
+               },
+    "build":  {
+                  "profile":  "release",
+                  "toolchain":  "stable-x86_64-pc-windows-gnu",
+                  "rustflags":  ""
+              },
+    "source_revision":  "03a4dcbe908981a9a92dc85c1a5a6c6f77c5d634",
+    "seed":  {
+                 "path":  "rust/target/release/cairn-rs.exe",
+                 "sha256":  "83eedb3180a15c5644e230a0369d90fc9ff566c62f6e1ad384213cd4b852b985",
+                 "bytes":  1658649
+             },
+    "stages":  [
+
+               ],
+    "conformance":  {
+                        "behavioural":  true,
+                        "shape":  true,
+                        "golden_entries":  591,
+                        "result":  "pass"
+                    },
+    "created_at":  "2026-12-08T18:41:52Z",
+    "notes":  "development seed; conformance passed at this revision; regenerate with -Release for a shipped manifest"
+}

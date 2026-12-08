@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796761707.66169,
+    "lease_until": 1796762594.60808,
     "owner": "opencode:roadmap-phase0",
     "started_by": "opencode:roadmap-phase0",
     "status": "in_progress",
     "task_id": "cairn-selfhost-phase0",
-    "updated_at": 1796754507.66169,
+    "updated_at": 1796755394.60808,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,40 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "vibe",
-      "description": "[9/9] wave 9: SIMD str_len (commit 355207f). Replaced the repne scasb byte-walk with str_chr's SSE2 chunk scan (pcmpeqb zero broadcast + movmskb + tzcnt): str_len twin 224ms -> 60ms (3.7x), ~10x ahead of the honest C/Rust twins. Golden manifest re-frozen via a semantic-gated regold (3 structural digests of str_scan, stdout digests unchanged). cargo test 215/0/1 both profiles; 1000-seed differential sweep passed; check cairn 5/5. Remaining worst ratios vs best baseline (history @86b54cd, pre-wave-7): str_str 1.7x, str_chr 1.7x (vs rust only; both 4x ahead of C), cmath 1.27x, gcd 1.11x.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed",
-      "timestamp": 1796243782.21808,
-      "timestamp_str": "2026-12-02 23:36:22",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "vibe",
-      "description": "[10/10] wave 10: honest str_chr/str_str twins (commit 8cba1e3). objdump proved LLVM compile-time SOLVED the str_chr twin: needle (state&63)+32 spans 32..95 and only the space matches the constant text, so position() reduced to (state&63)==0 with no scan in the loop (77ms fake). Both twins now black_box the text per iteration; printed totals unchanged. Interleaved A/B: str_chr cairn 0.117s vs rust 0.33s (Cairn 2.8x faster); str_str 0.44s vs 0.52s (1.16x). Full harness ran twice but both windows refused to save (probe 20.8ms loaded; then drift 17.7 vs 11.8 quiet record) — machine loaded by other sessions; README table refresh deferred to a quiet window. Remaining honest laggards: cmath 1.27x vs rust (parked: LLVM-regalloc-level, builtins already inline), gcd/lcm 1.11x. cargo test 215/0/1; check cairn 5/5.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed",
-      "timestamp": 1796244586.55467,
-      "timestamp_str": "2026-12-02 23:49:46",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "vibe",
       "description": "[11/12] wave 11: farray benchmark landed (commit aac6fc2). Four twins print 13107330 identically (no-FMA target so totals agree bit for bit); frozen in twin_expected + verified by twin_parity (manifest 27->28). MEASURED the vectorization gap honestly: cairn 1.34-1.50x of C, 1.63-1.81x of Rust on elementwise f64 arrays — packed-double SIMD is now the largest measured deficit. Design analysis for the packed wave done: (a) counted-loop duplication already unrolls store loops 8/4/2x at AST level; (b) fusing store pairs across intervening stores needs load-before-write reordering, valid only for distinct LOCAL arrays (locals cannot alias); (c) plan: optimize pass rotates (i+1)-store up next to the i-store when no statement between reads a value the move reorders across, then the generator fuses adjacent same-target pairs into movupd/addpd/mulpd/movupd (new encoders needed: addpd, mulpd, packed SIB load/store, literal broadcast via unpcklpd from the hoist pool). cargo test 215/0/1; check cairn 5/5.",
@@ -425,6 +391,61 @@
       "task_id": "cairn-selfhost-phase0",
       "timestamp": 1796754507.66169,
       "timestamp_str": "2026-12-08 21:28:27",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "description": "[3/6] Seed identity and gate decision: added bootstrap/manifest.schema.json, scripts/seed-manifest.ps1 and a generated bootstrap/manifest.json for the release seed built at 03a4dcb (sha256 83eedb31..., 1658649 bytes, conformance pass). bootstrap/README.md records C0-C3, the manifest fields and why the canonical gate is local aikit check cairn --strict until a release CI with the pinned GNU toolchain exists. README now names the current aikit commands and the bootstrap/scripts tree.",
+      "files_affected": [
+        "README.md",
+        "bootstrap/README.md",
+        "bootstrap/manifest.json",
+        "bootstrap/manifest.schema.json",
+        "scripts/seed-manifest.ps1"
+      ],
+      "handoff": {
+        "evidence": "seed sha256 83eedb31..., source 03a4dcb",
+        "failed": "none",
+        "next": "commit the seed manifest, then ADR-376 type/memory for 0.2",
+        "open": "commit, 0.2 ADRs",
+        "state": "manifest generated with -Verified, 3 files uncommitted"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-selfhost-phase0",
+      "timestamp": 1796755391.30605,
+      "timestamp_str": "2026-12-08 21:43:11",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "checklists": "passed",
+      "description": "Phase 4 for the seed manifest: aikit check cairn -> 6/6 gates (hygiene, guidelines, secrets, test, detected rust-test, front-end-parity); cargo test 221 passed / 0 failed / 1 ignored; golden 591/591. bootstrap/manifest.json regenerated with -Verified from rust/target/release/cairn-rs.exe at revision 03a4dcb.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "6 of 6 gates, seed sha256 83eedb31...",
+        "failed": "none",
+        "next": "commit the seed manifest, then ADR-376 type/memory",
+        "open": "commit, 0.2 ADRs",
+        "state": "gates green, 3 files to commit"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-selfhost-phase0",
+      "timestamp": 1796755394.60808,
+      "timestamp_str": "2026-12-08 21:43:14",
       "workspaces": [
         {
           "name": "cairn",

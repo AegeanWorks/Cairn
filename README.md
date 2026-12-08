@@ -63,10 +63,10 @@ disagree, `rust/target/release/cairn-rs.exe capabilities` wins.
 ### 🛠️ AIKit Commands (run from the AIKit folder)
 | Role | Command |
 |---|---|
-| Status, task and gates | `python aikit.py status cairn` |
-| Phase 4: every gate | `python aikit.py check cairn` |
-| Repair memory and map, then check | `python aikit.py fix cairn` |
-| Resume an interrupted task | `python aikit.py resume cairn` |
+| Status, task and gates | `aikit status cairn` |
+| Phase 4: every gate | `aikit check cairn --strict` |
+| Repair memory and map, then check | `aikit fix cairn` |
+| Resume an interrupted task | `aikit resume cairn` |
 
 ## The language in one screen
 
@@ -250,6 +250,7 @@ rust/target/release/cairn-rs.exe verify source.crn     # the same checks on a so
 rust/target/release/cairn-rs.exe listing source.crn    # exact .text bytes grouped by label
 rust/target/release/cairn-rs.exe listing source.crn --no-optimize  # the unoptimised lowering
 cargo test --quiet --manifest-path rust/Cargo.toml   # std-only Rust test suite
+aikit check cairn --strict   # every project gate on a clean tree
 ```
 
 - `capabilities.rs` builds its object from the same constants the parser, sema, optimiser and
@@ -712,6 +713,10 @@ cairn/
 │   ├── xorshift.cpp
 │   ├── xorshift.crn
 │   └── xorshift.rs
+├── bootstrap/
+│   ├── manifest.json
+│   ├── manifest.schema.json
+│   └── README.md
 ├── examples/
 │   ├── alloy_probe/
 │   │   ├── src/
@@ -800,6 +805,8 @@ cairn/
 │   │       └── vec_wide.rs
 │   ├── Cargo.lock
 │   └── Cargo.toml
+├── scripts/
+│   └── seed-manifest.ps1
 ├── .gitignore
 ├── COMMERCIAL.md
 ├── LICENSE

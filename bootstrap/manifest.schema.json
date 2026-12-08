@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AegeanWorks/Cairn/bootstrap/manifest.schema.json",
+  "title": "Cairn bootstrap manifest",
+  "description": "Identity and conformance record for one Cairn seed build and its self-hosted stages.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "release",
+    "compiler",
+    "language_version",
+    "target",
+    "build",
+    "source_revision",
+    "seed",
+    "stages",
+    "conformance",
+    "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "release": {
+      "type": "boolean",
+      "description": "True only for a manifest shipped with a release seed; false for a development build."
+    },
+    "compiler": {
+      "type": "object",
+      "required": ["name", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "const": "cairn" },
+        "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" }
+      }
+    },
+    "language_version": { "type": "string", "pattern": "^cairn/[0-9]+\\.[0-9]+$" },
+    "target": {
+      "type": "object",
+      "required": ["os", "arch", "format"],
+      "additionalProperties": false,
+      "properties": {
+        "os": { "const": "windows" },
+        "arch": { "const": "x86-64" },
+        "format": { "const": "PE32+ console" }
+      }
+    },
+    "build": {
+      "type": "object",
+      "required": ["profile", "toolchain"],
+      "additionalProperties": false,
+      "properties": {
+        "profile": { "const": "release" },
+        "toolchain": { "type": "string", "minLength": 1 },
+        "rustflags": { "type": "string" }
+      }
+    },
+    "source_revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "The git commit the seed executable was built from."
+    },
+    "seed": {
+      "type": "object",
+      "required": ["path", "sha256", "bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "bytes": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "stages": {
+      "type": "array",
+      "description": "C0 is the seed; C1-C3 are the self-hosted stages built from it.",
+      "items": {
+        "type": "object",
+        "required": ["name", "sha256"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "enum": ["C0", "C1", "C2", "C3"] },
+          "path": { "type": "string" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "version": { "type": "string" },
+          "language_version": { "type": "string" }
+        }
+      }
+    },
+    "conformance": {
+      "type": "object",
+      "required": ["behavioural", "shape", "golden_entries"],
+      "additionalProperties": false,
+      "properties": {
+        "behavioural": { "type": "boolean" },
+        "shape": { "type": "boolean" },
+        "golden_entries": { "type": "integer", "minimum": 0 },
+        "result": { "enum": ["pass", "fail", "not-run"] }
+      }
+    },
+    "created_at": { "type": "string", "format": "date-time" },
+    "notes": { "type": "string" }
+  }
+}
