@@ -87,3 +87,82 @@ fn struct_fields_survive_a_loop() {
         "12\n"
     );
 }
+
+/// Analyze one inline program and return its first diagnostic.
+fn diagnostic_of(source: &str) -> cairn_rs::diagnostics::Diagnostic {
+    match cairn_rs::parser::parse(source, "<test>")
+        .and_then(|mut program| cairn_rs::sema::analyze(&mut program, "<test>").map(|_| program))
+    {
+        Ok(_) => panic!("expected a diagnostic error"),
+        Err(error) => error.diagnostics[0].clone(),
+    }
+}
+
+#[test]
+fn enum_variants_carry_payloads() {
+    assert_eq!(
+        run_source("enum-payload", "enum Value { Nil, Int(i64), Pair(i64, i64) }\n\
+        fn main() -> i64 {\n\
+            let a: Value = Int(7);\n\
+            var total: i64 = 0;\n\
+            match a {\n\
+                Nil() => { total = 0; }\n\
+                Int(n) => { total = total + n; }\n\
+                Pair(x, y) => { total = total + x + y; }\n\
+            }\n\
+            print(total);\n\
+            let b: Value = Pair(3, 4);\n\
+            match b {\n\
+                Nil() => { total = 0; }\n\
+                Int(n) => { total = n; }\n\
+                Pair(x, y) => { total = x * y; }\n\
+            }\n\
+            print(total);\n\
+            let c: Value = Nil();\n\
+            match c {\n\
+                Nil() => { print(42); }\n\
+                Int(n) => { print(n); }\n\
+                Pair(x, y) => { print(x + y); }\n\
+            }\n\
+            return 0;\n\
+        }"),
+        "7\n12\n42\n"
+    );
+}
+
+#[test]
+fn enum_match_must_be_exhaustive() {
+    let error = diagnostic_of(
+        "enum Value { Nil, Int(i64) }\n\
+        fn main() -> i64 {\n\
+            let v: Value = Nil();\n\
+            match v { Nil() => { print(0); } }\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(error.code, "E3033");
+    assert!(error.message.contains("not exhaustive"), "{}", error.message);
+}
+
+#[test]
+fn enum_variant_of_another_enum_is_refused() {
+    let error = diagnostic_of(
+        "enum A { One }\n\
+        enum B { Two }\n\
+        fn main() -> i64 {\n\
+            let b: B = One();\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(error.code, "E3034");
+}
+
+#[test]
+fn aggregate_parameter_is_refused() {
+    let error = diagnostic_of(
+        "enum Value { Nil }\n\
+        fn take(v: Value) -> i64 { return 0; }\n\
+        fn main() -> i64 { return 0; }",
+    );
+    assert_eq!(error.code, "E3035");
+}

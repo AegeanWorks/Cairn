@@ -28,7 +28,14 @@ fn expr(node: &Expr) -> String {
             crate::diagnostics::json_string(name),
             expr(operand)
         ),
-        Expr::StructLiteral { span: at, name, arguments, .. } => format!(
+        Expr::EnumLiteral { span: at, enum_name, variant, arguments, tag, .. } => format!(
+            "ENUM[{}][{}][{}][{}]({})",
+            span(*at),
+            crate::diagnostics::json_string(enum_name),
+            crate::diagnostics::json_string(variant),
+            tag,
+            arguments.iter().map(expr).collect::<Vec<_>>().join(",")
+        ),        Expr::StructLiteral { span: at, name, arguments, .. } => format!(
             "STRUCT[{}][{}]({})",
             span(*at),
             crate::diagnostics::json_string(name),
@@ -159,7 +166,20 @@ fn stmt(node: &Stmt) -> String {
         Stmt::Return { span: at, value } => format!("RETURN[{}]({})", span(*at), expr(value)),
         Stmt::Break { span: at } => format!("BREAK[{}]", span(*at)),
         Stmt::Continue { span: at } => format!("CONTINUE[{}]", span(*at)),
-        Stmt::ExprStmt { span: at, expression } => {
+        Stmt::Match { span: at, scrutinee, arms, tag_slot, payload_slots } => format!(
+            "MATCH[{}][{}][{}]({},{})",
+            span(*at),
+            tag_slot,
+            payload_slots,
+            expr(scrutinee),
+            arms.iter().map(|arm| format!(
+                "ARM[{}][{}][{}]({})",
+                crate::diagnostics::json_string(&arm.variant),
+                arm.tag,
+                arm.bindings.iter().map(|b| crate::diagnostics::json_string(b)).collect::<Vec<_>>().join(","),
+                block(&arm.body),
+            )).collect::<Vec<_>>().join(",")
+        ),        Stmt::ExprStmt { span: at, expression } => {
             format!("EXPRSTMT[{}]({})", span(*at), expr(expression))
         }
     }

@@ -193,7 +193,13 @@ fn capabilities() -> Json {
             ("return", Json::string("[]T return: data in rax, count in rdx")),
             ("element_stride", Json::string("1 for []u8, 4 for []u32, 8 otherwise")),
         ])),
-        ("structs", object(vec![
+        ("enums", object(vec![
+            ("declaration", Json::string("enum Name { Variant, Variant(T, ...) }")),
+            ("representation", Json::string("one tag slot plus the widest payload, same run for every variant")),
+            ("construction", Json::string("Variant(value, ...); variant names share one namespace")),
+            ("match", Json::string("match value { Variant(a, b) => { ... } ... }; exhaustive, one arm per variant")),
+            ("payload", Json::string("integer scalars in this wave")),
+        ])),        ("structs", object(vec![
             ("declaration", Json::string("struct Name { field: T, ... }")),
             ("layout", Json::string("declaration order, one 8-byte slot per integer field, no padding")),
             ("construction", Json::string("Name(value, ...) in field order")),

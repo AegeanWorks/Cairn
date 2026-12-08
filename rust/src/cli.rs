@@ -21,7 +21,7 @@ pub fn check_json(source: &str, path: &str) -> (String, bool) {
         return (compile_error(path, &error.diagnostics), false);
     }
     let functions = program.functions.len();
-    let folded = if crate::builder::has_slices(&program) {
+    let folded = if crate::builder::has_aggregates(&program) {
         program = crate::optimize::lower_for_loops(&program);
         0
     } else {

@@ -12,12 +12,12 @@ use crate::diagnostics::{fail, DiagnosticError, Span};
 /// The fixed keywords of Cairn 0.1.
 pub const KEYWORDS: &[&str] = &[
     "fn", "let", "var", "if", "else", "while", "for", "in", "return", "break", "continue",
-    "true", "false", "as", "struct",
+    "true", "false", "as", "struct", "enum", "match",
 ];
 
 /// Multi-character symbols, longest first so `..=` wins over `..`.
 pub const MULTI_CHAR_SYMBOLS: &[&str] = &[
-    "..=", "..", "->", "==", "!=", "<=", ">=", "&&", "||", "<<", ">>",
+    "..=", "..", "=>", "->", "==", "!=", "<=", ">=", "&&", "||", "<<", ">>",
 ];
 
 /// Single-character punctuation and operators.
@@ -61,7 +61,8 @@ fn is_single_char_symbol(byte: u8) -> bool {
 fn is_keyword(text: &str) -> bool {
     matches!(text,
         "fn" | "let" | "var" | "if" | "else" | "while" | "for" | "in"
-        | "return" | "break" | "continue" | "true" | "false" | "as" | "struct")
+        | "return" | "break" | "continue" | "true" | "false" | "as" | "struct"
+        | "enum" | "match")
 }
 
 /// A single-pass scanner over source text.
@@ -201,7 +202,7 @@ impl Lexer {
         let candidates: &[&str] = match self.byte() {
             b'.' => &["..=", ".."],
             b'-' => &["->"],
-            b'=' => &["=="],
+            b'=' => &["=>", "=="],
             b'!' => &["!="],
             b'<' => &["<=", "<<"],
             b'>' => &[">=", ">>"],

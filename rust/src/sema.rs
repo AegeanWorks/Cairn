@@ -120,6 +120,8 @@ struct Binding {
     slice_width: u8,
     /// Index into the declared-struct table, or `NO_STRUCT`.
     struct_id: u16,
+    /// Index into the declared-enum table, or `NO_ENUM`.
+    enum_id: u16,
 }
 
 /// The resolved layout of one `struct`: its total frame slots and, per field,
@@ -130,8 +132,20 @@ struct StructLayout {
     fields: Vec<(Cow<'static, str>, i64, u8, bool)>,
 }
 
+#[derive(Debug, Clone)]
+struct EnumLayout {
+    /// Variant name and its payload fields, each (byte width, is f64).
+    variants: Vec<(Cow<'static, str>, Vec<(u8, bool)>)>,
+    /// The widest payload, in slots.
+    payload: i64,
+    /// The whole value: one tag slot plus the widest payload (ADR-393).
+    slots: i64,
+}
+
 /// No struct: the value is a scalar, array or slice.
 const NO_STRUCT: u16 = u16::MAX;
+/// No enum: the binding is not a tagged value.
+const NO_ENUM: u16 = u16::MAX;
 
 /// One pass over a parsed program, mutating slots and collecting diagnostics.
 pub struct Analyzer {
@@ -150,6 +164,10 @@ pub struct Analyzer {
     structs: HashMap<Cow<'static, str>, StructLayout>,
     /// Struct names in declaration order; `Binding::struct_id` indexes this list.
     struct_names: Vec<Cow<'static, str>>,
+    /// Every declared `enum`, by name (ADR-393).
+    enums: HashMap<Cow<'static, str>, EnumLayout>,
+    /// Enum names in declaration order; `Binding::enum_id` indexes this list.
+    enum_names: Vec<Cow<'static, str>>,
     /// The return type of the function being checked.
     current_return: String,
     bindings: HashMap<Cow<'static, str>, Binding>,
@@ -172,6 +190,8 @@ impl Analyzer {
             returns: HashMap::new(),
             structs: HashMap::new(),
             struct_names: Vec::new(),
+            enums: HashMap::new(),
+            enum_names: Vec::new(),
             current_return: "i64".to_string(),
             bindings: HashMap::new(),
             binding_cache: [None, None],
@@ -185,6 +205,7 @@ impl Analyzer {
     /// Check the whole program; return every diagnostic at once if any was found.
     pub fn analyze(mut self, program: &mut Program, path: &str) -> Result<(), DiagnosticError> {
         self.collect_structs(program, path);
+        self.collect_enums(program, path);
         self.collect_functions(program, path);
         self.check_entry_point(program, path);
         for function in &mut program.functions {
@@ -201,6 +222,75 @@ impl Analyzer {
         self.diagnostics.push(Diagnostic::new(code, message, fix, span, path));
     }
 
+    /// The enum id a declared type name refers to, if any.
+    fn enum_id(&self, type_name: &str) -> Option<u16> {
+        self.enum_names.iter().position(|name| name == type_name).map(|id| id as u16)
+    }
+
+    /// The declared layout of an enum binding, or None.
+    fn binding_enum(&self, binding: Binding) -> Option<&EnumLayout> {
+        if binding.enum_id == NO_ENUM { return None; }
+        let name = self.enum_names.get(binding.enum_id as usize)?;
+        self.enums.get(name)
+    }
+
+    /// The enum that declares a variant name, if any.
+    fn variant_owner(&self, variant: &str) -> Option<(u16, u16)> {
+        for (id, name) in self.enum_names.iter().enumerate() {
+            if let Some(layout) = self.enums.get(name) {
+                if let Some(index) = layout.variants.iter().position(|(v, _)| v == variant) {
+                    return Some((id as u16, index as u16));
+                }
+            }
+        }
+        None
+    }
+
+    /// Register every `enum`: integer payloads only, unique variant names across
+    /// the file because a constructor is a plain call (ADR-393).
+    fn collect_enums(&mut self, program: &Program, path: &str) {
+        for declared in &program.enums {
+            if self.enums.contains_key(&declared.name) || self.structs.contains_key(&declared.name) {
+                self.report("E3031", &format!("enum '{}' is declared twice", declared.name), "Keep one definition, or rename one of them.", declared.span, path);
+                continue;
+            }
+            if self.arities.contains_key(&declared.name) || is_builtin(&declared.name) {
+                self.report("E3031", &format!("'{}' is already a function or builtin", declared.name), "Rename the enum.", declared.span, path);
+                continue;
+            }
+            let mut variants: Vec<(Cow<'static, str>, Vec<(u8, bool)>)> = Vec::new();
+            let mut payload = 0i64;
+            for variant in &declared.variants {
+                if variants.iter().any(|(name, _)| name == &variant.name) {
+                    self.report("E3031", &format!("variant '{}' is declared twice", variant.name), "Give each variant a distinct name.", variant.span, path);
+                    continue;
+                }
+                if self.variant_owner(&variant.name).is_some() {
+                    self.report("E3031", &format!("variant '{}' is already used by another enum", variant.name), "Variant constructors share one namespace; rename one.", variant.span, path);
+                    continue;
+                }
+                if self.arities.contains_key(&variant.name) || is_builtin(&variant.name) {
+                    self.report("E3031", &format!("variant '{}' collides with a function", variant.name), "Rename the variant.", variant.span, path);
+                    continue;
+                }
+                let mut fields = Vec::new();
+                let mut bad = false;
+                for type_name in &variant.payload {
+                    if !matches!(type_name.as_str(), "i64" | "usize" | "u8" | "u32" | "u64") {
+                        self.report("E3031", &format!("variant '{}' has payload type '{}'", variant.name, type_name), "A payload is one integer scalar in this wave.", variant.span, path);
+                        bad = true;
+                        continue;
+                    }
+                    fields.push((width_of_type(type_name), false));
+                }
+                if bad { continue; }
+                payload = payload.max(fields.len() as i64);
+                variants.push((variant.name.clone(), fields));
+            }
+            self.enum_names.push(declared.name.clone());
+            self.enums.insert(declared.name.clone(), EnumLayout { variants, payload, slots: 1 + payload });
+        }
+    }
     /// The struct id a declared type name refers to, if any.
     fn struct_id(&self, type_name: &str) -> Option<u16> {
         self.struct_names.iter().position(|name| name == type_name).map(|id| id as u16)
@@ -381,6 +471,17 @@ impl Analyzer {
                 );
                 continue;
             }
+            if self.struct_id(&parameter.type_name).is_some()
+                || self.enum_id(&parameter.type_name).is_some()
+            {
+                self.report(
+                    "E3035",
+                    &format!("parameter '{}' has aggregate type '{}'", parameter.name, parameter.type_name),
+                    "Aggregate parameters arrive with the aggregate ABI; take scalars or a slice for now.",
+                    parameter.span,
+                    path,
+                );
+            }
             parameter.slot = self.new_slot();
             if parameter.type_name.starts_with("[]") {
                 // A slice parameter is data plus length: two consecutive slots
@@ -405,6 +506,7 @@ impl Analyzer {
                     slice: parameter.type_name.starts_with("[]"),
                     slice_width: slice_stride(&parameter.type_name),
                     struct_id: NO_STRUCT,
+                    enum_id: NO_ENUM,
                 },
             );
         }
@@ -444,6 +546,7 @@ impl Analyzer {
 
     fn check_statement(&mut self, statement: &mut Stmt, path: &str) {
         match statement {
+            Stmt::Match { .. } => self.check_match(statement, path),
             Stmt::Let { .. } => self.check_binding(statement, path),
             Stmt::Assign { .. } => self.check_assign(statement, path),
             Stmt::If { condition, then_block, else_block, .. } => {
@@ -561,7 +664,7 @@ impl Analyzer {
         self.forget_binding_cache();
         self.bindings.insert(
             name.clone(),
-            Binding { slot: *slot, mutable: true, array_size: None, float: false, unsigned: false, width: 0, slice: false, slice_width: 0, struct_id: NO_STRUCT },
+            Binding { slot: *slot, mutable: true, array_size: None, float: false, unsigned: false, width: 0, slice: false, slice_width: 0, struct_id: NO_STRUCT, enum_id: NO_ENUM },
         );
         self.check_expression(end, path);
         if self.float_of(start) || self.float_of(end) {
@@ -598,7 +701,8 @@ impl Analyzer {
         let known_type = matches!(type_name.as_str(),
             "i64" | "f64" | "usize" | "u8" | "u32" | "u64")
             || type_name.starts_with("[]")
-            || self.struct_id(type_name).is_some();
+            || self.struct_id(type_name).is_some()
+            || self.enum_id(type_name).is_some();
         if !known_type {
             self.report("E2002", &format!("unknown type '{}'", type_name), "Cairn has six scalar types, '[]T' slices and declared structs.", *span, path);
         }
@@ -636,6 +740,7 @@ impl Analyzer {
         }
         let mut size = *array_size;
         let struct_id = if size.is_none() && !declared_slice { self.struct_id(type_name) } else { None };
+        let enum_id = if size.is_none() && !declared_slice && struct_id.is_none() { self.enum_id(type_name) } else { None };
         if let Some(count) = size {
             if !(1..=MAX_ARRAY_ELEMENTS).contains(&count) {
                 self.report(
@@ -650,6 +755,9 @@ impl Analyzer {
         }
         if let Some(id) = struct_id {
             self.rewrite_struct_literal(value, type_name, id, path);
+        }
+        if let Some(id) = enum_id {
+            self.rewrite_enum_literal(value, type_name, id, path);
         }
         self.check_binding_initializer(value, name, *span, size, path);
         if size.is_some() {
@@ -773,6 +881,18 @@ impl Analyzer {
                 }
                 other => self.report("E3028", &format!("the initializer of struct '{}' is not a struct", name), "Construct it as 'Type(value, ...)' in field order.", *span, path),
             }
+        } else if let Some(id) = enum_id {
+            match value.unwrap_parens() {
+                Expr::EnumLiteral { .. } => {}
+                Expr::Name { name: source, span: at, .. } => {
+                    let same = self.lookup_binding(source)
+                        .is_some_and(|binding| binding.enum_id == id);
+                    if !same {
+                        self.report("E3033", &format!("the initializer of enum '{}' is not that enum", name), "Construct a variant, or copy another binding of the same enum.", *at, path);
+                    }
+                }
+                other => self.report("E3033", &format!("the initializer of enum '{}' is not a variant", name), "Construct it as 'Variant(value, ...)'.", other.span(), path),
+            }
         } else {
             let value_float = self.float_of(value);
             if declared_float && !value_float {
@@ -812,7 +932,12 @@ impl Analyzer {
                 match declared_width { 1 => 1, 2 => 4, _ => 8 },
             ),
             None if declared_slice => self.new_array_slots(2, 8),
-            None if struct_id.is_some() => {
+            None if enum_id.is_some() => {
+                let count = enum_id
+                    .and_then(|id| self.enums.get(&self.enum_names[id as usize]).map(|layout| layout.slots))
+                    .unwrap_or(1);
+                self.new_array_slots(count.max(1) as usize, 8)
+            }            None if struct_id.is_some() => {
                 let count = struct_id
                     .and_then(|id| self.structs.get(&self.struct_names[id as usize]).map(|layout| layout.slots))
                     .unwrap_or(1);
@@ -831,10 +956,123 @@ impl Analyzer {
             slice: declared_slice,
             slice_width: if declared_slice { slice_stride(type_name) } else { 0 },
             struct_id: struct_id.unwrap_or(NO_STRUCT),
+            enum_id: enum_id.unwrap_or(NO_ENUM),
         });
         self.literal_max = saved_literal_max;
     }
 
+    /// `Variant(a, b)` in an enum binding becomes an `EnumLiteral`, with each
+    /// argument checked against the variant's payload (ADR-393).
+    fn rewrite_enum_literal(&mut self, value: &mut Expr, type_name: &str, id: u16, path: &str) {
+        let Some(layout) = self.enums.get(type_name).cloned() else { return };
+        let enum_name = self.enum_names[id as usize].clone();
+        let mut rewrite = None;
+        if let Expr::Call { name: callee, arguments, span } = value {
+            if let Some(index) = layout.variants.iter().position(|(v, _)| v == callee) {
+                let payload = layout.variants[index].1.clone();
+                if arguments.len() != payload.len() {
+                    self.report("E3033", &format!("variant '{}' takes {} value(s), found {}", callee, payload.len(), arguments.len()), "Pass one value per payload field.", *span, path);
+                }
+                for (position, argument) in arguments.iter_mut().enumerate() {
+                    self.check_expression(argument, path);
+                    if let Some((_, is_float)) = payload.get(position) {
+                        if self.float_of(argument) != *is_float {
+                            self.report("E3020", &format!("payload {} of '{}' is not the declared type", position + 1, callee), "Pass a value of the payload's type.", argument.span(), path);
+                        }
+                    }
+                }
+                rewrite = Some((*span, callee.clone(), index as u16, std::mem::take(arguments)));
+            } else if let Some((owner, _)) = self.variant_owner(callee) {
+                let owner_name = self.enum_names[owner as usize].clone();
+                self.report("E3034", &format!("'{}' is a variant of '{}', not of '{}'", callee, owner_name, enum_name), "Construct the variant of the binding's own enum.", *span, path);
+            }
+        }
+        if let Some((span, variant, tag, arguments)) = rewrite {
+            *value = Expr::EnumLiteral { span, enum_name, variant, arguments, tag, base_slot: -1 };
+        }
+    }
+
+    /// `match value { ... }`: exhaustive, one arm per variant, payload bindings
+    /// are immutable aliases of the value's payload slots.
+    fn check_match(&mut self, statement: &mut Stmt, path: &str) {
+        let Stmt::Match { span, scrutinee, arms, tag_slot, payload_slots } = statement else { return };
+        let binding = match scrutinee.as_ref() {
+            Expr::Name { name, span: at, .. } => match self.lookup_binding(name) {
+                Some(binding) if binding.enum_id != NO_ENUM => binding,
+                Some(_) => {
+                    self.report("E3033", &format!("'{}' is not an enum", name), "Match an enum binding.", *at, path);
+                    return;
+                }
+                None => {
+                    self.report("E3007", &format!("'{}' is not declared", name), "Declare the enum binding first.", *at, path);
+                    return;
+                }
+            },
+            other => {
+                self.report("E3033", "match takes an enum binding name", "Write 'match value { ... }'.", other.span(), path);
+                return;
+            }
+        };
+        if binding.mutable {
+            self.report("E3033", "match takes an immutable 'let' binding", "Bind the value with 'let'; payload aliases must not change under an arm.", *span, path);
+            return;
+        }
+        let layout = match self.binding_enum(binding).cloned() {
+            Some(layout) => layout,
+            None => return,
+        };
+        *tag_slot = binding.slot;
+        *payload_slots = layout.payload as usize;
+        let saved = self.bindings.clone();
+        let mut seen: Vec<usize> = Vec::new();
+        for arm in arms.iter_mut() {
+            let Some(index) = layout.variants.iter().position(|(v, _)| v == &arm.variant) else {
+                self.report("E3033", &format!("'{}' is not a variant of this enum", arm.variant), "Match a declared variant.", arm.span, path);
+                continue;
+            };
+            if seen.contains(&index) {
+                self.report("E3033", &format!("variant '{}' is matched twice", arm.variant), "Keep one arm per variant.", arm.span, path);
+                continue;
+            }
+            seen.push(index);
+            arm.tag = index as u16;
+            let payload = layout.variants[index].1.clone();
+            if arm.bindings.len() != payload.len() {
+                self.report("E3033", &format!("variant '{}' has {} payload field(s), the arm binds {}", arm.variant, payload.len(), arm.bindings.len()), "Bind every payload field, or none.", arm.span, path);
+            }
+            arm.offsets = (0..payload.len() as i64).map(|i| 1 + i).collect();
+            for (position, name) in arm.bindings.iter().enumerate() {
+                if self.bindings.contains_key(name) {
+                    self.report("E3006", &format!("'{}' is already declared in this function", name), "Use a new name; Cairn has no shadowing.", arm.span, path);
+                    continue;
+                }
+                let (width, float) = payload.get(position).copied().unwrap_or((0, false));
+                self.bindings.insert(name.clone(), Binding {
+                    slot: binding.slot + 1 + position as i64,
+                    mutable: false,
+                    array_size: None,
+                    float,
+                    unsigned: width == 3,
+                    width,
+                    slice: false,
+                    slice_width: 0,
+                    struct_id: NO_STRUCT,
+                    enum_id: NO_ENUM,
+                });
+                self.forget_binding_cache();
+            }
+            self.check_block(&mut arm.body, path);
+            self.bindings = saved.clone();
+            self.forget_binding_cache();
+        }
+        let missing: Vec<String> = layout.variants.iter().enumerate()
+            .filter(|(index, _)| !seen.contains(index))
+            .map(|(_, (variant, _))| variant.to_string())
+            .collect();
+        if !missing.is_empty() {
+            self.report("E3033", &format!("match is not exhaustive; missing {}", missing.join(", ")), "Add one arm per variant.", *span, path);
+        }
+    }
     /// `Type(a, b)` in a struct binding becomes a `StructLiteral`, with each
     /// argument checked against its field's type (ADR-392).
     fn rewrite_struct_literal(&mut self, value: &mut Expr, type_name: &str, id: u16, path: &str) {
@@ -880,6 +1118,9 @@ impl Analyzer {
                 self.report("E3024", "a struct field initializes only a struct binding", "Bind the struct first and assign the field.", *at, path);
             }
             Expr::StructLiteral { arguments, .. } => {
+                for argument in arguments.iter_mut() { self.check_expression(argument, path); }
+            }
+            Expr::EnumLiteral { arguments, .. } => {
                 for argument in arguments.iter_mut() { self.check_expression(argument, path); }
             }
             Expr::ArrayLiteral { elements, .. } => {
@@ -1339,6 +1580,9 @@ impl Analyzer {
             // A field is resolved above; the match only proves exhaustion.
             Expr::Field { .. } => {}
             Expr::StructLiteral { arguments, .. } => {
+                for argument in arguments.iter_mut() { self.check_expression(argument, path); }
+            }
+            Expr::EnumLiteral { arguments, .. } => {
                 for argument in arguments.iter_mut() { self.check_expression(argument, path); }
             }
             Expr::IntLiteral { span, value } => {
@@ -1904,6 +2148,7 @@ pub fn emitted_return(block: &Block) -> bool {
         Stmt::If { then_block, else_block: Some(else_block), .. } => {
             emitted_return(then_block) && emitted_return(else_block)
         }
+        Stmt::Match { arms, .. } => arms.iter().all(|arm| emitted_return(&arm.body)),
         _ => false,
     }
 }

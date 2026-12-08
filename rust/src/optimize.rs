@@ -516,6 +516,10 @@ fn block_needs_fold(block: &Block) -> bool {
             return true;
         }
         match statement {
+        Stmt::Match { scrutinee, arms, .. } => {
+            if expression_needs_fold(scrutinee) { return true; }
+            if arms.iter().any(|arm| block_needs_fold(&arm.body)) { return true; }
+        }
             Stmt::Let { value, .. } | Stmt::Return { value, .. }
             | Stmt::ExprStmt { expression: value, .. } => {
                 if expression_needs_fold(value) {
@@ -661,7 +665,7 @@ fn increment(name: &str, slot: i64, span: crate::diagnostics::Span) -> Stmt {
 fn read_slots(expression: &Expr, acc: &mut BTreeSet<i64>) {
     match expression {
         Expr::Field { operand, .. } => read_slots(operand, acc),
-        Expr::StructLiteral { arguments, .. } => {
+        Expr::StructLiteral { arguments, .. } | Expr::EnumLiteral { arguments, .. } => {
             for argument in arguments { read_slots(argument, acc); }
         }
             Expr::Name { slot, .. } => {
@@ -701,7 +705,7 @@ fn read_slots(expression: &Expr, acc: &mut BTreeSet<i64>) {
 fn mentions_slot_expr(expression: &Expr, slot: i64) -> bool {
     match expression {
         Expr::Field { operand, .. } => mentions_slot_expr(operand, slot),
-        Expr::StructLiteral { arguments, .. } =>
+        Expr::StructLiteral { arguments, .. } | Expr::EnumLiteral { arguments, .. } =>
             arguments.iter().any(|argument| mentions_slot_expr(argument, slot)),
             Expr::Name { slot: found, .. } => *found == slot,
         Expr::Unary { operand, .. } | Expr::Parens { inner: operand, .. } => {
@@ -733,6 +737,10 @@ fn mentions_slot_block(block: &Block, slot: i64) -> bool {
 
 fn mentions_slot_stmt(statement: &Stmt, slot: i64) -> bool {
     match statement {
+        Stmt::Match { scrutinee, arms, .. } => {
+            mentions_slot_expr(scrutinee, slot)
+                || arms.iter().any(|arm| mentions_slot_block(&arm.body, slot))
+        }
         Stmt::Let { value, slot: found, .. } | Stmt::Assign { value, slot: found, .. } => {
             *found == slot || mentions_slot_expr(value, slot)
         }
@@ -760,7 +768,7 @@ fn mentions_slot_stmt(statement: &Stmt, slot: i64) -> bool {
 fn count_reads_expr(expression: &Expr, slot: i64) -> usize {
     match expression {
         Expr::Field { operand, .. } => count_reads_expr(operand, slot),
-        Expr::StructLiteral { arguments, .. } =>
+        Expr::StructLiteral { arguments, .. } | Expr::EnumLiteral { arguments, .. } =>
             arguments.iter().map(|argument| count_reads_expr(argument, slot)).sum(),
             Expr::Name { slot: found, .. } => usize::from(*found == slot),
         Expr::Unary { operand, .. } | Expr::Parens { inner: operand, .. } => {
@@ -792,6 +800,10 @@ fn count_reads_block(block: &Block, slot: i64) -> usize {
 
 fn count_reads_stmt(statement: &Stmt, slot: i64) -> usize {
     match statement {
+        Stmt::Match { scrutinee, arms, .. } => {
+            count_reads_expr(scrutinee, slot)
+                + arms.iter().map(|arm| count_reads_block(&arm.body, slot)).sum::<usize>()
+        }
         Stmt::Let { value, .. } | Stmt::Return { value, .. }
         | Stmt::ExprStmt { expression: value, .. } => count_reads_expr(value, slot),
         Stmt::Assign { value, index, .. } => {
@@ -857,7 +869,7 @@ impl ReadCounts {
 fn add_read_counts_expr(expression: &Expr, counts: &mut ReadCounts) {
     match expression {
         Expr::Field { operand, .. } => add_read_counts_expr(operand, counts),
-        Expr::StructLiteral { arguments, .. } => {
+        Expr::StructLiteral { arguments, .. } | Expr::EnumLiteral { arguments, .. } => {
             for argument in arguments { add_read_counts_expr(argument, counts); }
         }
             Expr::Name { slot, .. } => counts.bump(*slot),
@@ -896,6 +908,10 @@ fn add_read_counts_expr(expression: &Expr, counts: &mut ReadCounts) {
 
 fn add_read_counts_stmt(statement: &Stmt, counts: &mut ReadCounts) {
     match statement {
+        Stmt::Match { scrutinee, arms, .. } => {
+            add_read_counts_expr(scrutinee, counts);
+            for arm in arms { add_read_counts_block(&arm.body, counts); }
+        }
         Stmt::Let { value, .. } | Stmt::Return { value, .. }
         | Stmt::ExprStmt { expression: value, .. } => add_read_counts_expr(value, counts),
         Stmt::Assign { value, index, .. } => {
@@ -1151,7 +1167,7 @@ fn substitute_once(reads: &ReadCounts, block: &mut Block) -> bool {
 fn replace_slot_expr(expression: &mut Expr, slot: i64, replacement: &Expr) {
     match expression {
         Expr::Field { operand, .. } => replace_slot_expr(operand, slot, replacement),
-        Expr::StructLiteral { arguments, .. } => {
+        Expr::StructLiteral { arguments, .. } | Expr::EnumLiteral { arguments, .. } => {
             for argument in arguments.iter_mut() { replace_slot_expr(argument, slot, replacement); }
         }
             Expr::Name { slot: found, .. } if *found == slot => *expression = replacement.clone(),
@@ -1368,7 +1384,7 @@ fn collect_chain(expression: &Expr) -> Option<Expr> {
 fn algebraic_expression_in_place(expression: &mut Expr) -> bool {
     match expression {
         Expr::Field { operand, .. } => algebraic_expression_in_place(operand),
-        Expr::StructLiteral { .. } => false,
+        Expr::StructLiteral { .. } | Expr::EnumLiteral { .. } => false,
             Expr::IntLiteral { .. } | Expr::Name { .. } | Expr::StrLiteral { .. }
         | Expr::ArrayLiteral { .. } | Expr::ArrayFill { .. } | Expr::Index { .. } => false,
         Expr::FLit { .. } | Expr::FBinary { .. } => false,
@@ -1412,6 +1428,10 @@ fn algebraic_block(block: &mut Block) -> usize {
     let mut changed = 0;
     for statement in &mut block.statements {
         match statement {
+        Stmt::Match { scrutinee, arms, .. } => {
+            if algebraic_expression_in_place(scrutinee) { changed += 1; }
+            for arm in arms { changed += algebraic_block(&mut arm.body); }
+        }
             Stmt::Let { value, .. } | Stmt::Assign { value, .. } | Stmt::Return { value, .. }
             | Stmt::ExprStmt { expression: value, .. } => {
                 if algebraic_expression_in_place(value) {
@@ -1581,6 +1601,9 @@ fn countdown_block(block: &mut Block, outer: &[&[Stmt]], parameters: &BTreeSet<i
         let (current, later) = tail.split_first_mut().expect("index is in range");
         let later: &[Stmt] = later;
         match current {
+            Stmt::Match { arms, .. } => {
+                for arm in arms { countdown_block(&mut arm.body, outer, parameters, changed); }
+            }
             Stmt::Let { value, slot, .. } | Stmt::Assign { value, slot, .. } => {
                 match constant(Some(value)) {
                     None => {
@@ -1707,6 +1730,7 @@ fn last_literal_write_before(block: &Block, index: usize, slot: i64) -> Option<i
             continue;
         }
         return match statement {
+
             Stmt::Let { slot: found, value, .. }
             | Stmt::Assign { slot: found, value, index: None, .. } if *found == slot => {
                 constant(Some(value))
@@ -2093,6 +2117,7 @@ fn is_duplicable_body(body: &Block, counter: i64) -> bool {
 
 fn duplicable_statement(statement: &Stmt) -> bool {
     match statement {
+        Stmt::Match { .. } => false,
         // A float element store duplicates safely: the per-copy counter
         // chaining advances the store's index like any other read, and the
         // float-pair rotation then pairs the copies for the generator's
@@ -2253,6 +2278,11 @@ fn clone_with_literal(expression: &Expr, slot: i64, value: i128) -> Expr {
             span: *span, name: name.clone(), base_slot: *base_slot,
             arguments: arguments.iter().map(|argument| clone_with_literal(argument, slot, value)).collect(),
         },
+        Expr::EnumLiteral { span, enum_name, variant, arguments, tag, base_slot } => Expr::EnumLiteral {
+            span: *span, enum_name: enum_name.clone(), variant: variant.clone(), tag: *tag,
+            base_slot: *base_slot, arguments: arguments.iter()
+                .map(|argument| clone_with_literal(argument, slot, value)).collect(),
+        },
             Expr::Name { span, name, slot: found } if *found == slot => {
             Expr::IntLiteral { span: *span, value }
         }
@@ -2321,6 +2351,7 @@ fn clone_with_literal(expression: &Expr, slot: i64, value: i128) -> Expr {
 
 fn clone_statement(statement: &Stmt, slot: i64, value: i128) -> Stmt {
     match statement {
+        Stmt::Match { .. } => statement.clone(),
         Stmt::Let { span, name, mutable, value: expr, slot: found, array_size, type_name } =>
             Stmt::Let {
                 span: *span, name: name.clone(), mutable: *mutable,
@@ -2654,7 +2685,7 @@ const INLINE_ROUNDS: usize = 8;
 fn node_count(expression: &Expr) -> usize {
     match expression {
         Expr::Field { operand, .. } => 1 + node_count(operand),
-        Expr::StructLiteral { arguments, .. } =>
+        Expr::StructLiteral { arguments, .. } | Expr::EnumLiteral { arguments, .. } =>
             1 + arguments.iter().map(node_count).sum::<usize>(),
             Expr::IntLiteral { .. } | Expr::Name { .. } | Expr::StrLiteral { .. } => 1,
         Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
@@ -2869,6 +2900,10 @@ fn inline_statements(block: &mut Block, bodies: &InlineBodies,
     let mut inlined = 0;
     for statement in &mut block.statements {
         match statement {
+        Stmt::Match { scrutinee, arms, .. } => {
+            inlined += inline_attribute(scrutinee, bodies, active);
+            for arm in arms { inlined += inline_statements(&mut arm.body, bodies, active); }
+        }
             Stmt::If { condition, then_block, else_block, .. } => {
                 inlined += inline_attribute(condition, bodies, active);
                 inlined += inline_statements(then_block, bodies, active);
@@ -4131,7 +4166,7 @@ fn scale_induction_plan(statement: &Stmt) -> Option<(i64, Vec<Expr>)> {
 fn expression_has_multiply(expression: &Expr) -> bool {
     match expression {
         Expr::Field { operand, .. } => expression_has_multiply(operand),
-        Expr::StructLiteral { arguments, .. } =>
+        Expr::StructLiteral { arguments, .. } | Expr::EnumLiteral { arguments, .. } =>
             arguments.iter().any(|argument| expression_has_multiply(argument)),
             Expr::Binary {op, children, ..} => {
                 let crate::syntax::ExprPair { left: left, right: right } = &**children;
@@ -4159,6 +4194,10 @@ fn expression_has_multiply(expression: &Expr) -> bool {
 
 fn statement_has_multiply(statement: &Stmt) -> bool {
     match statement {
+        Stmt::Match { scrutinee, arms, .. } => {
+            expression_has_multiply(scrutinee)
+                || arms.iter().any(|arm| block_has_multiply(&arm.body))
+        }
         Stmt::Let { value, .. }
         | Stmt::Assign { value, .. }
         | Stmt::Return { value, .. }

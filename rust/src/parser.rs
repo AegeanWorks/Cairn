@@ -8,7 +8,7 @@ use crate::diagnostics::{fail, DiagnosticError, Span};
 use std::mem::ManuallyDrop;
 use std::borrow::Cow;
 use crate::lexer::{tokenize, Lexer, Token};
-use crate::syntax::{Block, Expr, FieldDecl, Function, Op, Parameter, Program, Stmt, StructDecl};
+use crate::syntax::{Block, EnumDecl, Expr, FieldDecl, Function, MatchArm, Op, Parameter, Program, Stmt, StructDecl, VariantDecl};
 
 /// The smallest i64, spelled as negated `2**63` in source.
 pub const INT64_MIN: i128 = -9_223_372_036_854_775_808;
@@ -120,7 +120,7 @@ impl Parser {
         // A file with a struct needs its declared names before the declaration
         // is parsed, so it takes the materialised path; everything else keeps
         // the six-token streaming window.
-        if source.contains("struct") {
+        if source.contains("struct") || source.contains("enum") {
             if let Ok(tokens) = tokenize(source, path) {
                 return Self::new(tokens, path);
             }
@@ -222,6 +222,7 @@ impl Parser {
         }
         let mut functions = Vec::new();
         let mut structs = Vec::new();
+        let mut enums = Vec::new();
         let mut first_span: Option<Span> = None;
         let mut last_span: Option<Span> = None;
         while !self.at_end() {
@@ -230,6 +231,11 @@ impl Parser {
                 if first_span.is_none() { first_span = Some(declared.span); }
                 last_span = Some(declared.span);
                 structs.push(declared);
+            } else if self.peek().is_keyword("enum") {
+                let declared = self.parse_enum()?;
+                if first_span.is_none() { first_span = Some(declared.span); }
+                last_span = Some(declared.span);
+                enums.push(declared);
             } else if self.peek().is_keyword("fn") {
                 let function = self.parse_function()?;
                 if first_span.is_none() { first_span = Some(function.span); }
@@ -243,19 +249,96 @@ impl Parser {
             (Some(first), Some(last)) => Span::join(first, last),
             _ => self.peek().span,
         };
-        Ok(Program { span, functions, structs })
+        Ok(Program { span, functions, structs, enums })
     }
 
     /// Pre-scan the token list for `struct Name` so the name is a valid type
     /// before its declaration is parsed.
     fn collect_struct_names(&mut self) {
         for index in 0..self.tokens.len().saturating_sub(1) {
-            if self.tokens[index].is_keyword("struct")
+            if (self.tokens[index].is_keyword("struct")
+                || self.tokens[index].is_keyword("enum"))
                 && self.tokens[index + 1].kind == "ident"
             {
                 self.declared_structs.insert(self.tokens[index + 1].text.to_string());
             }
         }
+    }
+    /// `enum Name { Variant, Variant(T, ...), ... }`.
+    fn parse_enum(&mut self) -> Result<EnumDecl, DiagnosticError> {
+        let start = self.expect_keyword("enum")?;
+        let name = self.expect_ident("an enum name")?;
+        self.expect_symbol("{")?;
+        let mut variants = Vec::new();
+        while !self.peek().is_symbol("}") && !self.at_end() {
+            let variant = self.expect_ident("a variant name")?;
+            let mut payload = Vec::new();
+            let mut end = variant.span;
+            if self.peek().is_symbol("(") {
+                self.advance();
+                while !self.peek().is_symbol(")") && !self.at_end() {
+                    let (_size, type_name) = self.parse_type(false, false)?;
+                    payload.push(type_name);
+                    if self.peek().is_symbol(",") { self.advance(); } else { break; }
+                }
+                let close = self.expect_symbol(")")?;
+                end = close.span;
+            }
+            variants.push(VariantDecl {
+                span: Span::join(variant.span, end),
+                name: variant.text,
+                payload,
+            });
+            if self.peek().is_symbol(",") { self.advance(); } else { break; }
+        }
+        let close = self.expect_symbol("}")?;
+        Ok(EnumDecl {
+            span: Span::join(start.span, close.span),
+            name: name.text,
+            variants,
+        })
+    }
+
+    /// `match value { Variant(a, b) => { ... } ... }`; always a statement.
+    fn parse_match(&mut self) -> Result<Stmt, DiagnosticError> {
+        let start = self.expect_keyword("match")?;
+        let scrutinee = self.parse_expression(1)?;
+        self.expect_symbol("{")?;
+        let mut arms = Vec::new();
+        while !self.peek().is_symbol("}") && !self.at_end() {
+            let variant = self.expect_ident("a variant name")?;
+            let mut bindings = Vec::new();
+            let mut arm_span = variant.span;
+            if self.peek().is_symbol("(") {
+                self.advance();
+                while !self.peek().is_symbol(")") && !self.at_end() {
+                    let binding = self.expect_ident("a payload binding")?;
+                    bindings.push(binding.text);
+                    if self.peek().is_symbol(",") { self.advance(); } else { break; }
+                }
+                let close = self.expect_symbol(")")?;
+                arm_span = Span::join(arm_span, close.span);
+            }
+            self.expect_symbol("=>")?;
+            let body = self.parse_block()?;
+            let span = Span::join(arm_span, body.span);
+            arms.push(MatchArm {
+                span,
+                variant: variant.text,
+                bindings,
+                body,
+                tag: 0,
+                offsets: Vec::new(),
+            });
+        }
+        let close = self.expect_symbol("}")?;
+        Ok(Stmt::Match {
+            span: Span::join(start.span, close.span),
+            scrutinee: Box::new(scrutinee),
+            arms,
+            tag_slot: -1,
+            payload_slots: 0,
+        })
     }
     /// `struct Name { field: T, ... }`, fields in declaration order.
     fn parse_struct(&mut self) -> Result<StructDecl, DiagnosticError> {
@@ -498,6 +581,9 @@ impl Parser {
         }
         if token.is_keyword("for") {
             return self.parse_for();
+        }
+        if token.is_keyword("match") {
+            return self.parse_match();
         }
         if token.is_keyword("return") {
             return self.parse_return();

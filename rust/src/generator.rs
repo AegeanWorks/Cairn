@@ -867,6 +867,8 @@ pub struct CodeGenerator<'a> {
     functions: &'a [crate::syntax::Function],
     /// Frame slots of every declared struct, by name (ADR-392).
     struct_slots: std::collections::BTreeMap<String, usize>,
+    /// Whole-value slots of every declared enum, by name (ADR-393).
+    enum_slots: std::collections::BTreeMap<String, usize>,
     /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
     pure_functions: std::collections::BTreeSet<Cow<'static, str>>,
     /// Slots provably non-negative by literal seeding and non-negative increments.
@@ -1079,6 +1081,7 @@ impl<'a> CodeGenerator<'a> {
             continue_targets: Vec::new(),
             functions: &[],
             struct_slots: std::collections::BTreeMap::new(),
+            enum_slots: std::collections::BTreeMap::new(),
             pure_functions: std::collections::BTreeSet::new(),
             nonnegative_slots: std::collections::BTreeSet::new(),
             value_slot: -1,
@@ -2060,6 +2063,9 @@ impl<'a> CodeGenerator<'a> {
             Expr::StructLiteral { arguments, .. } => arguments
                 .iter()
                 .any(|argument| Self::reads_slot_in_home(argument, destination, homes)),
+            Expr::EnumLiteral { arguments, .. } => arguments
+                .iter()
+                .any(|argument| Self::reads_slot_in_home(argument, destination, homes)),
             Expr::Name { slot, .. } => home_for(*slot, homes) == Some(destination),
             Expr::Binary {children, ..} => {
                 let crate::syntax::ExprPair { left: left, right: right } = &**children;
@@ -2851,7 +2857,49 @@ impl<'a> CodeGenerator<'a> {
                 }
             }
             Stmt::ExprStmt { expression, .. } => self.emit_expression(expression, homes),
-            // A struct binding reserves its whole slot run; the literal stores
+            // An enum value is one tag slot plus the widest payload (ADR-393).
+            Stmt::Let { slot, type_name, value, .. } if self.enum_slots.contains_key(type_name) => {
+                let slots = self.enum_slots[type_name];
+                match value {
+                    Expr::EnumLiteral { tag, arguments, .. } => {
+                        self.assembler.mov_imm64("rax", *tag as i64);
+                        self.store_slot(*slot, "rax", homes);
+                        for (index, argument) in arguments.iter().enumerate() {
+                            self.emit_expression(argument, homes);
+                            self.store_slot(*slot + 1 + index as i64, "rax", homes);
+                        }
+                    }
+                    Expr::Name { slot: source, .. } => {
+                        for index in 0..slots as i64 {
+                            self.load_slot(*source + index, "rax", homes);
+                            self.store_slot(*slot + index, "rax", homes);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            // `match`: compare the tag in order; the last arm is the fallthrough.
+            Stmt::Match { scrutinee: _, arms, tag_slot, .. } => {
+                let end = self.fresh("match.end");
+                let labels: Vec<String> = arms.iter().map(|_| self.fresh("match.arm")).collect();
+                self.load_slot(*tag_slot, "rax", homes);
+                for (index, arm) in arms.iter().enumerate().take(arms.len().saturating_sub(1)) {
+                    self.assembler.mov_imm32("rcx", arm.tag as i64);
+                    self.assembler.cmp_reg_reg("rax", "rcx");
+                    self.assembler.jcc("e", &labels[index]);
+                }
+                // No compare matched: the value is the last variant, so jump over
+                // the earlier arm labels instead of falling into the first body.
+                if let Some(last) = labels.last() {
+                    self.assembler.jmp(last);
+                }
+                for (index, arm) in arms.iter().enumerate() {
+                    self.assembler.label(&labels[index]);
+                    self.emit_block(&arm.body, false, homes);
+                    self.assembler.jmp(&end);
+                }
+                    self.assembler.label(&end);
+            }            // A struct binding reserves its whole slot run; the literal stores
             // each argument into its field slot and a name copies the run (ADR-392).
             Stmt::Let { slot, type_name, value, .. } if self.struct_slots.contains_key(type_name) => {
                 let count = self.struct_slots[type_name];
@@ -4286,6 +4334,7 @@ Some((*slot, *index_slot))
             // A struct literal is handled by the binding initializer; elsewhere
             // semantic analysis rejects it.
             Expr::StructLiteral { .. } => self.assembler.xor_zero("rax"),
+            Expr::EnumLiteral { .. } => self.assembler.xor_zero("rax"),
             Expr::Call { name, arguments, .. } => self.emit_call(name, arguments, homes),
             Expr::Binary { op, children, .. }
                 if { let crate::syntax::ExprPair { left, right } = &**children;
@@ -7987,6 +8036,12 @@ Some((*slot, *index_slot))
     pub fn generate(mut self, program: &'a Program) -> Artifact {
         self.assembler.size_only = self.size_only;
         self.functions = &program.functions;
+        self.enum_slots = program.enums.iter()
+            .map(|declared| {
+                let payload = declared.variants.iter().map(|variant| variant.payload.len()).max().unwrap_or(0);
+                (declared.name.to_string(), 1 + payload)
+            })
+            .collect();
         self.struct_slots = program.structs.iter()
             .map(|declared| (declared.name.to_string(), declared.fields.len()))
             .collect();

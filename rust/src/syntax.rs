@@ -76,6 +76,9 @@ pub enum Expr {
     /// `Point(1, 2)` rewritten from a call by semantic analysis: a struct
     /// literal is valid only as a binding initializer in this wave.
     StructLiteral { span: Span, name: Cow<'static, str>, arguments: Vec<Expr>, base_slot: i64 },
+    /// `Int(3)`: an enum variant constructor rewritten from a call by semantic
+    /// analysis. `tag` is the variant index; `base_slot` the value's tag slot.
+    EnumLiteral { span: Span, enum_name: Cow<'static, str>, variant: Cow<'static, str>, arguments: Vec<Expr>, tag: u16, base_slot: i64 },
     /// A float literal; codegen materializes its bits from `.rodata`.
     FLit { span: Span, value: f64 },
     /// Float arithmetic `+ - * /`, created by semantic analysis when both
@@ -107,6 +110,7 @@ impl Expr {
             | Self::Index { span, .. }
             | Self::Field { span, .. }
             | Self::StructLiteral { span, .. }
+            | Self::EnumLiteral { span, .. }
             | Self::FLit { span, .. }
             | Self::FBinary { span, .. }
             | Self::Cast { span, .. } => *span,
@@ -226,6 +230,9 @@ pub enum Stmt {
     Continue { span: Span },
     /// An expression evaluated for its effect, which in Cairn means a call.
     ExprStmt { span: Span, expression: Expr },
+    /// `match value { Variant(a, b) => { ... } ... }`: always exhaustive, one
+    /// arm per variant. `tag_slot` is the scrutinee's tag slot (sema).
+    Match { span: Span, scrutinee: Box<Expr>, arms: Vec<MatchArm>, tag_slot: i64, payload_slots: usize },
 }
 
 impl Stmt {
@@ -241,7 +248,8 @@ impl Stmt {
             | Self::Return { span, .. }
             | Self::Break { span, .. }
             | Self::Continue { span, .. }
-            | Self::ExprStmt { span, .. } => *span,
+            | Self::ExprStmt { span, .. }
+            | Self::Match { span, .. } => *span,
         }
     }
 }
@@ -285,10 +293,40 @@ pub struct StructDecl {
     pub fields: Vec<FieldDecl>,
 }
 
+/// One variant of an `enum`: a name and zero or more integer payload types.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VariantDecl {
+    pub span: Span,
+    pub name: Cow<'static, str>,
+    pub payload: Vec<String>,
+}
+
+/// A top-level `enum Name { Variant, Variant(T, ...) }` declaration. A value is
+/// one tag slot followed by the payload slots of the widest variant (ADR-393).
+#[derive(Debug, Clone, PartialEq)]
+pub struct EnumDecl {
+    pub span: Span,
+    pub name: Cow<'static, str>,
+    pub variants: Vec<VariantDecl>,
+}
+
+/// One `Variant(a, b) => { ... }` arm; `tag` and `offsets` are filled by
+/// semantic analysis (the variant's index and each binding's payload slot).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MatchArm {
+    pub span: Span,
+    pub variant: Cow<'static, str>,
+    pub bindings: Vec<Cow<'static, str>>,
+    pub body: Block,
+    pub tag: u16,
+    pub offsets: Vec<i64>,
+}
+
 /// A whole source file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
     pub span: Span,
     pub functions: Vec<Function>,
     pub structs: Vec<StructDecl>,
+    pub enums: Vec<EnumDecl>,
 }

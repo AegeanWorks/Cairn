@@ -328,6 +328,8 @@ one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
   `true`/`false`; read-only string literals (`"bytes"`, double-quoted, NUL-terminated,
   strengthened to an `i64` handle). Casts: `expr as i64|f64|usize|u8|u32|u64`. A `struct Name { field: T, ... }` declares a record whose integer fields occupy consecutive frame slots in declaration order; `Name(a, b)` constructs it, `p.x` reads a field and `p.x = v` writes one (ADR-392).
 
+An `enum Name { Variant, Variant(T, ...) }` is a tagged value: one tag slot plus the payload slots of the widest variant. `Variant(a, b)` constructs it and `match value { Variant(x, y) => { ... } ... }` must name every variant exactly once; arm bindings are immutable aliases of the payload (ADR-393).
+
 A checked slice is `[]T`; `a[..]` makes one over an array, `b"..."` makes one over bytes, and `slice_len(s)` is its element count. A slice is two words (address, count): it takes two argument words, and a slice return puts the address in `rax` and the count in `rdx`. Element stride is 1 for `[]u8`, 4 for `[]u32`, 8 otherwise; every index is bounds-checked and traps with exit 3.
 - Statements: `let`, `var`, assignment, `if`/`else`, `while`, `for` (counted range), `return`, `break`, `continue`, block.
 - Builtins (every name, arity and behaviour the manifest publishes):
