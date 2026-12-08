@@ -154,6 +154,7 @@ fn capabilities() -> Json {
         ])),
         ("literals", object(vec![
             ("integer", Json::string("decimal, signed 64-bit")),
+            ("usize", Json::string("non-negative decimal, 0..9223372036854775807 in 0.2.0")),
             ("float", Json::string("digits with a fraction or exponent, finite IEEE-754 double")),
             ("boolean", Json::string("true is 1, false is 0")),
             ("string", Json::string("double-quoted, NUL-terminated, an i64 handle")),
@@ -170,13 +171,14 @@ fn capabilities() -> Json {
             ("parameters_per_function", Json::number(MAX_PARAMETERS)),
             ("integer_min", Json::number(INT64_MIN)),
             ("integer_max", Json::number(INT64_MAX)),
+            ("usize_max", Json::number(INT64_MAX)),
             ("float_range", Json::string("finite f64, about -1.8e308 .. 1.8e308")),
             ("elements_per_array", Json::number(65536)),
             ("identifiers", Json::string("ASCII letters, digits and underscore; no shadowing")),
         ])),
         ("arrays", object(vec![
-            ("declaration", Json::string("[N]i64 or [N]f64")),
-            ("element_type", Json::string("i64 or f64")),
+            ("declaration", Json::string("[N]i64, [N]f64 or [N]usize")),
+            ("element_type", Json::string("i64, f64 or usize")),
             ("element_size", Json::string("8 bytes")),
             ("initializers", Json::Array([
                 Json::string("[v; N]"), Json::string("[e0, e1, ...]"),
@@ -191,6 +193,7 @@ fn capabilities() -> Json {
             ("float_division_by_zero", Json::string("IEEE-754 infinity or NaN; no trap")),
             ("float_comparison", Json::string("ordered; NaN makes ==, <, <=, > and >= false, and != true")),
             ("int_float_mix", Json::string("E3019 without an explicit cast")),
+            ("usize", Json::string("64-bit non-negative index backed by i64 in 0.2.0; values above i64.max are out of range")),
             ("right_shift", Json::string("arithmetic, shift count masked to 63 in folding and hardware")),
             ("comparison_result", Json::string("0 or 1")),
             ("evaluation", Json::string("left to right")),

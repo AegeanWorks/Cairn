@@ -75,8 +75,10 @@ pub enum Expr {
     /// Float arithmetic `+ - * /`, created by semantic analysis when both
     /// operands are f64, so no integer peephole ever matches one.
     FBinary { span: Span, op: Op, children: Box<ExprPair> },
-    /// `expr as f64` or `expr as i64`: the only int/float bridge.
-    Cast { span: Span, inner: Box<Expr>, to_float: bool },
+    /// `expr as f64`, `expr as i64` or `expr as usize`: the only conversion.
+    /// `to_float` is the target; `from_float` is filled by semantic analysis so
+    /// codegen can tell an f64-to-integer cast from an integer identity cast.
+    Cast { span: Span, inner: Box<Expr>, to_float: bool, from_float: bool },
 }
 
 impl AsRef<Expr> for Expr {

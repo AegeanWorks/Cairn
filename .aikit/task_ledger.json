@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1796756909.88849,
-    "completed_head": "5f6a14000af461ec0cf3960fc2c4a04f94c537b4",
-    "completed_tree": "bed402689d6f33d7fad05b4fb7371088c85fbac6",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796764046.76039,
+    "lease_until": 1796765205.95466,
     "owner": "opencode:roadmap-phase0",
     "started_by": "opencode:roadmap-phase0",
-    "status": "completed",
-    "task_id": "cairn-02-design",
-    "updated_at": 1796756846.76039,
+    "status": "in_progress",
+    "task_id": "cairn-phase1-usize",
+    "updated_at": 1796758005.95466,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,98 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode:roadmap-phase0",
-      "description": "[2/6] Contract reconciliation landed for the committed 0.1 surface: SPEC.md now states i64/f64, [N]f64 arrays, expr as i64|f64, float literals, float division/NaN rules and the float ABI; LLM_SYSTEM.md, README.md, values.rs and lib.rs/version.rs match. capabilities publishes the same object (types, casts, float literals, 8-byte arrays of either element type, float semantics) and the dead E3021 code is retired. A new suite/docs.rs guard fails when SPEC stops naming a TYPE_NAMES entry, claims the Python oracle or capabilities deny float arrays. capjson re-frozen once; ADR-372..375 record the decisions.",
-      "files_affected": [
-        ".aikit/codebase_map.md",
-        ".aikit/decisions.md",
-        ".aikit/project.json",
-        ".aikit/task_ledger.json",
-        ".aikit/task_ledger_archive.jsonl",
-        "LLM_SYSTEM.md",
-        "README.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/codes.rs",
-        "rust/src/lib.rs",
-        "rust/src/values.rs",
-        "rust/src/version.rs",
-        "rust/tests/suite/front_end.rs",
-        "rust/tests/suite/mod.rs",
-        "rust/tests/suite/docs.rs"
-      ],
-      "handoff": {
-        "evidence": "cargo test 221 passed 0 failed 1 ignored, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "commit the contract reconciliation after authorization",
-        "open": "commit authorization, seed manifest, CI-or-local decision",
-        "state": "14 files changed, f32 parked in cairn-f32"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-selfhost-phase0",
-      "timestamp": 1796754281.88463,
-      "timestamp_str": "2026-12-08 21:24:41",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap-phase0",
-      "checklists": "passed",
-      "description": "Phase 4 verification: cargo test --quiet --manifest-path rust/Cargo.toml -> 221 passed, 0 failed, 1 ignored (the 1000-seed differential sweep); golden parity 591/591; aikit check cairn -> 6/6 gates (hygiene, guidelines, secrets, test, detected rust-test, front-end-parity), delivery not ready only because the change is uncommitted. G-004 benchmark evidence is not applicable: no lexer, parser, optimizer or code generator path changed; only contract metadata, one dead diagnostic entry and a docs test did.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "221 passed 0 failed 1 ignored, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "commit on authorization, then ADR-376 type/memory for 0.2 and the seed manifest",
-        "open": "commit, seed manifest, CI decision",
-        "state": "contract green, f32 parked"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-selfhost-phase0",
-      "timestamp": 1796754282.44708,
-      "timestamp_str": "2026-12-08 21:24:42",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap-phase0",
-      "checklists": "passed",
-      "description": "Phase 4 re-verified after the ADR register repair: cargo test 221 passed / 0 failed / 1 ignored; golden 591/591; aikit check cairn 6/6 gates (hygiene, guidelines, secrets, test, detected rust-test, front-end-parity), exit 3 only because the change is uncommitted. Live contract probes: an f64 program checks ok, mixed i64/f64 is E3020, [2]f64 checks ok, f32 is E2002 while parked, and '2.9 as i64' runs as 2.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "221 passed 0 failed 1 ignored, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "commit the reconciliation once authorized, then ADR-376 type/memory and the seed manifest",
-        "open": "commit authorization, seed manifest, CI-or-local decision",
-        "state": "contract green and uncommitted, f32 parked"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-selfhost-phase0",
-      "timestamp": 1796754507.66169,
-      "timestamp_str": "2026-12-08 21:28:27",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:roadmap-phase0",
       "description": "[3/6] Seed identity and gate decision: added bootstrap/manifest.schema.json, scripts/seed-manifest.ps1 and a generated bootstrap/manifest.json for the release seed built at 03a4dcb (sha256 83eedb31..., 1658649 bytes, conformance pass). bootstrap/README.md records C0-C3, the manifest fields and why the canonical gate is local aikit check cairn --strict until a release CI with the pinned GNU toolchain exists. README now names the current aikit commands and the bootstrap/scripts tree.",
@@ -529,6 +434,101 @@
       "task_id": "cairn-02-design",
       "timestamp": 1796756909.88849,
       "timestamp_str": "2026-12-08 22:08:29"
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "description": "[1/5] Phase 1 first width: add usize as the 64-bit non-negative index type, i64-backed for 0.2.0, with explicit as usize/as i64 casts, negative-literal rejection (E3022), parameter/return/array support, a compiler version bump to 0.2.0/cairn/0.2, and a failing-first widths suite. u8/u32/u64 and compact layout follow in later slices.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "A real 0.2 type lands with tests and no codegen change; usize parameters, returns and arrays work; capability and SPEC agree; the version is honest.",
+        "mitigation": "Reject negative literals with E3022, document the i64-backed range in SPEC and capabilities, keep usize non-float and non-distinct at codegen, and add u8/u32/u64 with truncation before any code depends on unsigned arithmetic.",
+        "risks": "contract: usize is unsigned but i64-backed, so values above i64.max are out of range until unsigned lowering; dependency: none; concurrency: none; state: tree clean at 8c88dc3, no active task.",
+        "why": "Compiler code needs a named index/size type now. usize is 64-bit on the only target, so an i64-backed representation is exact for the range the compiler uses; this unblocks signatures without destabilizing the optimized backend. The 0.1 language version no longer describes the surface once a type is added."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "1083eeb6a7fa819f20a699c4e646cd04a0208cf12bef230157ccfd637b71eaa1",
+      "status": "in_progress",
+      "task_id": "cairn-phase1-usize",
+      "timestamp": 1796757230.11191,
+      "timestamp_str": "2026-12-08 22:13:50",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "description": "[2/5] usize landed: the parser publishes usize and the cast target, syntax carries a source-side float flag so integer identity casts are no longer lowered as f64 conversions, sema tracks unsigned bindings, rejects negative initializers/stores/array elements with E3022, and requires main to return i64. Version is 0.2.0/cairn/0.2; capabilities, SPEC, README, LLM_SYSTEM and values publish the three-type surface; capjson re-frozen once. Seven widths tests cover bindings, calls, arrays, casts, E3022, E3020 and E3011.",
+      "files_affected": [
+        ".aikit/codebase_map.md",
+        ".aikit/decisions.md",
+        ".aikit/task_ledger.json",
+        ".aikit/task_ledger_archive.jsonl",
+        "LLM_SYSTEM.md",
+        "README.md",
+        "SPEC.md",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/codes.rs",
+        "rust/src/dump.rs",
+        "rust/src/generator.rs",
+        "rust/src/optimize.rs",
+        "rust/src/parser.rs",
+        "rust/src/sema.rs",
+        "rust/src/syntax.rs",
+        "rust/src/values.rs",
+        "rust/src/version.rs",
+        "rust/tests/suite/front_end.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/tests/suite/widths.rs"
+      ],
+      "handoff": {
+        "evidence": "228 passed 0 failed 1 ignored, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "u8/u32/u64 widths with truncation and compact elements",
+        "open": "u8/u32/u64, slices",
+        "state": "usize green, 20 files changed"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-phase1-usize",
+      "timestamp": 1796758004.43782,
+      "timestamp_str": "2026-12-08 22:26:44",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "checklists": "passed",
+      "description": "Phase 4 for usize: cargo test 228 passed / 0 failed / 1 ignored; golden parity 591/591; aikit check cairn 6/6 gates (hygiene, guidelines, secrets, test, detected rust-test, front-end-parity). Probes: usize binding prints 42, param/return works, usize array reads/writes, casts round-trip, negative is E3022, float is E3020, main-returning-usize is E3011.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "228/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "commit usize, then u8/u32/u64",
+        "open": "commit, next widths",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-phase1-usize",
+      "timestamp": 1796758005.95466,
+      "timestamp_str": "2026-12-08 22:26:45",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
     }
   ],
   "version": 1

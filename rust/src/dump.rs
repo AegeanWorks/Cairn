@@ -32,7 +32,7 @@ fn expr(node: &Expr) -> String {
                 expr(right)
             )
         }
-        Expr::Cast { span: at, inner, to_float } => format!(
+        Expr::Cast { span: at, inner, to_float, .. } => format!(
             "CAST[{}][{}]({})",
             to_float,
             span(*at),

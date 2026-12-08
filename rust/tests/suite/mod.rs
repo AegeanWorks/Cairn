@@ -18,3 +18,4 @@ pub mod sema;
 pub mod twin_parity;
 pub mod values;
 pub mod vec_wide;
+pub mod widths;

@@ -1,6 +1,6 @@
 # Cairn Language Specification
 
-Version: cairn/0.1 (compiler 0.1.0) — 2026-11-03
+Version: cairn/0.2 (compiler 0.2.0) — 2026-12-08
 Status: language law for agents and the compiler. Read with `LLM_SYSTEM.md`.
 
 Attribution: the document shape (numbered law, compressed system card,
@@ -17,14 +17,16 @@ task re-verifies every claim below against those sources.
 
 ## 1. Design axioms
 
-1. Two scalar types: `i64` and `f64`. Every `i64` value is a signed 64-bit integer and
-   every `f64` an IEEE-754 double; comparisons yield `0` or `1`. Arrays are homogeneous
-   collections of one declared element type, `[N]i64` or `[N]f64` (§5.2, §6.4). The only
-   bridge between the scalar types is an explicit cast, `expr as T` (§6.1).
+1. Three scalar types: `i64`, `f64` and `usize`. `i64` is a signed 64-bit integer, `f64`
+   an IEEE-754 double and `usize` the 64-bit non-negative index type; comparisons yield
+   `0` or `1`. Arrays are homogeneous collections of one declared element type, `[N]i64`,
+   `[N]f64` or `[N]usize` (§5.2, §6.4). The only bridge between the scalar types is an
+   explicit cast, `expr as T` (§6.1). In 0.2.0 `usize` is backed by `i64`, so its supported
+   range is `0..9223372036854775807`; a negative literal is `E3022`.
 2. One binding form per intent: `let` is immutable, `var` is assignable. No shadowing.
 3. One scope: flat and function-wide. A name declared in any block is visible after it.
-4. One function form: `fn name(a: T, ...) -> T`, where every `T` is `i64` or `f64`.
-   At most eight parameters.
+4. One function form: `fn name(a: T, ...) -> T`, where every `T` is `i64`, `f64` or
+   `usize`. At most eight parameters.
 5. One effect family: the §10 builtins. Decimal, float, byte and hex printers write to
    stdout; `read_char` reads stdin, `argc`/`arg_byte` read the command line, the `str_*`
    reads inspect string literals, `print_str` writes a literal, `exit` stops the process.
@@ -66,29 +68,32 @@ compilation. Two files are never joined: what the file declares is the program.
 
 ## 4. Types
 
-The scalar types are `i64` (signed 64-bit integer) and `f64` (IEEE-754 double). Any
-other scalar type name is `E2002`. Arrays are homogeneous collections of one declared
-element type, `[N]i64` or `[N]f64` (§5.2). There are no strings-as-values (a string
-literal is a NUL-terminated `i64` handle), no structs, classes, interfaces, pointers,
-generics, function types, enums, or `Result`. The two scalars never mix implicitly:
-an `i64` where `f64` is expected, or the reverse, is `E3020`; an operator with no form
-for the operand type is `E3019`. `expr as T` is the only bridge (§6.1).
+The scalar types are `i64` (signed 64-bit integer), `f64` (IEEE-754 double) and `usize`
+(the 64-bit non-negative index type). Any other scalar type name is `E2002`. Arrays are
+homogeneous collections of one declared element type, `[N]i64`, `[N]f64` or `[N]usize`
+(§5.2). There are no strings-as-values (a string literal is a NUL-terminated `i64`
+handle), no structs, classes, interfaces, pointers, generics, function types, enums, or
+`Result`. `i64` and `f64` never mix implicitly: an `i64` where `f64` is expected, or the
+reverse, is `E3020`; an operator with no form for the operand type is `E3019`. `usize`
+is an integer type and is accepted where an integer is expected in 0.2.0; `expr as T`
+is the only explicit conversion (§6.1). A negative value for `usize` is `E3022`.
 
 ## 5. Declarations
 
 ### 5.1 Functions
 
 ```
-fn name(a: i64, b: f64) -> f64 { block }
+fn name(a: i64, b: f64) -> f64 { block }   // or usize in any position
 ```
 
-- The keyword is always `fn`. Each parameter and the return type names `i64` or `f64`.
-- Every function declares `-> i64` or `-> f64`, and every path through its body ends in
-  `return expr;` of that declared type, else `E3009` or `E3020`.
+- The keyword is always `fn`. Each parameter and the return type names `i64`, `f64` or
+  `usize`.
+- Every function declares `-> i64`, `-> f64` or `-> usize`, and every path through its
+  body ends in `return expr;` of that declared type, else `E3009` or `E3020`.
 - At most eight parameters (`E3010`); the first four ride their positional register
   (`rcx`, `rdx`, `r8`, `r9` for integers; `xmm0`..`xmm3` for floats at the same position)
   and the rest in the caller's 8-byte outgoing stack slots. Parameters are mutable slots.
-  An `[N]i64` or `[N]f64` parameter passes the caller's array by reference.
+  An `[N]i64`, `[N]f64` or `[N]usize` parameter passes the caller's array by reference.
 - Redefining any §10 builtin is `E3012`. Duplicating a function is `E3001`.
 - `fn main() -> i64` with no parameters is the entry point (`E3011` when missing or ill-formed). Its return value is the process exit code.
 
@@ -97,20 +102,23 @@ fn name(a: i64, b: f64) -> f64 { block }
 ```
 let x: i64 = expr;
 var y: f64 = expr;
+let n: usize = expr;
 var a: [N]i64 = [v; N];
 var b: [N]f64 = [e0, e1, ...];
+var c: [N]usize = [e0, e1, ...];
 ```
 
-- Every binding names its scalar type (`i64` or `f64`), has an initializer of exactly
-  that type (`E3020` otherwise), and gets one frame slot.
+- Every binding names its scalar type (`i64`, `f64` or `usize`), has an initializer of
+  that type (`E3020` otherwise), and gets one frame slot. A `usize` initializer must be
+  non-negative (`E3022`); in 0.2.0 it is backed by `i64`.
 - `let` cannot be assigned after init (`E3005`). `var` can.
-- An array binding declares `[N]i64` or `[N]f64` with a literal initializer: `[v; N]`
+- An array binding declares `[N]i64`, `[N]f64` or `[N]usize` with a literal initializer: `[v; N]`
   fills N elements with one literal, `[e0, e1, ...]` lists them in evaluation order
   every element once. N is 1..65536 (`E3014`); a fill or aggregate must match N exactly
   (`E3014`), and every element must match the declared element type (`E3020`). An empty
   `[v; 0]` or literal is refused the same way. The elements occupy N consecutive frame
   slots of 8 bytes each; element 0 sits at the span's lowest address and element `i`
-  eight bytes above it, for both element types.
+  eight bytes above it, for all three element types.
 - A whole-array use as a value is `E3016`. An `[N]T` parameter passes a reference and
   must receive an array of exactly N elements of the same type (`E3018`); return types
   stay scalar (`E2002` refuses an array there).
@@ -132,10 +140,12 @@ Comparison yields `0` or `1` and is usable as an integer or a condition. `&&`
 and `||` require `i64` operands and short-circuit to `0` or `1`. Evaluation is
 left to right; a `print` inside an argument list runs in argument order.
 
-`expr as T` binds tighter than every binary operator and may chain; `T` is `i64`
-or `f64` (any other name is `E2002`). It is the only conversion: `i64 as f64`
-rounds to the nearest representable double, `f64 as i64` truncates toward zero
-(NaN or an out-of-range magnitude answers `i64.min`). The integer operators
+`expr as T` binds tighter than every binary operator and may chain; `T` is `i64`,
+`f64` or `usize` (any other name is `E2002`). It is the only explicit conversion:
+`i64 as f64` and `usize as f64` round to the nearest representable double, `f64 as i64`
+and `f64 as usize` truncate toward zero (NaN or an out-of-range magnitude answers
+`i64.min`), and an integer-to-integer cast is the identity in 0.2.0 because `usize` is
+backed by `i64`. The integer operators
 `% & | ^ ~ << >>` have no `f64` form (`E3019`); `f64` arithmetic is `+ - * /`
 with IEEE-754 results, and `f64 / 0.0` is infinity or NaN, never a trap.
 
@@ -213,6 +223,8 @@ a[i] = expr;   store into element i
 | `print_float(f)` | Writes `f` as six decimal places plus a newline (`2.500000`); digits beyond six truncate, and magnitudes at or above about 9.2e12 are outside the printer's range |
 | Float array element | 8 bytes, like an `i64` element; element `i` sits at the span's lowest displacement plus `8i` |
 | Int/float mix | Rejected (`E3019`) unless the cast is explicit; assigning across the types is `E3020` |
+| `usize` | A 64-bit non-negative index backed by `i64` in 0.2.0; values are `0..9223372036854775807`, and a negative literal is `E3022` |
+| `usize` cast | `i64 as usize` and `usize as i64` are the identity in 0.2.0; `f64 as usize` truncates and answers `i64.min` for NaN or out-of-range |
 | `print_char(c)` | Writes the low byte of `c` (`c & 0xFF`), no newline; returns `c` |
 | `print_hex(x)` | Writes `x` as lowercase hex of its unsigned 64-bit value, no leading zeros, `0` for zero, no newline; returns `x` |
 | `print_str(s)` | Writes the bytes of the string literal `s` with no newline; returns `s` |
@@ -269,7 +281,7 @@ Imports are exactly `GetStdHandle`, `WriteFile`, `ReadFile`, `GetCommandLineA`,
 `ExitProcess` from `kernel32.dll`. There is no `#if target`, no `extern`, no triple flag.
 Header timestamps are zero, so identical sources give identical bytes.
 Calls use the Windows x64 register block by parameter position: an integer parameter
-at position 0..3 rides `rcx`, `rdx`, `r8`, `r9`; a float parameter at the same position
+at position 0..3 rides `rcx`, `rdx`, `r8`, `r9` (an `i64` or `usize` is one integer word); a float parameter at the same position
 rides `xmm0`..`xmm3`. Parameter `j` at position 4 or above rides at `[rbp+16+8(j-4)]`
 in the callee, in the caller's padded outgoing area, as one 8-byte slot whether it is
 an `i64` or an `f64`. A float return is in `xmm0`. There is no Microsoft 32-byte shadow
@@ -284,9 +296,10 @@ one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
 
 ## 10. Standard surface (the whole of it)
 
-- Types: `i64` and `f64`. Literals: decimal integer; float (`1.5`, `2.0e-2`, `1e3`,
-  finite only); `true`/`false`; read-only string literals (`"bytes"`, double-quoted,
-  NUL-terminated, strengthened to an `i64` handle). Casts: `expr as i64|f64`.
+- Types: `i64`, `f64` and `usize`. Literals: decimal integer (including a non-negative
+  `usize`); float (`1.5`, `2.0e-2`, `1e3`, finite only); `true`/`false`; read-only string
+  literals (`"bytes"`, double-quoted, NUL-terminated, strengthened to an `i64` handle).
+  Casts: `expr as i64|f64|usize`.
 - Statements: `let`, `var`, assignment, `if`/`else`, `while`, `for` (counted range), `return`, `break`, `continue`, block.
 - Builtins (every name, arity and behaviour the manifest publishes):
   - `print(x: i64) -> i64` — decimal plus newline.
@@ -333,7 +346,8 @@ one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
 - Comments: `//` to end of line.
 - Limits: 8 parameters (the first four in positional registers, the rest in the caller's
   8-byte outgoing stack slots); `i64` range `-9223372036854775808..9223372036854775807`;
-  finite `f64`; ASCII identifiers, no shadowing.
+  `usize` range `0..9223372036854775807` in 0.2.0; finite `f64`; ASCII identifiers, no
+  shadowing.
 - (Divergence from Alloy SPEC §§4, 6, 10: no pointers, classes, interfaces, `Result`,
   `match`, closures, or IO interfaces beyond `§10`. `print(i64)` and `print_float(f64)`
   replace `Writer`/`write_str`; string literals and the read builtins above are the
@@ -368,7 +382,7 @@ program      ::= { function-item }
 function-item::= "fn" ident "(" [ params ] ")" "->" scalar-type block
 params       ::= param { "," param }
 param        ::= ident ":" scalar-type
-scalar-type  ::= "i64" | "f64"
+scalar-type  ::= "i64" | "f64" | "usize"
 block        ::= "{" { stmt } "}"
 stmt         ::= let-stmt | if-stmt | while-stmt | for-stmt | return-stmt | break-stmt | continue-stmt | block | expr-stmt
 let-stmt     ::= ("let" | "var") ident ":" binding-type "=" expr ";"
@@ -399,7 +413,7 @@ and `~x` bind tightest and nest right-associatively.
 An LLM writing Cairn MUST:
 
 1. Use `fn`, never `function`/`func`/`def`.
-2. Declare every binding with `: i64` or `: f64` and an initializer of that type; end every function path with `return expr;`.
+2. Declare every binding with `: i64`, `: f64` or `: usize` and an initializer of that type; end every function path with `return expr;`.
 3. Call with exact arity; use `print(x)` only as a call, never as a value.
 4. Keep one flat scope: never redeclare a name in the same function.
 5. Put `main` as `fn main() -> i64` with no parameters.
@@ -441,12 +455,13 @@ is the backend probe's starting exhibit.)
 
 A source file is valid Cairn 0.1 if every box ticks:
 
-- [ ] Every routine uses `fn` and declares `-> i64` or `-> f64`
+- [ ] Every routine uses `fn` and declares `-> i64`, `-> f64` or `-> usize`
 - [ ] Every binding is `let name: T = expr;`, `var name: T = expr;`, or an array form
       `var name: [N]T = [v; N];` / `var name: [N]T = [e0, e1, ...];` with `T` either
-      `i64` or `f64`, never redeclared
-- [ ] No scalar type name besides `i64` and `f64` appears (`[N]T` array annotations excepted)
+      `i64`, `f64` or `usize`, never redeclared
+- [ ] No scalar type name besides `i64`, `f64` and `usize` appears (`[N]T` array annotations excepted)
 - [ ] Every `i64`/`f64` crossing is an explicit `as` cast; no implicit mix (`E3019`/`E3020`)
+- [ ] Every `usize` value is non-negative (`E3022`)
 - [ ] Float literals are finite and use digits on both sides of the dot
 - [ ] Every array index is a literal in `0 .. N-1`, or reads or overwrites no slot outside the array
 - [ ] Every call has exact arity per §10 (`exit` sits only as its own statement)
@@ -456,7 +471,8 @@ A source file is valid Cairn 0.1 if every box ticks:
 - [ ] `rust/target/release/cairn-rs.exe verify file.crn` reports verified (same ten `V####` rules as a built `.exe`)
 - [ ] `rust/target/release/cairn-rs.exe run file.crn` prints the expected integers and forwards the expected exit code
 
-Non-goals for 0.1 (explicit): structs, modules, closures, generics, exceptions,
-threads, GC, pointers, interfaces, DI, conditional compilation, foreign declarations,
-and any standard library beyond §10's named builtins. Each is a new specification task
-with its own ADR, not an interpretation of this one. `f64` is part of 0.1.
+Non-goals for 0.2.0 (explicit): u8, u32 and u64 widths, compact array element sizes,
+structs, modules, closures, generics, exceptions, threads, GC, pointers, interfaces, DI,
+conditional compilation, foreign declarations, and any standard library beyond §10's
+named builtins. Each is a new specification task with its own ADR, not an interpretation
+of this one. `f64` and `usize` are part of 0.2.0; `usize` is backed by `i64`.

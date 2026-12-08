@@ -100,6 +100,8 @@ struct Binding {
     array_size: Option<usize>,
     /// The binding holds an f64: loads and stores go through xmm0.
     float: bool,
+    /// The binding holds a usize: values are non-negative, backed by i64 in 0.2.0.
+    unsigned: bool,
 }
 
 /// One pass over a parsed program, mutating slots and collecting diagnostics.
@@ -230,6 +232,13 @@ impl Analyzer {
                 main.span,
                 path,
             ),
+            Some(main) if main.return_type != "i64" => self.report(
+                "E3011",
+                "main must return i64",
+                "Declare 'fn main() -> i64'; its return value is the process exit code.",
+                main.span,
+                path,
+            ),
             Some(_) => {}
         }
     }
@@ -241,11 +250,11 @@ impl Analyzer {
         self.slots = 0;
         self.loop_depth = 0;
         self.current_return = function.return_type.clone();
-        if function.return_type != "i64" && function.return_type != "f64" {
+        if function.return_type != "i64" && function.return_type != "f64" && function.return_type != "usize" {
             self.report(
                 "E2002",
                 &format!("unknown return type '{}'", function.return_type),
-                "Return types are 'i64' or 'f64'.",
+                "Return types are 'i64', 'f64' or 'usize'.",
                 function.span,
                 path,
             );
@@ -285,6 +294,7 @@ impl Analyzer {
                     // elements; `float` names the element type for indexing.
                     array_size: parameter.array_size,
                     float: parameter.type_name == "f64",
+                    unsigned: parameter.type_name == "usize",
                 },
             );
         }
@@ -431,7 +441,7 @@ impl Analyzer {
         self.forget_binding_cache();
         self.bindings.insert(
             name.clone(),
-            Binding { slot: *slot, mutable: true, array_size: None, float: false },
+            Binding { slot: *slot, mutable: true, array_size: None, float: false, unsigned: false },
         );
         self.check_expression(end, path);
         if self.float_of(start) || self.float_of(end) {
@@ -466,6 +476,7 @@ impl Analyzer {
             return;
         };
         let declared_float = type_name == "f64";
+        let declared_usize = type_name == "usize";
         if is_builtin(name) {
             self.report(
                 "E3012",
@@ -544,6 +555,35 @@ impl Analyzer {
                 }
                 _ => {}
             }
+            if declared_usize {
+                match &*value {
+                    Expr::ArrayLiteral { elements, .. } => {
+                        for element in elements {
+                            if negative_literal(element) {
+                                self.report(
+                                    "E3022",
+                                    &format!("a negative element initializes usize array '{}'", name),
+                                    "Use elements in 0..=9223372036854775807, or declare an i64 array.",
+                                    element.span(),
+                                    path,
+                                );
+                            }
+                        }
+                    }
+                    Expr::ArrayFill { value: filled, .. } => {
+                        if negative_literal(filled) {
+                            self.report(
+                                "E3022",
+                                &format!("a negative fill initializes usize array '{}'", name),
+                                "Use a fill in 0..=9223372036854775807, or declare an i64 array.",
+                                filled.span(),
+                                path,
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
         } else {
             let value_float = self.float_of(value);
             if declared_float && !value_float {
@@ -564,6 +604,15 @@ impl Analyzer {
                     path,
                 );
             }
+            if declared_usize && negative_literal(value) {
+                self.report(
+                    "E3022",
+                    &format!("a negative value initializes usize '{}'", name),
+                    "Use a value in 0..=9223372036854775807, or declare it 'i64'.",
+                    *span,
+                    path,
+                );
+            }
         }
         *slot = match size {
             Some(count) => self.new_array_slots(count),
@@ -575,6 +624,7 @@ impl Analyzer {
             mutable: *mutable,
             array_size: size,
             float: declared_float,
+            unsigned: declared_usize,
         });
     }
 
@@ -647,7 +697,10 @@ impl Analyzer {
                 self.check_expression(left, path);
                 self.check_expression(right, path);
             }
-            Expr::Cast { inner, .. } => self.check_expression(inner, path),
+            Expr::Cast { inner, from_float, .. } => {
+                self.check_expression(inner, path);
+                *from_float = self.float_of(inner);
+            }
             Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::Name { .. }
             | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Parens { .. }
             | Expr::Call { .. } | Expr::Index { .. } => {
@@ -785,6 +838,15 @@ impl Analyzer {
         if let Some(binding) = binding {
             if binding.array_size.is_none() && *slot >= 0 {
                 let value_float = self.float_of(value);
+                if binding.unsigned && negative_literal(value) {
+                    self.report(
+                        "E3022",
+                        &format!("a negative value is stored into usize '{}'", name),
+                        "Store a value in 0..=9223372036854775807, or declare the binding as i64.",
+                        *span,
+                        path,
+                    );
+                }
                 if binding.float && !value_float {
                     self.report(
                         "E3020",
@@ -859,6 +921,17 @@ impl Analyzer {
             self.check_element_index(index, size, path);
         }
         self.check_expression(value, path);
+        if let Some(binding) = binding {
+            if binding.unsigned && negative_literal(value) {
+                self.report(
+                    "E3022",
+                    &format!("a negative value is stored into usize array '{}'", name),
+                    "Store a value in 0..=9223372036854775807, or declare an i64 array.",
+                    span,
+                    path,
+                );
+            }
+        }
         // The stored value must share the element type: an f64 element takes
         // an f64 value, an i64 element an i64 value, casts bridging both.
         if *slot >= 0 && size.is_some() {
@@ -948,7 +1021,10 @@ impl Analyzer {
                 self.check_expression(left, path);
                 self.check_expression(right, path);
             }
-            Expr::Cast { inner, .. } => self.check_expression(inner, path),
+            Expr::Cast { inner, from_float, .. } => {
+                self.check_expression(inner, path);
+                *from_float = self.float_of(inner);
+            }
         }
         self.float_rewrite(expression, path);
     }
@@ -1322,6 +1398,17 @@ impl Default for Analyzer {
 }
 
 /// A statically known index, or None for a dynamic one; parens are unwrapped.
+/// Whether this expression is a negative integer literal, including `-N`.
+fn negative_literal(expression: &Expr) -> bool {
+    match expression.unwrap_parens() {
+        Expr::IntLiteral { value, .. } => *value < 0,
+        Expr::Unary { op, operand, .. } if op.as_str() == "-" => {
+            matches!(operand.unwrap_parens(), Expr::IntLiteral { value, .. } if *value > 0)
+        }
+        _ => false,
+    }
+}
+
 fn literal_index(expression: &Expr) -> Option<i128> {
     match expression.unwrap_parens() {
         Expr::IntLiteral { value, .. } => Some(*value),

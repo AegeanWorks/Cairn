@@ -4130,9 +4130,12 @@ Some((*slot, *index_slot))
                     ),
                 }
             }
-            Expr::Cast { inner, to_float: false, .. } => {
+            Expr::Cast { inner, to_float: false, from_float: true, .. } => {
                 self.emit_float_expr(inner, homes);
                 self.assembler.cvttsd2si("rax", "xmm0");
+            }
+            Expr::Cast { inner, to_float: false, from_float: false, .. } => {
+                self.emit_expression(inner, homes);
             }
             Expr::Cast { .. } => {
                 panic!("'as f64' reached integer code generation; semantic analysis missed the type");
@@ -4337,9 +4340,12 @@ Some((*slot, *index_slot))
                     }
                 }
             }
-            Expr::Cast { inner, to_float: true, .. } => {
+            Expr::Cast { inner, to_float: true, from_float: false, .. } => {
                 self.emit_expression(inner, homes);
                 self.assembler.cvtsi2sd(destination, "rax");
+            }
+            Expr::Cast { inner, to_float: true, from_float: true, .. } => {
+                self.emit_float_expr_into(inner, destination, homes);
             }
             Expr::Call { name, arguments, .. } => {
                 if self.returns_float(name) {
