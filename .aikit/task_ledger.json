@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796763651.18052,
+    "lease_until": 1796763770.34644,
     "owner": "opencode:roadmap-phase0",
     "started_by": "opencode:roadmap-phase0",
     "status": "in_progress",
     "task_id": "cairn-02-design",
-    "updated_at": 1796756451.18052,
+    "updated_at": 1796756570.34644,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,40 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "vibe",
-      "description": "wave-17: while-body element carry (condition's element load reused from rax) committed; sort shift 10->9 instrs, 0.92-1.02x of C (was 1.086x); 217/0/1; wide sweep green",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed",
-      "timestamp": 1796286061.86355,
-      "timestamp_str": "2026-12-03 11:21:01",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "vibe",
-      "description": "golden-parity temp-file race fixed (per-chunk rejected-program names); 5/5 gates",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed",
-      "timestamp": 1796286544.7526,
-      "timestamp_str": "2026-12-03 11:29:04",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "vibe",
       "description": "wave-17a: element-carry lifetime fix (take at emit_statement top) + regression test; 218/0/1 both profiles; wide sweep green",
@@ -486,6 +452,57 @@
       "task_id": "cairn-02-design",
       "timestamp": 1796756451.18052,
       "timestamp_str": "2026-12-08 22:00:51",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "description": "[3/6] ADR-378 recorded: Buf and Map are arena-handle structs, not inline containers or typed pointers; Map is a sorted byte-key array with FNV-1a acceleration and deterministic iteration; JSON escaping and integer formatting are one library rule; sort_u64 and sort_slices order ascending; no generics, function pointers or randomized hashing.",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "handoff": {
+        "evidence": "6 of 6 gates",
+        "failed": "none",
+        "next": "ADR-379 FFI ABI",
+        "open": "ADR-379..381",
+        "state": "ADR-378 appended (+8 lines)"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-02-design",
+      "timestamp": 1796756569.38952,
+      "timestamp_str": "2026-12-08 22:02:49",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "checklists": "passed",
+      "description": "Phase 4 for ADR-378: aikit check cairn 6/6 gates; the ADR register stays append-only (+8 lines) and every citation resolves.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "6 of 6 gates, +8 line register diff",
+        "failed": "none",
+        "next": "ADR-379 FFI ABI",
+        "open": "ADR-379..381",
+        "state": "ADR-378 green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-02-design",
+      "timestamp": 1796756570.34644,
+      "timestamp_str": "2026-12-08 22:02:50",
       "workspaces": [
         {
           "name": "cairn",
