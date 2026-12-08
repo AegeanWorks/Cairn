@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796776317.16555,
+    "lease_until": 1796777464.6677,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796769117.16555,
+    "updated_at": 1796770264.6677,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,73 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode:roadmap-phase0",
-      "description": "[2/6] u8 and u32 landed: parser types and cast targets, width field on bindings and indexed loads, exact-width checks on bindings/assign/array stores/calls/returns, E3022 negative and E3023 overflow, i64-widening arithmetic with truncating casts (u8 low byte, u32 low 32 bits), 11 new tests. Version stays 0.2.0; capabilities/SPEC/README/LLM_SYSTEM publish five scalar types; capjson re-frozen once; ADR-383 records the storage-width semantics.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        ".aikit/task_ledger.json",
-        ".aikit/task_ledger_archive.jsonl",
-        "LLM_SYSTEM.md",
-        "README.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/codes.rs",
-        "rust/src/generator.rs",
-        "rust/src/optimize.rs",
-        "rust/src/parser.rs",
-        "rust/src/sema.rs",
-        "rust/src/syntax.rs",
-        "rust/src/values.rs",
-        "rust/tests/suite/front_end.rs",
-        "rust/tests/suite/widths.rs"
-      ],
-      "handoff": {
-        "evidence": "239/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "u64 and compact element layout",
-        "open": "u64, slices, arena, FFI",
-        "state": "239 passed, 11 new widths tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-phase1-narrow",
-      "timestamp": 1796758778.65176,
-      "timestamp_str": "2026-12-08 22:39:38",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap-phase0",
-      "checklists": "passed",
-      "description": "Phase 4 for u8/u32: cargo test 239 passed / 0 failed / 1 ignored; golden parity 591/591; aikit check cairn 6/6 gates. Widths suite 18/18: usize plus u8 max, u8 overflow E3023, u8 negative E3022, u8 cast 300->44, u8 cast requirement E3020, u8 param/return/array, u32 max, u32 overflow E3023, u32 wrap 4294967297->1, f64 as u8 3.9->3, widening arithmetic 200+100 then cast 44.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "239/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "commit u8/u32, then u64/compact layout",
-        "open": "commit, next widths",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-phase1-narrow",
-      "timestamp": 1796758779.30648,
-      "timestamp_str": "2026-12-08 22:39:39",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:roadmap-phase0",
       "delivery": {
@@ -573,6 +506,72 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796769117.16555,
       "timestamp_str": "2026-12-09 01:31:57",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[5/7] P2 M1 structs landed: struct Name { field: T } with declaration-order flat slot layout (ADR-392); positional constructor Point(a, b) rewritten by sema to a StructLiteral; p.x reads and p.x = v writes resolve to absolute frame slots; let q: Point = p copies the run; the parser pre-scans struct names so a struct is a valid type in any position and struct-free files keep the six-token streaming window and the exact old diagnostics; f64 fields, struct parameters/returns and nested structs are refused with clear errors.",
+      "files_affected": [
+        ".aikit/codebase_map.md",
+        ".aikit/decisions.md",
+        "LLM_SYSTEM.md",
+        "README.md",
+        "SPEC.md",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/dump.rs",
+        "rust/src/generator.rs",
+        "rust/src/lexer.rs",
+        "rust/src/optimize.rs",
+        "rust/src/parser.rs",
+        "rust/src/sema.rs",
+        "rust/src/syntax.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/tests/suite/aggregates.rs"
+      ],
+      "handoff": {
+        "evidence": "271/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P2 M2 tagged enums and match, or []f64",
+        "open": "struct params/returns, f64 fields",
+        "state": "271 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796770260.99167,
+      "timestamp_str": "2026-12-09 01:51:00",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P2 M1 verified: cargo test 271 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the structs surface; aikit check cairn 6/6. Three aggregate tests cover construction plus field reads/writes plus whole-struct copy, fields across a loop, and the E3029 unknown-field diagnostic.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "271/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P2 M2",
+        "open": "commit, struct ABI",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796770264.6677,
+      "timestamp_str": "2026-12-09 01:51:04",
       "workspaces": [
         {
           "name": "cairn",
