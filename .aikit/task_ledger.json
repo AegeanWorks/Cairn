@@ -1,12 +1,15 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 5,
+    "completed_at": 1796756909.88849,
+    "completed_head": "5f6a14000af461ec0cf3960fc2c4a04f94c537b4",
+    "completed_tree": "bed402689d6f33d7fad05b4fb7371088c85fbac6",
     "continuations": [],
     "last_phase": "phase 4",
     "lease_until": 1796764046.76039,
     "owner": "opencode:roadmap-phase0",
     "started_by": "opencode:roadmap-phase0",
-    "status": "in_progress",
+    "status": "completed",
     "task_id": "cairn-02-design",
     "updated_at": 1796756846.76039,
     "workspaces": [
@@ -17,31 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode:roadmap-phase0",
-      "checklists": "passed",
-      "description": "Phase 4 verification: cargo test --quiet --manifest-path rust/Cargo.toml -> 221 passed, 0 failed, 1 ignored (the 1000-seed differential sweep); golden parity 591/591; aikit check cairn -> 6/6 gates (hygiene, guidelines, secrets, test, detected rust-test, front-end-parity), delivery not ready only because the change is uncommitted. G-004 benchmark evidence is not applicable: no lexer, parser, optimizer or code generator path changed; only contract metadata, one dead diagnostic entry and a docs test did.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "221/0/1, 591 golden, 6/6 gates",
-        "failed": "none",
-        "next": "commit on authorization, then ADR-376 type/memory for 0.2 and the seed manifest",
-        "open": "commit, seed manifest, CI decision",
-        "state": "contract green, f32 parked"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-selfhost-phase0",
-      "timestamp": 1796754270.20323,
-      "timestamp_str": "2026-12-08 21:24:30",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:roadmap-phase0",
       "description": "[2/6] Contract reconciliation landed for the committed 0.1 surface: SPEC.md now states i64/f64, [N]f64 arrays, expr as i64|f64, float literals, float division/NaN rules and the float ABI; LLM_SYSTEM.md, README.md, values.rs and lib.rs/version.rs match. capabilities publishes the same object (types, casts, float literals, 8-byte arrays of either element type, float semantics) and the dead E3021 code is retired. A new suite/docs.rs guard fails when SPEC stops naming a TYPE_NAMES entry, claims the Python oracle or capabilities deny float arrays. capjson re-frozen once; ADR-372..375 record the decisions.",
@@ -534,6 +512,23 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-02-design' completed successfully.",
+      "head": "5f6a14000af461ec0cf3960fc2c4a04f94c537b4",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-02-design",
+      "timestamp": 1796756909.88849,
+      "timestamp_str": "2026-12-08 22:08:29"
     }
   ],
   "version": 1
