@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796763199.69471,
+    "lease_until": 1796763651.18052,
     "owner": "opencode:roadmap-phase0",
     "started_by": "opencode:roadmap-phase0",
     "status": "in_progress",
     "task_id": "cairn-02-design",
-    "updated_at": 1796755999.69471,
+    "updated_at": 1796756451.18052,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,23 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "vibe",
-      "description": "wave-16: gcd/lcm dynamic 32-bit narrowing committed; lcm 349->290ms = 1.00x Rust (was 1.19x), gcd 1.00x; 217/0/1; wide sweep green",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed",
-      "timestamp": 1796284334.05853,
-      "timestamp_str": "2026-12-03 10:52:14",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "vibe",
       "description": "wave-17: while-body element carry (condition's element load reused from rax) committed; sort shift 10->9 instrs, 0.92-1.02x of C (was 1.086x); 217/0/1; wide sweep green",
@@ -478,6 +461,31 @@
       "task_id": "cairn-02-design",
       "timestamp": 1796755999.69471,
       "timestamp_str": "2026-12-08 21:53:19",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "checklists": "passed",
+      "description": "Phase 4 for ADR-377: aikit check cairn 6/6 gates; aikit update-kb --check confirms consecutive ADR IDs and resolves every citation; the register diff is +8 lines, append-only.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "6 of 6 gates, +8 line register diff",
+        "failed": "none",
+        "next": "ADR-378 core library",
+        "open": "ADR-378..381",
+        "state": "ADR-377 green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-02-design",
+      "timestamp": 1796756451.18052,
+      "timestamp_str": "2026-12-08 22:00:51",
       "workspaces": [
         {
           "name": "cairn",
