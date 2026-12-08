@@ -2249,7 +2249,7 @@ fn clone_with_literal(expression: &Expr, slot: i64, value: i128) -> Expr {
             name: name.clone(),
             arguments: arguments.iter().map(|argument| clone_with_literal(argument, slot, value)).collect(),
         },
-        Expr::Index { span, operand, index, slot: base, size, float, width, slice } => Expr::Index {
+        Expr::Index { span, operand, index, slot: base, size, float, width, slice, slice_all } => Expr::Index {
             span: *span,
             operand: Box::new(clone_with_literal(operand, slot, value)),
             index: Box::new(clone_with_literal(index, slot, value)),
@@ -2257,7 +2257,7 @@ fn clone_with_literal(expression: &Expr, slot: i64, value: i128) -> Expr {
             size: *size,
             float: *float,
             width: *width,
-            slice: *slice,
+            slice: *slice, slice_all: *slice_all,
         },
         Expr::ArrayLiteral { span, elements } => Expr::ArrayLiteral {
             span: *span,
@@ -2684,7 +2684,7 @@ fn substitute_parameters(expression: &Expr, substitutions: &BTreeMap<i64, Expr>)
                 .map(|argument| substitute_parameters(argument, substitutions))
                 .collect(),
         },
-        Expr::Index { span, operand, index, slot, size, float, width, slice } => Expr::Index {
+        Expr::Index { span, operand, index, slot, size, float, width, slice, slice_all } => Expr::Index {
             span: *span,
             float: *float,
             operand: Box::new(substitute_parameters(operand, substitutions)),
@@ -2692,7 +2692,7 @@ fn substitute_parameters(expression: &Expr, substitutions: &BTreeMap<i64, Expr>)
             slot: *slot,
             size: *size,
             width: *width,
-            slice: *slice,
+            slice: *slice, slice_all: *slice_all,
         },
         Expr::FBinary { span, op, children } => Expr::FBinary { span: *span,
             op: op.clone(),
@@ -3406,13 +3406,13 @@ fn rewrite_linear(expression: &Expr, slot: i64, replacements: &LinearReplacement
                 (expression.clone(), 0)
             }
         }
-        Expr::Index { span, operand, index, slot: base, size, float, width, slice } => {
+        Expr::Index { span, operand, index, slot: base, size, float, width, slice, slice_all } => {
             let (new_operand, first) = rewrite_linear(operand, slot, replacements);
             let (new_index, second) = rewrite_linear(index, slot, replacements);
             if first + second > 0 {
                 (Expr::Index {
                     span: *span, operand: Box::new(new_operand), index: Box::new(new_index),
-                    slot: *base, size: *size, float: *float, width: *width, slice: *slice,
+                    slot: *base, size: *size, float: *float, width: *width, slice: *slice, slice_all: *slice_all,
                 }, first + second)
             } else {
                 (expression.clone(), 0)

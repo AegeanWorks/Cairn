@@ -2797,6 +2797,16 @@ impl<'a> CodeGenerator<'a> {
                         self.load_slot(*source + 1, "rcx", homes);
                         self.store_slot(*slot + 1, "rcx", homes);
                     }
+                    Expr::Index { slice_all: true, slot: source, size, .. } => {
+                        if self.ref_arrays.iter().any(|(base, _)| base == source) {
+                            self.load_slot(*source, "rax", homes);
+                        } else {
+                            self.assembler.lea_rbp("rax", self.array_base_disp(*source, *size));
+                        }
+                        self.store_slot(*slot, "rax", homes);
+                        self.assembler.mov_imm64("rcx", *size as i64);
+                        self.store_slot(*slot + 1, "rcx", homes);
+                    }
                     _ => {}
                 }
             }

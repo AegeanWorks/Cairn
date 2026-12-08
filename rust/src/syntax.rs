@@ -69,7 +69,7 @@ pub enum Expr {
     // A large uniform integer fill is kept as one node instead of N literals.
     ArrayFill { span: Span, value: Box<Expr>, count: usize },
     /// `a[i]`; `slot`, `size` and `float` (an f64 element) are filled in by semantic analysis.
-    Index { span: Span, operand: Box<Expr>, index: Box<Expr>, slot: i64, size: usize, float: bool, width: u8, slice: bool },
+    Index { span: Span, operand: Box<Expr>, index: Box<Expr>, slot: i64, size: usize, float: bool, width: u8, slice: bool, slice_all: bool },
     /// A float literal; codegen materializes its bits from `.rodata`.
     FLit { span: Span, value: f64 },
     /// Float arithmetic `+ - * /`, created by semantic analysis when both

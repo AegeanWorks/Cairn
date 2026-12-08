@@ -188,6 +188,7 @@ fn capabilities() -> Json {
             ("bounds", Json::string("every index is checked; out of range exits 3")),
             ("length", Json::string("slice_len(s)")),
             ("literal", Json::string("b\"...\"")),
+            ("from_array", Json::string("a[..]")),
         ])),
         ("arrays", object(vec![
             ("declaration", Json::string("[N]i64, [N]f64, [N]usize, [N]u8, [N]u32 or [N]u64")),

@@ -647,6 +647,7 @@ impl Analyzer {
         } else if declared_slice {
             match value.unwrap_parens() {
                 Expr::StrLiteral { bytes: true, .. } | Expr::Name { .. } => {}
+                Expr::Index { slice_all: true, width, .. } if *width == 1 || *width == 0 => {}
                 _ => self.report(
                     "E3020",
                     &format!("the initializer of slice '{}' is not a slice", name),
@@ -1304,9 +1305,24 @@ impl Analyzer {
 
     /// `a[i]` loads one element; it needs a declared array, never a scalar.
     fn check_index_load(&mut self, expression: &mut Expr, path: &str) {
-        let Expr::Index { operand, index, slot, size, float, width, slice, .. } = expression else {
+        let Expr::Index { operand, index, slot, size, float, width, slice, slice_all, .. } = expression else {
             return;
         };
+        if *slice_all {
+            if let Expr::Name { name, span, .. } = operand.as_ref() {
+                match self.lookup_binding(name) {
+                    Some(binding) if binding.array_size.is_some() => {
+                        *slot = binding.slot;
+                        *size = binding.array_size.unwrap();
+                        *width = binding.width;
+                        *float = binding.float;
+                    }
+                    None => self.report("E3007", &format!("'{}' is not declared", name), "Declare the array before slicing it.", *span, path),
+                    _ => self.report("E3015", &format!("'{}' is not an array", name), "Slice only an array.", *span, path),
+                }
+            }
+            return;
+        }
         let mut binding = None;
         match operand.as_ref() {
             Expr::Name { name, span, .. } if is_builtin(name) => self.report(

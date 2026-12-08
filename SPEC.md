@@ -326,7 +326,7 @@ one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
 - Types: `i64`, `f64`, `usize`, `u8`, `u32` and `u64`. Literals: decimal integer
   (including a non-negative `usize`, `u8`, `u32` or `u64`); float (`1.5`, `2.0e-2`, `1e3`, finite only);
   `true`/`false`; read-only string literals (`"bytes"`, double-quoted, NUL-terminated,
-  strengthened to an `i64` handle). Casts: `expr as i64|f64|usize|u8|u32|u64`. A checked byte slice is `[]u8`; a byte literal `b"..."` is such a slice, and `slice_len(s)` is its length; every index is bounds-checked and traps with exit 3.
+  strengthened to an `i64` handle). Casts: `expr as i64|f64|usize|u8|u32|u64`. A checked byte slice is `[]u8`; `a[..]` makes one over an array, `b"..."` makes one over bytes, and `slice_len(s)` is its length; every index is bounds-checked and traps with exit 3.
 - Statements: `let`, `var`, assignment, `if`/`else`, `while`, `for` (counted range), `return`, `break`, `continue`, block.
 - Builtins (every name, arity and behaviour the manifest publishes):
   - `print(x: i64) -> i64` — decimal plus newline.

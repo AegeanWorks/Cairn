@@ -86,3 +86,17 @@ fn slice_out_of_bounds_traps_with_exit_3() {
     );
     assert_eq!(code, Some(3), "stderr: {stderr}");
 }
+
+#[test]
+fn array_to_slice_works() {
+    assert_eq!(
+        run_source("array-slice", "fn main() -> i64 {\n\
+            var a: [3]u8 = [5, 6, 7];\n\
+            let s: []u8 = a[..];\n\
+            print(slice_len(s));\n\
+            print(s[1]);\n\
+            return 0;\n\
+        }"),
+        "3\n6\n"
+    );
+}

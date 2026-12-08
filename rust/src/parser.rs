@@ -827,6 +827,22 @@ impl Parser {
     fn parse_index(&mut self, operand: Expr) -> Result<Expr, DiagnosticError> {
         let operand_span = operand.span();
         self.expect_symbol("[")?;
+        if self.peek().is_symbol("..") {
+            self.advance();
+            let close = self.expect_symbol("]")?;
+            let span = Span::join(operand_span, close.span);
+            return Ok(Expr::Index {
+                span,
+                operand: Box::new(operand),
+                index: Box::new(Expr::IntLiteral { span, value: 0 }),
+                slot: -1,
+                size: 0,
+                float: false,
+                width: 0,
+                slice: false,
+                slice_all: true,
+            });
+        }
         let index = self.parse_expression(1)?;
         let close = self.expect_symbol("]")?;
         Ok(Expr::Index {
@@ -838,6 +854,7 @@ impl Parser {
             float: false,
             width: 0,
             slice: false,
+            slice_all: false,
         })
     }
 
