@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1796755838.68552,
-    "completed_head": "bcb0dfd8ea077b0059036f0eccb9c461656d50f9",
-    "completed_tree": "93e8238fc051efac1d9282a87025f19dc061cc36",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796762939.24633,
+    "lease_until": 1796763199.69471,
     "owner": "opencode:roadmap-phase0",
     "started_by": "opencode:roadmap-phase0",
-    "status": "completed",
-    "task_id": "cairn-selfhost-phase0",
-    "updated_at": 1796755739.24633,
+    "status": "in_progress",
+    "task_id": "cairn-02-design",
+    "updated_at": 1796755999.69471,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,40 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "vibe",
-      "description": "wave-14: while-condition operands rank at body depth (latch reload eliminated), committed as 12f11ae; quicksort 52.5->48.4ms = parity with C; 217/0/1 both profiles; wide sweep green",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed",
-      "timestamp": 1796282403.02848,
-      "timestamp_str": "2026-12-03 10:20:03",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "vibe",
-      "description": "wave-15: leaf float operands with homes ride ops/compares directly (no xmm0 fetch), committed as 6e79a60; mandelbrot_f loop 24->17 instrs (gcc 18), parity with C; 217/0/1; wide sweep green",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed",
-      "timestamp": 1796283285.02705,
-      "timestamp_str": "2026-12-03 10:34:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "vibe",
       "description": "wave-16: gcd/lcm dynamic 32-bit narrowing committed; lcm 349->290ms = 1.00x Rust (was 1.19x), gcd 1.00x; 217/0/1; wide sweep green",
@@ -472,6 +435,55 @@
       "task_id": "cairn-selfhost-phase0",
       "timestamp": 1796755838.68552,
       "timestamp_str": "2026-12-08 21:50:38"
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "description": "[1/6] Specify Cairn 0.2 before implementing it: (1) ADR-376 widths, casts, slices, one raw byte pointer and the arena; (2) ADR-377 aggregate layout and const tables; (3) ADR-378 core library (buffer, deterministic map, JSON); (4) ADR-379 FFI ABI; (5) ADR-380 bootstrap/seed policy; (6) ADR-381 target boundary, then resume the parked f32 task under them.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "One approved 0.2 surface before code; the self-hosted compiler can use slices and an arena without inventing syntax in the middle of the port; f32 resumes with a defined slot.",
+        "mitigation": "Write one ADR at a time in the project register; keep raw memory to one *u8 form and checked slices; defer i8/i16/i32 and typed pointers until compiler code proves the need; no implementation until the ADRs are approved.",
+        "risks": "contract: widths and pointer rules touch every stage; dependency: none new; concurrency: f32 stays parked; state: Phase 0 is committed at bd26cf5 and the tree is clean, so design changes cannot be confused with implementation.",
+        "why": "The self-hosted compiler needs bytes, offsets, hashes, sizes, checked buffers and an arena; 0.1 has only i64/f64 and arrays. The parked f32 task and any further 0.2 feature must target an approved contract, not an ad-hoc one."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "2b07021334c4037017beb2f9cd8c819adc7506720a7c0231f78c4063e917d06e",
+      "status": "in_progress",
+      "task_id": "cairn-02-design",
+      "timestamp": 1796755914.13959,
+      "timestamp_str": "2026-12-08 21:51:54",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "checklists": "passed",
+      "description": "ADR-376 recorded: 0.2 adds u8/u32/u64/usize, extends as to every scalar pair, defines checked []T slices with a trap on bounds, one *u8 raw form with ptr_offset/load_u8/store_u8/ptr_is_null, and a bump arena with arena_new/alloc/reset/release. aikit check cairn -> 6/6 gates; the ADR register stays append-only (+7 lines).",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "6 of 6 gates",
+        "failed": "none",
+        "next": "ADR-377 aggregate layout and const tables",
+        "open": "ADR-377..381 approval",
+        "state": "ADR-376 in the register, ledger checkpointed"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-02-design",
+      "timestamp": 1796755999.69471,
+      "timestamp_str": "2026-12-08 21:53:19",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
     }
   ],
   "version": 1
