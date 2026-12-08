@@ -53,7 +53,7 @@ fn as_int(expression: &Expr) -> i128 {
 
 #[test]
 fn every_registered_code_has_a_stage_and_a_summary() {
-    assert_eq!(codes::REGISTRY.len(), 40);
+    assert_eq!(codes::REGISTRY.len(), 41);
     for entry in codes::REGISTRY {
         assert!(!entry.code.is_empty());
         assert!(!entry.stage.is_empty());

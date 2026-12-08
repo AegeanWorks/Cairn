@@ -24,7 +24,7 @@ pub const PRECEDENCE: &[(&str, u8)] = &[
 pub const UNARY_OPERATORS: &[&str] = &["-", "!", "~"];
 
 /// The types Cairn 0.2 has: i64, f64 and the 64-bit index type usize.
-pub const TYPE_NAMES: &[&str] = &["i64", "f64", "usize"];
+pub const TYPE_NAMES: &[&str] = &["i64", "f64", "usize", "u8", "u32"];
 
 fn precedence(op: &str) -> Option<u8> {
     // Same table as PRECEDENCE, compiled to a length-discriminated jump
@@ -691,6 +691,7 @@ impl Parser {
                 inner: Box::new(left),
                 to_float,
                 from_float: false,
+                to_width: match type_name.as_str() { "u8" => 1, "u32" => 2, _ => 0 },
             };
         }
         Ok(left)
@@ -789,6 +790,7 @@ impl Parser {
             slot: -1,
             size: 0,
             float: false,
+            width: 0,
         })
     }
 

@@ -10,8 +10,8 @@ An agent-first systems language with its own x86-64 backend. Cairn compiles stra
 Windows PE executable: no C compiler, no assembler, no linker, no libc, no runtime library.
 
 The design target is not "a language that looks friendly in a demo". It is a language an agent
-can read, repair and predict without holding a language reference in context: three scalar types
-(`i64`, `f64` and `usize`) with exactly one explicit bridge, one statement form per idea, a flat scope,
+can read, repair and predict without holding a language reference in context: five scalar types
+(`i64`, `f64`, `usize`, `u8` and `u32`) with exactly one explicit bridge, one statement form per idea, a flat scope,
 no implicit conversions, no undefined behaviour in the numeric semantics it does define, and
 diagnostics that carry stable codes and a fix.
 
@@ -25,7 +25,7 @@ by `rust/target/release/cairn-rs.exe capabilities` and asserted by the Rust test
 |---|---|---|
 | **No Dependency** | The Rust compiler uses only the standard library; a produced `.exe` needs 64-bit Windows and nothing else. | `cargo test --quiet --manifest-path rust/Cargo.toml` |
 | **AI Compatible** | One JSON object describes the whole surface, and every failure is one object with a stable code. | `rust/target/release/cairn-rs.exe capabilities` |
-| **Easily Understandable** | Three scalar types with one explicit bridge, one binding form per intent, one flat scope, no implicit conversion. | `rust/target/release/cairn-rs.exe capabilities` |
+| **Easily Understandable** | Five scalar types with one explicit bridge, one binding form per intent, one flat scope, no implicit conversion. | `rust/target/release/cairn-rs.exe capabilities` |
 | **Almost Machine Language Like** | Source maps to emitted x86-64 bytes with no interpreter, GC or hidden runtime, readable label by label. | `rust/target/release/cairn-rs.exe listing examples/hello.crn` |
 | **Verifiable** | An artifact is proved well formed from its bytes alone, and two builds are byte-identical. | `rust/target/release/cairn-rs.exe verify examples/hello.crn` |
 | **Easily Problem Understood via Error Codes** | Every diagnostic code is registered, documented and published; a corrupt image names the invariant it broke. | `rust/target/release/cairn-rs.exe check broken.crn --json` |
@@ -86,22 +86,26 @@ fn main() -> i64 {
 }
 ```
 
-- **Three scalar types**: `i64`, `f64` and `usize`. Every `i64` value is a signed
-  64-bit integer, every `f64` an IEEE-754 double, and `usize` the 64-bit non-negative index
-  type; comparisons yield `0` or `1`. In 0.2.0 `usize` is backed by `i64`, so its range is
+- **Five scalar types**: `i64`, `f64`, `usize`, `u8` and `u32`. Every `i64` value is a
+  signed 64-bit integer, every `f64` an IEEE-754 double, `usize` the 64-bit non-negative
+  index type, `u8` an 8-bit unsigned byte and `u32` a 32-bit unsigned value; comparisons
+  yield `0` or `1`. In 0.2.0 `usize` is backed by `i64`, so its range is
   `0..9223372036854775807` and a negative literal is `E3022`; `i64 as usize` and
-  `usize as i64` are the identity. Float literals take `1.5`, `2.0e-2`
+  `usize as i64` are the identity. `u8` and `u32` are storage widths: arithmetic widens
+  to `i64`, a cast truncates, an out-of-range literal is `E3023`, and `[N]u8`/`[N]u32`
+  arrays currently use 8-byte slots. Float literals take `1.5`, `2.0e-2`
   or `1e3` form; float arithmetic uses `+ - * /` and the six comparisons at C precedence.
   The only bridge between the types is an explicit cast: `x as f64` rounds to the
   nearest f64, `f as i64` truncates toward zero (NaN or an out-of-range magnitude answers
   `i64.min`); mixing without a cast is a compile error (E3019).
   Floats pass in the positional xmm registers (`f(a: i64, x: f64)` takes `x` in `xmm1`).
-  Arrays come in all three element types: a `[N]i64` literal like `[1, 2, 3]`, an
-  `[N]f64` literal like `[1.5, 2.0]` and an `[N]usize` literal like `[1, 2]`; `a[i]` reads and (in `var` arrays) writes one
+  Arrays come in all five element types: a `[N]i64` literal like `[1, 2, 3]`, an
+  `[N]f64` literal like `[1.5, 2.0]`, an `[N]usize` literal like `[1, 2]`, and
+  `[N]u8`/`[N]u32` literals like `[255, 0]` or `[4000000000]`; `a[i]` reads and (in `var` arrays) writes one
   element of the declared element type, and casts bridge between them.
 - **One binding form per intent**: `let` is immutable, `var` is assignable. No shadowing.
 - **One function form**: `fn name(a: i64, b: i64) -> i64 { ... }`, up to eight parameters:
-  four in registers, the rest through the caller's outgoing stack area. An `[N]i64`, `[N]f64` or `[N]usize`
+  four in registers, the rest through the caller's outgoing stack area. An `[N]i64`, `[N]f64`, `[N]usize`, `[N]u8` or `[N]u32`
   parameter passes the caller array by reference: the callee's `a[i]` reads and writes the caller's
   elements, and the argument must be an array of exactly `N` elements of the same type. `main` is
   the entry point, and its return value is the exit code.
@@ -222,6 +226,7 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3019 | `i64` and `f64` mixed without a cast, or an operator with no `f64` form |
 | E3020 | A float value where `i64` is required (or the reverse) |
 | E3022 | A negative value initializes or is stored into an unsigned type |
+| E3023 | An integer literal does not fit the declared unsigned width |
 
 `E1002` and `E3002` are reserved for future stages and must not be reused.
 

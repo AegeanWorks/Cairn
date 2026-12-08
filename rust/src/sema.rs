@@ -102,6 +102,8 @@ struct Binding {
     float: bool,
     /// The binding holds a usize: values are non-negative, backed by i64 in 0.2.0.
     unsigned: bool,
+    /// The binding width: 0 = i64/usize identity, 1 = u8, 2 = u32.
+    width: u8,
 }
 
 /// One pass over a parsed program, mutating slots and collecting diagnostics.
@@ -113,6 +115,8 @@ pub struct Analyzer {
     param_arrays: HashMap<Cow<'static, str>, Vec<Option<usize>>>,
     /// Which of each function's parameters are f64, aligned with the list.
     param_floats: HashMap<Cow<'static, str>, Vec<bool>>,
+    /// Each parameter's width: 0 = i64/usize identity, 1 = u8, 2 = u32.
+    param_widths: HashMap<Cow<'static, str>, Vec<u8>>,
     /// Each function's declared return type.
     returns: HashMap<Cow<'static, str>, String>,
     /// The return type of the function being checked.
@@ -131,6 +135,7 @@ impl Analyzer {
             arities: HashMap::new(),
             param_arrays: HashMap::new(),
             param_floats: HashMap::new(),
+            param_widths: HashMap::new(),
             returns: HashMap::new(),
             current_return: "i64".to_string(),
             bindings: HashMap::new(),
@@ -207,6 +212,10 @@ impl Analyzer {
                 function.name.clone(),
                 function.parameters.iter().map(|p| p.type_name == "f64").collect(),
             );
+            self.param_widths.insert(
+                function.name.clone(),
+                function.parameters.iter().map(|p| width_of_type(&p.type_name)).collect(),
+            );
             self.returns.insert(
                 function.name.clone(),
                 function.return_type.clone(),
@@ -250,11 +259,11 @@ impl Analyzer {
         self.slots = 0;
         self.loop_depth = 0;
         self.current_return = function.return_type.clone();
-        if function.return_type != "i64" && function.return_type != "f64" && function.return_type != "usize" {
+        if function.return_type != "i64" && function.return_type != "f64" && function.return_type != "usize" && width_of_type(&function.return_type) == 0 {
             self.report(
                 "E2002",
                 &format!("unknown return type '{}'", function.return_type),
-                "Return types are 'i64', 'f64' or 'usize'.",
+                "Return types are 'i64', 'f64', 'usize', 'u8' or 'u32'.",
                 function.span,
                 path,
             );
@@ -295,6 +304,7 @@ impl Analyzer {
                     array_size: parameter.array_size,
                     float: parameter.type_name == "f64",
                     unsigned: parameter.type_name == "usize",
+                    width: width_of_type(&parameter.type_name),
                 },
             );
         }
@@ -391,6 +401,11 @@ impl Analyzer {
                         path,
                     );
                 }
+                let return_width = width_of_type(&self.current_return);
+                if return_width > 0 {
+                    let callee = self.current_return_name().into_owned();
+                    self.check_width_value(value, return_width, &callee, value.span(), path, "is returned from");
+                }
             }
             Stmt::Break { span } if self.loop_depth == 0 => self.report(
                 "E3008",
@@ -441,7 +456,7 @@ impl Analyzer {
         self.forget_binding_cache();
         self.bindings.insert(
             name.clone(),
-            Binding { slot: *slot, mutable: true, array_size: None, float: false, unsigned: false },
+            Binding { slot: *slot, mutable: true, array_size: None, float: false, unsigned: false, width: 0 },
         );
         self.check_expression(end, path);
         if self.float_of(start) || self.float_of(end) {
@@ -477,6 +492,7 @@ impl Analyzer {
         };
         let declared_float = type_name == "f64";
         let declared_usize = type_name == "usize";
+        let declared_width = width_of_type(type_name);
         if is_builtin(name) {
             self.report(
                 "E3012",
@@ -584,6 +600,19 @@ impl Analyzer {
                     _ => {}
                 }
             }
+            if declared_width > 0 {
+                match &*value {
+                    Expr::ArrayLiteral { elements, .. } => {
+                        for element in elements {
+                            self.check_width_value(element, declared_width, name, element.span(), path, "initializes element of");
+                        }
+                    }
+                    Expr::ArrayFill { value: filled, .. } => {
+                        self.check_width_value(filled, declared_width, name, filled.span(), path, "initializes fill of");
+                    }
+                    _ => {}
+                }
+            }
         } else {
             let value_float = self.float_of(value);
             if declared_float && !value_float {
@@ -613,6 +642,9 @@ impl Analyzer {
                     path,
                 );
             }
+            if declared_width > 0 {
+                self.check_width_value(value, declared_width, name, *span, path, "initializes");
+            }
         }
         *slot = match size {
             Some(count) => self.new_array_slots(count),
@@ -625,6 +657,7 @@ impl Analyzer {
             array_size: size,
             float: declared_float,
             unsigned: declared_usize,
+            width: declared_width,
         });
     }
 
@@ -847,6 +880,9 @@ impl Analyzer {
                         path,
                     );
                 }
+                if binding.width > 0 {
+                    self.check_width_value(value, binding.width, name, *span, path, "is stored into");
+                }
                 if binding.float && !value_float {
                     self.report(
                         "E3020",
@@ -930,6 +966,9 @@ impl Analyzer {
                     span,
                     path,
                 );
+            }
+            if binding.width > 0 {
+                self.check_width_value(value, binding.width, name, span, path, "is stored into array");
             }
         }
         // The stored value must share the element type: an f64 element takes
@@ -1027,6 +1066,53 @@ impl Analyzer {
             }
         }
         self.float_rewrite(expression, path);
+    }
+
+    /// The storage width of an expression: 0 = i64/usize identity, 1 = u8, 2 = u32.
+    fn width_of(&self, expression: &Expr) -> u8 {
+        match expression.unwrap_parens() {
+            Expr::Name { name, .. } => self.bindings.get(name).map_or(0, |binding| binding.width),
+            Expr::Cast { to_width, .. } => *to_width,
+            Expr::Index { width, .. } => *width,
+            Expr::Call { name, .. } => self
+                .returns
+                .get(name)
+                .map_or(0, |type_name| width_of_type(type_name)),
+            _ => 0,
+        }
+    }
+
+    /// Enforce an exact unsigned width at a binding, call, return or element store.
+    /// A literal is range-checked; any other expression must already have the width.
+    fn check_width_value(&mut self, value: &Expr, width: u8, name: &str, span: Span, path: &str, action: &str) {
+        let type_name = if width == 1 { "u8" } else { "u32" };
+        if let Some(literal) = literal_value(value) {
+            if literal < 0 {
+                self.report(
+                    "E3022",
+                    &format!("a negative value {} {} '{}'", action, type_name, name),
+                    &format!("Use a value in 0..={}, or cast explicitly.", width_max(width)),
+                    span,
+                    path,
+                );
+            } else if literal > width_max(width) {
+                self.report(
+                    "E3023",
+                    &format!("integer literal {} does not fit in {} '{}'", literal, type_name, name),
+                    &format!("Write a value in 0..={}, or cast: 'expr as {}'.", width_max(width), type_name),
+                    span,
+                    path,
+                );
+            }
+        } else if self.width_of(value) != width {
+            self.report(
+                "E3020",
+                &format!("an {} value {} {} '{}'", "i64", action, type_name, name),
+                &format!("Cast it: 'expr as {}'.", type_name),
+                span,
+                path,
+            );
+        }
     }
 
     /// Whether an expression evaluates to an f64. Comparisons always yield
@@ -1147,7 +1233,7 @@ impl Analyzer {
 
     /// `a[i]` loads one element; it needs a declared array, never a scalar.
     fn check_index_load(&mut self, expression: &mut Expr, path: &str) {
-        let Expr::Index { operand, index, slot, size, float, .. } = expression else {
+        let Expr::Index { operand, index, slot, size, float, width, .. } = expression else {
             return;
         };
         let mut binding = None;
@@ -1190,6 +1276,7 @@ impl Analyzer {
             *slot = binding.slot;
             *size = array_size.unwrap_or(0);
             *float = binding.float;
+            *width = binding.width;
         }
     }
 
@@ -1248,6 +1335,7 @@ impl Analyzer {
         }
         let kinds = self.param_arrays.get(name).cloned();
         let float_args = self.param_floats.get(name).cloned();
+        let width_args = self.param_widths.get(name).cloned();
         for (index, argument) in arguments.iter_mut().enumerate() {
             match kinds.as_ref().and_then(|k| k.get(index)).copied().flatten() {
                 Some(want) => self.check_array_argument(argument, name, index, want, path),
@@ -1281,6 +1369,11 @@ impl Analyzer {
                             argument.span(),
                             path,
                         );
+                    }
+                    if let Some(width) = width_args.as_ref().and_then(|w| w.get(index)).copied() {
+                        if width > 0 {
+                            self.check_width_value(argument, width, name, argument.span(), path, "is passed to");
+                        }
                     }
                 }
             }
@@ -1398,15 +1491,39 @@ impl Default for Analyzer {
 }
 
 /// A statically known index, or None for a dynamic one; parens are unwrapped.
+/// The storage width of a type name: 0 = i64/usize identity, 1 = u8, 2 = u32.
+fn width_of_type(name: &str) -> u8 {
+    match name {
+        "u8" => 1,
+        "u32" => 2,
+        _ => 0,
+    }
+}
+
+/// The largest value a width can hold.
+fn width_max(width: u8) -> i128 {
+    match width {
+        1 => 255,
+        2 => 4_294_967_295,
+        _ => i64::MAX as i128,
+    }
+}
+
+/// The value of an integer literal, including a negated one.
+fn literal_value(expression: &Expr) -> Option<i128> {
+    match expression.unwrap_parens() {
+        Expr::IntLiteral { value, .. } => Some(*value),
+        Expr::Unary { op, operand, .. } if op.as_str() == "-" => match operand.unwrap_parens() {
+            Expr::IntLiteral { value, .. } => Some(-*value),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Whether this expression is a negative integer literal, including `-N`.
 fn negative_literal(expression: &Expr) -> bool {
-    match expression.unwrap_parens() {
-        Expr::IntLiteral { value, .. } => *value < 0,
-        Expr::Unary { op, operand, .. } if op.as_str() == "-" => {
-            matches!(operand.unwrap_parens(), Expr::IntLiteral { value, .. } if *value > 0)
-        }
-        _ => false,
-    }
+    literal_value(expression).map_or(false, |value| value < 0)
 }
 
 fn literal_index(expression: &Expr) -> Option<i128> {

@@ -116,3 +116,103 @@ fn main_must_return_i64() {
         "E3011"
     );
 }
+
+#[test]
+fn u8_binds_and_prints_max() {
+    assert_eq!(
+        run_source("u8-max", "fn main() -> i64 { let x: u8 = 255; print(x); return 0; }"),
+        "255\n"
+    );
+}
+
+#[test]
+fn u8_literal_overflow_is_e3023() {
+    assert_eq!(
+        first_code("u8-overflow", "fn main() -> i64 { let x: u8 = 256; return 0; }"),
+        "E3023"
+    );
+}
+
+#[test]
+fn u8_negative_is_e3022() {
+    assert_eq!(
+        first_code("u8-neg", "fn main() -> i64 { let x: u8 = -1; return 0; }"),
+        "E3022"
+    );
+}
+
+#[test]
+fn u8_cast_masks_the_low_byte() {
+    assert_eq!(
+        run_source("u8-cast", "fn main() -> i64 { print(300 as u8); return 0; }"),
+        "44\n"
+    );
+}
+
+#[test]
+fn u8_requires_a_cast_from_i64() {
+    assert_eq!(
+        first_code("u8-i64", "fn main() -> i64 { let y: i64 = 1; let x: u8 = y; return 0; }"),
+        "E3020"
+    );
+}
+
+#[test]
+fn u8_parameter_return_and_array_work() {
+    assert_eq!(
+        run_source("u8-call", "fn echo(x: u8) -> u8 { return x; }\n\
+            fn main() -> i64 {\n\
+                var a: [2]u8 = [1, 2];\n\
+                a[0] = 255;\n\
+                print(echo(a[0]));\n\
+                return 0;\n\
+            }"),
+        "255\n"
+    );
+}
+
+#[test]
+fn u32_binds_and_prints_max() {
+    assert_eq!(
+        run_source("u32-max", "fn main() -> i64 { let x: u32 = 4294967295; print(x); return 0; }"),
+        "4294967295\n"
+    );
+}
+
+#[test]
+fn u32_literal_overflow_is_e3023() {
+    assert_eq!(
+        first_code("u32-overflow", "fn main() -> i64 { let x: u32 = 4294967296; return 0; }"),
+        "E3023"
+    );
+}
+
+#[test]
+fn u32_cast_wraps_at_32_bits() {
+    assert_eq!(
+        run_source("u32-cast", "fn main() -> i64 { print((4294967296 + 1) as u32); return 0; }"),
+        "1\n"
+    );
+}
+
+#[test]
+fn f64_as_u8_truncates_toward_zero() {
+    assert_eq!(
+        run_source("f64-u8", "fn main() -> i64 { print(3.9 as u8); return 0; }"),
+        "3\n"
+    );
+}
+
+#[test]
+fn u8_arithmetic_widens_until_an_explicit_cast() {
+    assert_eq!(
+        run_source("u8-arith", "fn main() -> i64 {\n\
+            let a: u8 = 200;\n\
+            let b: u8 = 100;\n\
+            print(a as i64 + b as i64);\n\
+            print((a as i64 + b as i64) as u8);\n\
+            return 0;\n\
+        }"),
+        "300\n44\n"
+    );
+}

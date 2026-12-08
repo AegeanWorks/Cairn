@@ -1,17 +1,14 @@
 {
   "active_task": {
-    "active_phase": 5,
-    "completed_at": 1796758074.60247,
-    "completed_head": "e1126f30a43317a6ebaa3b3a16a95715dede59b2",
-    "completed_tree": "eed1f09d441e0b5df55e56568ac5a5bc26b3b32a",
+    "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796765205.95466,
+    "lease_until": 1796765979.30648,
     "owner": "opencode:roadmap-phase0",
     "started_by": "opencode:roadmap-phase0",
-    "status": "completed",
-    "task_id": "cairn-phase1-usize",
-    "updated_at": 1796758005.95466,
+    "status": "in_progress",
+    "task_id": "cairn-phase1-narrow",
+    "updated_at": 1796758779.30648,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,82 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode:roadmap-phase0",
-      "checklists": "passed",
-      "description": "Phase 4 for the seed manifest: aikit check cairn -> 6/6 gates (hygiene, guidelines, secrets, test, detected rust-test, front-end-parity); cargo test 221 passed / 0 failed / 1 ignored; golden 591/591. bootstrap/manifest.json regenerated with -Verified from rust/target/release/cairn-rs.exe at revision 03a4dcb.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "6 of 6 gates, seed sha256 83eedb31...",
-        "failed": "none",
-        "next": "commit the seed manifest, then ADR-376 type/memory",
-        "open": "commit, 0.2 ADRs",
-        "state": "gates green, 3 files to commit"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-selfhost-phase0",
-      "timestamp": 1796755394.60808,
-      "timestamp_str": "2026-12-08 21:43:14",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap-phase0",
-      "description": "[3/6] Gate hardening found by the strict check: the run-cache test corrupted the machine-wide C:\\Users\\YUNUS-~1\\AppData\\Local\\Temp/cairn-run-cache while a second test gate ran the same binary, so Windows refused the write (os error 32). The test now gives its child a private TEMP/TMP under its unique scratch folder; three concurrent instances pass and the full 6/6 gate passes.",
-      "files_affected": [
-        "rust/tests/suite/cli_surface.rs"
-      ],
-      "handoff": {
-        "evidence": "3 concurrent runs ok, 6 of 6 gates",
-        "failed": "none",
-        "next": "commit the test isolation, then complete Phase 0",
-        "open": "commit, task completion",
-        "state": "test fixed, 1 file modified"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-selfhost-phase0",
-      "timestamp": 1796755737.1463,
-      "timestamp_str": "2026-12-08 21:48:57",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap-phase0",
-      "checklists": "passed",
-      "description": "Phase 4 after the run-cache isolation: aikit check cairn -> 6/6 gates with the duplicate test gate intentionally still present; cargo test 221 passed / 0 failed / 1 ignored; golden 591/591; three concurrent copies of the run-cache test all pass.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "6 of 6 gates, 3 concurrent runs",
-        "failed": "none",
-        "next": "commit and complete Phase 0, then start the 0.2 design task with ADR-376",
-        "open": "commit, completion",
-        "state": "test isolation green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-selfhost-phase0",
-      "timestamp": 1796755739.24633,
-      "timestamp_str": "2026-12-08 21:48:59",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:roadmap-phase0",
       "delivery": {
@@ -519,6 +440,97 @@
       "task_id": "cairn-phase1-usize",
       "timestamp": 1796758074.60247,
       "timestamp_str": "2026-12-08 22:27:54"
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "description": "[1/6] Add u8 and u32: parser type names, a cast target width, binding/parameter/return/array width tracking, unsigned literal range checks (E3022 negative, E3023 overflow), truncating casts (u8 mask, u32 zero-extend), exact-width assignment/call/return checks, and failing-first tests. u64, unsigned division/comparison above i64.max and compact element layout remain later slices.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "u8 byte values and u32 tags become first-class with exact typing and wrapping casts; the backend stays unchanged apart from two mask instructions; the 0.1 golden gate stays green.",
+        "mitigation": "Keep arithmetic widening to i64 and require an explicit cast back; mask only in casts; range-check literals at the binding/call/return boundary; add E3023 with README, codes and count updates; keep arrays 8-byte until the compact-layout slice.",
+        "risks": "contract: every stage gains a width path and a new diagnostic code; dependency: none; concurrency: none; state: tree clean at 8970b46, no active task; arrays still use 8-byte elements for now.",
+        "why": "Compiler code needs bytes and 32-bit tags; usize alone cannot express a byte or a 32-bit offset. The cast source flag from usize makes the target width the only missing piece for correct truncation."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "5520a55865ca2b15de3ecf448ec0a06427fd8a575946a77788db3525828a4ecd",
+      "status": "in_progress",
+      "task_id": "cairn-phase1-narrow",
+      "timestamp": 1796758258.23554,
+      "timestamp_str": "2026-12-08 22:30:58",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "description": "[2/6] u8 and u32 landed: parser types and cast targets, width field on bindings and indexed loads, exact-width checks on bindings/assign/array stores/calls/returns, E3022 negative and E3023 overflow, i64-widening arithmetic with truncating casts (u8 low byte, u32 low 32 bits), 11 new tests. Version stays 0.2.0; capabilities/SPEC/README/LLM_SYSTEM publish five scalar types; capjson re-frozen once; ADR-383 records the storage-width semantics.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        ".aikit/task_ledger.json",
+        ".aikit/task_ledger_archive.jsonl",
+        "LLM_SYSTEM.md",
+        "README.md",
+        "SPEC.md",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/codes.rs",
+        "rust/src/generator.rs",
+        "rust/src/optimize.rs",
+        "rust/src/parser.rs",
+        "rust/src/sema.rs",
+        "rust/src/syntax.rs",
+        "rust/src/values.rs",
+        "rust/tests/suite/front_end.rs",
+        "rust/tests/suite/widths.rs"
+      ],
+      "handoff": {
+        "evidence": "239/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "u64 and compact element layout",
+        "open": "u64, slices, arena, FFI",
+        "state": "239 passed, 11 new widths tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-phase1-narrow",
+      "timestamp": 1796758778.65176,
+      "timestamp_str": "2026-12-08 22:39:38",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap-phase0",
+      "checklists": "passed",
+      "description": "Phase 4 for u8/u32: cargo test 239 passed / 0 failed / 1 ignored; golden parity 591/591; aikit check cairn 6/6 gates. Widths suite 18/18: usize plus u8 max, u8 overflow E3023, u8 negative E3022, u8 cast 300->44, u8 cast requirement E3020, u8 param/return/array, u32 max, u32 overflow E3023, u32 wrap 4294967297->1, f64 as u8 3.9->3, widening arithmetic 200+100 then cast 44.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "239/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "commit u8/u32, then u64/compact layout",
+        "open": "commit, next widths",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-phase1-narrow",
+      "timestamp": 1796758779.30648,
+      "timestamp_str": "2026-12-08 22:39:39",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
     }
   ],
   "version": 1

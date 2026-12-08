@@ -4130,12 +4130,14 @@ Some((*slot, *index_slot))
                     ),
                 }
             }
-            Expr::Cast { inner, to_float: false, from_float: true, .. } => {
+            Expr::Cast { inner, to_float: false, from_float: true, to_width, .. } => {
                 self.emit_float_expr(inner, homes);
                 self.assembler.cvttsd2si("rax", "xmm0");
+                self.mask_width(*to_width);
             }
-            Expr::Cast { inner, to_float: false, from_float: false, .. } => {
+            Expr::Cast { inner, to_float: false, from_float: false, to_width, .. } => {
                 self.emit_expression(inner, homes);
+                self.mask_width(*to_width);
             }
             Expr::Cast { .. } => {
                 panic!("'as f64' reached integer code generation; semantic analysis missed the type");
@@ -4365,6 +4367,15 @@ Some((*slot, *index_slot))
                 "integer expression reached float code generation at span {:?}",
                 other.span()
             ),
+        }
+    }
+
+    /// Keep only the low bits of the width in rax (0 = identity/64-bit).
+    fn mask_width(&mut self, width: u8) {
+        match width {
+            1 => self.assembler.movzx_from8("rax", "rax"),
+            2 => self.assembler.mov_reg_reg32("rax", "rax"),
+            _ => {}
         }
     }
 

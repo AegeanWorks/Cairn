@@ -363,8 +363,8 @@ impl Optimizer {
                     children: Box::new(crate::syntax::ExprPair {
                         left: self.expression(left), right: self.expression(right) }) }
             }
-            Expr::Cast { span, inner, to_float, from_float } => Expr::Cast {
-                span: *span, inner: Box::new(self.expression(inner)), to_float: *to_float, from_float: *from_float,
+            Expr::Cast { span, inner, to_float, from_float, to_width } => Expr::Cast {
+                span: *span, inner: Box::new(self.expression(inner)), to_float: *to_float, from_float: *from_float, to_width: *to_width,
             },
             other => other.clone(),
         }
@@ -2248,13 +2248,14 @@ fn clone_with_literal(expression: &Expr, slot: i64, value: i128) -> Expr {
             name: name.clone(),
             arguments: arguments.iter().map(|argument| clone_with_literal(argument, slot, value)).collect(),
         },
-        Expr::Index { span, operand, index, slot: base, size, float } => Expr::Index {
+        Expr::Index { span, operand, index, slot: base, size, float, width } => Expr::Index {
             span: *span,
             operand: Box::new(clone_with_literal(operand, slot, value)),
             index: Box::new(clone_with_literal(index, slot, value)),
             slot: *base,
             size: *size,
             float: *float,
+            width: *width,
         },
         Expr::ArrayLiteral { span, elements } => Expr::ArrayLiteral {
             span: *span,
@@ -2277,10 +2278,10 @@ fn clone_with_literal(expression: &Expr, slot: i64, value: i128) -> Expr {
                 }),
             }
         }
-        Expr::Cast { span, inner, to_float, from_float } => Expr::Cast {
+        Expr::Cast { span, inner, to_float, from_float, to_width } => Expr::Cast {
             span: *span,
             inner: Box::new(clone_with_literal(inner, slot, value)),
-            to_float: *to_float, from_float: *from_float,
+            to_float: *to_float, from_float: *from_float, to_width: *to_width,
         },
     }
 }
@@ -2679,23 +2680,24 @@ fn substitute_parameters(expression: &Expr, substitutions: &BTreeMap<i64, Expr>)
                 .map(|argument| substitute_parameters(argument, substitutions))
                 .collect(),
         },
-        Expr::Index { span, operand, index, slot, size, float } => Expr::Index {
+        Expr::Index { span, operand, index, slot, size, float, width } => Expr::Index {
             span: *span,
             float: *float,
             operand: Box::new(substitute_parameters(operand, substitutions)),
             index: Box::new(substitute_parameters(index, substitutions)),
             slot: *slot,
             size: *size,
+            width: *width,
         },
         Expr::FBinary { span, op, children } => Expr::FBinary { span: *span,
             op: op.clone(),
             children: Box::new(crate::syntax::ExprPair {
                 left: substitute_parameters(&children.left, substitutions),
                 right: substitute_parameters(&children.right, substitutions) }) },
-        Expr::Cast { span, inner, to_float, from_float } => Expr::Cast {
+        Expr::Cast { span, inner, to_float, from_float, to_width } => Expr::Cast {
             span: *span,
             inner: Box::new(substitute_parameters(inner, substitutions)),
-            to_float: *to_float, from_float: *from_float,
+            to_float: *to_float, from_float: *from_float, to_width: *to_width,
         },
         other => other.clone(),
     }
@@ -3397,13 +3399,13 @@ fn rewrite_linear(expression: &Expr, slot: i64, replacements: &LinearReplacement
                 (expression.clone(), 0)
             }
         }
-        Expr::Index { span, operand, index, slot: base, size, float } => {
+        Expr::Index { span, operand, index, slot: base, size, float, width } => {
             let (new_operand, first) = rewrite_linear(operand, slot, replacements);
             let (new_index, second) = rewrite_linear(index, slot, replacements);
             if first + second > 0 {
                 (Expr::Index {
                     span: *span, operand: Box::new(new_operand), index: Box::new(new_index),
-                    slot: *base, size: *size, float: *float,
+                    slot: *base, size: *size, float: *float, width: *width,
                 }, first + second)
             } else {
                 (expression.clone(), 0)

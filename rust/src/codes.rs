@@ -51,6 +51,7 @@ pub const REGISTRY: &[Code] = &[
     Code::new("E3019", "semantics", "i64 and f64 mixed without a cast"),
     Code::new("E3020", "semantics", "Float value where i64 is required"),
     Code::new("E3022", "semantics", "Negative value in an unsigned type"),
+    Code::new("E3023", "semantics", "Integer literal does not fit the unsigned type"),
 
     Code::new("V0001", "verify", "DOS or PE signature is missing"),
     Code::new("V0002", "verify", "COFF header does not describe an amd64 image"),
