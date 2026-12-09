@@ -538,7 +538,10 @@ fn parse_expr(tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -> i64 {
         name_pack = token_a(tokens, index);
         after = index + 1;
         if token_kind(tokens, after) == 3 && token_a(tokens, after) == 40 {
-            cursor = after + 2;
+            // The first argument starts right after the parenthesis. Starting one
+            // further skipped it, so `h(t, u)` left the cursor on the comma and the
+            // block after the condition began at the wrong token.
+            cursor = after + 1;
             if token_kind(tokens, after + 1) != 3 || token_a(tokens, after + 1) != 41 {
                 more = 1;
                 while more == 1 {

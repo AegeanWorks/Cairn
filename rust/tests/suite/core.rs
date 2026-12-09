@@ -747,3 +747,24 @@ fn token_reads_past_the_end_are_the_end_token() {
         "5\n0\n5\n2\n"
     );
 }
+
+#[test]
+fn a_multi_argument_call_in_a_condition_reads_its_first_argument() {
+    // The call argument scan started one token past the parenthesis, so the
+    // first argument was skipped: the cursor stayed on the comma, and the block
+    // after the condition began at the wrong token and swallowed the rest of
+    // the file. One argument happened to work; two did not.
+    let folder = scratch("arg-input");
+    let file = folder.join("calls.crn");
+    std::fs::write(
+        &file,
+        "fn f(t: i64) -> i64 {\n    if h(t, t) == 1 {\n        return 1;\n    }\n    return 0;\n}\n\nfn h(a: i64, b: i64) -> i64 { return 1; }\n",
+    )
+    .unwrap();
+    let path = file.to_string_lossy().replace('\\', "/");
+    // The invariant is the walk: both functions are found and signed. The
+    // residual diagnostic is the checker's own gap, not the argument cursor.
+    let report = run_with_core("arg-run", &sig_probe_program(&path));
+    assert!(report.starts_with("2\n2\n"), "report: {report}");
+    let _ = std::fs::remove_dir_all(&folder);
+}

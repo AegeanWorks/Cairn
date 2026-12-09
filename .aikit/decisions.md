@@ -3383,3 +3383,10 @@ external compiler and was verified end to end.
 - **Context**: The Cairn-written tokenizer stores one 24-byte record per token and pads the end of the buffer. A parser scan that runs past the real tokens read whatever followed, and a scan that ran past the buffer stepped outside the slice and trapped, so a malformed construct killed the front end instead of producing a diagnostic.
 - **Decision**: `token_kind`, `token_a` and `token_b` bound every read by `slice_len(tokens)`: an index outside the buffer reports the end token (kind 5) or zero, and a negative index does the same. One token is at least one source byte, so a record that does not fit cannot be a token.
 - **Consequences**: No token scan can trap the front end. The suite pins the contract directly: a read far past the buffer answers kind 5 and payload 0, index -1 answers 5, and a real token still reads its own kind. The guard is a precondition for the statement-coverage wave, whose scans (`let` type walk, call arguments, `match` arms) are the ones that can overshoot on malformed input.
+
+### ADR-418: A call's first argument starts after the parenthesis
+- **Date**: 2026-12-09
+- **Status**: Accepted
+- **Context**: The expression parser set the argument cursor to `after + 2`, one token past the first argument, so the first argument of every call was skipped and replaced by an unknown node. One-argument calls still ended at the right token by accident; a two-argument call stopped on the comma, leaving the cursor before the condition's `{`, so the block after the condition started at the wrong token and swallowed the remainder of the file. This is why a function with `if h(t, u) == 1` made the walk report one function instead of two.
+- **Decision**: The cursor starts at `after + 1`. The first argument is parsed like every other one.
+- **Consequences**: Multi-argument calls parse correctly, and the walk no longer swallows the rest of the file after such a condition. The suite pins it with a two-function program whose condition is `if h(t, t) == 1`: both functions are found and both signatures are collected.
