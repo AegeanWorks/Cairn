@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796842525.91922,
+    "lease_until": 1796842781.57652,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796835325.91922,
+    "updated_at": 1796835581.57652,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] The parser keeps condition operands and C2 compiles a counted loop (ADR-447): if/while bodies hang off the statement's value slot instead of the condition's next slot, which used to erase the right operand, and match_while_shape compiles var i = 0; while i < n { i = i + 1; } return i to emit_while_shape. The gate compares all 37 bytes with the linked Rust image.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796833789.64866,
-      "timestamp_str": "2026-12-09 19:29:49",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-447 verified: full cargo test green (389 passed) including four compile-from-source gates; 591 goldens unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796833790.22848,
-      "timestamp_str": "2026-12-09 19:29:50",
       "workspaces": [
         {
           "name": "cairn",
@@ -431,6 +392,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796835325.91922,
       "timestamp_str": "2026-12-09 19:55:25",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] C2 links the whole library deterministically (ADR-454): elf_image_rw puts the data segment on the page after the text, and a gate compiles lib/core.crn with an appended main, links the ELF twice and requires identical bytes, then checks the header, entry, call target and data. 1310 bytes of text, deterministic.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796835580.14807,
+      "timestamp_str": "2026-12-09 19:59:40",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-454 verified: full cargo test green (392 passed) including the library link determinism gate; 591 goldens unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796835581.57652,
+      "timestamp_str": "2026-12-09 19:59:41",
       "workspaces": [
         {
           "name": "cairn",

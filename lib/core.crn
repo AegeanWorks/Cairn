@@ -1731,7 +1731,13 @@ fn elf_image_rw(text: Buf, data: Buf) -> Buf {
     let data_view: []u8 = buf_view(data);
     let text_size: i64 = slice_len(text_view);
     let data_size: i64 = slice_len(data_view);
-    let data_at: i64 = 8192;
+    // The data segment starts on the page after the text, so a text larger than
+    // one page pushes it out rather than overwriting it.
+    var pages: i64 = (text_size + 4095) / 4096;
+    if pages < 1 {
+        pages = 1;
+    }
+    let data_at: i64 = 4096 * (pages + 1);
     let total: i64 = data_at + data_size;
     let empty: Buf = buf_new(total);
     var b: Buf = buf_reserve(empty, total);

@@ -1253,3 +1253,97 @@ fn the_cairn_compiler_compiles_a_whole_program_from_source() {
     assert_eq!(&compiled[23..53], &rust[..], "compiled functions {:02x?} vs rust {:02x?}", &compiled[23..53], rust);
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+const LIBRARY_LINK_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let space: []u8 = arena_alloc(size);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, space, size, counter, null_ptr());
+    CloseHandle(handle);
+    let joined: Buf = buf_new(size + 64);
+    var source_buf: Buf = buf_put_str(joined, space);
+    source_buf = buf_put_str(source_buf, b"\nfn main() -> i64 { return 0; }\n");
+    let source: []u8 = buf_view(source_buf);
+    let tokens: Buf = tokens_new(source);
+    let count: i64 = tokenize(source, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(24576);
+    let text: Buf = compile_program(source, tv, nodes);
+    let d0: Buf = buf_new(8);
+    let d1: Buf = buf_push(d0, 111);
+    let d2: Buf = buf_push(d1, 107);
+    let payload: Buf = buf_push(d2, 10);
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__OUT__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(slice_len(buf_view(text)));
+    print(slice_len(bytes));
+    var sum: i64 = 0;
+    var i: i64 = 0;
+    while i < slice_len(bytes) {
+        sum = sum + (bytes[i] as i64);
+        i = i + 1;
+    }
+    print(sum);
+    return 0;
+}
+"#;
+
+/// Compile and link the whole library from disk; return (text, image, checksum).
+fn cairn_links_the_library(case: &str, library: &Path, out: &Path) -> (i64, i64, i64) {
+    let program = LIBRARY_LINK_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__OUT__", &out.to_string_lossy().replace('\\', "/"));
+    let text = run_with_core(case, &program);
+    let values: Vec<i64> = text.lines().filter_map(|line| line.trim().parse().ok()).collect();
+    (values[0], values[1], values[2])
+}
+
+#[test]
+fn the_cairn_compiler_links_the_whole_library_deterministically() {
+    // C2's library milestone: the compiler walks lib/core.crn, emits every
+    // function it recognises, links the result into an ELF, and does it the same
+    // way twice. The floor on the text size rises as shapes are added.
+    let folder = scratch("compile-library-link");
+    let library = root().join("lib").join("core.crn");
+    let first = folder.join("library-a.elf");
+    let second = folder.join("library-b.elf");
+    let a = cairn_links_the_library("link-library-a", &library, &first);
+    let b = cairn_links_the_library("link-library-b", &library, &second);
+    assert_eq!(a, b, "two compilations of the same library disagree");
+    assert!(a.0 > 900, "the library compiled to only {} bytes of text", a.0);
+
+    let image = std::fs::read(&first).unwrap();
+    assert_eq!(image, std::fs::read(&second).unwrap(), "the linked images differ");
+    assert_eq!(image.len() as i64, a.1, "the reported image size");
+    assert_eq!(&image[..4], b"\x7fELF");
+    assert_eq!(u16::from_le_bytes([image[56], image[57]]), 2, "two program headers");
+    assert_eq!(u64::from_le_bytes(image[24..32].try_into().unwrap()), 0x401000, "entry");
+    assert_eq!(&image[0x1000..0x1007], &[0x48, 0x81, 0xec, 0x28, 0, 0, 0], "entry prologue");
+    assert_eq!(image[0x1007], 0xe8, "the entry calls main");
+    let displacement = i32::from_le_bytes(image[0x1008..0x100c].try_into().unwrap()) as i64;
+    let target = 12 + displacement;
+    assert!(target >= 23 && target + 11 <= a.0, "the entry call points at {target} in {} bytes", a.0);
+    assert_eq!(target + 11, a.0, "main is the last function and the call lands on it");
+    assert_eq!(&image[image.len() - 3..], b"ok\n", "the data segment");
+    let _ = std::fs::remove_dir_all(&folder);
+}
