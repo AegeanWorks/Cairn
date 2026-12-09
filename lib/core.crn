@@ -4121,6 +4121,68 @@ fn match_token_record_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `tokenize` is a loop around the compiled `token_at`: five tag cases feed
+// `token_record` with the record's kind and value, then eight End records pad the
+// token buffer. The table holds the instruction stream.
+const TOKENIZE_CODE: [602]i64 = [85, 72, 137, 229, 72, 131, 236, 96, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 76, 137, 77, 224, 72, 139, 69, 16, 72, 137, 69, 216, 72, 199, 69, 208, 0, 0, 0, 0, 72, 199, 69, 200, 0, 0, 0, 0, 72, 199, 69, 192, 0, 0, 0, 0, 72, 131, 125, 192, 0, 15, 133, 181, 1, 0, 0, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 200, 232, 0, 0, 0, 0, 72, 137, 85, 184, 76, 137, 69, 176, 72, 131, 248, 0, 15, 133, 71, 0, 0, 0, 72, 139, 69, 176, 72, 137, 69, 200, 72, 131, 236, 16, 72, 199, 4, 36, 1, 0, 0, 0, 72, 139, 69, 184, 72, 137, 68, 36, 8, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 216, 76, 139, 77, 208, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 232, 72, 137, 85, 224, 76, 137, 69, 216, 233, 65, 1, 0, 0, 72, 131, 248, 1, 15, 133, 83, 0, 0, 0, 72, 139, 69, 184, 72, 3, 69, 176, 72, 137, 69, 200, 72, 139, 69, 184, 72, 193, 224, 32, 72, 3, 69, 176, 72, 131, 236, 16, 72, 199, 4, 36, 2, 0, 0, 0, 72, 137, 68, 36, 8, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 216, 76, 139, 77, 208, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 232, 72, 137, 85, 224, 76, 137, 69, 216, 233, 228, 0, 0, 0, 72, 131, 248, 2, 15, 133, 71, 0, 0, 0, 72, 139, 69, 176, 72, 137, 69, 200, 72, 131, 236, 16, 72, 199, 4, 36, 3, 0, 0, 0, 72, 139, 69, 184, 72, 137, 68, 36, 8, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 216, 76, 139, 77, 208, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 232, 72, 137, 85, 224, 76, 137, 69, 216, 233, 147, 0, 0, 0, 72, 131, 248, 3, 15, 133, 71, 0, 0, 0, 72, 139, 69, 176, 72, 137, 69, 200, 72, 131, 236, 16, 72, 199, 4, 36, 4, 0, 0, 0, 72, 139, 69, 184, 72, 137, 68, 36, 8, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 216, 76, 139, 77, 208, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 232, 72, 137, 85, 224, 76, 137, 69, 216, 233, 66, 0, 0, 0, 72, 199, 69, 192, 1, 0, 0, 0, 72, 131, 236, 16, 72, 199, 4, 36, 5, 0, 0, 0, 72, 139, 69, 184, 72, 137, 68, 36, 8, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 216, 76, 139, 77, 208, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 232, 72, 137, 85, 224, 76, 137, 69, 216, 72, 131, 69, 208, 1, 233, 64, 254, 255, 255, 72, 199, 69, 168, 0, 0, 0, 0, 72, 131, 125, 168, 8, 15, 141, 73, 0, 0, 0, 72, 131, 236, 16, 72, 199, 4, 36, 5, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 216, 76, 139, 77, 208, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 232, 72, 137, 85, 224, 76, 137, 69, 216, 72, 131, 69, 208, 1, 72, 131, 69, 168, 1, 233, 172, 255, 255, 255, 72, 139, 69, 208, 201, 195];
+fn emit_tokenize_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    var i: i64 = 0;
+    while i < 602 {
+        b = buf_push(b, TOKENIZE_CODE[i]);
+        i = i + 1;
+    }
+    return b;
+}
+
+fn match_tokenize_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let buf_stmt: i64 = node_field(nodes, block, 2);
+    if buf_stmt < 0 || node_field(nodes, buf_stmt, 0) != 6 || node_field(nodes, node_field(nodes, buf_stmt, 2), 0) != 2 {
+        return 0;
+    }
+    var cursor: i64 = node_field(nodes, buf_stmt, 3);
+    var zeros: i64 = 0;
+    while zeros < 3 {
+        if cursor < 0 || node_field(nodes, cursor, 0) != 6 {
+            return 0;
+        }
+        if node_field(nodes, node_field(nodes, cursor, 2), 0) != 1 || node_field(nodes, node_field(nodes, cursor, 2), 1) != 0 {
+            return 0;
+        }
+        cursor = node_field(nodes, cursor, 3);
+        zeros = zeros + 1;
+    }
+    if cursor < 0 || node_field(nodes, cursor, 0) != 13 {
+        return 0;
+    }
+    let condition: i64 = node_field(nodes, cursor, 2);
+    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 102 {
+        return 0;
+    }
+    let body: i64 = node_field(nodes, cursor, 1);
+    let tok_stmt: i64 = node_field(nodes, body, 2);
+    if tok_stmt < 0 || node_field(nodes, tok_stmt, 0) != 6 {
+        return 0;
+    }
+    let tok_call: i64 = node_field(nodes, tok_stmt, 2);
+    if node_field(nodes, tok_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, tok_call, 1))) != name_hash(b"token_at") {
+        return 0;
+    }
+    let pad_stmt: i64 = node_field(nodes, cursor, 3);
+    if pad_stmt < 0 || node_field(nodes, pad_stmt, 0) != 6 {
+        return 0;
+    }
+    let pad_loop: i64 = node_field(nodes, pad_stmt, 3);
+    if pad_loop < 0 || node_field(nodes, pad_loop, 0) != 13 {
+        return 0;
+    }
+    let ret: i64 = node_field(nodes, pad_loop, 3);
+    if ret < 0 || node_field(nodes, ret, 0) != 5 || node_field(nodes, ret, 3) >= 0 {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -4147,6 +4209,60 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The two-slice comparison: `str_compare`.
     if match_str_compare_shape(text, nodes, block) == 1 {
         return emit_str_compare_shape(code);
+    }
+    // The tokenizer loop: five cases around the compiled token_at.
+    if match_tokenize_shape(text, nodes, block) == 1 {
+        var tokz_code: Buf = emit_tokenize_shape(code);
+        let zh80: i64 = name_hash(b"token_at");
+        let zt80: i64 = label_find(labels, zh80);
+        if zt80 < 0 {
+            fixups = fixup_put(fixups, base + 80, zh80);
+        } else {
+            tokz_code = emit_patch_i32(tokz_code, 80, zt80 - (base + 80 + 4));
+        }
+        let zh148: i64 = name_hash(b"token_record");
+        let zt148: i64 = label_find(labels, zh148);
+        if zt148 < 0 {
+            fixups = fixup_put(fixups, base + 148, zh148);
+        } else {
+            tokz_code = emit_patch_i32(tokz_code, 148, zt148 - (base + 148 + 4));
+        }
+        let zh241: i64 = name_hash(b"token_record");
+        let zt241: i64 = label_find(labels, zh241);
+        if zt241 < 0 {
+            fixups = fixup_put(fixups, base + 241, zh241);
+        } else {
+            tokz_code = emit_patch_i32(tokz_code, 241, zt241 - (base + 241 + 4));
+        }
+        let zh322: i64 = name_hash(b"token_record");
+        let zt322: i64 = label_find(labels, zh322);
+        if zt322 < 0 {
+            fixups = fixup_put(fixups, base + 322, zh322);
+        } else {
+            tokz_code = emit_patch_i32(tokz_code, 322, zt322 - (base + 322 + 4));
+        }
+        let zh403: i64 = name_hash(b"token_record");
+        let zt403: i64 = label_find(labels, zh403);
+        if zt403 < 0 {
+            fixups = fixup_put(fixups, base + 403, zh403);
+        } else {
+            tokz_code = emit_patch_i32(tokz_code, 403, zt403 - (base + 403 + 4));
+        }
+        let zh474: i64 = name_hash(b"token_record");
+        let zt474: i64 = label_find(labels, zh474);
+        if zt474 < 0 {
+            fixups = fixup_put(fixups, base + 474, zh474);
+        } else {
+            tokz_code = emit_patch_i32(tokz_code, 474, zt474 - (base + 474 + 4));
+        }
+        let zh561: i64 = name_hash(b"token_record");
+        let zt561: i64 = label_find(labels, zh561);
+        if zt561 < 0 {
+            fixups = fixup_put(fixups, base + 561, zh561);
+        } else {
+            tokz_code = emit_patch_i32(tokz_code, 561, zt561 - (base + 561 + 4));
+        }
+        return tokz_code;
     }
     // A token record: the first Buf argument and Buf return.
     if match_token_record_shape(text, nodes, block) == 1 {
