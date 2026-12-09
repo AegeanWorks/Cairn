@@ -59,6 +59,7 @@ disagree, `rust/target/release/cairn-rs.exe capabilities` wins.
   rust/target/release/cairn-rs.exe capabilities
   rust/target/release/cairn-rs.exe certify
   rust/target/release/cairn-rs.exe fmt examples/hello.crn
+  rust/target/release/cairn-rs.exe test my_tests.crn
   python benchmarks/run_benchmarks.py
   ```
 
@@ -792,6 +793,7 @@ cairn/
 │   │   ├── sema.rs
 │   │   ├── spec.rs
 │   │   ├── syntax.rs
+│   │   ├── testrunner.rs
 │   │   ├── values.rs
 │   │   ├── verify.rs
 │   │   └── version.rs
@@ -826,6 +828,7 @@ cairn/
 │   │       ├── core.rs
 │   │       ├── layout.rs
 │   │       ├── slices.rs
+│   │       ├── test_runner.rs
 │   │       ├── twin_parity.rs
 │   │       ├── values.rs
 │   │       ├── vec_wide.rs

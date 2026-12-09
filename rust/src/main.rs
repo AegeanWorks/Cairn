@@ -333,6 +333,35 @@ fn cli_main() {
         println!("{}", run_report(&display, returncode, timed_out, &out, &err));
         return;
     }
+    if arguments.len() >= 3 && arguments[1] == "test" {
+        let source_path = &arguments[2];
+        if arguments.len() > 3 {
+            eprintln!("test: unexpected argument '{}'", arguments[3]);
+            std::process::exit(2);
+        }
+        let text = read_source(source_path);
+        let plan = match cairn_rs::testrunner::plan(&text, source_path) {
+            Ok(plan) => plan,
+            Err(message) => {
+                eprintln!("test: {}", message);
+                std::process::exit(2);
+            }
+        };
+        let combined = format!("{}\n{}", text, plan.harness);
+        let build = compile_or_exit(&combined, source_path, true);
+        let exe = write_temp_exe(&build.image);
+        let (returncode, timed_out, out, err) = execute(&exe, 120);
+        let _ = std::fs::remove_file(&exe);
+        let _ = std::io::stdout().write_all(&out);
+        let _ = std::io::stderr().write_all(&err);
+        if timed_out {
+            eprintln!("test: timed out after 120s");
+            std::process::exit(1);
+        }
+        let failed = if returncode < 0 { 0 } else { returncode as usize };
+        println!("failed {} of {}", failed, plan.names.len());
+        std::process::exit(if failed == 0 { 0 } else { 1 });
+    }
     if arguments.len() >= 3 && arguments[1] == "fmt" {
         let mut source: Option<&String> = None;
         let mut write = false;

@@ -287,6 +287,7 @@ fn capabilities() -> Json {
             ("run", Json::string("build to a temporary file, run it, and forward its exit code")),
             ("verify", Json::string("check a built .exe, or a .crn compiled in memory, against the artifact invariants")),
             ("listing", Json::string("print the emitted machine code by label, without writing a file")),
+            ("test", Json::string("compile the file with a generated main that runs every test_ function and exits 1 if one fails")),
             ("fmt", Json::string("print one source in the canonical layout, or rewrite it with --write")),
             ("certify", Json::string("print the build certificate: source, compiler, target, flags, output and test digests")),
             ("capabilities", Json::string("print this object")),

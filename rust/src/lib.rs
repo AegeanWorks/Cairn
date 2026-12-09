@@ -28,6 +28,7 @@ pub mod runtime;
 pub mod sema;
 pub mod spec;
 pub mod syntax;
+pub mod testrunner;
 pub mod values;
 pub mod verify;
 pub mod version;

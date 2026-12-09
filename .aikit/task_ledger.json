@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796810424.83261,
+    "lease_until": 1796810810.79214,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796803224.83261,
+    "updated_at": 1796803610.79214,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,65 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P6c verified: cargo test 330 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for slice_data and the parser; aikit check cairn 6/6. Twelve core tests now include comment/operator tokenization, a real-file token stream, and declaration parsing over both a sample file and the library itself.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "330/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P6d",
-        "open": "commit",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796798746.0391,
-      "timestamp_str": "2026-12-09 09:45:46",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P6d] Expression and statement parsing over a flat node arena (ADR-408): buf_set(b, index, byte) gives a checked random write, so parse output is a pre-sized 32-byte node arena (kind, value, first_child, next_sibling) with a next-id header instead of a recursive tree; tokenize() now lives in core and writes 24-byte token records (kind, payload, next_index), words pack (offset<<32)+length, and node sizes stay within the four-word return. The grammar covers numbers, names, calls with arguments, parentheses and left-associative binary operators at three precedence levels, plus return, let/var and nested blocks. Two compiler bugs surfaced: extern calls did not save caller-saved extra homes (r10/r11), so a Win32 call silently destroyed a local; and the parser's token cursor was reading source positions as token indices.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "LLM_SYSTEM.md",
-        "SPEC.md",
-        "lib/core.crn",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/generator.rs",
-        "rust/src/sema.rs",
-        "rust/tests/suite/core.rs"
-      ],
-      "handoff": {
-        "evidence": "331/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P6e types and error recovery, or P7",
-        "open": "type checking, error recovery, arena growth",
-        "state": "331 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796799377.41049,
-      "timestamp_str": "2026-12-09 09:56:17",
       "workspaces": [
         {
           "name": "cairn",
@@ -558,6 +499,67 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796803224.83261,
       "timestamp_str": "2026-12-09 11:00:24",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P7] The test runner (ADR-415) lands as cairn-rs test: a test is fn test_name() -> i64 with no parameters, zero passing; the runner parses the file, refuses a main or a wrongly shaped test, appends one generated main that runs each test in order and returns the failure count, prints ok/FAIL lines and failed F of N, and exits 1 on a failure, 2 on a contract error. capabilities publishes the test command, so capjson was re-frozen deliberately.",
+      "files_affected": [
+        ".aikit/codebase_map.md",
+        ".aikit/decisions.md",
+        "README.md",
+        "bootstrap/manifest.json",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/lib.rs",
+        "rust/src/main.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/src/testrunner.rs",
+        "rust/tests/suite/test_runner.rs"
+      ],
+      "handoff": {
+        "evidence": "356/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "two-pass signatures and the remaining P6g diagnostics",
+        "open": "error recovery, self-host body checks",
+        "state": "356 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796803609.79093,
+      "timestamp_str": "2026-12-09 11:06:49",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P7 test runner verified: cargo test 358 checks green (356 passed, 1 ignored, 0 failed); golden parity 591/591 with capjson re-frozen once; aikit check cairn 6/6 with the README tree and command list verified. New tests pin a two-test pass with exact stdout and exit 0, a failing test with exit 1 and failed 1 of 2, a test with parameters, a file that defines main, and a file with no tests (all exit 2). The manifest certificate was regenerated from a fresh release seed over 29 source files.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "358 checks, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "two-pass signatures",
+        "open": "commit",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796803610.79214,
+      "timestamp_str": "2026-12-09 11:06:50",
       "workspaces": [
         {
           "name": "cairn",
