@@ -1471,6 +1471,38 @@ fn label_find(labels: Buf, hash: i64) -> i64 {
 // `var x: i64 = <literal>; return f(x);` where `f` is already in the label
 // table. The argument travels in rcx, and the call's rel32 is resolved against
 // the callee's offset, so the body must know where it will land (`base`).
+// Call sites whose callee was not yet placed: (operand offset, callee hash),
+// applied once every function has an offset. A forward call in source order is
+// the normal case in a library, so this is what keeps the compiler honest.
+fn fixups_new(limit: i64) -> Buf {
+    let fresh: Buf = buf_new(8 + limit * 16);
+    let reserved: Buf = buf_reserve(fresh, 8 + limit * 16);
+    return buf_set_i64_le(reserved, 0, 0);
+}
+
+fn fixup_put(fixups: Buf, site: i64, hash: i64) -> Buf {
+    let view: []u8 = buf_view(fixups);
+    let count: i64 = read_i64_le(view, 0);
+    var out: Buf = buf_set_i64_le(fixups, 8 + count * 16, site);
+    out = buf_set_i64_le(out, 16 + count * 16, hash);
+    return buf_set_i64_le(out, 0, count + 1);
+}
+
+fn fixup_count(fixups: Buf) -> i64 {
+    let view: []u8 = buf_view(fixups);
+    return read_i64_le(view, 0);
+}
+
+fn fixup_site(fixups: Buf, index: i64) -> i64 {
+    let view: []u8 = buf_view(fixups);
+    return read_i64_le(view, 8 + index * 16);
+}
+
+fn fixup_hash(fixups: Buf, index: i64) -> i64 {
+    let view: []u8 = buf_view(fixups);
+    return read_i64_le(view, 16 + index * 16);
+}
+
 fn emit_call_local_shape(out: Buf, value: i64, target: i64, base: i64) -> Buf {
     var b: Buf = out;
     b = buf_push(b, 83);
@@ -1488,7 +1520,7 @@ fn emit_call_local_shape(out: Buf, value: i64, target: i64, base: i64) -> Buf {
     return emit_ret(b);
 }
 
-fn match_call_shape(text: []u8, nodes: Buf, block: i64, labels: Buf) -> i64 {
+fn match_call_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     let first: i64 = node_field(nodes, block, 2);
     if node_field(nodes, first, 0) != 6 {
         return 0;
@@ -1511,13 +1543,10 @@ fn match_call_shape(text: []u8, nodes: Buf, block: i64, labels: Buf) -> i64 {
     if name_hash(word_at_pack(text, node_field(nodes, arg, 1))) != name_hash(word_at_pack(text, node_field(nodes, first, 1))) {
         return 0;
     }
-    if label_find(labels, name_hash(word_at_pack(text, node_field(nodes, call, 1)))) < 0 {
-        return 0;
-    }
     return 1;
 }
 
-fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, base: i64) -> Buf {
+fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
     if stmt < 0 {
@@ -1574,12 +1603,17 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, base: i64) -> B
     }
     // `var x = <literal>; return f(x);` with f already placed: a real call,
     // its rel32 resolved against the label table.
-    if match_call_shape(text, nodes, block, labels) == 1 {
+    if match_call_shape(text, nodes, block) == 1 {
         let call_first: i64 = node_field(nodes, block, 2);
         let call_ret: i64 = node_field(nodes, call_first, 3);
         let call_node: i64 = node_field(nodes, call_ret, 2);
-        let call_target: i64 = label_find(labels, name_hash(word_at_pack(text, node_field(nodes, call_node, 1))));
+        let call_hash: i64 = name_hash(word_at_pack(text, node_field(nodes, call_node, 1)));
+        let call_target: i64 = label_find(labels, call_hash);
         let call_value: i64 = node_field(nodes, node_field(nodes, call_first, 2), 1);
+        if call_target < 0 {
+            fixups = fixup_put(fixups, base + 18, call_hash);
+            return emit_call_local_shape(code, call_value, base + 22, base);
+        }
         return emit_call_local_shape(code, call_value, call_target, base);
     }
     // `var x: i64 = <literal>` then `return x` is the home-register shape the
@@ -1637,10 +1671,11 @@ fn find_function(text: []u8, tokens: []u8, name: []u8) -> i64 {
 // cannot be resolved and the body falls back to whichever shape matches.
 fn compile_function(text: []u8, tokens: []u8, nodes: Buf, name: []u8) -> Buf {
     let empty: Buf = labels_new(1);
-    return compile_function_labelled(text, tokens, nodes, name, empty, 0);
+    let unused: Buf = fixups_new(1);
+    return compile_function_labelled(text, tokens, nodes, name, empty, unused, 0);
 }
 
-fn compile_function_labelled(text: []u8, tokens: []u8, nodes: Buf, name: []u8, labels: Buf, base: i64) -> Buf {
+fn compile_function_labelled(text: []u8, tokens: []u8, nodes: Buf, name: []u8, labels: Buf, fixups: Buf, base: i64) -> Buf {
     let brace: i64 = find_function(text, tokens, name);
     if brace < 0 {
         let empty: Buf = buf_new(8);
@@ -1648,7 +1683,7 @@ fn compile_function_labelled(text: []u8, tokens: []u8, nodes: Buf, name: []u8, l
     }
     let parsed: i64 = parse_block(text, tokens, nodes, brace);
     let block: i64 = unpack_node(parsed);
-    return compile_body(text, nodes, block, labels, base);
+    return compile_body(text, nodes, block, labels, fixups, base);
 }
 // Compile a whole program: the entry stub, then every function body in source
 // order, with the entry's call resolved against main's recorded offset. `extern`
@@ -1660,6 +1695,7 @@ fn compile_program(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
     var running: i64 = 1;
     var main_at: i64 = 0 - 1;
     var labels: Buf = labels_new(256);
+    var fixups: Buf = fixups_new(256);
     while running == 1 {
         if token_kind(tokens, index) == 5 {
             running = 0;
@@ -1682,12 +1718,22 @@ fn compile_program(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
                 main_at = at;
             }
             labels = label_put(labels, name_hash(name), at);
-            let body: Buf = compile_function_labelled(text, tokens, nodes, name, labels, at);
+            let body: Buf = compile_function_labelled(text, tokens, nodes, name, labels, fixups, at);
             out = buf_put_str(out, buf_view(body));
             index = index + 2;
         } else {
             index = index + 1;
         }
+    }
+    var f: i64 = 0;
+    let pending: i64 = fixup_count(fixups);
+    while f < pending {
+        let site: i64 = fixup_site(fixups, f);
+        let target: i64 = label_find(labels, fixup_hash(fixups, f));
+        if target >= 0 {
+            out = emit_patch_i32(out, site, target - (site + 4));
+        }
+        f = f + 1;
     }
     if main_at < 0 {
         return out;

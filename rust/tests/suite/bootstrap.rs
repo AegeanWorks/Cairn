@@ -1383,3 +1383,40 @@ fn the_cairn_compiler_resolves_a_call_between_functions() {
     assert_eq!(34 + 18 + 4 + displacement, 23, "the call lands on f");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn the_cairn_compiler_resolves_a_call_to_a_later_function() {
+    // The library declares functions in arbitrary order, so a call often names a
+    // function that has not been placed yet. The site is recorded as a fixup and
+    // patched once every function has an offset; the gate puts `main` first and
+    // compares all 24 bytes with the reference, displacement included.
+    let folder = scratch("compile-forward");
+    let source = folder.join("forward.crn");
+    std::fs::write(&source, "fn main() -> i64 { var x: i64 = 3; return f(x); }\nfn f(n: i64) -> i64 { if n < 1 { return 1; } return n * f(n - 1); }\n").unwrap();
+    let listing = std::process::Command::new(binary())
+        .arg("listing").arg(&source)
+        .output().expect("build the Rust binary before running this test");
+    assert!(listing.status.success(), "listing failed");
+    let text = String::from_utf8_lossy(&listing.stdout).into_owned();
+    let exe = folder.join("forward.exe");
+    let status = std::process::Command::new(binary())
+        .arg("build").arg(&source).arg("-o").arg(&exe)
+        .status().expect("build the Rust binary before running this test");
+    assert!(status.success());
+    let image = std::fs::read(&exe).unwrap();
+    let (address, end) = listing_extent(&text, "main");
+    let rust = image[0x200 + address..0x200 + end].to_vec();
+    assert_eq!(rust.len(), 24, "the reference main is 24 bytes");
+
+    let compiled = cairn_program_bytes(
+        "compile-forward",
+        "fn main() -> i64 { var x: i64 = 3; return f(x); } fn f(n: i64) -> i64 { if n < 1 { return 1; } return n * f(n - 1); }",
+    );
+    assert_eq!(compiled.len(), 58, "entry + main + f stub");
+    assert_eq!(&compiled[7..12], &[0xe8, 11, 0, 0, 0], "entry calls main at 23");
+    let main = &compiled[23..47];
+    assert_eq!(main, &rust[..], "main {:02x?} vs rust {:02x?}", main, rust);
+    let displacement = i32::from_le_bytes(main[18..22].try_into().unwrap()) as i64;
+    assert_eq!(displacement, 2, "f at 47, operand at 41: 47 - 45");
+    let _ = std::fs::remove_dir_all(&folder);
+}
