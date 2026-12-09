@@ -1,0 +1,63 @@
+//! P7: the Linux ELF target (ADR-420).
+
+use std::path::{Path, PathBuf};
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
+}
+
+fn binary() -> PathBuf {
+    let base = root().join("rust").join("target").join("debug").join("cairn-rs");
+    if base.is_file() { base } else { base.with_extension("exe") }
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("cairn-elf-{}-{}", std::process::id(), name));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+fn build_linux(hello: &Path, out: &Path) {
+    let status = std::process::Command::new(binary())
+        .arg("build").arg(hello).arg("--target").arg("linux").arg("-o").arg(out)
+        .status().expect("build the Rust binary before running this test");
+    assert!(status.success(), "linux build failed");
+}
+
+#[test]
+fn build_target_linux_writes_a_verified_elf() {
+    let folder = scratch("one");
+    let out = folder.join("hello.elf");
+    build_linux(&root().join("examples").join("hello.crn"), &out);
+    let bytes = std::fs::read(&out).unwrap();
+    assert_eq!(&bytes[..4], b"\x7fELF");
+    assert_eq!(bytes[4], 2, "not a 64-bit ELF");
+    assert_eq!(u16::from_le_bytes([bytes[16], bytes[17]]), 2, "not ET_EXEC");
+    assert_eq!(u16::from_le_bytes([bytes[18], bytes[19]]), 62, "not x86-64");
+    let entry = u64::from_le_bytes(bytes[24..32].try_into().unwrap());
+    assert_eq!(entry, 0x401000, "entry is not .text");
+    assert_eq!(u16::from_le_bytes([bytes[56], bytes[57]]), 2, "program headers");
+    assert!(cairn_rs::elf::verify(&bytes).is_empty(), "{:?}", cairn_rs::elf::verify(&bytes));
+
+    // Deterministic: the same source builds the same bytes.
+    let again = folder.join("again.elf");
+    build_linux(&root().join("examples").join("hello.crn"), &again);
+    assert_eq!(bytes, std::fs::read(&again).unwrap(), "the ELF build is not deterministic");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn the_linux_target_has_no_imports() {
+    // The runtime emits write and exit syscalls, so an artifact must carry no
+    // import labels; the ELF linker rejects any fixup that names one.
+    let build = cairn_rs::builder::compile_source_for(
+        "fn main() -> i64 { print(7); return 0; }",
+        "<target>",
+        true,
+        cairn_rs::target::Target::Linux,
+    )
+    .unwrap();
+    assert_eq!(&build.image[..4], b"\x7fELF");
+    assert!(build.artifact.imports.iter().all(|name| !build.artifact.text_labels.contains_key(&format!("iat.{name}"))));
+}

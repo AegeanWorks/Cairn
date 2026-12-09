@@ -120,6 +120,24 @@ fn compile_or_exit(source: &str, path: &str, optimise: bool)
     }
 }
 
+fn compile_or_exit_for(
+    source: &str,
+    path: &str,
+    optimise: bool,
+    target: cairn_rs::target::Target,
+) -> std::mem::ManuallyDrop<cairn_rs::builder::Build> {
+    match cairn_rs::builder::compile_source_for(source, path, optimise, target) {
+        Ok(build) => std::mem::ManuallyDrop::new(build),
+        Err(error) => {
+            for diagnostic in &error.diagnostics {
+                println!("ERROR[{},{},{},{}]", diagnostic.code,
+                         diagnostic.message, diagnostic.fix, diagnostic.span.start);
+            }
+            std::process::exit(1);
+        }
+    }
+}
+
 /// Write an image to a process-unique temporary executable.
 fn write_temp_exe(image: &[u8]) -> PathBuf {
     let folder = std::env::temp_dir().join(format!(
@@ -456,6 +474,7 @@ fn cli_main() {
         let mut destination: Option<&Path> = None;
         let mut optimise = true;
         let mut json = false;
+        let mut target = cairn_rs::target::Target::Windows;
         let mut index = 2;
         while index < arguments.len() {
             match arguments[index].as_str() {
@@ -470,6 +489,16 @@ fn cli_main() {
                     }
                 }
                 "--no-optimize" => optimise = false,
+                "--target" => {
+                    index += 1;
+                    match arguments.get(index).and_then(|value| cairn_rs::target::Target::parse(value)) {
+                        Some(value) => target = value,
+                        None => {
+                            eprintln!("build: --target needs windows or linux");
+                            std::process::exit(2);
+                        }
+                    }
+                }
                 "--json" => json = true,
                 _ if source.is_none() => source = Some(&arguments[index]),
                 other => {
@@ -485,13 +514,14 @@ fn cli_main() {
         };
         let output = cairn_rs::builder::output_path(Path::new(source), destination);
         let text = read_source(source);
-        let build = compile_or_exit(&text, source, optimise);
+        let build = compile_or_exit_for(&text, source, optimise, target);
         if let Err(error) = cairn_rs::builder::write_executable(&output, &build.image) {
             eprintln!("cannot write {}: {}", output.display(), error);
             std::process::exit(2);
         }
         if json {
-            println!("{{\n  \"ok\": true,\n  \"source\": {},\n  \"output\": {},\n  \"image_bytes\": {},\n  \"folded\": {},\n  \"diagnostics\": []\n}}",
+            println!("{{\n  \"ok\": true,\n  \"target\": {},\n  \"source\": {},\n  \"output\": {},\n  \"image_bytes\": {},\n  \"folded\": {},\n  \"diagnostics\": []\n}}",
+                     cairn_rs::diagnostics::json_string(target.name()),
                      cairn_rs::diagnostics::json_string(source),
                      cairn_rs::diagnostics::json_string(&output.display().to_string()),
                      build.image.len(), build.folded);

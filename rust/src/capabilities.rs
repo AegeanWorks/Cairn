@@ -296,6 +296,7 @@ fn capabilities() -> Json {
             ("--json", Json::string("machine-readable output")),
             ("--no-optimize", Json::string("skip constant folding")),
             ("--timeout", Json::string("run: seconds before the program is stopped")),
+            ("--target", Json::string("build: windows (default) or linux")),
             ("--write", Json::string("fmt: rewrite the file in place")),
             ("--check", Json::string("fmt: exit 1 when the file is not canonical")),
             ("--root", Json::string("certify: project root to digest, default the working directory")),

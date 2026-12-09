@@ -13,6 +13,7 @@ pub mod backend;
 pub mod builtin_ranges;
 pub mod cli_surface;
 pub mod differential;
+pub mod elf;
 pub mod docs;
 pub mod float_ops;
 pub mod front_end;

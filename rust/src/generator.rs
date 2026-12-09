@@ -883,6 +883,8 @@ fn has_delta_self_call(block: &crate::syntax::Block, name: &str, slot: i64) -> b
 /// One lowering pass over a checked program.
 pub struct CodeGenerator<'a> {
     size_only: bool,
+    /// The target the runtime and the entry stub are emitted for.
+    pub target: crate::target::Target,
     pub assembler: Assembler,
     pub rodata: ReadOnlyData,
     pub writable: WritableData,
@@ -1112,9 +1114,16 @@ fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
 }
 
 impl<'a> CodeGenerator<'a> {
+    /// Select the target before generating.
+    pub fn for_target(mut self, target: crate::target::Target) -> Self {
+        self.target = target;
+        self
+    }
+
     pub fn new() -> Self {
         Self {
             size_only: false,
+            target: crate::target::Target::Windows,
             assembler: Assembler::new(),
             rodata: ReadOnlyData::default(),
             writable: WritableData::default(),
@@ -1538,6 +1547,18 @@ impl<'a> CodeGenerator<'a> {
     }
 
     fn emit_entry(&mut self) {
+        if self.target == crate::target::Target::Linux {
+            // _start: the kernel enters with the stack holding argc and argv.
+            // The return value of main becomes the exit status through syscall 60.
+            self.assembler.label(ENTRY_LABEL);
+            self.assembler.sub_rsp(40);
+            self.assembler.call(&function_label("main"));
+            self.assembler.mov_reg_reg("rdi", "rax");
+            self.assembler.mov_imm32("rax", 60);
+            self.assembler.syscall();
+            self.assembler.hlt();
+            return;
+        }
         self.assembler.label(ENTRY_LABEL);
         self.assembler.sub_rsp(40);
         self.assembler.call(&function_label("main"));
@@ -8208,8 +8229,14 @@ Some((*slot, *index_slot))
         // flush call ABI-correct regardless of what is parked on the stack.
         self.assembler.align_rsp();
         self.assembler.call(crate::runtime::OUT_FLUSH_LABEL);
-        self.assembler.mov_imm32("rcx", 3);
-        self.assembler.call_indirect_iat("ExitProcess");
+        if self.target == crate::target::Target::Linux {
+            self.assembler.mov_imm32("rdi", 3);
+            self.assembler.mov_imm32("rax", 60);
+            self.assembler.syscall();
+        } else {
+            self.assembler.mov_imm32("rcx", 3);
+            self.assembler.call_indirect_iat("ExitProcess");
+        }
         self.assembler.hlt();
     }
 
@@ -8636,7 +8663,7 @@ Some((*slot, *index_slot))
             self.emit_function(function);
         }
         let needs_arena = uses_arena(program);
-        emit_runtime(&mut self.assembler, &mut self.rodata, &mut self.writable, needs_arena);
+        emit_runtime(&mut self.assembler, &mut self.rodata, &mut self.writable, needs_arena, self.target);
         // linked_size only asks whether the entry is a .text label, so on the
         // check path collecting thousands of label keys into a tree is waste.
         let text_labels = if self.size_only {

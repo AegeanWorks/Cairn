@@ -348,6 +348,74 @@ pub fn emit_out_append(asm: &mut Assembler) {
     asm.ret();
 }
 
+/// Linux `out_flush.work`: write(2) until the kernel has taken every byte.
+pub fn emit_out_flush_work_linux(asm: &mut Assembler) {
+    asm.label(OUT_FLUSH_WORK_LABEL);
+    asm.push("rbp");
+    asm.mov_reg_reg("rbp", "rsp");
+    asm.sub_rsp(32);
+    asm.lea_rip("r10", STDOUT_CURSOR_LABEL);
+    asm.mov_load("r8", "r10");
+    asm.test("r8");
+    asm.jcc("z", "out_flush.fresh");
+    asm.xor_zero("r9");
+    asm.label("out_flush.write");
+    asm.mov_imm32("rax", 1);
+    asm.mov_imm32("rdi", 1);
+    asm.lea_rip("rsi", STDOUT_BUFFER_LABEL);
+    asm.lea_scale("rsi", "rsi", "r9", 0, 0);
+    asm.mov_reg_reg("rdx", "r8");
+    asm.binary(0x29, "rdx", "r9");
+    asm.syscall();
+    asm.test("rax");
+    asm.jcc("le", "out_flush.done");
+    asm.binary(0x01, "r9", "rax");
+    asm.cmp_reg_reg("r9", "r8");
+    asm.jcc("b", "out_flush.write");
+    asm.label("out_flush.done");
+    asm.lea_rip("r10", STDOUT_CURSOR_LABEL);
+    asm.xor_zero("rdx");
+    asm.store_qword("r10", "rdx");
+    asm.mov_reg_reg("rax", "r8");
+    asm.jmp("out_flush.ret");
+    asm.label("out_flush.fresh");
+    asm.xor_zero("rax");
+    asm.label("out_flush.ret");
+    asm.add_rsp(32);
+    asm.pop("rbp");
+    asm.ret();
+}
+
+/// Linux divide-by-zero trap: write(2) the message, then exit(3).
+pub fn emit_div_zero_linux(asm: &mut Assembler) {
+    asm.label(DIV_ZERO_LABEL);
+    asm.mov_imm32("rax", 1);
+    asm.mov_imm32("rdi", 2);
+    asm.lea_rip("rsi", DIV_ZERO_DATA_LABEL);
+    asm.mov_imm32("rdx", DIV_ZERO_MESSAGE.len() as i64);
+    asm.syscall();
+    asm.mov_imm32("rdi", 3);
+    asm.mov_imm32("rax", 60);
+    asm.syscall();
+    asm.hlt();
+}
+
+/// Linux has no stdin or argv yet: every reader reports end of input and the
+/// argument list is empty, rather than calling an import that does not exist.
+pub fn emit_linux_stubs(asm: &mut Assembler) {
+    asm.label(ARG_FILL_LABEL);
+    asm.ret();
+    asm.label(ARGC_LABEL);
+    asm.xor_zero("rax");
+    asm.ret();
+    asm.label(ARG_BYTE_LABEL);
+    asm.mov_imm64("rax", -1);
+    asm.ret();
+    asm.label(READ_CHAR_LABEL);
+    asm.mov_imm64("rax", -1);
+    asm.ret();
+}
+
 /// Emit `out_flush.work`: one WriteFile for everything the cursor holds.
 pub fn emit_out_flush_work(asm: &mut Assembler) {
     asm.label(OUT_FLUSH_WORK_LABEL);
@@ -656,7 +724,7 @@ pub fn emit_print_float(asm: &mut Assembler) {
 }
 
 /// Emit every helper routine and the data they reference, in a stable order.
-pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &mut WritableData, needs_arena: bool) {
+pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &mut WritableData, needs_arena: bool, target: crate::target::Target) {
     rodata.add(NEWLINE_LABEL, b"\n");
     rodata.add(PRINT_FLOAT_SCALE_LABEL, &1_000_000_f64.to_bits().to_le_bytes());
     rodata.add(DIV_ZERO_DATA_LABEL, DIV_ZERO_MESSAGE);
@@ -677,7 +745,11 @@ pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &m
     writable.reserve(STDOUT_HANDLE_LABEL, 8);
     emit_out_flush(asm);
     emit_out_append(asm);
-    emit_out_flush_work(asm);
+    if target == crate::target::Target::Linux {
+        emit_out_flush_work_linux(asm);
+    } else {
+        emit_out_flush_work(asm);
+    }
     emit_print_i64(asm);
     emit_print_float(asm);
     emit_print_char(asm);
@@ -687,11 +759,16 @@ pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &m
     emit_popcount(asm);
     emit_str_len(asm);
     emit_str_byte(asm);
-    emit_div_zero(asm);
-    emit_arg_fill(asm);
-    emit_argc(asm);
-    emit_arg_byte(asm);
-    emit_read_char(asm);
+    if target == crate::target::Target::Linux {
+        emit_div_zero_linux(asm);
+        emit_linux_stubs(asm);
+    } else {
+        emit_div_zero(asm);
+        emit_arg_fill(asm);
+        emit_argc(asm);
+        emit_arg_byte(asm);
+        emit_read_char(asm);
+    }
 }
 
 /// A convenience: emit all helpers into a fresh assembler with fresh data blobs.
@@ -699,6 +776,6 @@ pub fn emit_all() -> (Assembler, ReadOnlyData, WritableData) {
     let mut asm = Assembler::new();
     let mut rodata = ReadOnlyData::default();
     let mut writable = WritableData::default();
-    emit_runtime(&mut asm, &mut rodata, &mut writable, false);
+    emit_runtime(&mut asm, &mut rodata, &mut writable, false, crate::target::Target::Windows);
     (asm, rodata, writable)
 }

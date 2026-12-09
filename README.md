@@ -54,6 +54,7 @@ disagree, `rust/target/release/cairn-rs.exe capabilities` wins.
   rust/target/release/cairn-rs.exe run examples/hello.crn
   rust/target/release/cairn-rs.exe run examples/fib.crn
   rust/target/release/cairn-rs.exe build examples/hello.crn -o hello.exe
+  rust/target/release/cairn-rs.exe build examples/hello.crn --target linux -o hello
   rust/target/release/cairn-rs.exe verify hello.exe
   rust/target/release/cairn-rs.exe listing examples/hello.crn
   rust/target/release/cairn-rs.exe capabilities
@@ -777,6 +778,7 @@ cairn/
 │   │   ├── codes.rs
 │   │   ├── diagnostics.rs
 │   │   ├── dump.rs
+│   │   ├── elf.rs
 │   │   ├── format.rs
 │   │   ├── generator.rs
 │   │   ├── image.rs
@@ -793,6 +795,7 @@ cairn/
 │   │   ├── sema.rs
 │   │   ├── spec.rs
 │   │   ├── syntax.rs
+│   │   ├── target.rs
 │   │   ├── testrunner.rs
 │   │   ├── values.rs
 │   │   ├── verify.rs
@@ -809,6 +812,7 @@ cairn/
 │   │       ├── certificate.rs
 │   │       ├── cli_surface.rs
 │   │       ├── differential.rs
+│   │       ├── elf.rs
 │   │       ├── docs.rs
 │   │       ├── float_ops.rs
 │   │       ├── format.rs

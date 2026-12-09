@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796813946.97463,
+    "lease_until": 1796814446.29829,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796806746.97463,
+    "updated_at": 1796807246.29829,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,70 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P7] The build certificate per ADR-390 lands as cairn-rs certify (ADR-413): rust/src/certify.rs implements SHA-256 from FIPS 180-4 in-tree, digests every rust/src .rs file plus Cargo.toml as sorted path-and-digest lines, and renders source, compiler, target, flags, output and an optional test-log block with totals and digest. scripts/seed-manifest.ps1 calls it and embeds the object under certificate in bootstrap/manifest.json, so the proof travels inside the seed record; -Verified is refused without -TestLog. The schema gains the certificate definition and the README documents the command and the tree entries.",
-      "files_affected": [
-        ".aikit/codebase_map.md",
-        ".aikit/decisions.md",
-        ".aikit/task_ledger.json",
-        ".aikit/task_ledger_archive.jsonl",
-        "README.md",
-        "bootstrap/README.md",
-        "bootstrap/manifest.json",
-        "bootstrap/manifest.schema.json",
-        "rust/src/lib.rs",
-        "rust/src/main.rs",
-        "rust/tests/suite/mod.rs",
-        "scripts/seed-manifest.ps1",
-        "rust/src/certify.rs",
-        "rust/tests/suite/certificate.rs"
-      ],
-      "handoff": {
-        "evidence": "344/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "formatter and test runner (the rest of P7), then two-pass signatures",
-        "open": "P7 formatter, test runner",
-        "state": "344 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796801755.50188,
-      "timestamp_str": "2026-12-09 10:35:55",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P7 certificate verified: cargo test 346 checks green (2 + 344 passed, 1 ignored, 0 failed); golden parity 591/591 unchanged; aikit check cairn 6/6. The new suite pins SHA-256 against four published vectors including the 56-byte padding boundary, test-log totals, deterministic certificates, source digest tracking on edit and rename, the flag constants against Cargo.toml, and the manifest certificate against its own seed block (path, bytes, sha256, version, 0 failed). The manifest was regenerated from a fresh release seed and the captured green log.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "346 checks, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P7 formatter",
-        "open": "commit, formatter, test runner",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796801758.70481,
-      "timestamp_str": "2026-12-09 10:35:58",
       "workspaces": [
         {
           "name": "cairn",
@@ -528,6 +464,57 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796806746.97463,
       "timestamp_str": "2026-12-09 11:59:06",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P7] The Linux ELF target lands (ADR-420): a Target value threads through the builder, generator and runtime; Linux gets a _start that exits through syscall 60, an stdout flush by syscall 1 with a partial-write loop, syscall traps, and ELF64 linking through elf.rs with a two-segment image and virtual-address fixups. build --target linux produces a verified, deterministic ELF; stdin and argv are documented as empty until their own wave.",
+      "files_affected": [
+        ".aikit/codebase_map.md",
+        ".aikit/decisions.md",
+        "README.md",
+        "parity/golden.sha256",
+        "rust/src/builder.rs",
+        "rust/src/capabilities.rs",
+        "rust/src/generator.rs",
+        "rust/src/lib.rs",
+        "rust/src/machine.rs",
+        "rust/src/main.rs",
+        "rust/src/runtime.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/src/elf.rs",
+        "rust/src/target.rs",
+        "rust/tests/suite/elf.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796807245.66344,
+      "timestamp_str": "2026-12-09 12:07:25",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-420 verified: full cargo test green including two new tests (build --target linux writes a verified ELF at entry 0x401000 with two program headers and is byte-identical across builds; the artifact carries no import fixups). capjson re-frozen once for the published --target flag. aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796807246.29829,
+      "timestamp_str": "2026-12-09 12:07:26",
       "workspaces": [
         {
           "name": "cairn",

@@ -1262,6 +1262,11 @@ impl Assembler {
     }
 
 
+    /// `syscall`: the SysV instruction that enters the kernel with rax.
+    pub fn syscall(&mut self) {
+        self.emit([0x0F, 0x05]);
+    }
+
     pub fn hlt(&mut self) {
         self.emit([0xF4]);
     }

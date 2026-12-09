@@ -45,8 +45,15 @@ pub fn has_aggregates(program: &Program) -> bool {
     })
 }
 
-/// Run every stage over one source text and return the executable image.
+/// Run every stage over one source text and return the executable image for
+/// the Windows target.
 pub fn compile_source(source: &str, path: &str, optimise: bool) -> Result<Build, DiagnosticError> {
+    compile_source_for(source, path, optimise, crate::target::Target::Windows)
+}
+
+/// Run every stage for one target. The parser, the analysis and the code
+/// generator are identical; only the runtime and the linker differ.
+pub fn compile_source_for(source: &str, path: &str, optimise: bool, target: crate::target::Target) -> Result<Build, DiagnosticError> {
     let mut program = parse(source, path)?;
     analyze(&mut program, path)?;
     let folded = if optimise && !has_aggregates(&program) {
@@ -55,8 +62,11 @@ pub fn compile_source(source: &str, path: &str, optimise: bool) -> Result<Build,
         program = optimize::lower_for_loops(&program);
         0
     };
-    let artifact = CodeGenerator::new().generate(&program);
-    let image = link(&artifact).map_err(|message| DiagnosticError {
+    let artifact = CodeGenerator::new().for_target(target).generate(&program);
+    let image = (match target {
+        crate::target::Target::Windows => link(&artifact),
+        crate::target::Target::Linux => crate::elf::link(&artifact),
+    }).map_err(|message| DiagnosticError {
         diagnostics: vec![crate::diagnostics::Diagnostic::new(
             "V0008", &message, "Fix the artifact layout.",
             crate::diagnostics::Span::point(0, 1, 1), path,
