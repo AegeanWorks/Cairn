@@ -441,15 +441,27 @@ fn unpack_next(packed: i64) -> i64 {
     return ushr(packed, 32);
 }
 
+// Token reads are bounded: a scan that runs past the real tokens sees the end
+// token instead of stepping outside the buffer. One token is at least one
+// source byte, so a record that does not fit cannot be a token.
 fn token_kind(tokens: []u8, index: i64) -> i64 {
+    if index < 0 || (index + 1) * 24 > slice_len(tokens) {
+        return 5;
+    }
     return read_i64_le(tokens, index * 24);
 }
 
 fn token_a(tokens: []u8, index: i64) -> i64 {
+    if index < 0 || (index + 1) * 24 > slice_len(tokens) {
+        return 0;
+    }
     return read_i64_le(tokens, index * 24 + 8);
 }
 
 fn token_b(tokens: []u8, index: i64) -> i64 {
+    if index < 0 || (index + 1) * 24 > slice_len(tokens) {
+        return 0;
+    }
     return read_i64_le(tokens, index * 24 + 16);
 }
 

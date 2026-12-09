@@ -723,3 +723,27 @@ fn a_call_to_a_later_function_types() {
     assert_eq!(run_with_core("later-run", &sig_probe_program(&path)), "2\n2\n0\n");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn token_reads_past_the_end_are_the_end_token() {
+    // A scan that runs off the token list must see the end token, not step
+    // outside the buffer: this is the guard that keeps a malformed construct
+    // from trapping the front end instead of reporting.
+    assert_eq!(
+        run_with_core(
+            "token-bounds",
+            "fn main() -> i64 {\n\
+                 let text: []u8 = b\"fn main\";\n\
+                 let tokens: Buf = tokens_new(text);\n\
+                 let count: i64 = tokenize(text, tokens);\n\
+                 let view: []u8 = buf_view(tokens);\n\
+                 print(token_kind(view, count + 100000));\n\
+                 print(token_a(view, count + 100000));\n\
+                 print(token_kind(view, 0 - 1));\n\
+                 print(token_kind(view, 1));\n\
+                 return 0;\n\
+             }",
+        ),
+        "5\n0\n5\n2\n"
+    );
+}

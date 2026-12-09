@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796811130.32285,
+    "lease_until": 1796813068.65562,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796803930.32285,
+    "updated_at": 1796805868.65562,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,61 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P6f] Slice-returning calls used directly as arguments now pass both words once (ADR-410): the ordered call path re-evaluated such an argument to obtain its length, so the callee received a code address as its length - take(get()) answered 5368717488 instead of 3. The fix moves the callee's rdx into rax and parks it, so the call runs exactly once. lib/core.crn also gains a signature store (sigs_new/sig_push/sig_lookup keyed by name_hash) and builtin_return_type. The checker does not consult the store yet: wiring it into check_expr produced a crash that is not explained, so the store is tested on its own and the crash is recorded as the next wave's first item rather than shipping a half-connected checker.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/src/generator.rs",
-        "rust/tests/suite/core.rs",
-        "rust/tests/suite/slices.rs"
-      ],
-      "handoff": {
-        "evidence": "334/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "diagnose the type_check+sigs crash, then P6g measurement and P7",
-        "open": "checker wiring crash",
-        "state": "334 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796800199.24384,
-      "timestamp_str": "2026-12-09 10:09:59",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P6f verified: cargo test 334 passed / 0 failed / 1 ignored; golden 591/591 unchanged (no language surface change, so capjson was not re-frozen); aikit check cairn 6/6. Two tests were added: a slices regression (take(get()) = 3, first(get()) = 105) and a signature-store test (builtin print type 0, one pushed signature looked up as 2).",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "334/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P6g",
-        "open": "commit, checker wiring",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796800199.82395,
-      "timestamp_str": "2026-12-09 10:09:59",
       "workspaces": [
         {
           "name": "cairn",
@@ -564,6 +509,59 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796803930.32285,
       "timestamp_str": "2026-12-09 11:12:10",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P6g] Token reads are bounded (ADR-417): token_kind, token_a and token_b report the end token instead of reading past the token buffer, so a parser scan that overshoots on a malformed construct can no longer trap the front end. This is the first of three fixes found while attempting statement coverage; the other two (byte literals lexed as many tokens derailing argument scans, and per-function type scope) are recorded and their texts are kept for the next wave.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/core.rs"
+      ],
+      "handoff": {
+        "evidence": "360 checks, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "re-apply literal tokenizer + statement parser, then bisect the context-dependent parse at sym_intern",
+        "open": "statement coverage",
+        "state": "20 core tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796805867.84657,
+      "timestamp_str": "2026-12-09 11:44:27",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-417 verified: cargo test 360 checks green (0 failed, 1 ignored); golden 591/591 unchanged (no published surface change); aikit check cairn 6/6. The new test token_reads_past_the_end_are_the_end_token pins kind 5 and payload 0 past the buffer, kind 5 for index -1, and kind 2 for a real word token.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "360 checks, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "literals + statements",
+        "open": "commit",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796805868.65562,
+      "timestamp_str": "2026-12-09 11:44:28",
       "workspaces": [
         {
           "name": "cairn",
