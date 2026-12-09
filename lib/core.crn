@@ -2489,6 +2489,58 @@ fn match_str_compare_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `slice_equal`: one call to the comparison, then 1 when it answered 0.
+fn emit_slice_equal_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 236); b = buf_push(b, 8);
+    b = buf_push(b, 232);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 196); b = buf_push(b, 8);
+    b = buf_push(b, 72); b = buf_push(b, 133); b = buf_push(b, 192);
+    b = buf_push(b, 117); b = buf_push(b, 6);
+    b = buf_push(b, 184); b = buf_put_i32_le(b, 1);
+    b = buf_push(b, 195);
+    b = buf_push(b, 49); b = buf_push(b, 192);
+    return emit_ret(b);
+}
+
+fn match_slice_equal_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let stmt: i64 = node_field(nodes, block, 2);
+    if stmt < 0 || node_field(nodes, stmt, 0) != 12 {
+        return 0;
+    }
+    let condition: i64 = node_field(nodes, stmt, 2);
+    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 102 {
+        return 0;
+    }
+    let call: i64 = node_field(nodes, condition, 2);
+    if node_field(nodes, call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, call, 1))) != name_hash(b"str_compare") {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, condition, 3), 0) != 1 || node_field(nodes, node_field(nodes, condition, 3), 1) != 0 {
+        return 0;
+    }
+    let arm: i64 = node_field(nodes, stmt, 1);
+    if node_field(nodes, arm, 0) != 7 || node_field(nodes, arm, 3) >= 0 {
+        return 0;
+    }
+    let arm_ret: i64 = node_field(nodes, arm, 2);
+    if node_field(nodes, arm_ret, 0) != 5 || node_field(nodes, arm_ret, 3) >= 0 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, arm_ret, 2), 0) != 1 || node_field(nodes, node_field(nodes, arm_ret, 2), 1) != 1 {
+        return 0;
+    }
+    let ret: i64 = node_field(nodes, stmt, 3);
+    if ret < 0 || node_field(nodes, ret, 0) != 5 || node_field(nodes, ret, 3) >= 0 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, ret, 2), 0) != 1 || node_field(nodes, node_field(nodes, ret, 2), 1) != 0 {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -2515,6 +2567,18 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The two-slice comparison: `str_compare`.
     if match_str_compare_shape(text, nodes, block) == 1 {
         return emit_str_compare_shape(code);
+    }
+    // `slice_equal`: one comparison call, then 1 or 0.
+    if match_slice_equal_shape(text, nodes, block) == 1 {
+        let compare_hash: i64 = name_hash(b"str_compare");
+        let compare_at: i64 = label_find(labels, compare_hash);
+        var equal_code: Buf = emit_slice_equal_shape(code);
+        if compare_at < 0 {
+            fixups = fixup_put(fixups, base + 5, compare_hash);
+        } else {
+            equal_code = emit_patch_i32(equal_code, 5, compare_at - (base + 5 + 4));
+        }
+        return equal_code;
     }
     // The interning hash: a real loop over the slice.
     if match_name_hash_shape(text, nodes, block) == 1 {

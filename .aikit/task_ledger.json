@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796847376.81754,
+    "lease_until": 1796847632.25878,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796840176.81754,
+    "updated_at": 1796840432.25878,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] A shape must consume the whole body (ADR-460): an audit found 21 non-stub bodies because the home-register matcher accepted any body starting with var x = literal and dropped the rest. The matcher now requires return of the same name with nothing after, the fallback refuses trailing statements, undefined shapes emit a defined 11-byte stub, and a test pins it. fixup_count joins the gate at twelve.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796837386.05515,
-      "timestamp_str": "2026-12-09 20:29:46",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-460 verified: full cargo test green (396 passed); 591 goldens unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796837386.7592,
-      "timestamp_str": "2026-12-09 20:29:46",
       "workspaces": [
         {
           "name": "cairn",
@@ -429,6 +390,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796840176.81754,
       "timestamp_str": "2026-12-09 21:16:16",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] C2 compiles a function that calls a compiled function (ADR-467): slice_equal emits sub rsp,8; call <str_compare rel32>; add rsp,8; test/jne; 1 or 0, with the call patched through the label table or a fixup. The gate chains entry -> caller -> slice_equal -> str_compare and requires 1, 0, 0.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796840431.52802,
+      "timestamp_str": "2026-12-09 21:20:31",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-467 verified: full cargo test green (403 passed); 591 goldens unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796840432.25878,
+      "timestamp_str": "2026-12-09 21:20:32",
       "workspaces": [
         {
           "name": "cairn",

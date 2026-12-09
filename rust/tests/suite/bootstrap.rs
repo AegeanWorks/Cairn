@@ -1238,6 +1238,26 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert_eq!(reader, vec![0x53, 0x48, 0x89, 0xcb, 0x4a, 0x8b, 0x04, 0x03, 0x5b, 0xc3],
         "the reader compiles to one load: push rbx; mov rbx, rcx; mov rax, [rbx+r8]; pop rbx; ret");
 
+    // `slice_equal` is one call to the comparison and a 1/0 answer, so its bytes
+    // carry a placeholder at the call operand until a label table fills it in.
+    let (read, equal) = cairn_compiles_library_function(&library, "slice_equal");
+    assert_eq!(read, library_text.len() as i64);
+    assert_eq!(
+        equal,
+        vec![
+            0x48, 0x83, 0xec, 0x08, // sub rsp, 8
+            0xe8, 0, 0, 0, 0, // call str_compare (placeholder)
+            0x48, 0x83, 0xc4, 0x08, // add rsp, 8
+            0x48, 0x85, 0xc0, // test rax, rax
+            0x75, 6, // jne not_equal
+            0xb8, 1, 0, 0, 0, // mov eax, 1
+            0xc3, // ret
+            0x31, 0xc0, // xor eax, eax
+            0xc3, // ret
+        ],
+        "slice_equal is 27 bytes"
+    );
+
     // The two-slice comparison: a min bound, two indexed loads and three exits.
     let (read, compare) = cairn_compiles_library_function(&library, "str_compare");
     assert_eq!(read, library_text.len() as i64);
@@ -1652,6 +1672,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         "token_kind", "token_a", "token_b",
         "name_hash",
         "str_compare",
+        "slice_equal",
     ];
     gated.sort();
     assert_eq!(recognised, gated, "the audit and the gate disagree");
@@ -2228,4 +2249,141 @@ fn wsl_words(script: &str) -> Option<Vec<u8>> {
         }
     }
     None
+}
+
+const EQUAL_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let joined: Buf = buf_new(size);
+    let filled: Buf = buf_reserve(joined, size);
+    let view: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, view, size, counter, null_ptr());
+    CloseHandle(handle);
+    let space: []u8 = view;
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(16384);
+    let compare_body: Buf = compile_function(space, tv, nodes, b"str_compare");
+    let equal_body: Buf = compile_function(space, tv, nodes, b"slice_equal");
+
+    let fresh: Buf = buf_new(200);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    text = buf_push(text, 72);
+    text = buf_push(text, 185);
+    text = buf_put_i32_le(text, __D1__);
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72);
+    text = buf_push(text, 199);
+    text = buf_push(text, 194);
+    text = buf_put_i32_le(text, __L1__);
+    text = buf_push(text, 73);
+    text = buf_push(text, 184);
+    text = buf_put_i32_le(text, __D2__);
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 73);
+    text = buf_push(text, 199);
+    text = buf_push(text, 193);
+    text = buf_put_i32_le(text, __L2__);
+    text = buf_push(text, 232);
+    let call_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 195);
+    let caller_end: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(equal_body));
+    let equal_end: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(compare_body));
+    text = emit_patch_i32(text, 8, 54 - 12);
+    text = emit_patch_i32(text, call_site, caller_end - (call_site + 4));
+    text = emit_patch_i32(text, caller_end + 5, equal_end - (caller_end + 5 + 4));
+
+    let d0: Buf = buf_new(32);
+    var payload: Buf = buf_put_str(d0, b"abc");
+    var pad: i64 = 0;
+    while pad < 5 {
+        payload = buf_push(payload, 0);
+        pad = pad + 1;
+    }
+    payload = buf_put_str(payload, b"abd");
+    pad = 0;
+    while pad < 5 {
+        payload = buf_push(payload, 0);
+        pad = pad + 1;
+    }
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(slice_len(buf_view(equal_body)));
+    print(slice_len(buf_view(compare_body)));
+    return 0;
+}
+"#;
+
+/// Compile `slice_equal` and `str_compare`, link them behind a caller, return sizes.
+fn cairn_equals(case: &str, left: (i64, i64), right: (i64, i64), library: &Path, out: &Path) -> (i64, i64) {
+    let program = EQUAL_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__D1__", &(4202496 + left.1).to_string())
+        .replace("__L1__", &left.0.to_string())
+        .replace("__D2__", &(4202496 + right.1).to_string())
+        .replace("__L2__", &right.0.to_string())
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
+    let text = run_with_core(case, &program);
+    let values: Vec<i64> = text.lines().filter_map(|line| line.trim().parse().ok()).collect();
+    (values[0], values[1])
+}
+
+#[test]
+fn the_compiled_slice_equal_calls_the_comparison() {
+    // Two compiled functions chained: `slice_equal` calls `str_compare`, and the
+    // harness lays the bodies out, patches the inner rel32 and reads the answer.
+    // Equal bytes give 1, any difference gives 0 - including a prefix.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the equality gate is skipped");
+        return;
+    }
+    let folder = scratch("slice-equal");
+    let library = root().join("lib").join("core.crn");
+    let cases: [(&str, (i64, i64), (i64, i64), i64); 3] = [
+        ("eq-same", (3, 0), (3, 0), 1),
+        ("eq-diff", (3, 0), (3, 8), 0),
+        ("eq-prefix", (2, 0), (3, 8), 0),
+    ];
+    for (case, left, right, expected) in cases {
+        let out = folder.join(format!("{case}.elf"));
+        let (equal_size, compare_size) = cairn_equals(&format!("{case}-build"), left, right, &library, &out);
+        assert_eq!(equal_size, 27, "{case}: slice_equal is 27 bytes");
+        assert_eq!(compare_size, 64, "{case}: str_compare is 64 bytes");
+        let script = format!(
+            "cp {} /tmp/cairn-eq && chmod +x /tmp/cairn-eq && printf BEGIN && /tmp/cairn-eq | od -An -tu1 -v && printf END",
+            wsl_path(&out)
+        );
+        match wsl_words(&script) {
+            Some(raw) => {
+                assert_eq!(raw.len(), 8, "{case}: one eight-byte result");
+                assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), expected, "{case}");
+            }
+            None => eprintln!("{case}: wsl did not answer, execution skipped"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
 }
