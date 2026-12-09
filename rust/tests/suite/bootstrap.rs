@@ -1249,6 +1249,17 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert_eq!(&tail[33..38], &[0xe8, 0, 0, 0, 0], "call is_digit");
     assert_eq!(&tail[38..43], &[0x48, 0x83, 0xc4, 0x18, 0xc3], "add rsp; ret");
 
+    // `token_at`: the tokenizer core, composed from the proven constructs.
+    let (read, tokeniser) = cairn_compiles_library_function(&library, "token_at");
+    assert_eq!(read, library_text.len() as i64);
+    assert_eq!(tokeniser.len(), 1365, "token_at is 1365 bytes");
+    assert_eq!(&tokeniser[..8], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xec, 0x60], "frame");
+    assert_eq!(&tokeniser[72..77], &[0xe8, 0, 0, 0, 0], "call is_space (placeholder)");
+    assert_eq!(&tokeniser[251..256], &[0xe8, 0, 0, 0, 0], "call is_digit (placeholder)");
+    assert_eq!(&tokeniser[683..688], &[0xe8, 0, 0, 0, 0], "call is_word_byte (placeholder)");
+    assert_eq!(&tokeniser[731..736], &[0xe8, 0, 0, 0, 0], "call is_word_tail (placeholder)");
+    assert_eq!(&tokeniser[1363..1365], &[0xc9, 0xc3], "leave; ret");
+
     // `record_field`: a fixed eight-byte loop whose shift amount is the counter.
     let (read, field) = cairn_compiles_library_function(&library, "record_field");
     assert_eq!(read, library_text.len() as i64);
@@ -1759,6 +1770,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         "binary_at",
         "sig_lookup", "type_lookup",
         "record_field",
+        "token_at",
     ];
     gated.sort();
     assert_eq!(recognised, gated, "the audit and the gate disagree");
@@ -3432,6 +3444,148 @@ fn the_compiled_record_field_assembles_bytes_with_a_variable_shift() {
         assert_eq!(size, 109, "{case}: record_field is 109 bytes");
         let script = format!(
             "cp {} /tmp/cairn-field && chmod +x /tmp/cairn-field && printf BEGIN && /tmp/cairn-field | od -An -tu1 -v && printf END",
+            wsl_path(&out)
+        );
+        match wsl_words(&script) {
+            Some(raw) => {
+                assert_eq!(raw.len(), 8, "{case}: one eight-byte result");
+                assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), expected, "{case}");
+            }
+            None => eprintln!("{case}: wsl did not answer, execution skipped"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+const TOKEN_AT_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let joined: Buf = buf_new(size);
+    let filled: Buf = buf_reserve(joined, size);
+    let view: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, view, size, counter, null_ptr());
+    CloseHandle(handle);
+    let space: []u8 = view;
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(4096);
+    let tok_body: Buf = compile_function(space, tv, nodes, b"token_at");
+    let space_body: Buf = compile_function(space, tv, nodes, b"is_space");
+    let digit_body: Buf = compile_function(space, tv, nodes, b"is_digit");
+    let word_byte_body: Buf = compile_function(space, tv, nodes, b"is_word_byte");
+    let word_tail_body: Buf = compile_function(space, tv, nodes, b"is_word_tail");
+
+    let fresh: Buf = buf_new(256);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    text = buf_push(text, 72); text = buf_push(text, 185);
+    text = buf_put_i32_le(text, 4202496); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 199); text = buf_push(text, 194);
+    text = buf_put_i32_le(text, __LEN__);
+    text = buf_push(text, 73); text = buf_push(text, 199); text = buf_push(text, 192);
+    text = buf_put_i32_le(text, __START__);
+    text = buf_push(text, 232);
+    let call_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 209);
+    text = buf_push(text, 72); text = buf_push(text, 193); text = buf_push(text, 225); text = buf_push(text, 8);
+    text = buf_push(text, 72); text = buf_push(text, 193); text = buf_push(text, 224); text = buf_push(text, 16);
+    text = buf_push(text, 72); text = buf_push(text, 9); text = buf_push(text, 200);
+    text = buf_push(text, 76); text = buf_push(text, 9); text = buf_push(text, 192);
+    text = buf_push(text, 195);
+    let caller_end: i64 = slice_len(buf_view(text));
+    let tok_start: i64 = caller_end;
+    text = buf_put_str(text, buf_view(tok_body));
+    let space_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(space_body));
+    let digit_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(digit_body));
+    let byte_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(word_byte_body));
+    let tail_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(word_tail_body));
+
+    text = emit_patch_i32(text, 8, 54 - 12);
+    text = emit_patch_i32(text, call_site, caller_end - (call_site + 4));
+    text = emit_patch_i32(text, tok_start + 73, space_start - (tok_start + 73 + 4));
+    text = emit_patch_i32(text, tok_start + 252, digit_start - (tok_start + 252 + 4));
+    text = emit_patch_i32(text, tok_start + 300, digit_start - (tok_start + 300 + 4));
+    text = emit_patch_i32(text, tok_start + 684, byte_start - (tok_start + 684 + 4));
+    text = emit_patch_i32(text, tok_start + 732, tail_start - (tok_start + 732 + 4));
+    text = emit_patch_i32(text, tail_start + 9, byte_start - (tail_start + 9 + 4));
+    text = emit_patch_i32(text, tail_start + 34, digit_start - (tail_start + 34 + 4));
+
+    let d0: Buf = buf_new(64);
+    var payload: Buf = d0;
+__PUSHES__
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(slice_len(buf_view(tok_body)));
+    return 0;
+}
+"#;
+
+/// Compile `token_at` with its four predicates and read one token out of `text`.
+fn cairn_tokens(case: &str, text: &[u8], start: i64, library: &Path, out: &Path) -> i64 {
+    let pushes: String = text
+        .iter()
+        .map(|byte| format!("    payload = buf_push(payload, {byte});\n"))
+        .collect();
+    let program = TOKEN_AT_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__PUSHES__", &pushes)
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"))
+        .replacen("__LEN__", &text.len().to_string(), 1)
+        .replacen("__START__", &start.to_string(), 1);
+    let report = run_with_core(case, &program);
+    report.trim().lines().filter_map(|line| line.trim().parse().ok()).next().unwrap_or(-1)
+}
+
+#[test]
+fn the_compiled_tokenizer_reads_cairn_source_into_tokens() {
+    // The tokenizer core, composed from constructs that were each proven alone.
+    // Each result packs (tag << 16) | (payload0 << 8) | payload1.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the tokenizer gate is skipped");
+        return;
+    }
+    let folder = scratch("token-at");
+    let library = root().join("lib").join("core.crn");
+    let cases: [(&str, &[u8], i64, i64); 7] = [
+        ("tok-word", b"ab", 0, (1 << 16) | 2),
+        ("tok-number", b"12", 0, 12 << 8 | 2),
+        ("tok-punct", b"@", 0, (2 << 16) | (64 << 8) | 1),
+        ("tok-empty", b"", 0, 4 << 16),
+        ("tok-operator", b"==", 0, (3 << 16) | (2 << 8) | 2),
+        ("tok-comment", b"//x\ny", 0, (1 << 16) | (4 << 8) | 1),
+        ("tok-string", b"\"ab\"", 0, 4),
+    ];
+    for (case, text, start, expected) in cases {
+        let out = folder.join(format!("{case}.elf"));
+        let size = cairn_tokens(&format!("{case}-build"), text, start, &library, &out);
+        assert_eq!(size, 1365, "{case}: token_at is 1365 bytes");
+        let script = format!(
+            "cp {} /tmp/cairn-tok && chmod +x /tmp/cairn-tok && printf BEGIN && /tmp/cairn-tok | od -An -tu1 -v && printf END",
             wsl_path(&out)
         );
         match wsl_words(&script) {

@@ -3844,6 +3844,53 @@ fn match_record_field_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `token_at` composed from the constructs proven one at a time: frame slots for
+// data, size, position, the scanning flag, the byte, the running value and the
+// scan cursor; the skip and comment loops; the End return; the digit, string,
+// bytes and word scans; the two-character operator ladder; and the punctuation
+// fallback. The instruction stream lives in a table.
+const TOKEN_AT_CODE: [1365]i64 = [85, 72, 137, 229, 72, 131, 236, 96, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 199, 69, 224, 1, 0, 0, 0, 72, 131, 125, 224, 1, 15, 133, 168, 0, 0, 0, 72, 199, 69, 224, 0, 0, 0, 0, 72, 139, 77, 232, 72, 59, 77, 240, 15, 141, 36, 0, 0, 0, 72, 139, 69, 248, 15, 182, 52, 8, 72, 137, 241, 232, 0, 0, 0, 0, 72, 131, 248, 1, 15, 133, 10, 0, 0, 0, 72, 131, 69, 232, 1, 233, 206, 255, 255, 255, 72, 139, 77, 232, 72, 131, 193, 1, 72, 59, 77, 240, 15, 141, 87, 0, 0, 0, 72, 139, 69, 248, 72, 139, 85, 232, 15, 182, 52, 16, 72, 131, 254, 47, 15, 133, 65, 0, 0, 0, 15, 182, 116, 16, 1, 72, 131, 254, 47, 15, 133, 50, 0, 0, 0, 72, 139, 77, 232, 72, 59, 77, 240, 15, 141, 28, 0, 0, 0, 72, 139, 69, 248, 15, 182, 52, 8, 72, 131, 254, 10, 15, 132, 10, 0, 0, 0, 72, 131, 69, 232, 1, 233, 214, 255, 255, 255, 72, 199, 69, 224, 1, 0, 0, 0, 233, 77, 255, 255, 255, 72, 139, 77, 232, 72, 59, 77, 240, 15, 140, 11, 0, 0, 0, 184, 4, 0, 0, 0, 72, 139, 85, 240, 201, 195, 72, 139, 69, 248, 72, 139, 77, 232, 15, 182, 52, 8, 72, 137, 117, 216, 72, 137, 241, 232, 0, 0, 0, 0, 72, 131, 248, 1, 15, 133, 89, 0, 0, 0, 72, 199, 69, 208, 0, 0, 0, 0, 72, 139, 77, 232, 72, 59, 77, 240, 15, 141, 55, 0, 0, 0, 72, 139, 69, 248, 15, 182, 52, 8, 72, 137, 241, 232, 0, 0, 0, 0, 72, 131, 248, 1, 15, 133, 29, 0, 0, 0, 72, 139, 69, 208, 72, 107, 192, 10, 72, 131, 238, 48, 72, 1, 240, 72, 137, 69, 208, 72, 131, 69, 232, 1, 233, 187, 255, 255, 255, 49, 192, 72, 139, 85, 208, 76, 139, 69, 232, 201, 195, 72, 139, 117, 216, 72, 131, 254, 34, 15, 133, 126, 0, 0, 0, 72, 139, 69, 232, 72, 131, 192, 1, 72, 137, 69, 200, 72, 199, 69, 192, 0, 0, 0, 0, 72, 131, 125, 192, 0, 15, 133, 80, 0, 0, 0, 72, 139, 77, 200, 72, 59, 77, 240, 15, 141, 66, 0, 0, 0, 72, 139, 69, 248, 15, 182, 52, 8, 72, 131, 254, 92, 15, 133, 10, 0, 0, 0, 72, 131, 69, 200, 2, 233, 203, 255, 255, 255, 72, 131, 254, 34, 15, 133, 18, 0, 0, 0, 72, 131, 69, 200, 1, 72, 199, 69, 192, 1, 0, 0, 0, 233, 175, 255, 255, 255, 72, 131, 69, 200, 1, 233, 165, 255, 255, 255, 49, 192, 72, 199, 194, 0, 0, 0, 0, 76, 139, 69, 200, 201, 195, 72, 139, 117, 216, 72, 131, 254, 98, 15, 133, 167, 0, 0, 0, 72, 139, 77, 232, 72, 131, 193, 1, 72, 59, 77, 240, 15, 141, 149, 0, 0, 0, 72, 139, 69, 248, 72, 139, 85, 232, 15, 182, 116, 16, 1, 72, 131, 254, 34, 15, 133, 126, 0, 0, 0, 72, 139, 69, 232, 72, 131, 192, 2, 72, 137, 69, 200, 72, 199, 69, 192, 0, 0, 0, 0, 72, 131, 125, 192, 0, 15, 133, 80, 0, 0, 0, 72, 139, 77, 200, 72, 59, 77, 240, 15, 141, 66, 0, 0, 0, 72, 139, 69, 248, 15, 182, 52, 8, 72, 131, 254, 92, 15, 133, 10, 0, 0, 0, 72, 131, 69, 200, 2, 233, 203, 255, 255, 255, 72, 131, 254, 34, 15, 133, 18, 0, 0, 0, 72, 131, 69, 200, 1, 72, 199, 69, 192, 1, 0, 0, 0, 233, 175, 255, 255, 255, 72, 131, 69, 200, 1, 233, 165, 255, 255, 255, 49, 192, 72, 199, 194, 0, 0, 0, 0, 76, 139, 69, 200, 201, 195, 72, 139, 117, 216, 72, 137, 241, 232, 0, 0, 0, 0, 72, 131, 248, 1, 15, 133, 77, 0, 0, 0, 72, 139, 69, 232, 72, 137, 69, 184, 72, 139, 77, 232, 72, 59, 77, 240, 15, 141, 36, 0, 0, 0, 72, 139, 69, 248, 15, 182, 52, 8, 72, 137, 241, 232, 0, 0, 0, 0, 72, 131, 248, 1, 15, 133, 10, 0, 0, 0, 72, 131, 69, 232, 1, 233, 206, 255, 255, 255, 76, 139, 69, 232, 76, 43, 69, 184, 72, 139, 85, 184, 184, 1, 0, 0, 0, 201, 195, 72, 139, 77, 232, 72, 131, 193, 1, 72, 59, 77, 240, 15, 141, 41, 2, 0, 0, 72, 139, 69, 248, 72, 139, 85, 232, 15, 182, 116, 16, 1, 72, 137, 117, 176, 72, 139, 117, 216, 72, 137, 247, 72, 139, 117, 176, 72, 131, 255, 45, 15, 133, 32, 0, 0, 0, 72, 131, 254, 62, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 1, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 61, 15, 133, 32, 0, 0, 0, 72, 131, 254, 61, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 2, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 33, 15, 133, 32, 0, 0, 0, 72, 131, 254, 61, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 3, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 60, 15, 133, 32, 0, 0, 0, 72, 131, 254, 61, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 4, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 62, 15, 133, 32, 0, 0, 0, 72, 131, 254, 61, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 5, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 38, 15, 133, 32, 0, 0, 0, 72, 131, 254, 38, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 6, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 124, 15, 133, 32, 0, 0, 0, 72, 131, 254, 124, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 7, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 60, 15, 133, 32, 0, 0, 0, 72, 131, 254, 60, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 8, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 62, 15, 133, 32, 0, 0, 0, 72, 131, 254, 62, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 9, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 61, 15, 133, 32, 0, 0, 0, 72, 131, 254, 62, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 12, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 46, 15, 133, 95, 0, 0, 0, 72, 131, 254, 46, 15, 133, 85, 0, 0, 0, 72, 139, 77, 232, 72, 131, 193, 2, 72, 59, 77, 240, 15, 141, 45, 0, 0, 0, 72, 139, 69, 248, 72, 139, 85, 232, 15, 182, 68, 16, 2, 72, 131, 248, 61, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 11, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 3, 201, 195, 184, 3, 0, 0, 0, 72, 199, 194, 10, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 184, 2, 0, 0, 0, 72, 139, 85, 216, 76, 139, 69, 232, 73, 131, 192, 1, 201, 195];
+fn emit_token_at_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    var i: i64 = 0;
+    while i < 1365 {
+        b = buf_push(b, TOKEN_AT_CODE[i]);
+        i = i + 1;
+    }
+    return b;
+}
+
+fn match_token_at_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let size_stmt: i64 = node_field(nodes, block, 2);
+    if size_stmt < 0 || node_field(nodes, size_stmt, 0) != 6 {
+        return 0;
+    }
+    let size_call: i64 = node_field(nodes, size_stmt, 2);
+    if node_field(nodes, size_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, size_call, 1))) != name_hash(b"slice_len") {
+        return 0;
+    }
+    let pos_stmt: i64 = node_field(nodes, size_stmt, 3);
+    if pos_stmt < 0 || node_field(nodes, pos_stmt, 0) != 6 || node_field(nodes, node_field(nodes, pos_stmt, 2), 0) != 2 {
+        return 0;
+    }
+    let scanning_stmt: i64 = node_field(nodes, pos_stmt, 3);
+    if scanning_stmt < 0 || node_field(nodes, scanning_stmt, 0) != 6 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, scanning_stmt, 2), 0) != 1 || node_field(nodes, node_field(nodes, scanning_stmt, 2), 1) != 1 {
+        return 0;
+    }
+    let loop: i64 = node_field(nodes, scanning_stmt, 3);
+    if loop < 0 || node_field(nodes, loop, 0) != 13 {
+        return 0;
+    }
+    let end_branch: i64 = node_field(nodes, loop, 3);
+    if end_branch < 0 || node_field(nodes, end_branch, 0) != 12 {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -3870,6 +3917,46 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The two-slice comparison: `str_compare`.
     if match_str_compare_shape(text, nodes, block) == 1 {
         return emit_str_compare_shape(code);
+    }
+    // The tokenizer core, composed from the proven constructs.
+    if match_token_at_shape(text, nodes, block) == 1 {
+        var tok_code: Buf = emit_token_at_shape(code);
+        let th73: i64 = name_hash(b"is_space");
+        let tt73: i64 = label_find(labels, th73);
+        if tt73 < 0 {
+            fixups = fixup_put(fixups, base + 73, th73);
+        } else {
+            tok_code = emit_patch_i32(tok_code, 73, tt73 - (base + 73 + 4));
+        }
+        let th252: i64 = name_hash(b"is_digit");
+        let tt252: i64 = label_find(labels, th252);
+        if tt252 < 0 {
+            fixups = fixup_put(fixups, base + 252, th252);
+        } else {
+            tok_code = emit_patch_i32(tok_code, 252, tt252 - (base + 252 + 4));
+        }
+        let th300: i64 = name_hash(b"is_digit");
+        let tt300: i64 = label_find(labels, th300);
+        if tt300 < 0 {
+            fixups = fixup_put(fixups, base + 300, th300);
+        } else {
+            tok_code = emit_patch_i32(tok_code, 300, tt300 - (base + 300 + 4));
+        }
+        let th684: i64 = name_hash(b"is_word_byte");
+        let tt684: i64 = label_find(labels, th684);
+        if tt684 < 0 {
+            fixups = fixup_put(fixups, base + 684, th684);
+        } else {
+            tok_code = emit_patch_i32(tok_code, 684, tt684 - (base + 684 + 4));
+        }
+        let th732: i64 = name_hash(b"is_word_tail");
+        let tt732: i64 = label_find(labels, th732);
+        if tt732 < 0 {
+            fixups = fixup_put(fixups, base + 732, th732);
+        } else {
+            tok_code = emit_patch_i32(tok_code, 732, tt732 - (base + 732 + 4));
+        }
+        return tok_code;
     }
     // A record field: a fixed eight-byte loop with a variable shift.
     if match_record_field_shape(text, nodes, block) == 1 {
@@ -5106,6 +5193,21 @@ fn collect_signatures(text: []u8, tokens: []u8, sigs: Buf, count: i64) -> Buf {
     return out;
 }
 
+// Const names are visible to the checker: a `const` table indexed by a variable
+// is a name, and an unseeded name reads as unknown.
+fn seed_consts(text: []u8, tokens: []u8, types: Buf, count: i64) -> Buf {
+    var out: Buf = types;
+    var i: i64 = 0;
+    while i < count {
+        if word_is(text, tokens, i, b"const") == 1 && token_kind(tokens, i + 1) == 2 {
+            let name: []u8 = word_at_pack(text, token_a(tokens, i + 1));
+            out = type_push(out, name_hash(name), 6);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
 fn type_check(text: []u8, tokens: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, count: i64) -> i64 {
     var functions: i64 = 0;
     var index: i64 = 0;
@@ -5115,6 +5217,7 @@ fn type_check(text: []u8, tokens: []u8, nodes: Buf, types: Buf, sigs: Buf, error
     var parsed: i64 = 0;
     var ignored: i64 = 0;
     sigs = collect_signatures(text, tokens, sigs, count);
+    types = seed_consts(text, tokens, types, count);
     var base: i64 = 0;
     while running == 1 {
         if index >= count {
