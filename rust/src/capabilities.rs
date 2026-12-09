@@ -182,7 +182,13 @@ fn capabilities() -> Json {
             ("elements_per_array", Json::number(65536)),
             ("identifiers", Json::string("ASCII letters, digits and underscore; no shadowing")),
         ])),
-        ("arena", object(vec![
+        ("core", object(vec![
+            ("file", Json::string("lib/core.crn")),
+            ("convention", Json::string("prepend the fragment to a program; it has no main")),
+            ("strings", Json::string("buf_put_char, buf_put_str, buf_put_i64 (decimal, negatives)")),
+            ("symbols", Json::string("name_hash (djb2), sym_lookup, sym_intern over Map")),
+            ("modules", Json::string("none: the fragment shares the program namespace (ADR-402)")),
+        ])),        ("arena", object(vec![
             ("storage", Json::string("one static .bss region (1 MiB) plus a byte cursor; no syscall")),
             ("arena_alloc", Json::string("arena_alloc(n) -> []u8; traps with exit 3 when exhausted")),
             ("slice_from", Json::string("slice_from(address, len) -> []u8")),

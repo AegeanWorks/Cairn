@@ -1,0 +1,67 @@
+// Cairn core: strings over Buf and a Map-backed symbol table.
+// This file is a fragment: prepend it to a program (no module system yet).
+
+fn buf_put_char(b: Buf, byte: i64) -> Buf {
+    return buf_push(b, byte);
+}
+
+fn buf_put_str(b: Buf, text: []u8) -> Buf {
+    var out: Buf = b;
+    var i: i64 = 0;
+    while i < slice_len(text) {
+        out = buf_push(out, text[i] as i64);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn buf_put_i64(b: Buf, value: i64) -> Buf {
+    var out: Buf = b;
+    if value == 0 {
+        return buf_push(out, 48);
+    }
+    var digits: [20]i64 = [0; 20];
+    var count: i64 = 0;
+    var negative: i64 = value < 0;
+    var n: i64 = value;
+    if negative {
+        n = 0 - n;
+    }
+    while n > 0 {
+        digits[count] = n % 10;
+        n = n / 10;
+        count = count + 1;
+    }
+    if negative {
+        out = buf_push(out, 45);
+    }
+    var i: i64 = count;
+    while i > 0 {
+        i = i - 1;
+        out = buf_push(out, 48 + digits[i]);
+    }
+    return out;
+}
+
+fn name_hash(text: []u8) -> i64 {
+    var hash: i64 = 5381;
+    var i: i64 = 0;
+    while i < slice_len(text) {
+        hash = hash * 33 + (text[i] as i64);
+        i = i + 1;
+    }
+    return hash;
+}
+
+fn sym_lookup(table: Map, name: []u8) -> i64 {
+    return map_get(table, name_hash(name));
+}
+
+fn sym_intern(table: Map, next_id: i64, name: []u8) -> Map {
+    let key: i64 = name_hash(name);
+    if map_has(table, key) == 1 {
+        return table;
+    }
+    var updated: Map = map_set(table, key, next_id);
+    return updated;
+}

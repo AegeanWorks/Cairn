@@ -1,5 +1,6 @@
 //! The suite modules, one per former top-level test binary.
 
+pub mod core;
 pub mod arena;
 pub mod layout;
 pub mod consts;

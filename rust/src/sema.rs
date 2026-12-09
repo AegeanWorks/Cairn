@@ -809,7 +809,8 @@ impl Analyzer {
                                 && binding.enum_id == enum_id.unwrap_or(NO_ENUM)
                         }),
                         Expr::Call { name: callee, .. } => self.returns.get(callee.as_ref())
-                            .is_some_and(|declared| *declared == self.current_return),
+                            .is_some_and(|declared| *declared == self.current_return)
+                            || self.builtin_return(callee.as_ref()) == Some(self.current_return.as_str()),
                         _ => false,
                     };
                     if !acceptable {

@@ -433,7 +433,7 @@ so most images share the same base size.
 
 `gcd` takes the magnitudes with the SAR-mask XOR-SUB chain (ADR-319) and runs an unsigned Euclidean remainder loop. When an argument is provably non-negative (a literal, a value masked by one, or a sum of such) the abs chain drops, and operands proven under 2^32 divide in 32 bits; full-range operands narrow dynamically, probing `(x | y) >> 32` with a dead register each iteration, a remainder staying below its divisor (ADR-370). Interleaved windows put the gcd twin at 282.1 ms against 282.6 for Rust - parity, from a measured 10-12 percent deficit - and the lcm twin, which reuses the same steps and probes its single-shot quotient too, at 289.7 against 291.5, from 8.8-10.1.
 
-`isqrt` converts to double, takes SSE2 `sqrtsd`, truncates, and corrects by at most one in each direction branchlessly; a `PXOR xmm0, xmm0` before the conversion breaks the loop-carried SSE dependency (ADR-318). After the PXOR fix a fresh pinned window measured the best of 9 at 15.8 ms against C 16.7 (0.94 ratio), parity with C and ahead of C++ and Rust.
+`isqrt` converts to double, takes SSE2 `sqrtsd`, truncates and corrects by at most one per direction branchlessly; `PXOR xmm0, xmm0` clears the low half before `cvtsi2sd`.
 
 `rotr` mirrors `rotl` with one ROR, sharing the same rcx-first fast path and the same 63-bit count mask. A pinned 31-round cycle window put Cairn at 17.2M median cycles against 26.3M for C and C++ (34.8 percent fewer) and 21.6M for Rust (20.5 percent fewer).
 
@@ -818,6 +818,7 @@ cairn/
 │   │       ├── arena.rs
 │   │       ├── compiler_shape.rs
 │   │       ├── consts.rs
+│   │       ├── core.rs
 │   │       ├── layout.rs
 │   │       ├── slices.rs
 │   │       ├── twin_parity.rs
@@ -826,6 +827,8 @@ cairn/
 │   │       └── widths.rs
 │   ├── Cargo.lock
 │   └── Cargo.toml
+├── lib/
+│   └── core.crn
 ├── scripts/
 │   └── seed-manifest.ps1
 ├── .gitignore
