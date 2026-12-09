@@ -661,3 +661,47 @@ fn main() -> i64 {{
     );
     assert_eq!(run_with_core("measure-core", &program), "1\n1\n1\n");
 }
+
+#[test]
+fn front_end_walks_the_whole_core_library() {
+    // P6g measurement after array literals, fills and indexes: the body parser now
+    // reaches every function in lib/core.crn. Diagnostics are expected - the
+    // signature pass is single-sweep (a call to a later function is unknown) and
+    // the builtin return table is partial - but the walk must complete.
+    let path = root().join("lib").join("core.crn").to_string_lossy().replace('\\', "/");
+    let program = format!(
+        r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {{
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}}
+
+fn main() -> i64 {{
+    let name: []u8 = b"{path}";
+    let handle: i64 = CreateFileA(name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 {{ print(0 - 1); return 0; }}
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let space: []u8 = arena_alloc(size);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, space, size, counter, null_ptr());
+    CloseHandle(handle);
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(16384);
+    let types: Buf = types_new(1024);
+    let sigs: Buf = sigs_new(256);
+    let errors: Buf = errors_new(4096);
+    let functions: i64 = type_check(space, tv, nodes, types, sigs, errors, count);
+    if functions > 50 {{ print(1); }}
+    if node_count(nodes) > 4000 {{ print(1); }}
+    if error_count(errors) > 0 {{ print(1); }}
+    return 0;
+}}"#
+    );
+    assert_eq!(run_with_core("walk-core", &program), "1\n1\n1\n");
+}

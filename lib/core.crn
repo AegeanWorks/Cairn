@@ -557,7 +557,70 @@ fn parse_expr(tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -> i64 {
             ignored = node_set(nodes, id, 2, name_pack, 0 - 1, 0 - 1);
             left = id;
             cursor = after;
+            var postfix: i64 = 1;
+            while postfix == 1 {
+                if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 91 {
+                    if token_kind(tokens, cursor + 1) == 4 && token_a(tokens, cursor + 1) == 10 {
+                        cursor = cursor + 3;
+                        id = node_alloc(nodes);
+                        ignored = node_set(nodes, id, 11, 0, left, 0 - 1);
+                        left = id;
+                    } else {
+                        let idx: i64 = parse_expr(tokens, nodes, cursor + 1, 0);
+                        let idx_node: i64 = unpack_node(idx);
+                        cursor = unpack_next(idx) + 1;
+                        chain = node_set(nodes, left, node_field(nodes, left, 0), node_field(nodes, left, 1), node_field(nodes, left, 2), idx_node);
+                        id = node_alloc(nodes);
+                        ignored = node_set(nodes, id, 10, 0, left, 0 - 1);
+                        left = id;
+                    }
+                } else {
+                    postfix = 0;
+                }
+            }
         }
+    } else if kind == 3 && token_a(tokens, index) == 91 {
+        cursor = index + 1;
+        var elements: i64 = 0 - 1;
+        var last_element: i64 = 0 - 1;
+        var filled: i64 = 0;
+        var fill_count: i64 = 1;
+        if token_kind(tokens, cursor) != 3 || token_a(tokens, cursor) != 93 {
+            let first_element: i64 = parse_expr(tokens, nodes, cursor, 0);
+            elements = unpack_node(first_element);
+            last_element = elements;
+            cursor = unpack_next(first_element);
+            if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 59 {
+                filled = 1;
+                cursor = cursor + 1;
+                let count_node: i64 = parse_expr(tokens, nodes, cursor, 0);
+                fill_count = node_field(nodes, unpack_node(count_node), 1);
+                cursor = unpack_next(count_node);
+            } else {
+                var more_elements: i64 = 1;
+                while more_elements == 1 {
+                    if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 44 {
+                        cursor = cursor + 1;
+                        let element: i64 = parse_expr(tokens, nodes, cursor, 0);
+                        chain = node_set(nodes, last_element, node_field(nodes, last_element, 0), node_field(nodes, last_element, 1), node_field(nodes, last_element, 2), unpack_node(element));
+                        last_element = unpack_node(element);
+                        cursor = unpack_next(element);
+                    } else {
+                        more_elements = 0;
+                    }
+                }
+            }
+        }
+        if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 93 {
+            cursor = cursor + 1;
+        }
+        id = node_alloc(nodes);
+        if filled == 1 {
+            ignored = node_set(nodes, id, 9, fill_count, elements, 0 - 1);
+        } else {
+            ignored = node_set(nodes, id, 8, 0, elements, 0 - 1);
+        }
+        left = id;
     } else if kind == 3 && token_a(tokens, index) == 40 {
         arg = parse_expr(tokens, nodes, index + 1, 0);
         left = unpack_node(arg);
@@ -922,6 +985,33 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, id: i6
             child = node_field(nodes, child, 3);
         }
         return 6;
+    }
+    if kind == 8 {
+        child = node_field(nodes, id, 2);
+        while child >= 0 {
+            ignored = check_expr(text, nodes, types, sigs, errors, child, expected);
+            child = node_field(nodes, child, 3);
+        }
+        return 6;
+    }
+    if kind == 9 {
+        child = node_field(nodes, id, 2);
+        if child >= 0 {
+            ignored = check_expr(text, nodes, types, sigs, errors, child, expected);
+        }
+        return 6;
+    }
+    if kind == 10 {
+        let operand_node: i64 = node_field(nodes, id, 2);
+        let index_node: i64 = node_field(nodes, operand_node, 3);
+        ignored = check_expr(text, nodes, types, sigs, errors, operand_node, expected);
+        if index_node >= 0 {
+            ignored = check_expr(text, nodes, types, sigs, errors, index_node, expected);
+        }
+        return 6;
+    }
+    if kind == 11 {
+        return check_expr(text, nodes, types, sigs, errors, node_field(nodes, id, 2), expected);
     }
     if kind == 3 {
         arg = node_field(nodes, id, 2);
