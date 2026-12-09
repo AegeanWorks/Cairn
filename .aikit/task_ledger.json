@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796805656.1364,
+    "lease_until": 1796805946.0391,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796798456.1364,
+    "updated_at": 1796798746.0391,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,65 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P3b] Buffers grow and Map landed (ADR-401): buf_push now doubles a full buffer (eight from empty), copies the old bytes into a fresh arena run and appends, so an accumulator can accept input of unknown length; Map is a built-in {keys, values, len, cap} over two parallel eight-byte arena arrays - chosen because x86 scales only by 1/2/4/8, so a 16-byte (key, value) stride would need an extra shift and register on every probe. map_set scans linearly, overwrites a found key, appends a new one and traps when full; map_get returns zero on a miss and map_has distinguishes a stored zero. The trap path now aligns rsp before the flush call, which fixed an access violation when a trap was reached with words parked on the stack.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "LLM_SYSTEM.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/generator.rs",
-        "rust/src/parser.rs",
-        "rust/src/sema.rs",
-        "rust/tests/suite/arena.rs"
-      ],
-      "handoff": {
-        "evidence": "309/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P3c Map growth or P4 core library",
-        "open": "map growth/deletion, hashing",
-        "state": "309 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796796017.76663,
-      "timestamp_str": "2026-12-09 09:00:17",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P3b verified: cargo test 309 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for growth and Map; aikit check cairn 6/6. Nine arena tests cover allocation, slice_from, push/view, buffer growth (len 5, cap 8, bytes 65 and 69 preserved), map overwrite (2/71/90), misses (0/1/0), a full-map trap with flushed output, and arena exhaustion blocking later allocation. The obsolete buf-overflow test was removed because growth replaces the trap.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "309/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P3c",
-        "open": "commit, map growth",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796796018.32523,
-      "timestamp_str": "2026-12-09 09:00:18",
       "workspaces": [
         {
           "name": "cairn",
@@ -558,6 +499,65 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796798456.1364,
       "timestamp_str": "2026-12-09 09:40:56",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P6c] A declaration parser over the token stream (ADR-407): slice_data(s) -> usize exposes a slice's data word so a sub-slice is slice_from(slice_data(text)+at, len); core gains Decl (Fn/Const/Done), decl_at over the token stream, collect_decls accumulating (offset, length) records in a Buf, and the buf_put_i64_le/record_field encode/decode pair. Names are never copied: a record holds coordinates into the live source buffer, and a consumer rebuilds the name with the same slice_from. Two execution tests read real files through CreateFileA/GetFileSize/ReadFile and parse them: a sample with one const and two fns yields 3 records with names LIMIT/alpha/beta (lengths 5/5/4), and lib/core.crn itself yields 19 declarations whose first is buf_put_char.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "LLM_SYSTEM.md",
+        "SPEC.md",
+        "lib/core.crn",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/generator.rs",
+        "rust/src/sema.rs",
+        "rust/tests/suite/core.rs"
+      ],
+      "handoff": {
+        "evidence": "330/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P6d expressions and statements, or a diagnostics pass",
+        "open": "AST, types",
+        "state": "330 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796798745.47054,
+      "timestamp_str": "2026-12-09 09:45:45",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P6c verified: cargo test 330 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for slice_data and the parser; aikit check cairn 6/6. Twelve core tests now include comment/operator tokenization, a real-file token stream, and declaration parsing over both a sample file and the library itself.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "330/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P6d",
+        "open": "commit",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796798746.0391,
+      "timestamp_str": "2026-12-09 09:45:46",
       "workspaces": [
         {
           "name": "cairn",
