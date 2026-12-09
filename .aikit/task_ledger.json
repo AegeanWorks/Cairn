@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796804813.19633,
+    "lease_until": 1796805260.6465,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796797613.19633,
+    "updated_at": 1796798060.6465,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,72 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "Design checkpoint only: no code changed, so the test/golden/gate evidence is the last green state (300 passed / 0 failed / 1 ignored, 591 goldens, 6/6). update-kb --check confirms the knowledge base, README labels and codebase map are synchronized after the M5 wave.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "300/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P3 implementation",
-        "open": "commit ADR-399, arena code",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796794506.96483,
-      "timestamp_str": "2026-12-09 08:35:06",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P3a] The arena and buffers are implemented (ADR-399, ADR-400): arena_alloc(n) bumps a static 1 MiB .bss region and returns a checked []u8, trapping with exit 3 when exhausted; slice_from(address, len) builds a slice over an address; Buf is a built-in {data, len, cap} struct with buf_new(cap), buf_push(b, byte) -> Buf (traps at capacity) and buf_view(b) -> []u8. A new whole-aggregate assignment copies the run, which fixes a silent one-slot miscompile in q = p and makes buf reboundings correct. Traps now flush stdout before exiting so buffered output survives. The arena is reserved only when a program calls an arena builtin, so arena-free images stay byte-identical (all 591 goldens unchanged, no manifest bump).",
-      "files_affected": [
-        ".aikit/codebase_map.md",
-        ".aikit/decisions.md",
-        "LLM_SYSTEM.md",
-        "README.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/builder.rs",
-        "rust/src/capabilities.rs",
-        "rust/src/generator.rs",
-        "rust/src/optimize.rs",
-        "rust/src/parser.rs",
-        "rust/src/runtime.rs",
-        "rust/src/sema.rs",
-        "rust/src/syntax.rs",
-        "rust/tests/suite/mod.rs",
-        "rust/tests/suite/arena.rs"
-      ],
-      "handoff": {
-        "evidence": "305/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P3b Buf growth/Map, then P4 core library",
-        "open": "buf growth, maps, nested arenas",
-        "state": "305 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796795337.67504,
-      "timestamp_str": "2026-12-09 08:48:57",
       "workspaces": [
         {
           "name": "cairn",
@@ -565,6 +499,65 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796797613.19633,
       "timestamp_str": "2026-12-09 09:26:53",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P6a] Extern stack arguments and the file-read path landed (ADR-405): extern calls now evaluate arguments left to right, park them, reserve 32 bytes of shadow space plus eight per argument beyond the fourth, load the first four into rcx/rdx/r8/r9 and copy the rest to [rsp+32+] where Win64 expects them, then release the area and the parked words together; the parameter limit rises from four to eight. The pinned proof is a real file: CreateFileA (seven arguments, three on the stack), GetFileSize, ReadFile into an arena slice, CloseHandle, then lib/core.crn's tokenizer over the bytes - a temp file containing '42 ab +' tokenizes to 42, 32, 43, 7. Two defects were caught by a one-argument call: the parked arguments were loaded at the wrong offset, and the parked words were leaked into the epilogue.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "LLM_SYSTEM.md",
+        "SPEC.md",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/generator.rs",
+        "rust/src/sema.rs",
+        "rust/tests/suite/core.rs",
+        "rust/tests/suite/externs.rs"
+      ],
+      "handoff": {
+        "evidence": "326/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P6b read a .crn file and drive the front end",
+        "open": "write/close paths, error codes",
+        "state": "326 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796798060.06377,
+      "timestamp_str": "2026-12-09 09:34:20",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P6a verified: cargo test 326 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the eight-argument extern surface; aikit check cairn 6/6. The core suite now reads a temp file and tokenizes it (7 bytes, ReadFile ok, tokens 42/32/43/7), and the nine extern tests still cover round-trip, arity, void results and pointer arguments under the new stack-argument emitter.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "326/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P6b",
+        "open": "commit",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796798060.6465,
+      "timestamp_str": "2026-12-09 09:34:20",
       "workspaces": [
         {
           "name": "cairn",
