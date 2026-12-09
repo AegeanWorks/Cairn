@@ -696,12 +696,12 @@ fn main() -> i64 {{
     let tv: []u8 = buf_view(tokens);
     let nodes: Buf = nodes_new(49152);
     let types: Buf = types_new(4096);
-    let sigs: Buf = sigs_new(256);
+    let sigs: Buf = sigs_new(512);
     let errors: Buf = errors_new(32768);
     let functions: i64 = type_check(space, tv, nodes, types, sigs, errors, count);
     if functions > 60 {{ print(1); }}
-    if node_count(nodes) > 5000 {{ print(1); }}
-    if error_count(errors) < 300 {{ print(1); }}
+    if node_count(nodes) > 6000 {{ print(1); }}
+    if error_count(errors) < 10 {{ print(1); }}
     return 0;
 }}"#
     );

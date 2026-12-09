@@ -1342,10 +1342,37 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, id: i6
 fn collect_signatures(text: []u8, tokens: []u8, sigs: Buf, count: i64) -> Buf {
     var index: i64 = 0;
     var out: Buf = sigs;
+    var j: i64 = 0;
     while index < count {
         if word_is(text, tokens, index, b"fn") == 1 {
             let declared: []u8 = word_at_pack(text, token_a(tokens, index + 1));
             out = sig_push(out, name_hash(declared), fn_return_type(text, tokens, index + 1));
+        }
+        // An enum variant is used like a constructor call, so it needs a signature
+        // too; its payload type is unknown to this checker.
+        if word_is(text, tokens, index, b"enum") == 1 {
+            j = index + 2;
+            if token_kind(tokens, j) == 3 && token_a(tokens, j) == 123 {
+                j = j + 1;
+            }
+            while token_kind(tokens, j) == 2 {
+                out = sig_push(out, name_hash(word_at_pack(text, token_a(tokens, j))), 6);
+                j = j + 1;
+                if token_kind(tokens, j) == 3 && token_a(tokens, j) == 40 {
+                    while token_kind(tokens, j) != 5 {
+                        if token_kind(tokens, j) == 3 && token_a(tokens, j) == 41 {
+                            j = j + 1;
+                            j = j + 1000000;
+                        } else {
+                            j = j + 1;
+                        }
+                    }
+                    j = j - 1000000;
+                }
+                if token_kind(tokens, j) == 3 && token_a(tokens, j) == 44 {
+                    j = j + 1;
+                }
+            }
         }
         index = index + 1;
     }
@@ -1424,7 +1451,9 @@ fn sig_lookup(sigs: Buf, name_hash: i64) -> i64 {
     return 0 - 1;
 }
 
-// The builtins a parsed body may call, by return type; everything else is unknown.
+// The builtins a parsed body may call, by return type. Aggregates (Buf, Map and
+// slices) are unknown to this checker; everything else the language publishes
+// returns i64, and slice_data returns usize.
 fn builtin_return_type(name_hash: i64) -> i64 {
     if name_hash == name_hash(b"print") {
         return 0;
@@ -1435,7 +1464,139 @@ fn builtin_return_type(name_hash: i64) -> i64 {
     if name_hash == name_hash(b"print_hex") {
         return 0;
     }
+    if name_hash == name_hash(b"argc") {
+        return 0;
+    }
+    if name_hash == name_hash(b"arg_byte") {
+        return 0;
+    }
+    if name_hash == name_hash(b"read_char") {
+        return 0;
+    }
+    if name_hash == name_hash(b"exit") {
+        return 6;
+    }
     if name_hash == name_hash(b"print_str") {
+        return 0;
+    }
+    if name_hash == name_hash(b"str_len") {
+        return 0;
+    }
+    if name_hash == name_hash(b"str_byte") {
+        return 0;
+    }
+    if name_hash == name_hash(b"flush") {
+        return 0;
+    }
+    if name_hash == name_hash(b"popcount") {
+        return 0;
+    }
+    if name_hash == name_hash(b"clz") {
+        return 0;
+    }
+    if name_hash == name_hash(b"ctz") {
+        return 0;
+    }
+    if name_hash == name_hash(b"bswap") {
+        return 0;
+    }
+    if name_hash == name_hash(b"rotl") {
+        return 0;
+    }
+    if name_hash == name_hash(b"mulhi") {
+        return 0;
+    }
+    if name_hash == name_hash(b"abs") {
+        return 0;
+    }
+    if name_hash == name_hash(b"sign") {
+        return 0;
+    }
+    if name_hash == name_hash(b"min") {
+        return 0;
+    }
+    if name_hash == name_hash(b"max") {
+        return 0;
+    }
+    if name_hash == name_hash(b"clamp") {
+        return 0;
+    }
+    if name_hash == name_hash(b"pow") {
+        return 0;
+    }
+    if name_hash == name_hash(b"gcd") {
+        return 0;
+    }
+    if name_hash == name_hash(b"lcm") {
+        return 0;
+    }
+    if name_hash == name_hash(b"isqrt") {
+        return 0;
+    }
+    if name_hash == name_hash(b"rotr") {
+        return 0;
+    }
+    if name_hash == name_hash(b"str_eq") {
+        return 0;
+    }
+    if name_hash == name_hash(b"str_cmp") {
+        return 0;
+    }
+    if name_hash == name_hash(b"saturating_add") {
+        return 0;
+    }
+    if name_hash == name_hash(b"saturating_sub") {
+        return 0;
+    }
+    if name_hash == name_hash(b"saturating_mul") {
+        return 0;
+    }
+    if name_hash == name_hash(b"saturating_abs") {
+        return 0;
+    }
+    if name_hash == name_hash(b"abs_diff") {
+        return 0;
+    }
+    if name_hash == name_hash(b"saturating_div") {
+        return 0;
+    }
+    if name_hash == name_hash(b"str_chr") {
+        return 0;
+    }
+    if name_hash == name_hash(b"str_str") {
+        return 0;
+    }
+    if name_hash == name_hash(b"str_rchr") {
+        return 0;
+    }
+    if name_hash == name_hash(b"str_starts_with") {
+        return 0;
+    }
+    if name_hash == name_hash(b"str_ends_with") {
+        return 0;
+    }
+    if name_hash == name_hash(b"print_float") {
+        return 0;
+    }
+    if name_hash == name_hash(b"ucmp_lt") {
+        return 0;
+    }
+    if name_hash == name_hash(b"ucmp_le") {
+        return 0;
+    }
+    if name_hash == name_hash(b"ucmp_gt") {
+        return 0;
+    }
+    if name_hash == name_hash(b"ucmp_ge") {
+        return 0;
+    }
+    if name_hash == name_hash(b"udiv") {
+        return 0;
+    }
+    if name_hash == name_hash(b"umod") {
+        return 0;
+    }
+    if name_hash == name_hash(b"ushr") {
         return 0;
     }
     if name_hash == name_hash(b"slice_len") {
@@ -1444,13 +1605,34 @@ fn builtin_return_type(name_hash: i64) -> i64 {
     if name_hash == name_hash(b"slice_data") {
         return 2;
     }
+    if name_hash == name_hash(b"arena_alloc") {
+        return 6;
+    }
+    if name_hash == name_hash(b"slice_from") {
+        return 6;
+    }
+    if name_hash == name_hash(b"buf_new") {
+        return 6;
+    }
+    if name_hash == name_hash(b"buf_push") {
+        return 6;
+    }
+    if name_hash == name_hash(b"buf_view") {
+        return 6;
+    }
+    if name_hash == name_hash(b"buf_set") {
+        return 6;
+    }
+    if name_hash == name_hash(b"map_new") {
+        return 6;
+    }
+    if name_hash == name_hash(b"map_set") {
+        return 6;
+    }
     if name_hash == name_hash(b"map_get") {
         return 0;
     }
     if name_hash == name_hash(b"map_has") {
-        return 0;
-    }
-    if name_hash == name_hash(b"name_hash") {
         return 0;
     }
     return 0 - 1;
