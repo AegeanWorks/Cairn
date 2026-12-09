@@ -6,15 +6,15 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `4`
+- **Total Python Modules**: `5`
 - **Total Rust Modules**: `79`
 - **Total Classes**: `1`
-- **Total Top-Level Functions**: `43`
+- **Total Top-Level Functions**: `45`
 - **Total Class Methods**: `0`
-- **Total Source Lines**: `1239`
+- **Total Source Lines**: `1379`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`4` module(s)), rust (`79` module(s))
+- **Indexed**: python (`5` module(s)), rust (`79` module(s))
 - **Not indexed by this map**: cpp (`94` file(s)), rust (`116` file(s))
 
 > Only Python symbols are catalogued. A language above is reported as not indexed, never as verified by this map.
@@ -100,5 +100,16 @@
 - `def _goal_lines(reports, label, compiler, verdict_key, install_hint)` - *The scoreboard line for one baseline, decided only by measurements from this run.*
 - `def _number(text)` - *A positive sample count from the command line.*
 - `def main(argv)` - *Parse options, run every case and print the report.*
+
+---
+
+### [`scripts/arena_budget.py`](scripts/arena_budget.py)
+> *Arena budget gate for the Cairn front end.*
+
+**Size**: `140` lines
+
+**Functions:**
+- `def fail(why, fix)`
+- `def main()`
 
 ---
