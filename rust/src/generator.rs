@@ -1553,7 +1553,12 @@ impl<'a> CodeGenerator<'a> {
             self.assembler.label(ENTRY_LABEL);
             self.assembler.sub_rsp(40);
             self.assembler.call(&function_label("main"));
-            self.assembler.mov_reg_reg("rdi", "rax");
+            // The program's output is buffered: drain it before exiting, or
+            // the last line is lost exactly as it would be on Windows.
+            self.assembler.mov_reg_reg("rcx", "rax");
+            self.assembler.push("rcx");
+            self.assembler.call(OUT_FLUSH_LABEL);
+            self.assembler.pop("rdi");
             self.assembler.mov_imm32("rax", 60);
             self.assembler.syscall();
             self.assembler.hlt();

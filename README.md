@@ -55,6 +55,7 @@ disagree, `rust/target/release/cairn-rs.exe capabilities` wins.
   rust/target/release/cairn-rs.exe run examples/fib.crn
   rust/target/release/cairn-rs.exe build examples/hello.crn -o hello.exe
   rust/target/release/cairn-rs.exe build examples/hello.crn --target linux -o hello
+  # the ELF64 image runs on a Linux x86-64 host and is verified under WSL
   rust/target/release/cairn-rs.exe build examples/hello.crn --cache target/cache
   rust/target/release/cairn-rs.exe build examples/hello.crn examples/fib.crn --jobs 2
   rust/target/release/cairn-rs.exe verify hello.exe

@@ -61,3 +61,39 @@ fn the_linux_target_has_no_imports() {
     assert_eq!(&build.image[..4], b"\x7fELF");
     assert!(build.artifact.imports.iter().all(|name| !build.artifact.text_labels.contains_key(&format!("iat.{name}"))));
 }
+
+fn wsl_ready() -> bool {
+    std::process::Command::new("wsl").arg("sh").arg("-c").arg("true")
+        .output().map(|output| output.status.success()).unwrap_or(false)
+}
+
+/// A Windows path as the WSL mount path for the same file.
+fn wsl_path(path: &Path) -> String {
+    let text = path.display().to_string().replace('\\', "/");
+    let bytes = text.as_bytes();
+    if bytes.len() > 2 && bytes[1] == b':' {
+        format!("/mnt/{}{}", (bytes[0] as char).to_ascii_lowercase(), &text[2..])
+    } else {
+        text
+    }
+}
+
+#[test]
+fn the_linux_image_runs_under_wsl() {
+    // The structural checks say the image is well formed; this says it runs.
+    // A host without WSL keeps the structural test and skips this one.
+    if !wsl_ready() {
+        eprintln!("no WSL on this host: the execution check is skipped");
+        return;
+    }
+    let folder = scratch("wsl-run");
+    let out = folder.join("hello.elf");
+    build_linux(&root().join("examples").join("hello.crn"), &out);
+    let mounted = wsl_path(&out);
+    let script = format!("cp {} /tmp/cairn-hello && chmod +x /tmp/cairn-hello && /tmp/cairn-hello", mounted);
+    let run = std::process::Command::new("wsl").arg("sh").arg("-c").arg(&script)
+        .output().expect("wsl runs");
+    assert!(run.status.success(), "the image failed: {}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
+    let _ = std::fs::remove_dir_all(&folder);
+}
