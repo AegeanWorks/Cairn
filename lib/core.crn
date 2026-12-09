@@ -966,3 +966,67 @@ fn type_check(text: []u8, tokens: []u8, nodes: Buf, types: Buf, errors: Buf, cou
     }
     return functions;
 }
+// Call signatures: 8-byte count header, then 16-byte (name hash, return type).
+fn sigs_new(limit: i64) -> Buf {
+    let fresh: Buf = buf_new(8 + limit * 16);
+    return buf_reserve(fresh, 8 + limit * 16);
+}
+
+fn sig_count(sigs: Buf) -> i64 {
+    let view: []u8 = buf_view(sigs);
+    return read_i64_le(view, 0);
+}
+
+fn sig_push(sigs: Buf, name_hash: i64, return_type: i64) -> Buf {
+    let view: []u8 = buf_view(sigs);
+    let count: i64 = read_i64_le(view, 0);
+    var out: Buf = buf_set_i64_le(sigs, 8 + count * 16, name_hash);
+    out = buf_set_i64_le(out, 16 + count * 16, return_type);
+    out = buf_set_i64_le(out, 0, count + 1);
+    return out;
+}
+
+fn sig_lookup(sigs: Buf, name_hash: i64) -> i64 {
+    let view: []u8 = buf_view(sigs);
+    let count: i64 = read_i64_le(view, 0);
+    var i: i64 = count;
+    while i > 0 {
+        i = i - 1;
+        if read_i64_le(view, 8 + i * 16) == name_hash {
+            return read_i64_le(view, 16 + i * 16);
+        }
+    }
+    return 0 - 1;
+}
+
+// The builtins a parsed body may call, by return type; everything else is unknown.
+fn builtin_return_type(name_hash: i64) -> i64 {
+    if name_hash == name_hash(b"print") {
+        return 0;
+    }
+    if name_hash == name_hash(b"print_char") {
+        return 0;
+    }
+    if name_hash == name_hash(b"print_hex") {
+        return 0;
+    }
+    if name_hash == name_hash(b"print_str") {
+        return 0;
+    }
+    if name_hash == name_hash(b"slice_len") {
+        return 0;
+    }
+    if name_hash == name_hash(b"slice_data") {
+        return 2;
+    }
+    if name_hash == name_hash(b"map_get") {
+        return 0;
+    }
+    if name_hash == name_hash(b"map_has") {
+        return 0;
+    }
+    if name_hash == name_hash(b"name_hash") {
+        return 0;
+    }
+    return 0 - 1;
+}

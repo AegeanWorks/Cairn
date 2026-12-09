@@ -542,3 +542,22 @@ fn type_checks_a_real_file() {
     assert_eq!(run_with_core("types-bad", &type_probe_program(&bad_path)), "1\n0\n1\n");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn signature_store_maps_a_name_to_its_return_type() {
+    assert_eq!(
+        run_with_core(
+            "sigs",
+            "fn main() -> i64 {\n\
+                let sigs: Buf = sigs_new(8);\n\
+                print(builtin_return_type(name_hash(b\"print\")));\n\
+                let h: i64 = name_hash(b\"f\");\n\
+                let s2: Buf = sig_push(sigs, h, 2);\n\
+                print(sig_count(s2));\n\
+                print(sig_lookup(s2, h));\n\
+                return 0;\n\
+            }",
+        ),
+        "0\n1\n2\n"
+    );
+}

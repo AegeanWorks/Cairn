@@ -209,3 +209,30 @@ fn slice_element_compare_does_not_read_a_frame_address() {
         "1\n2\n"
     );
 }
+
+#[test]
+fn slice_returning_call_passes_both_words() {
+    // A slice-returning call used directly as an argument was evaluated twice,
+    // so the callee received a pointer as its length.
+    assert_eq!(
+        run_source(
+            "nested-slice",
+            "fn get() -> []u8 {\n\
+                let s: []u8 = b\"i64\";\n\
+                return s;\n\
+            }\n\
+            fn take(s: []u8) -> i64 {\n\
+                return slice_len(s);\n\
+            }\n\
+            fn first(s: []u8) -> i64 {\n\
+                return s[0] as i64;\n\
+            }\n\
+            fn main() -> i64 {\n\
+                print(take(get()));\n\
+                print(first(get()));\n\
+                return 0;\n\
+            }",
+        ),
+        "3\n105\n"
+    );
+}

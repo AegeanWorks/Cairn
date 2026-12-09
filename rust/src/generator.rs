@@ -8521,7 +8521,13 @@ Some((*slot, *index_slot))
             }
             self.park_word(word, &mut parked);
             if is_slice {
-                self.emit_slice_length(argument, homes);
+                // A nested slice call already left its length in rdx; asking again
+                // would evaluate the call twice and take a pointer as the length.
+                if matches!(crate::optimize::peel_parens(Some(argument)).unwrap(), Expr::Call { .. }) {
+                    self.assembler.mov_reg_reg("rax", "rdx");
+                } else {
+                    self.emit_slice_length(argument, homes);
+                }
                 self.park_word(word + 1, &mut parked);
             }
         }
