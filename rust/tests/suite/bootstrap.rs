@@ -237,3 +237,63 @@ fn the_cairn_tokenizer_reports_number_values() {
 }"#;
     assert_eq!(run_with_core("token-values", probe), "7\n1234\n");
 }
+
+/// The Cairn emitter's bytes for `fn f(a: i64, b: i64) -> i64 { return a + b; }`.
+fn cairn_sum_bytes() -> Vec<u8> {
+    let probe = r#"fn main() -> i64 {
+    let src: []u8 = b"fn f(a: i64, b: i64) -> i64 { return a + b; }";
+    let tokens: Buf = tokens_new(src);
+    let count: i64 = tokenize(src, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(1024);
+    var index: i64 = 0;
+    var body: i64 = 0;
+    var found: i64 = 0;
+    while found == 0 {
+        if token_kind(tv, index) == 3 && token_a(tv, index) == 123 {
+            body = index;
+            found = 1;
+        } else {
+            index = index + 1;
+        }
+    }
+    let parsed: i64 = parse_block(src, tv, nodes, body);
+    let block: i64 = unpack_node(parsed);
+    let ret: i64 = node_field(nodes, block, 2);
+    let empty: Buf = buf_new(32);
+    let code: Buf = emit_add2(empty);
+    let view: []u8 = buf_view(code);
+    var i: i64 = 0;
+    while i < slice_len(view) {
+        print(view[i] as i64);
+        i = i + 1;
+    }
+    return 0;
+}"#;
+    let text = run_with_core("cairn-sum", probe);
+    text.lines().filter_map(|line| line.trim().parse().ok()).collect()
+}
+
+#[test]
+fn the_cairn_emitter_matches_the_rust_generator_for_a_two_parameter_sum() {
+    // The first frame-aware shape: parameters take the first two home registers,
+    // the sum is one lea, and the homes are restored before returning.
+    let folder = scratch("emission-sum");
+    let source = folder.join("sum.crn");
+    std::fs::write(&source, "fn f(a: i64, b: i64) -> i64 { return a + b; }\nfn main() -> i64 { print(f(20, 22)); return 0; }\n").unwrap();
+    let listing = std::process::Command::new(binary())
+        .arg("listing").arg(&source)
+        .output().expect("build the Rust binary before running this test");
+    assert!(listing.status.success(), "listing failed");
+    let text = String::from_utf8_lossy(&listing.stdout).into_owned();
+    let mut rust = listing_section(&text, "fn.f");
+    rust.extend(listing_section(&text, "fn.f.epilogue"));
+
+    let cairn = cairn_sum_bytes();
+    assert_eq!(
+        cairn, rust,
+        "the Cairn emitter and the Rust generator disagree: cairn {:02x?}, rust {:02x?}",
+        cairn, rust
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}

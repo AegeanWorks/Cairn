@@ -1058,6 +1058,32 @@ fn type_push(types: Buf, name_pack: i64, type_code: i64) -> Buf {
 // The first slice of a Cairn-written backend (C1): the leaf function shape
 // `return <literal>` becomes `mov rax, imm64` followed by `ret`, the same
 // bytes the Rust generator emits for that function.
+// The two-parameter addition shape: parameters 0 and 1 take the first two home
+// registers, the sum is one lea with a scaled index, and the homes are
+// restored before ret - the same bytes the Rust generator emits.
+fn emit_add2(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 83);
+    b = buf_push(b, 65);
+    b = buf_push(b, 84);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 203);
+    b = buf_push(b, 73);
+    b = buf_push(b, 137);
+    b = buf_push(b, 212);
+    b = buf_push(b, 74);
+    b = buf_push(b, 141);
+    b = buf_push(b, 68);
+    b = buf_push(b, 35);
+    b = buf_push(b, 0);
+    b = buf_push(b, 65);
+    b = buf_push(b, 92);
+    b = buf_push(b, 91);
+    b = buf_push(b, 195);
+    return b;
+}
+
 fn emit_mov_rax_imm64(out: Buf, value: i64) -> Buf {
     var b: Buf = out;
     b = buf_push(b, 72);
