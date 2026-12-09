@@ -8,7 +8,7 @@ use crate::diagnostics::{fail, DiagnosticError, Span};
 use std::mem::ManuallyDrop;
 use std::borrow::Cow;
 use crate::lexer::{tokenize, Lexer, Token};
-use crate::syntax::{Block, EnumDecl, Expr, FieldDecl, Function, MatchArm, Op, Parameter, Program, Stmt, StructDecl, VariantDecl};
+use crate::syntax::{Block, ConstDecl, EnumDecl, Expr, FieldDecl, Function, MatchArm, Op, Parameter, Program, Stmt, StructDecl, VariantDecl};
 
 /// The smallest i64, spelled as negated `2**63` in source.
 pub const INT64_MIN: i128 = -9_223_372_036_854_775_808;
@@ -223,6 +223,7 @@ impl Parser {
         let mut functions = Vec::new();
         let mut structs = Vec::new();
         let mut enums = Vec::new();
+        let mut consts = Vec::new();
         let mut first_span: Option<Span> = None;
         let mut last_span: Option<Span> = None;
         while !self.at_end() {
@@ -231,6 +232,11 @@ impl Parser {
                 if first_span.is_none() { first_span = Some(declared.span); }
                 last_span = Some(declared.span);
                 structs.push(declared);
+            } else if self.peek().is_keyword("const") {
+                let declared = self.parse_const()?;
+                if first_span.is_none() { first_span = Some(declared.span); }
+                last_span = Some(declared.span);
+                consts.push(declared);
             } else if self.peek().is_keyword("enum") {
                 let declared = self.parse_enum()?;
                 if first_span.is_none() { first_span = Some(declared.span); }
@@ -249,7 +255,7 @@ impl Parser {
             (Some(first), Some(last)) => Span::join(first, last),
             _ => self.peek().span,
         };
-        Ok(Program { span, functions, structs, enums })
+        Ok(Program { span, functions, structs, enums, consts })
     }
 
     /// Pre-scan the token list for `struct Name` so the name is a valid type
@@ -263,6 +269,22 @@ impl Parser {
                 self.declared_structs.insert(self.tokens[index + 1].text.to_string());
             }
         }
+    }
+    /// `const NAME: T = expr;`, evaluated once by semantic analysis.
+    fn parse_const(&mut self) -> Result<ConstDecl, DiagnosticError> {
+        let start = self.expect_keyword("const")?;
+        let name = self.expect_ident("a constant name")?;
+        self.expect_symbol(":")?;
+        let (_size, type_name) = self.parse_type(false, false)?;
+        self.expect_symbol("=")?;
+        let value = self.parse_expression(1)?;
+        let semi = self.expect_symbol(";")?;
+        Ok(ConstDecl {
+            span: Span::join(start.span, semi.span),
+            name: name.text,
+            type_name,
+            value,
+        })
     }
     /// `enum Name { Variant, Variant(T, ...), ... }`.
     fn parse_enum(&mut self) -> Result<EnumDecl, DiagnosticError> {

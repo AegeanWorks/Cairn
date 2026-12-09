@@ -182,7 +182,12 @@ fn capabilities() -> Json {
             ("elements_per_array", Json::number(65536)),
             ("identifiers", Json::string("ASCII letters, digits and underscore; no shadowing")),
         ])),
-        ("slices", object(vec![
+        ("constants", object(vec![
+            ("declaration", Json::string("const NAME: T = expr;")),
+            ("types", Json::string("i64, usize, u8, u32 or u64")),
+            ("folding", Json::string("integer literals, earlier constants, - ~ ! and wrapping arithmetic")),
+            ("storage", Json::string("none: the folded literal is substituted before code generation")),
+        ])),        ("slices", object(vec![
             ("syntax", Json::string("[]u8")),
             ("representation", Json::string("{data:*u8, len:usize}")),
             ("bounds", Json::string("every index is checked; out of range exits 3")),

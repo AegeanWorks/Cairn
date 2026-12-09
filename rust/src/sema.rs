@@ -173,6 +173,8 @@ pub struct Analyzer {
     enums: HashMap<Cow<'static, str>, EnumLayout>,
     /// Enum names in declaration order; `Binding::enum_id` indexes this list.
     enum_names: Vec<Cow<'static, str>>,
+    /// Folded top-level constants: name -> value (ADR-396).
+    consts: HashMap<Cow<'static, str>, i128>,
     /// The return type of the function being checked.
     current_return: String,
     bindings: HashMap<Cow<'static, str>, Binding>,
@@ -198,6 +200,7 @@ impl Analyzer {
             struct_names: Vec::new(),
             enums: HashMap::new(),
             enum_names: Vec::new(),
+            consts: HashMap::new(),
             current_return: "i64".to_string(),
             bindings: HashMap::new(),
             binding_cache: [None, None],
@@ -213,6 +216,7 @@ impl Analyzer {
         self.collect_structs(program, path);
         self.collect_enums(program, path);
         self.collect_functions(program, path);
+        self.collect_consts(program, path);
         self.check_entry_point(program, path);
         for function in &mut program.functions {
             self.check_function(function, path);
@@ -263,6 +267,63 @@ impl Analyzer {
         None
     }
 
+    /// Fold every `const` in declaration order; later constants may refer to
+    /// earlier ones. Only integer scalars are folded in this wave (ADR-396).
+    fn collect_consts(&mut self, program: &Program, path: &str) {
+        for declared in &program.consts {
+            if self.consts.contains_key(&declared.name) {
+                self.report("E3039", &format!("constant '{}' is defined twice", declared.name), "Keep one definition, or rename one.", declared.span, path);
+                continue;
+            }
+            if is_builtin(&declared.name) || self.arities.contains_key(&declared.name) {
+                self.report("E3039", &format!("'{}' is already a function or builtin", declared.name), "Rename the constant.", declared.span, path);
+                continue;
+            }
+            if self.struct_id(&declared.name).is_some() || self.enum_id(&declared.name).is_some() {
+                self.report("E3039", &format!("'{}' is already a type", declared.name), "Rename the constant.", declared.span, path);
+                continue;
+            }
+            if !matches!(declared.type_name.as_str(), "i64" | "usize" | "u8" | "u32" | "u64") {
+                self.report("E3039", &format!("constant '{}' has type '{}'", declared.name, declared.type_name), "A constant is an integer scalar in this wave.", declared.span, path);
+                continue;
+            }
+            match self.eval_const(&declared.value, path) {
+                Some(value) => {
+                    if !const_fits(value, &declared.type_name) {
+                        self.report("E3039", &format!("constant '{}' does not fit '{}'", declared.name, declared.type_name), "Use a value the declared type can hold.", declared.span, path);
+                        continue;
+                    }
+                    self.consts.insert(declared.name.clone(), value);
+                }
+                None => self.report("E3039", &format!("constant '{}' is not a constant expression", declared.name), "Use integer literals, earlier constants and arithmetic.", declared.span, path),
+            }
+        }
+    }
+
+    /// Fold one constant expression; `None` when it is not compile-time known.
+    fn eval_const(&self, expression: &Expr, path: &str) -> Option<i128> {
+        let _ = path;
+        match expression.unwrap_parens() {
+            Expr::IntLiteral { value, .. } => Some(*value),
+            Expr::Name { name, .. } => self.consts.get(name).copied(),
+            Expr::Unary { op, operand, .. } => {
+                let inner = self.eval_const(operand, path)?;
+                match op.as_str() {
+                    "-" => Some(-inner),
+                    "~" => Some(!inner),
+                    "!" => Some(if inner == 0 { 1 } else { 0 }),
+                    _ => None,
+                }
+            }
+            Expr::Binary { op, children, .. } => {
+                let crate::syntax::ExprPair { left, right } = &**children;
+                let left = self.eval_const(left, path)?;
+                let right = self.eval_const(right, path)?;
+                crate::optimize::fold_constant(op.as_str(), left, right)
+            }
+            _ => None,
+        }
+    }
     /// Register every `enum`: integer payloads only, unique variant names across
     /// the file because a constructor is a plain call (ADR-393).
     fn collect_enums(&mut self, program: &Program, path: &str) {
@@ -1367,6 +1428,16 @@ impl Analyzer {
         }
         match binding {
             None => {
+                if self.consts.contains_key(name) {
+                    self.report(
+                        "E3039",
+                        &format!("'{}' is a constant", name),
+                        "A constant cannot be assigned; declare it with 'var' if it must change.",
+                        *span,
+                        path,
+                    );
+                    return;
+                }
                 if !is_builtin(name) {
                     self.report(
                         "E3007",
@@ -1617,6 +1688,18 @@ impl Analyzer {
     /// The match stays in this one function so a deeply nested expression
     /// costs a single frame per level (ADR-003's 12,000-paren cap).
     fn check_expression(&mut self, expression: &mut Expr, path: &str) {
+        // A top-level constant is a compile-time alias: substitute its folded
+        // literal so every later stage sees a plain integer (ADR-396).
+        let mut constant = None;
+        if let Expr::Name { name, span, .. } = expression {
+            if let Some(value) = self.consts.get(name).copied() {
+                constant = Some((*span, value));
+            }
+        }
+        if let Some((span, value)) = constant {
+            *expression = Expr::IntLiteral { span, value };
+            return;
+        }
         if let Expr::Field { operand, name, slot, width, float, span } = expression {
             self.check_expression(operand, path);
             let resolved = match operand.as_ref() {
@@ -2192,6 +2275,16 @@ fn slice_stride(type_name: &str) -> u8 {
     }
 }
 
+/// Whether a folded constant fits its declared integer type.
+fn const_fits(value: i128, type_name: &str) -> bool {
+    match type_name {
+        "u8" => (0..=255).contains(&value),
+        "u32" => (0..=4_294_967_295).contains(&value),
+        "u64" => (0..=u64::MAX as i128).contains(&value),
+        "usize" => (0..=i64::MAX as i128).contains(&value),
+        _ => (i64::MIN as i128..=i64::MAX as i128).contains(&value),
+    }
+}
 /// The largest value a width can hold.
 fn width_max(width: u8) -> i128 {
     match width {

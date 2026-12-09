@@ -322,6 +322,15 @@ pub struct MatchArm {
     pub offsets: Vec<i64>,
 }
 
+/// A top-level `const NAME: T = expr;` folded at compile time (ADR-396).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConstDecl {
+    pub span: Span,
+    pub name: Cow<'static, str>,
+    pub type_name: String,
+    pub value: Expr,
+}
+
 /// A whole source file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
@@ -329,4 +338,5 @@ pub struct Program {
     pub functions: Vec<Function>,
     pub structs: Vec<StructDecl>,
     pub enums: Vec<EnumDecl>,
+    pub consts: Vec<ConstDecl>,
 }

@@ -1,5 +1,6 @@
 //! The suite modules, one per former top-level test binary.
 
+pub mod consts;
 pub mod compiler_shape;
 pub mod aggregates;
 pub mod array_store;
