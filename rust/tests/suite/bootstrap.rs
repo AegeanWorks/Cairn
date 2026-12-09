@@ -361,3 +361,62 @@ fn the_cairn_emitter_folds_a_literal_sum_like_the_rust_generator() {
     assert_eq!(cairn, vec![0x48, 0xb8, 42, 0, 0, 0, 0, 0, 0, 0, 0xc3]);
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// The Cairn emitter's bytes for a call pair: `fn g() -> i64 { return 1; }` then
+/// `fn f() -> i64 { return g(); }`, concatenated in that order.
+fn cairn_call_pair_bytes() -> Vec<u8> {
+    let probe = r#"fn main() -> i64 {
+    let empty: Buf = buf_new(64);
+    let code: Buf = emit_call_pair(empty);
+    let view: []u8 = buf_view(code);
+    var i: i64 = 0;
+    while i < slice_len(view) {
+        print(view[i] as i64);
+        i = i + 1;
+    }
+    return 0;
+}"#;
+    let text = run_with_core("cairn-call", probe);
+    text.lines().filter_map(|line| line.trim().parse().ok()).collect()
+}
+
+#[test]
+fn the_cairn_emitter_resolves_a_call_like_the_rust_linker() {
+    // The first shape whose bytes the Cairn side computes rather than copies: the
+    // call displacement is target - (site + 4), resolved after both functions are
+    // laid out. The reference is the linked image, not the listing, because the
+    // listing shows the unpatched call (e8 00 00 00 00).
+    let folder = scratch("emission-call");
+    let source = folder.join("call.crn");
+    std::fs::write(&source, "fn g() -> i64 { return 1; }\nfn f() -> i64 { return g(); }\nfn main() -> i64 { print(f()); return 0; }\n").unwrap();
+    let listing = std::process::Command::new(binary())
+        .arg("listing").arg(&source)
+        .output().expect("build the Rust binary before running this test");
+    assert!(listing.status.success(), "listing failed");
+    let text = String::from_utf8_lossy(&listing.stdout).into_owned();
+    let start = text.find("<fn.g>").expect("fn.g in the listing");
+    let address_line = text[start..].lines().nth(1).unwrap_or("");
+    let address = u32::from_str_radix(address_line.trim().split_whitespace().next().unwrap_or("0"), 16).unwrap() as usize;
+    let size = listing_section(&text, "fn.g").len() + listing_section(&text, "fn.g.epilogue").len()
+        + listing_section(&text, "fn.f").len() + listing_section(&text, "fn.f.epilogue").len();
+
+    let exe = folder.join("call.exe");
+    let status = std::process::Command::new(binary())
+        .arg("build").arg(&source).arg("-o").arg(&exe)
+        .status().expect("build the Rust binary before running this test");
+    assert!(status.success());
+    let image = std::fs::read(&exe).unwrap();
+    // The .text section's raw data starts at file offset 0x200; the listing's
+    // addresses are section-relative.
+    let rust = image[0x200 + address..0x200 + address + size].to_vec();
+
+    let cairn = cairn_call_pair_bytes();
+    assert_eq!(
+        cairn, rust,
+        "the resolved call disagrees: cairn {:02x?}, rust {:02x?}",
+        cairn, rust
+    );
+    // e8 e9 ff ff ff: -23 from the operand's end to g at offset zero.
+    assert_eq!(&cairn[18..23], &[0xe8, 0xe9, 0xff, 0xff, 0xff]);
+    let _ = std::fs::remove_dir_all(&folder);
+}

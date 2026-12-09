@@ -1058,6 +1058,51 @@ fn type_push(types: Buf, name_pack: i64, type_code: i64) -> Buf {
 // The first slice of a Cairn-written backend (C1): the leaf function shape
 // `return <literal>` becomes `mov rax, imm64` followed by `ret`, the same
 // bytes the Rust generator emits for that function.
+fn emit_sub_rsp8(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72);
+    b = buf_push(b, 129);
+    b = buf_push(b, 236);
+    b = buf_push(b, 8);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    return b;
+}
+
+fn emit_add_rsp8(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72);
+    b = buf_push(b, 129);
+    b = buf_push(b, 196);
+    b = buf_push(b, 8);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    return b;
+}
+
+// Two-pass call emission: g is laid out first, then f's call records the
+// displacement target - (site + 4) after both are known. The displacement is
+// relative, so it is the same number in any layout that keeps g before f.
+fn emit_call_pair(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = emit_mov_rax_imm64(b, 1);
+    b = emit_ret(b);
+    let target: i64 = 0;
+    b = emit_sub_rsp8(b);
+    let site: i64 = slice_len(buf_view(b)) + 1;
+    let disp: i64 = target - (site + 4);
+    b = buf_push(b, 232);
+    b = buf_push(b, disp & 255);
+    b = buf_push(b, ushr(disp, 8) & 255);
+    b = buf_push(b, ushr(disp, 16) & 255);
+    b = buf_push(b, ushr(disp, 24) & 255);
+    b = emit_add_rsp8(b);
+    b = emit_ret(b);
+    return b;
+}
+
 // A fold for two integer literals: `40 + 2` is 42 before any code is written,
 // which is why the Rust generator emits one `mov rax, imm64` for it. Answers
 // -1 when the node is not a foldable sum, so callers can fall back.
