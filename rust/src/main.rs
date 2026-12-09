@@ -475,6 +475,7 @@ fn cli_main() {
         let mut optimise = true;
         let mut json = false;
         let mut target = cairn_rs::target::Target::Windows;
+        let mut cache_dir: Option<std::path::PathBuf> = None;
         let mut index = 2;
         while index < arguments.len() {
             match arguments[index].as_str() {
@@ -489,6 +490,16 @@ fn cli_main() {
                     }
                 }
                 "--no-optimize" => optimise = false,
+                "--cache" => {
+                    index += 1;
+                    match arguments.get(index) {
+                        Some(value) => cache_dir = Some(std::path::PathBuf::from(value)),
+                        None => {
+                            eprintln!("build: --cache needs a directory");
+                            std::process::exit(2);
+                        }
+                    }
+                }
                 "--target" => {
                     index += 1;
                     match arguments.get(index).and_then(|value| cairn_rs::target::Target::parse(value)) {
@@ -514,14 +525,41 @@ fn cli_main() {
         };
         let output = cairn_rs::builder::output_path(Path::new(source), destination);
         let text = read_source(source);
+        let mut cached = false;
+        let mut cache_key = String::new();
+        if let Some(dir) = &cache_dir {
+            cache_key = cairn_rs::cache::key(&text, target, optimise);
+            if let Some(image) = cairn_rs::cache::lookup(dir, &cache_key) {
+                if let Err(error) = cairn_rs::builder::write_executable(&output, &image) {
+                    eprintln!("cannot write {}: {}", output.display(), error);
+                    std::process::exit(2);
+                }
+                cached = true;
+                if json {
+                    println!("{{\n  \"ok\": true,\n  \"target\": {},\n  \"cached\": true,\n  \"source\": {},\n  \"output\": {},\n  \"image_bytes\": {},\n  \"diagnostics\": []\n}}",
+                             cairn_rs::diagnostics::json_string(target.name()),
+                             cairn_rs::diagnostics::json_string(source),
+                             cairn_rs::diagnostics::json_string(&output.display().to_string()),
+                             image.len());
+                }
+                return;
+            }
+        }
         let build = compile_or_exit_for(&text, source, optimise, target);
+        if cache_dir.is_some() {
+            let dir = cache_dir.as_ref().unwrap();
+            if let Err(error) = cairn_rs::cache::store(dir, &cache_key, &build.image) {
+                eprintln!("cache: {}", error);
+            }
+        }
         if let Err(error) = cairn_rs::builder::write_executable(&output, &build.image) {
             eprintln!("cannot write {}: {}", output.display(), error);
             std::process::exit(2);
         }
         if json {
-            println!("{{\n  \"ok\": true,\n  \"target\": {},\n  \"source\": {},\n  \"output\": {},\n  \"image_bytes\": {},\n  \"folded\": {},\n  \"diagnostics\": []\n}}",
+            println!("{{\n  \"ok\": true,\n  \"target\": {},\n  \"cached\": {},\n  \"source\": {},\n  \"output\": {},\n  \"image_bytes\": {},\n  \"folded\": {},\n  \"diagnostics\": []\n}}",
                      cairn_rs::diagnostics::json_string(target.name()),
+                     cached,
                      cairn_rs::diagnostics::json_string(source),
                      cairn_rs::diagnostics::json_string(&output.display().to_string()),
                      build.image.len(), build.folded);

@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796815137.61486,
+    "lease_until": 1796815343.56903,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796807937.61486,
+    "updated_at": 1796808143.56903,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,59 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P6g] Token reads are bounded (ADR-417): token_kind, token_a and token_b report the end token instead of reading past the token buffer, so a parser scan that overshoots on a malformed construct can no longer trap the front end. This is the first of three fixes found while attempting statement coverage; the other two (byte literals lexed as many tokens derailing argument scans, and per-function type scope) are recorded and their texts are kept for the next wave.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/core.rs"
-      ],
-      "handoff": {
-        "evidence": "360 checks, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "re-apply literal tokenizer + statement parser, then bisect the context-dependent parse at sym_intern",
-        "open": "statement coverage",
-        "state": "20 core tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796805867.84657,
-      "timestamp_str": "2026-12-09 11:44:27",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-417 verified: cargo test 360 checks green (0 failed, 1 ignored); golden 591/591 unchanged (no published surface change); aikit check cairn 6/6. The new test token_reads_past_the_end_are_the_end_token pins kind 5 and payload 0 past the buffer, kind 5 for index -1, and kind 2 for a real word token.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "360 checks, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "literals + statements",
-        "open": "commit",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796805868.65562,
-      "timestamp_str": "2026-12-09 11:44:28",
       "workspaces": [
         {
           "name": "cairn",
@@ -456,6 +403,52 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796807937.61486,
       "timestamp_str": "2026-12-09 12:18:57",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P7] The incremental build cache lands (ADR-424): build --cache DIR keys a SHA-256 over version, target, optimisation and normalized source, serves DIR/<key>.exe on a hit and stores through a temp file plus rename on a miss, reporting cached true or false in the JSON. Entries are self-describing by file name only, so a stale image cannot be served for a different build.",
+      "files_affected": [
+        ".aikit/codebase_map.md",
+        ".aikit/decisions.md",
+        "README.md",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/lib.rs",
+        "rust/src/main.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/src/cache.rs",
+        "rust/tests/suite/cache.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796808142.77472,
+      "timestamp_str": "2026-12-09 12:22:22",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-424 verified: full cargo test green including three cache tests (second build is a hit with identical bytes, a source edit is a miss, the linux target has its own entry that then hits); capjson re-frozen once for the published --cache flag; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796808143.56903,
+      "timestamp_str": "2026-12-09 12:22:23",
       "workspaces": [
         {
           "name": "cairn",

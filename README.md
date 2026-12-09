@@ -55,6 +55,7 @@ disagree, `rust/target/release/cairn-rs.exe capabilities` wins.
   rust/target/release/cairn-rs.exe run examples/fib.crn
   rust/target/release/cairn-rs.exe build examples/hello.crn -o hello.exe
   rust/target/release/cairn-rs.exe build examples/hello.crn --target linux -o hello
+  rust/target/release/cairn-rs.exe build examples/hello.crn --cache target/cache
   rust/target/release/cairn-rs.exe verify hello.exe
   rust/target/release/cairn-rs.exe listing examples/hello.crn
   rust/target/release/cairn-rs.exe capabilities
@@ -771,6 +772,7 @@ cairn/
 ├── rust/
 │   ├── src/
 │   │   ├── builder.rs
+│   │   ├── cache.rs
 │   │   ├── capabilities.rs
 │   │   ├── certify.rs
 │   │   ├── cli.rs
@@ -809,6 +811,7 @@ cairn/
 │   │       ├── array_store.rs
 │   │       ├── backend.rs
 │   │       ├── builtin_ranges.rs
+│   │       ├── cache.rs
 │   │       ├── certificate.rs
 │   │       ├── cli_surface.rs
 │   │       ├── differential.rs

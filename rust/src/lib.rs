@@ -7,6 +7,7 @@
 //! `generator`, `optimize`, `pe` and `cli` complete the pipeline.
 
 pub mod builder;
+pub mod cache;
 pub mod codegen;
 pub mod capabilities;
 pub mod certify;
