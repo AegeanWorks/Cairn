@@ -123,3 +123,117 @@ fn the_two_front_ends_agree_on_the_example_corpus() {
     }
     assert!(checked >= 18, "the corpus shrank to {} programs", checked);
 }
+
+/// The bytes of one listing section, e.g. `<fn.f>`.
+fn listing_section(listing: &str, label: &str) -> Vec<u8> {
+    let start = listing.find(&format!("<{label}>")).unwrap_or_else(|| panic!("no section {label}"));
+    let rest = &listing[start + label.len() + 2..];
+    let end = rest.find("\n\n").map(|at| start + label.len() + 2 + at).unwrap_or(listing.len());
+    let mut bytes = Vec::new();
+    for line in listing[start..end].lines() {
+        let line = line.trim_start();
+        if line.len() < 8 || !line.as_bytes()[0].is_ascii_hexdigit() {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let Some(address) = parts.next() else { continue };
+        if address.len() != 6 {
+            continue;
+        }
+        for part in parts {
+            if part.len() == 2 && part.chars().all(|ch| ch.is_ascii_hexdigit()) {
+                if let Ok(byte) = u8::from_str_radix(part, 16) {
+                    bytes.push(byte);
+                }
+            }
+        }
+    }
+    bytes
+}
+
+/// The Cairn emitter's bytes for the leaf function `fn f() -> i64 { return N; }`.
+fn cairn_leaf_bytes(value: i64) -> Vec<u8> {
+    let source = format!("fn f() -> i64 {{ return {value}; }}");
+    let probe = format!(
+        r#"fn main() -> i64 {{
+    let src: []u8 = b"{source}";
+    let tokens: Buf = tokens_new(src);
+    let count: i64 = tokenize(src, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(1024);
+    var index: i64 = 0;
+    var body: i64 = 0;
+    var found: i64 = 0;
+    while found == 0 {{
+        if token_kind(tv, index) == 3 && token_a(tv, index) == 123 {{
+            body = index;
+            found = 1;
+        }} else {{
+            index = index + 1;
+        }}
+    }}
+    let parsed: i64 = parse_block(src, tv, nodes, body);
+    let block: i64 = unpack_node(parsed);
+    let ret: i64 = node_field(nodes, block, 2);
+    let lit: i64 = node_field(nodes, ret, 2);
+    let empty: Buf = buf_new(32);
+    let code: Buf = emit_mov_rax_imm64(empty, node_field(nodes, lit, 1));
+    let full: Buf = emit_ret(code);
+    let view: []u8 = buf_view(full);
+    var i: i64 = 0;
+    while i < slice_len(view) {{
+        print(view[i] as i64);
+        i = i + 1;
+    }}
+    return 0;
+}}"#
+    );
+    let text = run_with_core("cairn-leaf", &probe);
+    text.lines().filter_map(|line| line.trim().parse().ok()).collect()
+}
+
+#[test]
+fn the_cairn_emitter_matches_the_rust_generator_for_a_leaf_function() {
+    // C1 emission begins with the smallest function the language can express.
+    // The Cairn side parses the source, walks to the returned literal and emits
+    // the bytes itself; the Rust side is the reference the gate compares to.
+    let folder = scratch("emission");
+    let source = folder.join("leaf.crn");
+    std::fs::write(&source, "fn f() -> i64 { return 7; }\nfn main() -> i64 { print(f()); return 0; }\n").unwrap();
+    let listing = std::process::Command::new(binary())
+        .arg("listing").arg(&source)
+        .output().expect("build the Rust binary before running this test");
+    assert!(listing.status.success(), "listing failed");
+    let text = String::from_utf8_lossy(&listing.stdout).into_owned();
+    let mut rust = listing_section(&text, "fn.f");
+    rust.extend(listing_section(&text, "fn.f.epilogue"));
+
+    let cairn = cairn_leaf_bytes(7);
+    assert_eq!(
+        cairn, rust,
+        "the Cairn emitter and the Rust generator disagree: cairn {:02x?}, rust {:02x?}",
+        cairn, rust
+    );
+    assert_eq!(cairn, vec![0x48, 0xb8, 7, 0, 0, 0, 0, 0, 0, 0, 0xc3]);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn the_cairn_tokenizer_reports_number_values() {
+    // The emission gate found this the hard way: a bounds check clobbered an
+    // operand and the tokenizer reported 8 for "7". Values are pinned here.
+    let probe = r#"fn main() -> i64 {
+    let a: []u8 = b"7";
+    let ta: Buf = tokens_new(a);
+    let ca: i64 = tokenize(a, ta);
+    let va: []u8 = buf_view(ta);
+    print(read_i64_le(va, 8));
+    let b: []u8 = b"1234";
+    let tb: Buf = tokens_new(b);
+    let cb: i64 = tokenize(b, tb);
+    let vb: []u8 = buf_view(tb);
+    print(read_i64_le(vb, 8));
+    return 0;
+}"#;
+    assert_eq!(run_with_core("token-values", probe), "7\n1234\n");
+}

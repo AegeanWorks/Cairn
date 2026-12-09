@@ -1055,6 +1055,25 @@ fn type_push(types: Buf, name_pack: i64, type_code: i64) -> Buf {
 }
 
 // A function's scope ends with its body: drop every binding above `keep`.
+// The first slice of a Cairn-written backend (C1): the leaf function shape
+// `return <literal>` becomes `mov rax, imm64` followed by `ret`, the same
+// bytes the Rust generator emits for that function.
+fn emit_mov_rax_imm64(out: Buf, value: i64) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72);
+    b = buf_push(b, 184);
+    var shift: i64 = 0;
+    while shift < 64 {
+        b = buf_push(b, ushr(value, shift) & 255);
+        shift = shift + 8;
+    }
+    return b;
+}
+
+fn emit_ret(out: Buf) -> Buf {
+    return buf_push(out, 195);
+}
+
 fn type_keep(types: Buf, keep: i64) -> Buf {
     return buf_set_i64_le(types, 0, keep);
 }
