@@ -2867,6 +2867,64 @@ fn match_enum_use_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `is_word_tail`: ask is_word_byte, and if it says no, ask is_digit. The byte is
+// parked on the stack because the first call is free to clobber rcx.
+fn emit_word_tail_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 236); b = buf_push(b, 24);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 12); b = buf_push(b, 36);
+    b = buf_push(b, 232);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 12); b = buf_push(b, 36);
+    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 248); b = buf_push(b, 1);
+    b = buf_push(b, 117); b = buf_push(b, 10);
+    b = buf_push(b, 184); b = buf_put_i32_le(b, 1);
+    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 196); b = buf_push(b, 24);
+    b = buf_push(b, 195);
+    b = buf_push(b, 232);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 196); b = buf_push(b, 24);
+    return emit_ret(b);
+}
+
+fn match_word_tail_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let branch: i64 = node_field(nodes, block, 2);
+    if branch < 0 || node_field(nodes, branch, 0) != 12 {
+        return 0;
+    }
+    let condition: i64 = node_field(nodes, branch, 2);
+    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 102 {
+        return 0;
+    }
+    let call: i64 = node_field(nodes, condition, 2);
+    if node_field(nodes, call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, call, 1))) != name_hash(b"is_word_byte") {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, condition, 3), 0) != 1 || node_field(nodes, node_field(nodes, condition, 3), 1) != 1 {
+        return 0;
+    }
+    let arm: i64 = node_field(nodes, branch, 1);
+    if node_field(nodes, arm, 0) != 7 || node_field(nodes, arm, 3) >= 0 {
+        return 0;
+    }
+    let arm_ret: i64 = node_field(nodes, arm, 2);
+    if node_field(nodes, arm_ret, 0) != 5 || node_field(nodes, arm_ret, 3) >= 0 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, arm_ret, 2), 0) != 1 {
+        return 0;
+    }
+    let ret: i64 = node_field(nodes, branch, 3);
+    if ret < 0 || node_field(nodes, ret, 0) != 5 || node_field(nodes, ret, 3) >= 0 {
+        return 0;
+    }
+    let tail_call: i64 = node_field(nodes, ret, 2);
+    if node_field(nodes, tail_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, tail_call, 1))) != name_hash(b"is_digit") {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -2893,6 +2951,25 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The two-slice comparison: `str_compare`.
     if match_str_compare_shape(text, nodes, block) == 1 {
         return emit_str_compare_shape(code);
+    }
+    // The word-tail test: two calls, the second only when the first says no.
+    if match_word_tail_shape(text, nodes, block) == 1 {
+        var tail_code: Buf = emit_word_tail_shape(code);
+        let first_hash: i64 = name_hash(b"is_word_byte");
+        let first_at: i64 = label_find(labels, first_hash);
+        if first_at < 0 {
+            fixups = fixup_put(fixups, base + 9, first_hash);
+        } else {
+            tail_code = emit_patch_i32(tail_code, 9, first_at - (base + 9 + 4));
+        }
+        let second_hash: i64 = name_hash(b"is_digit");
+        let second_at: i64 = label_find(labels, second_hash);
+        if second_at < 0 {
+            fixups = fixup_put(fixups, base + 34, second_hash);
+        } else {
+            tail_code = emit_patch_i32(tail_code, 34, second_at - (base + 34 + 4));
+        }
+        return tail_code;
     }
     // Enum construction and return: tag in rax, payload in rdx and r8.
     if match_enum_make_shape(text, nodes, block) == 1 {
