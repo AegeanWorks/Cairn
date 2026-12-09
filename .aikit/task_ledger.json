@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796806577.96925,
+    "lease_until": 1796807019.55471,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796799377.96925,
+    "updated_at": 1796799819.55471,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,36 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P4b] Core library extended: buf_put_hex (lowercase pattern of the unsigned value, leading zeros skipped, 0 prints 0), str_compare over slices (-1/0/1 including the prefix case), and a byte-level tokenizer - enum Token { Number(value, next), Word(start, length), Punct(byte, next), End(size) } plus token_at(text, pos) with whitespace skipping and digit/word/punct scanning. Writing the library surfaced a silent generator bug: an aggregate return whose value is a call emitted nothing at all, so fn buf_put_char(b, x) -> Buf { return buf_push(b, x); } was a no-op. The aggregate return path now emits a non-Name value; the regression is pinned by a test that appends two bytes through returned builtin calls.",
-      "files_affected": [
-        "lib/core.crn",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/generator.rs",
-        "rust/tests/suite/core.rs"
-      ],
-      "handoff": {
-        "evidence": "316/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P5 FFI (calling-convention contract on top of ADR-398) or more core",
-        "open": "modules, hash collisions in sym_intern",
-        "state": "316 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796796787.81008,
-      "timestamp_str": "2026-12-09 09:13:07",
       "workspaces": [
         {
           "name": "cairn",
@@ -558,6 +528,31 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796799377.96925,
       "timestamp_str": "2026-12-09 09:56:17",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P6e verified: cargo test 332 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for type_check; aikit check cairn 6/6. Fourteen core tests include a real-file type-check of a parameter-returning function (1 fn, 1 type, 0 errors) and an undeclared name (1 fn, 0 types, 1 error).",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "332/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P6f",
+        "open": "commit",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796799819.55471,
+      "timestamp_str": "2026-12-09 10:03:39",
       "workspaces": [
         {
           "name": "cairn",
