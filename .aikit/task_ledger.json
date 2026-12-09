@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796848322.08377,
+    "lease_until": 1796848630.79626,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796841122.08377,
+    "updated_at": 1796841430.79626,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] A compiled program's result becomes observable (ADR-462): emit_linux_entry_observable stores main's result at 0x402000 and writes eight bytes to stdout, compile_program_observable wraps a program in it, and the gate compiles return 42, checks the entry byte by byte, and reads the value back under WSL.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796837890.08711,
-      "timestamp_str": "2026-12-09 20:38:10",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-462 verified: full cargo test green (398 passed) including the observable-entry gate; 591 goldens unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796837890.67502,
-      "timestamp_str": "2026-12-09 20:38:10",
       "workspaces": [
         {
           "name": "cairn",
@@ -431,6 +392,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796841122.08377,
       "timestamp_str": "2026-12-09 21:32:02",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] C2 compiles a function that returns a slice (ADR-469): word_at_pack emits 42 bytes with the two-word return (rax=data, rdx=len) and an empty-slice guard. The gate re-packs both halves as (len<<32)|offset and checks (0,3), (2,3) and the guarded (0,0).",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796841430.21062,
+      "timestamp_str": "2026-12-09 21:37:10",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-469 verified: full cargo test green (405 passed); 591 goldens unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796841430.79626,
+      "timestamp_str": "2026-12-09 21:37:10",
       "workspaces": [
         {
           "name": "cairn",

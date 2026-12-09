@@ -1238,6 +1238,15 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert_eq!(reader, vec![0x53, 0x48, 0x89, 0xcb, 0x4a, 0x8b, 0x04, 0x03, 0x5b, 0xc3],
         "the reader compiles to one load: push rbx; mov rbx, rcx; mov rax, [rbx+r8]; pop rbx; ret");
 
+    // `word_at_pack` returns a slice: data in rax, length in rdx.
+    let (read, pack) = cairn_compiles_library_function(&library, "word_at_pack");
+    assert_eq!(read, library_text.len() as i64);
+    assert_eq!(pack.len(), 42, "word_at_pack is 42 bytes");
+    assert_eq!(&pack[..7], &[0x4d, 0x89, 0xc1, 0x49, 0xc1, 0xe9, 0x20], "offset = packed >> 32");
+    assert_eq!(&pack[23..28], &[0x48, 0x39, 0xd0, 0x7f, 8], "the guard compares offset + length");
+    assert_eq!(&pack[28..36], &[0x4a, 0x8d, 0x04, 0x09, 0x4c, 0x89, 0xd2, 0xc3], "rax = data + offset; rdx = length");
+    assert_eq!(&pack[36..42], &[0x48, 0x89, 0xc8, 0x31, 0xd2, 0xc3], "an empty slice is (data, 0)");
+
     // `word_is` is the first frame function: seven argument words, a 48-byte
     // frame and three calls whose operands are placeholders in a standalone compile.
     let (read, word) = cairn_compiles_library_function(&library, "word_is");
@@ -1689,6 +1698,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         "str_compare",
         "slice_equal",
         "word_is",
+        "word_at_pack",
     ];
     gated.sort();
     assert_eq!(recognised, gated, "the audit and the gate disagree");
@@ -2548,6 +2558,121 @@ fn the_compiled_word_is_walks_text_tokens_and_a_wanted_word() {
         assert_eq!(size, 102, "{case}: word_is is 102 bytes");
         let script = format!(
             "cp {} /tmp/cairn-word && chmod +x /tmp/cairn-word && printf BEGIN && /tmp/cairn-word | od -An -tu1 -v && printf END",
+            wsl_path(&out)
+        );
+        match wsl_words(&script) {
+            Some(raw) => {
+                assert_eq!(raw.len(), 8, "{case}: one eight-byte result");
+                assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), expected, "{case}");
+            }
+            None => eprintln!("{case}: wsl did not answer, execution skipped"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+const PACK_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let joined: Buf = buf_new(size);
+    let filled: Buf = buf_reserve(joined, size);
+    let view: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, view, size, counter, null_ptr());
+    CloseHandle(handle);
+    let space: []u8 = view;
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(4096);
+    let body: Buf = compile_function(space, tv, nodes, b"word_at_pack");
+
+    let fresh: Buf = buf_new(160);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    text = buf_push(text, 72); text = buf_push(text, 185);
+    text = buf_put_i32_le(text, 4202496); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 199); text = buf_push(text, 194);
+    text = buf_put_i32_le(text, 8);
+    text = buf_push(text, 73); text = buf_push(text, 184);
+    text = buf_put_i32_le(text, __PACKEDLO__); text = buf_put_i32_le(text, __PACKEDHI__);
+    text = buf_push(text, 232);
+    let call_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 193);
+    text = buf_push(text, 72); text = buf_push(text, 129); text = buf_push(text, 233);
+    text = buf_put_i32_le(text, 4202496);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 208);
+    text = buf_push(text, 72); text = buf_push(text, 193); text = buf_push(text, 224); text = buf_push(text, 32);
+    text = buf_push(text, 72); text = buf_push(text, 9); text = buf_push(text, 200);
+    text = buf_push(text, 195);
+    let caller_end: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(body));
+    text = emit_patch_i32(text, 8, 54 - 12);
+    text = emit_patch_i32(text, call_site, caller_end - (call_site + 4));
+
+    let d0: Buf = buf_new(16);
+    let payload: Buf = buf_put_str(d0, b"abcdefgh");
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(slice_len(buf_view(body)));
+    return 0;
+}
+"#;
+
+/// Compile `word_at_pack` and link it behind a caller that packs (len<<32)|offset.
+fn cairn_packs(case: &str, packed: i64, library: &Path, out: &Path) -> i64 {
+    let low = packed & 0xffff_ffff;
+    let high = (packed >> 32) & 0xffff_ffff;
+    let program = PACK_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__PACKEDLO__", &low.to_string())
+        .replace("__PACKEDHI__", &high.to_string())
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
+    let text = run_with_core(case, &program);
+    text.trim().lines().filter_map(|line| line.trim().parse().ok()).next().unwrap_or(-1)
+}
+
+#[test]
+fn the_compiled_word_at_pack_returns_a_two_word_slice() {
+    // The first function whose result is a slice: data travels in rax and length in
+    // rdx. The caller re-packs them as (length << 32) | (data - segment), so one
+    // eight-byte result proves both halves.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the slice-return gate is skipped");
+        return;
+    }
+    let folder = scratch("word-at-pack");
+    let library = root().join("lib").join("core.crn");
+    let cases: [(&str, i64, i64); 3] = [
+        ("pack-zero", 3, (3i64 << 32) | 0),
+        ("pack-two", (2i64 << 32) | 3, (3i64 << 32) | 2),
+        ("pack-out", 0x7fff_ffff, 0),
+    ];
+    for (case, packed, expected) in cases {
+        let out = folder.join(format!("{case}.elf"));
+        let size = cairn_packs(&format!("{case}-build"), packed, &library, &out);
+        assert_eq!(size, 42, "{case}: word_at_pack is 42 bytes");
+        let script = format!(
+            "cp {} /tmp/cairn-pack && chmod +x /tmp/cairn-pack && printf BEGIN && /tmp/cairn-pack | od -An -tu1 -v && printf END",
             wsl_path(&out)
         );
         match wsl_words(&script) {

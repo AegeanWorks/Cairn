@@ -2651,6 +2651,90 @@ fn match_word_is_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `word_at_pack`: the two-word slice return. offset and length come out of a
+// packed word, the guard answers an empty slice, and the result travels in rax
+// (data) and rdx (length) - the ABI the reference uses for a slice value.
+fn emit_word_at_pack_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 77); b = buf_push(b, 137); b = buf_push(b, 193);
+    b = buf_push(b, 73); b = buf_push(b, 193); b = buf_push(b, 233); b = buf_push(b, 32);
+    b = buf_push(b, 77); b = buf_push(b, 137); b = buf_push(b, 194);
+    b = buf_push(b, 65); b = buf_push(b, 187); b = buf_put_i32_le(b, 4294967295);
+    b = buf_push(b, 77); b = buf_push(b, 33); b = buf_push(b, 218);
+    b = buf_push(b, 75); b = buf_push(b, 141); b = buf_push(b, 4); b = buf_push(b, 17);
+    b = buf_push(b, 72); b = buf_push(b, 57); b = buf_push(b, 208);
+    b = buf_push(b, 127); b = buf_push(b, 8);
+    b = buf_push(b, 74); b = buf_push(b, 141); b = buf_push(b, 4); b = buf_push(b, 9);
+    b = buf_push(b, 76); b = buf_push(b, 137); b = buf_push(b, 210);
+    b = buf_push(b, 195);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 200);
+    b = buf_push(b, 49); b = buf_push(b, 210);
+    return emit_ret(b);
+}
+
+fn match_word_at_pack_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let offset_stmt: i64 = node_field(nodes, block, 2);
+    if offset_stmt < 0 || node_field(nodes, offset_stmt, 0) != 6 {
+        return 0;
+    }
+    let shr_call: i64 = node_field(nodes, offset_stmt, 2);
+    if node_field(nodes, shr_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, shr_call, 1))) != name_hash(b"ushr") {
+        return 0;
+    }
+    let length_stmt: i64 = node_field(nodes, offset_stmt, 3);
+    if length_stmt < 0 || node_field(nodes, length_stmt, 0) != 6 {
+        return 0;
+    }
+    let mask: i64 = node_field(nodes, length_stmt, 2);
+    if node_field(nodes, mask, 0) != 4 || node_field(nodes, mask, 1) != 38 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, mask, 3), 0) != 1 || node_field(nodes, node_field(nodes, mask, 3), 1) != 4294967295 {
+        return 0;
+    }
+    let guard: i64 = node_field(nodes, length_stmt, 3);
+    if guard < 0 || node_field(nodes, guard, 0) != 12 {
+        return 0;
+    }
+    let condition: i64 = node_field(nodes, guard, 2);
+    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 62 {
+        return 0;
+    }
+    let arm: i64 = node_field(nodes, guard, 1);
+    if node_field(nodes, arm, 0) != 7 || node_field(nodes, arm, 3) >= 0 {
+        return 0;
+    }
+    let arm_ret: i64 = node_field(nodes, arm, 2);
+    if node_field(nodes, arm_ret, 0) != 5 || node_field(nodes, arm_ret, 3) >= 0 {
+        return 0;
+    }
+    let empty_call: i64 = node_field(nodes, arm_ret, 2);
+    if node_field(nodes, empty_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, empty_call, 1))) != name_hash(b"slice_from") {
+        return 0;
+    }
+    let at_stmt: i64 = node_field(nodes, guard, 3);
+    if at_stmt < 0 || node_field(nodes, at_stmt, 0) != 6 {
+        return 0;
+    }
+    let at_sum: i64 = node_field(nodes, at_stmt, 2);
+    if node_field(nodes, at_sum, 0) != 4 || node_field(nodes, at_sum, 1) != 43 {
+        return 0;
+    }
+    let data_call: i64 = node_field(nodes, at_sum, 2);
+    if node_field(nodes, data_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, data_call, 1))) != name_hash(b"slice_data") {
+        return 0;
+    }
+    let ret: i64 = node_field(nodes, at_stmt, 3);
+    if ret < 0 || node_field(nodes, ret, 0) != 5 || node_field(nodes, ret, 3) >= 0 {
+        return 0;
+    }
+    let from_call: i64 = node_field(nodes, ret, 2);
+    if node_field(nodes, from_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, from_call, 1))) != name_hash(b"slice_from") {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -2677,6 +2761,10 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The two-slice comparison: `str_compare`.
     if match_str_compare_shape(text, nodes, block) == 1 {
         return emit_str_compare_shape(code);
+    }
+    // `word_at_pack`: the slice return in rax and rdx.
+    if match_word_at_pack_shape(text, nodes, block) == 1 {
+        return emit_word_at_pack_shape(code);
     }
     // `word_is`: the frame function, three calls out.
     if match_word_is_shape(text, nodes, block) == 1 {
