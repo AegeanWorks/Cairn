@@ -2240,6 +2240,14 @@ impl Analyzer {
                 *span,
                 path,
             );
+        } else if expected.is_none() && self.struct_id(name).is_some() {
+            self.report(
+                "E3036",
+                &format!("'{}' is a struct constructor", name),
+                "Bind it first: 'let v: Type = Type(...);' an aggregate literal cannot be passed directly in this wave.",
+                *span,
+                path,
+            );
         }
         match expected {
             None => self.report(

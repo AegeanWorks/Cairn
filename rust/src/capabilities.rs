@@ -182,7 +182,13 @@ fn capabilities() -> Json {
             ("elements_per_array", Json::number(65536)),
             ("identifiers", Json::string("ASCII letters, digits and underscore; no shadowing")),
         ])),
-        ("constants", object(vec![
+        ("layout", object(vec![
+            ("slot", Json::string("8 bytes; the frame unit")),
+            ("struct", Json::string("one slot per field, declaration order, no padding; size is the field count")),
+            ("enum", Json::string("one tag slot plus the widest payload; every variant has the same run length")),
+            ("aggregate_words", Json::string("arguments and returns move one word per slot; returns are capped at four")),
+            ("ffi", Json::string("no byte-level contract yet; the FFI layout half is deferred to P5")),
+        ])),        ("constants", object(vec![
             ("declaration", Json::string("const NAME: T = expr;")),
             ("types", Json::string("i64, usize, u8, u32 or u64")),
             ("folding", Json::string("integer literals, earlier constants, - ~ ! and wrapping arithmetic")),

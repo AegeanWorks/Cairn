@@ -15,7 +15,7 @@
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`4` module(s)), rust (`72` module(s))
-- **Not indexed by this map**: cpp (`94` file(s)), rust (`98` file(s))
+- **Not indexed by this map**: cpp (`94` file(s)), rust (`99` file(s))
 
 > Only Python symbols are catalogued. A language above is reported as not indexed, never as verified by this map.
 
