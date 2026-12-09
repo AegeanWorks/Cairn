@@ -534,3 +534,62 @@ fn the_cairn_emitter_matches_the_rust_generator_for_a_home_register_local() {
     assert_eq!(&cairn[11..17], &[0x48, 0x89, 0xc3, 0x48, 0x89, 0xd8]);
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// The Cairn emitter's bytes for a counted loop over an unknown bound.
+fn cairn_while_bytes() -> Vec<u8> {
+    let probe = r#"fn main() -> i64 {
+    let empty: Buf = buf_new(64);
+    let code: Buf = emit_while_shape(empty);
+    let view: []u8 = buf_view(code);
+    var i: i64 = 0;
+    while i < slice_len(view) {
+        print(view[i] as i64);
+        i = i + 1;
+    }
+    return 0;
+}"#;
+    let text = run_with_core("cairn-while", probe);
+    text.lines().filter_map(|line| line.trim().parse().ok()).collect()
+}
+
+#[test]
+fn the_cairn_emitter_resolves_a_loop_back_jump_like_the_rust_linker() {
+    // A loop over an unknown bound is not unrolled, so the shape is: exit test
+    // jumping forward, body, latch comparing and jumping back. The backward
+    // displacement is a signed byte, which is the first negative fixup here.
+    let folder = scratch("emission-while");
+    let source = folder.join("while.crn");
+    std::fs::write(&source, "fn f(n: i64) -> i64 { var i: i64 = 0; while i < n { i = i + 1; } return i; }\nfn main() -> i64 { print(f(3)); return 0; }\n").unwrap();
+    let listing = std::process::Command::new(binary())
+        .arg("listing").arg(&source)
+        .output().expect("build the Rust binary before running this test");
+    assert!(listing.status.success(), "listing failed");
+    let text = String::from_utf8_lossy(&listing.stdout).into_owned();
+    let start = text.find("<fn.f>").expect("fn.f in the listing");
+    let address_line = text[start..].lines().nth(1).unwrap_or("");
+    let address = u32::from_str_radix(address_line.trim().split_whitespace().next().unwrap_or("0"), 16).unwrap() as usize;
+    let size = listing_section(&text, "fn.f").len()
+        + listing_section(&text, "while.start.1").len()
+        + listing_section(&text, "while.latch.3").len()
+        + listing_section(&text, "while.end.2").len()
+        + listing_section(&text, "fn.f.epilogue").len();
+
+    let exe = folder.join("while.exe");
+    let status = std::process::Command::new(binary())
+        .arg("build").arg(&source).arg("-o").arg(&exe)
+        .status().expect("build the Rust binary before running this test");
+    assert!(status.success());
+    let image = std::fs::read(&exe).unwrap();
+    let rust = image[0x200 + address..0x200 + address + size].to_vec();
+
+    let cairn = cairn_while_bytes();
+    assert_eq!(
+        cairn, rust,
+        "the loop emission disagrees: cairn {:02x?}, rust {:02x?}",
+        cairn, rust
+    );
+    // Exit jumps +12 over the body; the latch jumps back -9.
+    assert_eq!(&cairn[12..18], &[0x0f, 0x8d, 12, 0, 0, 0]);
+    assert_eq!(&cairn[28..30], &[0x7c, 0xf7]);
+    let _ = std::fs::remove_dir_all(&folder);
+}

@@ -3523,3 +3523,10 @@ external compiler and was verified end to end.
 - **Context**: A local is the first construct whose storage the two implementations must agree about. Measuring first showed that the Rust generator homes a single local in rbx rather than spilling it: `push rbx; mov rax, imm64; mov rbx, rax; mov rax, rbx; pop rbx; ret`. Frame slots appear only when a function needs more than six homes.
 - **Decision**: `lib/core.crn` gains `emit_local_shape`, which emits exactly that shape for a given initialiser. The gate compares the 19 linked bytes with the Cairn emission for `var x: i64 = 3; return x;` and asserts the two register moves literally.
 - **Consequences**: The gate now pins storage allocation as well as encoding, folding, calls and branches. It also records a measured fact rather than an assumption: the frame-slot form begins at the seventh slot, and the seven-local listing (a 0x70 frame with six restored homes) is the next widening, not a defect in this gate.
+
+### ADR-438: The emission gate resolves a loop back-jump
+- **Date**: 2026-12-09
+- **Status**: Accepted
+- **Context**: A counted loop is the first shape with a negative displacement. Measuring showed the generator unrolls a loop with a constant bound (two copies of the body under different limits) but leaves a loop over an unknown bound as a plain back-jump, so the gate uses `while i < n` and the unrolled form is recorded as an optimiser shape, not a base shape.
+- **Decision**: `lib/core.crn` gains `emit_while_shape`: home the parameter, zero the counter, test and jump forward over the body, add one to the counter, compare and jump back, then return the counter. The forward displacement is four bytes and the backward one a signed byte; both are resolved from the layout being built. The gate compares all 37 linked bytes and asserts `0f 8d 0c 00 00 00` and `7c f7`.
+- **Consequences**: Both fixup directions now match the Rust linker, so the emitter's vocabulary covers every construct kind the library's functions use: leaf, frame, fold, call, branch, local and loop. The next step is an end-to-end library function, then C2.

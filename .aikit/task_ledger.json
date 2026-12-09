@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796837002.3176,
+    "lease_until": 1796837182.97629,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796829802.3176,
+    "updated_at": 1796829982.97629,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C1] Miscompile fixed (ADR-431): the slice bounds check loaded the length into rcx, clobbering the left operand of an enclosing expression once the frame reached seven slots. It now uses rdx. The Cairn tokenizer reports 7 and 1234 and the seven-slot reproducer answers 500055; a regression test pins it.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "rust/src/generator.rs",
-        "rust/tests/suite/core.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796828609.64019,
-      "timestamp_str": "2026-12-09 18:03:29",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-431 verified: full cargo test green including the new regression; 591 goldens unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796828610.98033,
-      "timestamp_str": "2026-12-09 18:03:30",
       "workspaces": [
         {
           "name": "cairn",
@@ -430,6 +391,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796829802.3176,
       "timestamp_str": "2026-12-09 18:23:22",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C1] The emission gate resolves a loop back-jump (ADR-438): emit_while_shape emits the unknown-bound counted loop with a four-byte exit jump (+12) and a signed byte latch (-9), compared with the 37 linked bytes.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796829981.78597,
+      "timestamp_str": "2026-12-09 18:26:21",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-438 verified: full cargo test green including the loop emission gate; 591 goldens unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796829982.97629,
+      "timestamp_str": "2026-12-09 18:26:22",
       "workspaces": [
         {
           "name": "cairn",

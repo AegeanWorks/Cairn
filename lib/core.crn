@@ -1058,6 +1058,56 @@ fn type_push(types: Buf, name_pack: i64, type_code: i64) -> Buf {
 // The first slice of a Cairn-written backend (C1): the leaf function shape
 // `return <literal>` becomes `mov rax, imm64` followed by `ret`, the same
 // bytes the Rust generator emits for that function.
+// The counted-loop shape: parameters homed, the counter zeroed, an exit test
+// that jumps forward over the body, the body, and a latch that jumps back to
+// the body. The backwards jump is a signed byte displacement.
+fn emit_while_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 83);
+    b = buf_push(b, 65);
+    b = buf_push(b, 84);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 203);
+    b = buf_push(b, 69);
+    b = buf_push(b, 49);
+    b = buf_push(b, 228);
+    b = buf_push(b, 73);
+    b = buf_push(b, 57);
+    b = buf_push(b, 220);
+    b = buf_push(b, 15);
+    b = buf_push(b, 141);
+    let exit_site: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 15);
+    b = buf_push(b, 31);
+    b = buf_push(b, 0);
+    let start_at: i64 = slice_len(buf_view(b));
+    b = buf_push(b, 73);
+    b = buf_push(b, 131);
+    b = buf_push(b, 196);
+    b = buf_push(b, 1);
+    b = buf_push(b, 73);
+    b = buf_push(b, 57);
+    b = buf_push(b, 220);
+    b = buf_push(b, 124);
+    let latch_site: i64 = slice_len(buf_view(b));
+    b = buf_push(b, 0);
+    let end_at: i64 = slice_len(buf_view(b));
+    let exit_disp: i64 = end_at - (exit_site + 4);
+    let latch_disp: i64 = start_at - (latch_site + 1);
+    var patched: Buf = emit_patch_i32(b, exit_site, exit_disp);
+    patched = buf_set(patched, latch_site, latch_disp & 255);
+    patched = buf_push(patched, 76);
+    patched = buf_push(patched, 137);
+    patched = buf_push(patched, 224);
+    patched = buf_push(patched, 65);
+    patched = buf_push(patched, 92);
+    patched = buf_push(patched, 91);
+    patched = emit_ret(patched);
+    return patched;
+}
+
 // A local the generator keeps in a home register: the initialiser is one
 // mov rax, imm64, the binding moves it to rbx, the return moves it back, and
 // the epilogue restores rbx. Frame slots begin at the seventh slot.
