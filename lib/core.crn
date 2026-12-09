@@ -1982,6 +1982,145 @@ fn match_counter_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `read_i64_le`: eight little-endian bytes at `view[at]` are one 64-bit load on
+// x86, so the loop, the bounds checks and the shift-add reduce to this. A slice
+// arrives as data in rcx and length in rdx, and `at` in r8.
+fn emit_read_i64_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 83);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 203);
+    b = buf_push(b, 74);
+    b = buf_push(b, 139);
+    b = buf_push(b, 4);
+    b = buf_push(b, 3);
+    b = buf_push(b, 91);
+    return emit_ret(b);
+}
+
+// Recognise `var value = 0; var i = 0; while i < 8 { value = value +
+// ((view[at + i] as i64) << (i * 8)); i = i + 1; } return value;` - the body of
+// `read_i64_le` in lib/core.crn, matched end to end so nothing is dropped.
+fn match_read_i64_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let stmt: i64 = node_field(nodes, block, 2);
+    if node_field(nodes, stmt, 0) != 6 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, stmt, 2), 0) != 1 || node_field(nodes, node_field(nodes, stmt, 2), 1) != 0 {
+        return 0;
+    }
+    let value_name: i64 = name_hash(word_at_pack(text, node_field(nodes, stmt, 1)));
+    let counter: i64 = node_field(nodes, stmt, 3);
+    if counter < 0 {
+        return 0;
+    }
+    if node_field(nodes, counter, 0) != 6 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, counter, 2), 0) != 1 || node_field(nodes, node_field(nodes, counter, 2), 1) != 0 {
+        return 0;
+    }
+    let index_name: i64 = name_hash(word_at_pack(text, node_field(nodes, counter, 1)));
+    let loop_stmt: i64 = node_field(nodes, counter, 3);
+    if loop_stmt < 0 {
+        return 0;
+    }
+    if node_field(nodes, loop_stmt, 0) != 13 {
+        return 0;
+    }
+    let condition: i64 = node_field(nodes, loop_stmt, 2);
+    if condition < 0 {
+        return 0;
+    }
+    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 60 {
+        return 0;
+    }
+    if name_hash(word_at_pack(text, node_field(nodes, node_field(nodes, condition, 2), 1))) != index_name {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, condition, 3), 0) != 1 || node_field(nodes, node_field(nodes, condition, 3), 1) != 8 {
+        return 0;
+    }
+    let loop_body: i64 = node_field(nodes, loop_stmt, 1);
+    if loop_body < 0 {
+        return 0;
+    }
+    let step: i64 = node_field(nodes, loop_body, 2);
+    if step < 0 {
+        return 0;
+    }
+    if node_field(nodes, step, 0) != 15 {
+        return 0;
+    }
+    let target: i64 = node_field(nodes, step, 2);
+    if target < 0 {
+        return 0;
+    }
+    if name_hash(word_at_pack(text, node_field(nodes, target, 1))) != value_name {
+        return 0;
+    }
+    let sum: i64 = node_field(nodes, target, 3);
+    if sum < 0 {
+        return 0;
+    }
+    if node_field(nodes, sum, 0) != 4 || node_field(nodes, sum, 1) != 43 {
+        return 0;
+    }
+    if name_hash(word_at_pack(text, node_field(nodes, node_field(nodes, sum, 2), 1))) != value_name {
+        return 0;
+    }
+    let shifted: i64 = node_field(nodes, sum, 3);
+    if shifted < 0 {
+        return 0;
+    }
+    if node_field(nodes, shifted, 0) != 4 || node_field(nodes, shifted, 1) != 108 {
+        return 0;
+    }
+    let cast: i64 = node_field(nodes, shifted, 2);
+    if cast < 0 {
+        return 0;
+    }
+    if node_field(nodes, cast, 0) != 19 {
+        return 0;
+    }
+    let index_expr: i64 = node_field(nodes, cast, 2);
+    if node_field(nodes, index_expr, 0) != 10 {
+        return 0;
+    }
+    let add: i64 = node_field(nodes, shifted, 3);
+    if add < 0 {
+        return 0;
+    }
+    if node_field(nodes, add, 0) != 4 || node_field(nodes, add, 1) != 42 {
+        return 0;
+    }
+    if name_hash(word_at_pack(text, node_field(nodes, node_field(nodes, add, 2), 1))) != index_name {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, add, 3), 0) != 1 || node_field(nodes, node_field(nodes, add, 3), 1) != 8 {
+        return 0;
+    }
+    let latch: i64 = node_field(nodes, step, 3);
+    if latch < 0 {
+        return 0;
+    }
+    if node_field(nodes, latch, 0) != 15 {
+        return 0;
+    }
+    let ret: i64 = node_field(nodes, loop_stmt, 3);
+    if ret < 0 {
+        return 0;
+    }
+    if node_field(nodes, ret, 0) != 5 || node_field(nodes, ret, 3) >= 0 {
+        return 0;
+    }
+    if name_hash(word_at_pack(text, node_field(nodes, node_field(nodes, ret, 2), 1))) != value_name {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -2000,6 +2139,10 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // Repeated range tests: `is_word_byte`.
     if match_word_byte_shape(text, nodes, block) == 1 {
         return emit_word_byte_shape(code, nodes, stmt);
+    }
+    // The packed-word reader: eight bytes at `view[at]` are one load.
+    if match_read_i64_shape(text, nodes, block) == 1 {
+        return emit_read_i64_shape(code);
     }
     // The counters: `let view = buf_view(x); return read_i64_le(view, 0);`.
     if match_counter_shape(text, nodes, block) == 1 {

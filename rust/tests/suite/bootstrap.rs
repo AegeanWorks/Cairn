@@ -1230,6 +1230,13 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
             assert_eq!(compiled, linked, "{name}: compiled {:02x?} vs rust {:02x?}", compiled, linked);
         }
     }
+    // `read_i64_le` is the one function whose shape has no reference counterpart:
+    // eight little-endian bytes are a single load, so the compiler emits an idiom
+    // the Rust backend (with its bounds checks and runtime trap) never produces.
+    let (read, reader) = cairn_compiles_library_function(&library, "read_i64_le");
+    assert_eq!(read, library_text.len() as i64);
+    assert_eq!(reader, vec![0x53, 0x48, 0x89, 0xcb, 0x4a, 0x8b, 0x04, 0x03, 0x5b, 0xc3],
+        "the reader compiles to one load: push rbx; mov rbx, rcx; mov rax, [rbx+r8]; pop rbx; ret");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -1582,6 +1589,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
     let mut gated = vec![
         "is_digit", "unpack_node", "unpack_next", "pack", "hex_digit", "is_space",
         "is_word_byte", "node_count", "type_count", "sig_count", "error_count", "fixup_count",
+        "read_i64_le",
     ];
     gated.sort();
     assert_eq!(recognised, gated, "the audit and the gate disagree");
@@ -1659,6 +1667,97 @@ fn the_cairn_compiler_makes_a_compiled_result_observable() {
             let raw: Vec<u8> = stdout.bytes().collect();
             assert_eq!(raw.len(), 8, "eight bytes of result");
             assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), 42);
+        }
+        None => eprintln!("wsl did not answer: the execution half of this gate is skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+const READ_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let src: []u8 = b"fn read_i64_le(view: []u8, at: i64) -> i64 { var value: i64 = 0; var i: i64 = 0; while i < 8 { value = value + ((view[at + i] as i64) << (i * 8)); i = i + 1; } return value; }";
+    let tokens: Buf = tokens_new(src);
+    let count: i64 = tokenize(src, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(2048);
+    let body: Buf = compile_function(src, tv, nodes, b"read_i64_le");
+    let fresh: Buf = buf_new(128);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    // The caller the harness needs: main(view = 0x402000, at = 0), then return.
+    text = buf_push(text, 72);
+    text = buf_push(text, 185);
+    text = buf_put_i32_le(text, 4202496);
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72);
+    text = buf_push(text, 199);
+    text = buf_push(text, 194);
+    text = buf_put_i32_le(text, 8);
+    text = buf_push(text, 73);
+    text = buf_push(text, 199);
+    text = buf_push(text, 192);
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 232);
+    let call_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 195);
+    let caller_end: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(body));
+    let entry_disp: i64 = 54 - 12;
+    text = emit_patch_i32(text, 8, entry_disp);
+    let body_disp: i64 = caller_end - (call_site + 4);
+    text = emit_patch_i32(text, call_site, body_disp);
+    let d0: Buf = buf_new(16);
+    var payload: Buf = buf_put_str(d0, b"abcdefgh");
+    var z: i64 = 0;
+    while z < 8 {
+        payload = buf_push(payload, 0);
+        z = z + 1;
+    }
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(slice_len(buf_view(body)));
+    print(caller_end);
+    return 0;
+}
+"#;
+
+#[test]
+fn the_compiled_reader_reads_real_bytes() {
+    // The first behavioural gate on a compiled slice function: a hand-built caller
+    // passes the data segment and length for "abcdefgh", the *compiled*
+    // read_i64_le loads eight bytes, and the observable entry prints the result.
+    // The value is checked against the bytes, not against the Rust backend.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the reader gate is skipped");
+        return;
+    }
+    let folder = scratch("compiled-reader");
+    let out = folder.join("reader.elf");
+    let program = READ_PROBE.replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
+    let report = run_with_core("compiled-reader-run", &program);
+    let values: Vec<i64> = report.lines().filter_map(|line| line.trim().parse().ok()).collect();
+    assert_eq!(values, vec![10, 84], "the compiled reader is 10 bytes and the caller ends at 84");
+
+    let script = format!("cp {} /tmp/cairn-reader && chmod +x /tmp/cairn-reader && /tmp/cairn-reader", wsl_path(&out));
+    match wsl_stdout(&script) {
+        Some(stdout) => {
+            let raw: Vec<u8> = stdout.bytes().collect();
+            assert_eq!(raw.len(), 8, "eight bytes of result");
+            assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), 0x6867666564636261, "abcdefgh little-endian");
         }
         None => eprintln!("wsl did not answer: the execution half of this gate is skipped"),
     }
