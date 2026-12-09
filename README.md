@@ -815,6 +815,7 @@ cairn/
 │   │       ├── runtime.rs
 │   │       ├── sema.rs
 │   │       ├── aggregates.rs
+│   │       ├── compiler_shape.rs
 │   │       ├── slices.rs
 │   │       ├── twin_parity.rs
 │   │       ├── values.rs
