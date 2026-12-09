@@ -3656,3 +3656,10 @@ external compiler and was verified end to end.
 - **Context**: The library declares its functions in whatever order reads well, so a call frequently names a function the emitter has not reached. Emitting a wrong displacement silently would be worse than emitting none.
 - **Decision**: A call whose callee is not yet in the label table is emitted with a placeholder and recorded in a **fixup list** `(operand offset, callee hash)`. After every function has an offset, `compile_program` patches each site with `target - (site + 4)`. The gate puts `main` before `f` and requires the 24-byte main to match the reference *including* the displacement, which is `+2` because f lands at 47 and the operand at 41.
 - **Consequences**: Call resolution now works in both directions, so source order no longer constrains what the compiler can emit. This is the mechanism a self-hosted build needs: the library's functions call each other in cycles, not in topological order.
+
+### ADR-457: C2 compiles an equality chain, the sixth library function
+- **Date**: 2026-12-09
+- **Status**: Accepted
+- **Context**: `is_space` is `if v == 32 || v == 9 || v == 10 || v == 13 { return 1; } return 0;` - the tokenizer's hot path and the first chain longer than two terms. The reference emits one compare per term: the first terms `je` to the shared arm, the last `jne` past it.
+- **Decision**: `count_eq_tests` measures the chain, `eq_chain_name` finds the shared operand, `eq_chain_ok` validates that every term compares that name against a literal, and `emit_eq_chain_shape` emits the tests left to right with displacements derived from the final layout (`arm = 4 + 10n`, `else = arm + 15`, `epilogue = else + 10`). One subtlety recorded for later shapes: the right operand of `||` is an `==` node, so its literal sits two fields down, and the first attempt compared against the opcode 102.
+- **Consequences**: Six of 92 library functions compile from the library's own text and match the reference byte for byte. The shape is generic in the number of terms, so the other equality chains in the tokenizer fall out of the same emitter.

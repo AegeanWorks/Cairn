@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796843303.00987,
+    "lease_until": 1796843560.27963,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796836103.00987,
+    "updated_at": 1796836360.27963,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] Bitwise precedence, the mask shape and a library ratchet (ADR-450): & | ^ join the precedence ladder, match_mask_shape compiles return <name> & <literal> to Rust's 19 bytes, and the library gate is now a table of (name, sections) compiled from lib/core.crn - is_digit and unpack_node.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796834746.28344,
-      "timestamp_str": "2026-12-09 19:45:46",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-450 verified: full cargo test green (391 passed); 591 goldens unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796834746.87438,
-      "timestamp_str": "2026-12-09 19:45:46",
       "workspaces": [
         {
           "name": "cairn",
@@ -431,6 +392,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796836103.00987,
       "timestamp_str": "2026-12-09 20:08:23",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] C2 compiles an equality chain (ADR-457): count_eq_tests/eq_chain_name/eq_chain_ok validate that every term compares the same name with a literal, and emit_eq_chain_shape emits one compare per term with displacements from the final layout. is_space joins the library ratchet at six functions.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796836358.56847,
+      "timestamp_str": "2026-12-09 20:12:38",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-457 verified: full cargo test green (394 passed); 591 goldens unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796836360.27963,
+      "timestamp_str": "2026-12-09 20:12:40",
       "workspaces": [
         {
           "name": "cairn",

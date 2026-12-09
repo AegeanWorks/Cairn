@@ -1546,6 +1546,130 @@ fn match_call_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `if v == a || v == b || ... { return 1; } return 0;`: `is_space` and every
+// other equality chain. Each test compares the home register and jumps to the
+// shared `return 1`; the last compares and jumps past it instead, so the arm
+// is entered only when a test matched.
+fn count_eq_tests(nodes: Buf, expr: i64) -> i64 {
+    if node_field(nodes, expr, 0) == 4 && node_field(nodes, expr, 1) == 107 {
+        return 1 + count_eq_tests(nodes, node_field(nodes, expr, 2));
+    }
+    return 1;
+}
+
+fn emit_one_eq(out: Buf, value: i64, index: i64, count: i64) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 251);
+    b = buf_push(b, value & 255);
+    let arm_at: i64 = 4 + 10 * count;
+    let else_at: i64 = arm_at + 15;
+    if index == count - 1 {
+        b = buf_push(b, 15);
+        b = buf_push(b, 133);
+        let last_site: i64 = slice_len(buf_view(b));
+        b = buf_put_i32_le(b, else_at - (last_site + 4));
+    } else {
+        b = buf_push(b, 15);
+        b = buf_push(b, 132);
+        let site: i64 = slice_len(buf_view(b));
+        b = buf_put_i32_le(b, arm_at - (site + 4));
+    }
+    return b;
+}
+
+fn emit_eq_tests(out: Buf, nodes: Buf, expr: i64, at: i64, count: i64) -> Buf {
+    var b: Buf = out;
+    if node_field(nodes, expr, 0) == 4 && node_field(nodes, expr, 1) == 107 {
+        let left: i64 = node_field(nodes, expr, 2);
+        let left_count: i64 = count_eq_tests(nodes, left);
+        b = emit_eq_tests(b, nodes, left, at, count);
+        let eq_node: i64 = node_field(nodes, expr, 3);
+        b = emit_one_eq(b, node_field(nodes, node_field(nodes, eq_node, 3), 1), at + left_count, count);
+    } else {
+        b = emit_one_eq(b, node_field(nodes, node_field(nodes, expr, 3), 1), at, count);
+    }
+    return b;
+}
+
+fn emit_eq_chain_shape(out: Buf, nodes: Buf, expr: i64) -> Buf {
+    let count: i64 = count_eq_tests(nodes, expr);
+    var b: Buf = out;
+    b = buf_push(b, 83);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 203);
+    b = emit_eq_tests(b, nodes, expr, 0, count);
+    b = emit_mov_rax_imm64(b, 1);
+    b = buf_push(b, 233);
+    let jmp_site: i64 = slice_len(buf_view(b));
+    let epilogue_at: i64 = 4 + 10 * count + 25;
+    b = buf_put_i32_le(b, epilogue_at - (jmp_site + 4));
+    b = emit_mov_rax_imm64(b, 0);
+    b = buf_push(b, 91);
+    return emit_ret(b);
+}
+
+// Every test in the chain must compare the same name against a literal, or the
+// emitted compares would be about the wrong operand.
+// The name pack shared by the chain: the left operand of the leftmost `==`.
+fn eq_chain_name(nodes: Buf, expr: i64) -> i64 {
+    if node_field(nodes, expr, 0) == 4 && node_field(nodes, expr, 1) == 107 {
+        return eq_chain_name(nodes, node_field(nodes, expr, 2));
+    }
+    return node_field(nodes, node_field(nodes, expr, 2), 1);
+}
+fn eq_chain_ok(text: []u8, nodes: Buf, expr: i64, name: i64) -> i64 {
+    if node_field(nodes, expr, 0) == 4 && node_field(nodes, expr, 1) == 107 {
+        return eq_chain_ok(text, nodes, node_field(nodes, expr, 2), name);
+    }
+    if node_field(nodes, expr, 0) != 4 || node_field(nodes, expr, 1) != 102 {
+        return 0;
+    }
+    let left: i64 = node_field(nodes, expr, 2);
+    let right: i64 = node_field(nodes, expr, 3);
+    if node_field(nodes, left, 0) != 2 || node_field(nodes, right, 0) != 1 {
+        return 0;
+    }
+    if name_hash(word_at_pack(text, node_field(nodes, left, 1))) != name {
+        return 0;
+    }
+    return 1;
+}
+fn match_eq_chain_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let first: i64 = node_field(nodes, block, 2);
+    if node_field(nodes, first, 0) != 12 {
+        return 0;
+    }
+    let condition: i64 = node_field(nodes, first, 2);
+    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 107 {
+        return 0;
+    }
+    if eq_chain_ok(text, nodes, condition, name_hash(word_at_pack(text, eq_chain_name(nodes, condition)))) == 0 {
+        return 0;
+    }
+    let then_block: i64 = node_field(nodes, first, 1);
+    if node_field(nodes, then_block, 3) >= 0 {
+        return 0;
+    }
+    let then_ret: i64 = node_field(nodes, then_block, 2);
+    if node_field(nodes, then_ret, 0) != 5 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, then_ret, 2), 0) != 1 || node_field(nodes, node_field(nodes, then_ret, 2), 1) != 1 {
+        return 0;
+    }
+    let final_ret: i64 = node_field(nodes, first, 3);
+    if node_field(nodes, final_ret, 0) != 5 || node_field(nodes, final_ret, 3) >= 0 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, final_ret, 2), 0) != 1 || node_field(nodes, node_field(nodes, final_ret, 2), 1) != 0 {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -1555,6 +1679,11 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The library's own predicate, compiled from its source text.
     if match_is_digit_shape(text, nodes, block) == 1 {
         return emit_is_digit_shape(code);
+    }
+    // An equality chain: `if v == a || v == b { return 1; } return 0;`.
+    if match_eq_chain_shape(text, nodes, block) == 1 {
+        let chain: i64 = node_field(nodes, node_field(nodes, stmt, 2), 0);
+        return emit_eq_chain_shape(code, nodes, node_field(nodes, stmt, 2));
     }
     // `return value & mask`, the packed-word accessor.
     if match_mask_shape(nodes, block) == 1 {
