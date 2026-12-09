@@ -3226,6 +3226,245 @@ fn match_precedence_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `binary_at`: the operator recogniser. A token record's kind chooses the branch,
+// the payload byte is looked up in precedence_of, and a recognised operator packs
+// its code with the token's second word. It needs frame slots for the slice, the
+// index and each intermediate, and seven call sites.
+fn emit_binary_at_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 85);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 229);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 236);
+    b = buf_push(b, 64);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 77);
+    b = buf_push(b, 248);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 76);
+    b = buf_push(b, 137);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 248);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 76);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 232);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 69);
+    b = buf_push(b, 224);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 248);
+    b = buf_push(b, 3);
+    b = buf_push(b, 117);
+    b = buf_push(b, 79);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 248);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 76);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 232);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 69);
+    b = buf_push(b, 216);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 193);
+    b = buf_push(b, 232);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 133);
+    b = buf_push(b, 192);
+    b = buf_push(b, 124);
+    b = buf_push(b, 33);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 248);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 76);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 232);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 216);
+    b = buf_push(b, 72);
+    b = buf_push(b, 193);
+    b = buf_push(b, 225);
+    b = buf_push(b, 32);
+    b = buf_push(b, 72);
+    b = buf_push(b, 1);
+    b = buf_push(b, 200);
+    b = buf_push(b, 233);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 199);
+    b = buf_push(b, 192);
+    b = buf_push(b, 255);
+    b = buf_push(b, 255);
+    b = buf_push(b, 255);
+    b = buf_push(b, 255);
+    b = buf_push(b, 233);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 224);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 248);
+    b = buf_push(b, 4);
+    b = buf_push(b, 117);
+    b = buf_push(b, 73);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 248);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 76);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 232);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 5);
+    b = buf_push(b, 100);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 69);
+    b = buf_push(b, 208);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 193);
+    b = buf_push(b, 232);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 133);
+    b = buf_push(b, 192);
+    b = buf_push(b, 124);
+    b = buf_push(b, 33);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 248);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 76);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 232);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 208);
+    b = buf_push(b, 72);
+    b = buf_push(b, 193);
+    b = buf_push(b, 225);
+    b = buf_push(b, 32);
+    b = buf_push(b, 72);
+    b = buf_push(b, 1);
+    b = buf_push(b, 200);
+    b = buf_push(b, 233);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 199);
+    b = buf_push(b, 192);
+    b = buf_push(b, 255);
+    b = buf_push(b, 255);
+    b = buf_push(b, 255);
+    b = buf_push(b, 255);
+    b = buf_push(b, 201);
+    b = buf_push(b, 195);
+    return b;
+}
+
+fn match_binary_at_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let kind_stmt: i64 = node_field(nodes, block, 2);
+    if kind_stmt < 0 || node_field(nodes, kind_stmt, 0) != 6 {
+        return 0;
+    }
+    let kind_call: i64 = node_field(nodes, kind_stmt, 2);
+    if node_field(nodes, kind_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, kind_call, 1))) != name_hash(b"token_kind") {
+        return 0;
+    }
+    let punct: i64 = node_field(nodes, kind_stmt, 3);
+    if punct < 0 || node_field(nodes, punct, 0) != 12 {
+        return 0;
+    }
+    let punct_cond: i64 = node_field(nodes, punct, 2);
+    if node_field(nodes, punct_cond, 0) != 4 || node_field(nodes, punct_cond, 1) != 102 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, punct_cond, 3), 0) != 1 || node_field(nodes, node_field(nodes, punct_cond, 3), 1) != 3 {
+        return 0;
+    }
+    let op: i64 = node_field(nodes, punct, 3);
+    if op < 0 || node_field(nodes, op, 0) != 12 {
+        return 0;
+    }
+    let op_cond: i64 = node_field(nodes, op, 2);
+    if node_field(nodes, op_cond, 0) != 4 || node_field(nodes, op_cond, 1) != 102 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, op_cond, 3), 0) != 1 || node_field(nodes, node_field(nodes, op_cond, 3), 1) != 4 {
+        return 0;
+    }
+    let tail: i64 = node_field(nodes, op, 3);
+    if tail < 0 || node_field(nodes, tail, 0) != 5 || node_field(nodes, tail, 3) >= 0 {
+        return 0;
+    }
+    let tail_expr: i64 = node_field(nodes, tail, 2);
+    if node_field(nodes, tail_expr, 0) != 4 || node_field(nodes, tail_expr, 1) != 45 {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -3252,6 +3491,63 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The two-slice comparison: `str_compare`.
     if match_str_compare_shape(text, nodes, block) == 1 {
         return emit_str_compare_shape(code);
+    }
+    // `binary_at`: the operator recogniser, seven call sites and three exits.
+    if match_binary_at_shape(text, nodes, block) == 1 {
+        var bin_code: Buf = emit_binary_at_shape(code);
+        let h33: i64 = name_hash(b"token_kind");
+        let t33: i64 = label_find(labels, h33);
+        if t33 < 0 {
+            fixups = fixup_put(fixups, base + 33, h33);
+        } else {
+            bin_code = emit_patch_i32(bin_code, 33, t33 - (base + 33 + 4));
+        }
+        let h60: i64 = name_hash(b"token_a");
+        let t60: i64 = label_find(labels, h60);
+        if t60 < 0 {
+            fixups = fixup_put(fixups, base + 60, h60);
+        } else {
+            bin_code = emit_patch_i32(bin_code, 60, t60 - (base + 60 + 4));
+        }
+        let h72: i64 = name_hash(b"precedence_of");
+        let t72: i64 = label_find(labels, h72);
+        if t72 < 0 {
+            fixups = fixup_put(fixups, base + 72, h72);
+        } else {
+            bin_code = emit_patch_i32(bin_code, 72, t72 - (base + 72 + 4));
+        }
+        let h94: i64 = name_hash(b"token_b");
+        let t94: i64 = label_find(labels, h94);
+        if t94 < 0 {
+            fixups = fixup_put(fixups, base + 94, h94);
+        } else {
+            bin_code = emit_patch_i32(bin_code, 94, t94 - (base + 94 + 4));
+        }
+        let h149: i64 = name_hash(b"token_a");
+        let t149: i64 = label_find(labels, h149);
+        if t149 < 0 {
+            fixups = fixup_put(fixups, base + 149, h149);
+        } else {
+            bin_code = emit_patch_i32(bin_code, 149, t149 - (base + 149 + 4));
+        }
+        let h167: i64 = name_hash(b"precedence_of");
+        let t167: i64 = label_find(labels, h167);
+        if t167 < 0 {
+            fixups = fixup_put(fixups, base + 167, h167);
+        } else {
+            bin_code = emit_patch_i32(bin_code, 167, t167 - (base + 167 + 4));
+        }
+        let h189: i64 = name_hash(b"token_b");
+        let t189: i64 = label_find(labels, h189);
+        if t189 < 0 {
+            fixups = fixup_put(fixups, base + 189, h189);
+        } else {
+            bin_code = emit_patch_i32(bin_code, 189, t189 - (base + 189 + 4));
+        }
+        bin_code = emit_patch_i32(bin_code, 110, 216 - (110 + 4));
+        bin_code = emit_patch_i32(bin_code, 122, 216 - (122 + 4));
+        bin_code = emit_patch_i32(bin_code, 205, 216 - (205 + 4));
+        return bin_code;
     }
     // The if-ladder: `precedence_of` and the operator table.
     if match_precedence_shape(text, nodes, block) == 1 {

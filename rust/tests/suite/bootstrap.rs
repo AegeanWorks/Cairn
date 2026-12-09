@@ -1249,6 +1249,16 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert_eq!(&tail[33..38], &[0xe8, 0, 0, 0, 0], "call is_digit");
     assert_eq!(&tail[38..43], &[0x48, 0x83, 0xc4, 0x18, 0xc3], "add rsp; ret");
 
+    // `binary_at` is the operator recogniser: frame slots, nested ifs, seven call
+    // sites and three exits.
+    let (read, binary) = cairn_compiles_library_function(&library, "binary_at");
+    assert_eq!(read, library_text.len() as i64);
+    assert_eq!(binary.len(), 218, "binary_at is 218 bytes");
+    assert_eq!(&binary[..8], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xec, 0x40], "push rbp; mov rbp, rsp; sub rsp, 64");
+    assert_eq!(&binary[32..37], &[0xe8, 0, 0, 0, 0], "call token_kind");
+    assert_eq!(&binary[41..47], &[0x48, 0x83, 0xf8, 0x03, 0x75, 79], "cmp kind, 3; jne");
+    assert_eq!(&binary[216..218], &[0xc9, 0xc3], "leave; ret");
+
     // `precedence_of` is the parameterised ladder: comparisons read from the AST,
     // one nested block on `op - 100`, and a -1 fall-through.
     let (read, ladder) = cairn_compiles_library_function(&library, "precedence_of");
@@ -1435,7 +1445,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(source);
     let count: i64 = tokenize(source, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(20480);
+    let nodes: Buf = nodes_new(32768);
     let text: Buf = compile_program(source, tv, nodes);
     let d0: Buf = buf_new(8);
     let d1: Buf = buf_push(d0, 111);
@@ -1722,6 +1732,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         "word_at_pack",
         "is_word_tail",
         "precedence_of",
+        "binary_at",
     ];
     gated.sort();
     assert_eq!(recognised, gated, "the audit and the gate disagree");
@@ -3042,6 +3053,139 @@ fn the_compiled_precedence_ladder_answers_every_operator() {
             }
         }
         None => eprintln!("wsl did not answer: the execution half of this gate is skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+const BIN_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let joined: Buf = buf_new(size);
+    let filled: Buf = buf_reserve(joined, size);
+    let view: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, view, size, counter, null_ptr());
+    CloseHandle(handle);
+    let space: []u8 = view;
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(4096);
+    let bin_body: Buf = compile_function(space, tv, nodes, b"binary_at");
+    let kind_body: Buf = compile_function(space, tv, nodes, b"token_kind");
+    let a_body: Buf = compile_function(space, tv, nodes, b"token_a");
+    let b_body: Buf = compile_function(space, tv, nodes, b"token_b");
+    let prec_body: Buf = compile_function(space, tv, nodes, b"precedence_of");
+
+    let fresh: Buf = buf_new(256);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    text = buf_push(text, 72); text = buf_push(text, 185);
+    text = buf_put_i32_le(text, 4202496); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 199); text = buf_push(text, 194);
+    text = buf_put_i32_le(text, 24);
+    text = buf_push(text, 73); text = buf_push(text, 199); text = buf_push(text, 192);
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 232);
+    let call_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 195);
+    let caller_end: i64 = slice_len(buf_view(text));
+    let bin_start: i64 = caller_end;
+    text = buf_put_str(text, buf_view(bin_body));
+    let kind_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(kind_body));
+    let a_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(a_body));
+    let b_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(b_body));
+    let prec_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(prec_body));
+
+    text = emit_patch_i32(text, 8, 54 - 12);
+    text = emit_patch_i32(text, call_site, caller_end - (call_site + 4));
+    text = emit_patch_i32(text, bin_start + 33, kind_start - (bin_start + 33 + 4));
+    text = emit_patch_i32(text, bin_start + 60, a_start - (bin_start + 60 + 4));
+    text = emit_patch_i32(text, bin_start + 72, prec_start - (bin_start + 72 + 4));
+    text = emit_patch_i32(text, bin_start + 94, b_start - (bin_start + 94 + 4));
+    text = emit_patch_i32(text, bin_start + 149, a_start - (bin_start + 149 + 4));
+    text = emit_patch_i32(text, bin_start + 167, prec_start - (bin_start + 167 + 4));
+    text = emit_patch_i32(text, bin_start + 189, b_start - (bin_start + 189 + 4));
+
+    let d0: Buf = buf_new(64);
+    var payload: Buf = buf_reserve(d0, 24);
+    payload = buf_set_i64_le(payload, 0, __KIND__);
+    payload = buf_set_i64_le(payload, 8, __A__);
+    payload = buf_set_i64_le(payload, 16, __B__);
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(slice_len(buf_view(bin_body)));
+    return 0;
+}
+"#;
+
+/// Compile `binary_at` with its four callees and chain them behind a caller.
+fn cairn_binary(case: &str, kind: i64, a: i64, b: i64, library: &Path, out: &Path) -> i64 {
+    let program = BIN_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__KIND__", &kind.to_string())
+        .replace("__A__", &a.to_string())
+        .replace("__B__", &b.to_string())
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
+    let text = run_with_core(case, &program);
+    text.trim().lines().filter_map(|line| line.trim().parse().ok()).next().unwrap_or(-1)
+}
+
+#[test]
+fn the_compiled_binary_recogniser_reads_a_token_record() {
+    // Five compiled functions chained: a record's kind selects a branch, the payload
+    // byte is looked up in the precedence ladder, and a recognised operator packs
+    // its code with the record's second word. Unrecognised tokens answer -1.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the binary gate is skipped");
+        return;
+    }
+    let folder = scratch("binary-at");
+    let library = root().join("lib").join("core.crn");
+    let cases: [(&str, i64, i64, i64, i64); 4] = [
+        ("bin-punct", 3, 124, 5, (124i64 << 32) + 5),
+        ("bin-unknown", 3, 61, 5, -1),
+        ("bin-operator", 4, 6, 5, (106i64 << 32) + 5),
+        ("bin-word", 1, 0, 0, -1),
+    ];
+    for (case, kind, a, b, expected) in cases {
+        let out = folder.join(format!("{case}.elf"));
+        let size = cairn_binary(&format!("{case}-build"), kind, a, b, &library, &out);
+        assert_eq!(size, 218, "{case}: binary_at is 218 bytes");
+        let script = format!(
+            "cp {} /tmp/cairn-bin && chmod +x /tmp/cairn-bin && printf BEGIN && /tmp/cairn-bin | od -An -tu1 -v && printf END",
+            wsl_path(&out)
+        );
+        match wsl_words(&script) {
+            Some(raw) => {
+                assert_eq!(raw.len(), 8, "{case}: one eight-byte result");
+                assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), expected, "{case}");
+            }
+            None => eprintln!("{case}: wsl did not answer, execution skipped"),
+        }
     }
     let _ = std::fs::remove_dir_all(&folder);
 }
