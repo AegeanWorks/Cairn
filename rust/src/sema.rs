@@ -196,6 +196,8 @@ pub struct Analyzer {
     consts: HashMap<Cow<'static, str>, i128>,
     /// Constant tables placed in `.rodata` (ADR-397).
     const_tables: HashMap<Cow<'static, str>, TableInfo>,
+    /// Imported functions: name -> whether it returns a value (ADR-403).
+    externs: HashMap<Cow<'static, str>, bool>,
     /// The return type of the function being checked.
     current_return: String,
     bindings: HashMap<Cow<'static, str>, Binding>,
@@ -223,6 +225,7 @@ impl Analyzer {
             enum_names: Vec::new(),
             consts: HashMap::new(),
             const_tables: HashMap::new(),
+            externs: HashMap::new(),
             current_return: "i64".to_string(),
             bindings: HashMap::new(),
             binding_cache: [None, None],
@@ -238,6 +241,7 @@ impl Analyzer {
         self.collect_structs(program, path);
         self.collect_enums(program, path);
         self.collect_functions(program, path);
+        self.collect_externs(program, path);
         self.collect_consts(program, path);
         self.check_entry_point(program, path);
         for function in &mut program.functions {
@@ -610,6 +614,48 @@ impl Analyzer {
         }
     }
 
+    /// Register the imported functions declared with `extern fn` (ADR-403).
+    fn collect_externs(&mut self, program: &Program, path: &str) {
+        for declared in &program.externs {
+            if is_builtin(&declared.name) || self.arities.contains_key(&declared.name) {
+                self.report("E3042", &format!("'{}' is already defined", declared.name), "Give the foreign function a distinct name.", declared.span, path);
+                continue;
+            }
+            if self.struct_id(&declared.name).is_some() || self.enum_id(&declared.name).is_some()
+                || self.consts.contains_key(&declared.name) {
+                self.report("E3042", &format!("'{}' is already a type or constant", declared.name), "Give the foreign function a distinct name.", declared.span, path);
+                continue;
+            }
+            if declared.parameters.len() > 4 {
+                self.report("E3042", &format!("'{}' takes {} parameters", declared.name, declared.parameters.len()), "An imported function carries at most four scalar parameters in this wave.", declared.span, path);
+            }
+            let mut widths = Vec::with_capacity(declared.parameters.len());
+            let mut floats = Vec::with_capacity(declared.parameters.len());
+            for parameter in &declared.parameters {
+                if parameter.array_size.is_some() || parameter.type_name.starts_with("[]")
+                    || self.struct_id(&parameter.type_name).is_some()
+                    || self.enum_id(&parameter.type_name).is_some() {
+                    self.report("E3042", &format!("parameter '{}' has non-scalar type '{}'", parameter.name, parameter.type_name), "An imported function takes scalar parameters in this wave.", parameter.span, path);
+                    continue;
+                }
+                widths.push(width_of_type(&parameter.type_name));
+                floats.push(parameter.type_name == "f64");
+            }
+            if let Some(return_type) = &declared.return_type {
+                if !matches!(return_type.as_str(), "i64" | "usize" | "u8" | "u32" | "u64" | "f64") {
+                    self.report("E3042", &format!("return type '{}' is not scalar", return_type), "An imported function returns a scalar, or nothing.", declared.span, path);
+                }
+            }
+            self.arities.insert(declared.name.clone(), declared.parameters.len());
+            self.param_arrays.insert(declared.name.clone(), vec![None; declared.parameters.len()]);
+            self.param_floats.insert(declared.name.clone(), floats);
+            self.param_widths.insert(declared.name.clone(), widths);
+            if let Some(return_type) = &declared.return_type {
+                self.returns.insert(declared.name.clone(), return_type.clone());
+            }
+            self.externs.insert(declared.name.clone(), declared.return_type.is_some());
+        }
+    }
     /// `fn main() -> i64` is the entry point and must take no parameters.
     fn check_entry_point(&mut self, program: &Program, path: &str) {
         let main = program.functions.iter().find(|function| function.name == "main");
@@ -993,6 +1039,11 @@ impl Analyzer {
         }
         if let Some(id) = enum_id {
             self.rewrite_enum_literal(value, type_name, id, path);
+        }
+        if let Expr::Call { name: callee, .. } = value.unwrap_parens() {
+            if self.externs.get(callee.as_ref()) == Some(&false) {
+                self.report("E3042", &format!("'{}' returns no value", callee), "Call it as a statement, or declare a return type.", value.span(), path);
+            }
         }
         self.check_binding_initializer(value, name, *span, size, path);
         if size.is_some() {
@@ -1604,6 +1655,11 @@ impl Analyzer {
                 }
                 self.check_expression(value, path);
                 return;
+            }
+        }
+        if let Expr::Call { name: callee, .. } = value.unwrap_parens() {
+            if self.externs.get(callee.as_ref()) == Some(&false) {
+                self.report("E3042", &format!("'{}' returns no value", callee), "Call it as a statement, or declare a return type.", value.span(), path);
             }
         }
         let saved_literal_max = self.literal_max;

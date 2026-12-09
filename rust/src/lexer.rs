@@ -12,7 +12,7 @@ use crate::diagnostics::{fail, DiagnosticError, Span};
 /// The fixed keywords of Cairn 0.1.
 pub const KEYWORDS: &[&str] = &[
     "fn", "let", "var", "if", "else", "while", "for", "in", "return", "break", "continue",
-    "true", "false", "as", "struct", "enum", "match", "const",
+    "true", "false", "as", "struct", "enum", "match", "const", "extern",
 ];
 
 /// Multi-character symbols, longest first so `..=` wins over `..`.
@@ -62,7 +62,7 @@ fn is_keyword(text: &str) -> bool {
     matches!(text,
         "fn" | "let" | "var" | "if" | "else" | "while" | "for" | "in"
         | "return" | "break" | "continue" | "true" | "false" | "as" | "struct"
-        | "enum" | "match" | "const")
+        | "enum" | "match" | "const" | "extern")
 }
 
 /// A single-pass scanner over source text.

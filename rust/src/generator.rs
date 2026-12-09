@@ -929,6 +929,8 @@ pub struct CodeGenerator<'a> {
     enum_slots: std::collections::BTreeMap<String, usize>,
     /// Constant tables in `.rodata`: name -> (element count, byte width) (ADR-397).
     const_tables: std::collections::BTreeMap<String, (usize, u8)>,
+    /// Imported functions declared with `extern fn` (ADR-403).
+    externs: std::collections::BTreeSet<String>,
     /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
     pure_functions: std::collections::BTreeSet<Cow<'static, str>>,
     /// Slots provably non-negative by literal seeding and non-negative increments.
@@ -1145,6 +1147,7 @@ impl<'a> CodeGenerator<'a> {
             struct_slots: std::collections::BTreeMap::new(),
             enum_slots: std::collections::BTreeMap::new(),
             const_tables: std::collections::BTreeMap::new(),
+            externs: std::collections::BTreeSet::new(),
             pure_functions: std::collections::BTreeSet::new(),
             nonnegative_slots: std::collections::BTreeSet::new(),
             value_slot: -1,
@@ -6537,6 +6540,10 @@ Some((*slot, *index_slot))
     }
 
     fn emit_call(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)]) {
+        if self.externs.contains(name) {
+            self.emit_extern_call(name, arguments, homes);
+            return;
+        }
         match name {
             "print_float" => {
                 self.emit_float_expr(&arguments[0], homes);
@@ -8124,6 +8131,29 @@ Some((*slot, *index_slot))
     }
 
     /// A user call whose arguments are evaluated strictly left to right. Register
+    /// A Win32 import call: arguments in rcx/rdx/r8/r9, thirty-two bytes of
+    /// shadow space, rsp 16-byte aligned at the call (ADR-403).
+    fn emit_extern_call(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)]) {
+        for argument in arguments {
+            self.emit_expression(argument, homes);
+            self.assembler.push("rax");
+            self.depth += 8;
+        }
+        // The arguments are popped into their registers first; the shadow space
+        // is then reserved below them, so a parked argument is never read as
+        // padding (it was, and every extern received stack garbage).
+        for index in (0..arguments.len()).rev() {
+            self.assembler.pop(crate::codegen::ARGUMENT_REGISTERS[index]);
+            self.depth -= 8;
+        }
+        let pad = if (self.depth + 32) % 16 != 0 { 8 } else { 0 };
+        let area = 32 + pad;
+        self.assembler.sub_rsp(area);
+        self.depth += area;
+        self.assembler.call_indirect_iat(name);
+        self.assembler.add_rsp(area);
+        self.depth -= area;
+    }
     /// Trap with exit code 3: the arena or a buffer ran out.
     fn emit_arena_trap(&mut self) {
         // The trap never returns, so aligning rsp here is free and keeps the
@@ -8520,6 +8550,7 @@ Some((*slot, *index_slot))
         // `Buf` is built in and has no AST declaration (ADR-399).
         self.struct_slots.insert("Buf".to_string(), 3);
         self.struct_slots.insert("Map".to_string(), 4);
+        self.externs = program.externs.iter().map(|declared| declared.name.to_string()).collect();
         self.pure_functions = pure_functions(&program.functions);
         self.emit_entry();
         for function in &program.functions {
@@ -8546,7 +8577,15 @@ Some((*slot, *index_slot))
             fixups: self.assembler.fixups,
             rodata: self.rodata,
             entry: ENTRY_LABEL.to_string(),
-            imports: crate::image::IMPORTS.iter().map(|name| name.to_string()).collect(),
+            imports: {
+                let mut imports: Vec<String> = crate::image::IMPORTS.iter().map(|name| name.to_string()).collect();
+                for declared in program.externs.iter() {
+                    if !imports.iter().any(|name| name == declared.name.as_ref()) {
+                        imports.push(declared.name.to_string());
+                    }
+                }
+                imports
+            },
             writable: self.writable.data,
             writable_labels: self.writable.labels,
         }

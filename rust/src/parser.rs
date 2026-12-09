@@ -8,7 +8,7 @@ use crate::diagnostics::{fail, DiagnosticError, Span};
 use std::mem::ManuallyDrop;
 use std::borrow::Cow;
 use crate::lexer::{tokenize, Lexer, Token};
-use crate::syntax::{Block, ConstDecl, EnumDecl, Expr, FieldDecl, Function, MatchArm, Op, Parameter, Program, Stmt, StructDecl, VariantDecl};
+use crate::syntax::{Block, ConstDecl, EnumDecl, Expr, ExternDecl, FieldDecl, Function, MatchArm, Op, Parameter, Program, Stmt, StructDecl, VariantDecl};
 
 /// The smallest i64, spelled as negated `2**63` in source.
 pub const INT64_MIN: i128 = -9_223_372_036_854_775_808;
@@ -224,6 +224,7 @@ impl Parser {
         let mut structs = Vec::new();
         let mut enums = Vec::new();
         let mut consts = Vec::new();
+        let mut externs = Vec::new();
         let mut first_span: Option<Span> = None;
         let mut last_span: Option<Span> = None;
         while !self.at_end() {
@@ -232,6 +233,11 @@ impl Parser {
                 if first_span.is_none() { first_span = Some(declared.span); }
                 last_span = Some(declared.span);
                 structs.push(declared);
+            } else if self.peek().is_keyword("extern") {
+                let declared = self.parse_extern()?;
+                if first_span.is_none() { first_span = Some(declared.span); }
+                last_span = Some(declared.span);
+                externs.push(declared);
             } else if self.peek().is_keyword("const") {
                 let declared = self.parse_const()?;
                 if first_span.is_none() { first_span = Some(declared.span); }
@@ -255,7 +261,7 @@ impl Parser {
             (Some(first), Some(last)) => Span::join(first, last),
             _ => self.peek().span,
         };
-        Ok(Program { span, functions, structs, enums, consts })
+        Ok(Program { span, functions, structs, enums, consts, externs })
     }
 
     /// Pre-scan the token list for `struct Name` so the name is a valid type
@@ -269,6 +275,36 @@ impl Parser {
                 self.declared_structs.insert(self.tokens[index + 1].text.to_string());
             }
         }
+    }
+    /// `extern fn Name(a: i64, ...) -> i64;`, or without a return type.
+    fn parse_extern(&mut self) -> Result<ExternDecl, DiagnosticError> {
+        let start = self.expect_keyword("extern")?;
+        self.expect_keyword("fn")?;
+        let name = self.expect_ident("a foreign function name")?;
+        self.expect_symbol("(")?;
+        let mut parameters = Vec::new();
+        if !self.peek().is_symbol(")") {
+            parameters.push(self.parse_parameter()?);
+            while self.peek().is_symbol(",") {
+                self.advance();
+                parameters.push(self.parse_parameter()?);
+            }
+        }
+        self.expect_symbol(")")?;
+        let return_type = if self.peek().is_symbol("->") {
+            self.advance();
+            let (_size, type_name) = self.parse_type(false, false)?;
+            Some(type_name)
+        } else {
+            None
+        };
+        let semi = self.expect_symbol(";")?;
+        Ok(ExternDecl {
+            span: Span::join(start.span, semi.span),
+            name: name.text,
+            parameters,
+            return_type,
+        })
     }
     /// `const NAME: T = expr;`, evaluated once by semantic analysis.
     fn parse_const(&mut self) -> Result<ConstDecl, DiagnosticError> {

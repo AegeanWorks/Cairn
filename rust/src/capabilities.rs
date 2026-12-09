@@ -182,7 +182,13 @@ fn capabilities() -> Json {
             ("elements_per_array", Json::number(65536)),
             ("identifiers", Json::string("ASCII letters, digits and underscore; no shadowing")),
         ])),
-        ("core", object(vec![
+        ("externs", object(vec![
+            ("syntax", Json::string("extern fn Name(a: i64, ...) -> i64;  or  extern fn Name(...);")),
+            ("library", Json::string("kernel32.dll; the declared import joins the image IAT")),
+            ("arguments", Json::string("scalars only, at most four, in rcx/rdx/r8/r9")),
+            ("call", Json::string("32 bytes of shadow space, rsp 16-byte aligned at the call")),
+            ("result", Json::string("scalar, or none; a void result cannot initialize a binding")),
+        ])),        ("core", object(vec![
             ("file", Json::string("lib/core.crn")),
             ("convention", Json::string("prepend the fragment to a program; it has no main")),
             ("strings", Json::string("buf_put_char, buf_put_str, buf_put_i64 (decimal, negatives)")),
