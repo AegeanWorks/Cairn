@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796799696.76427,
+    "lease_until": 1796800219.23806,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796792496.76427,
+    "updated_at": 1796793019.23806,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,59 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[2/7] P0 ADRs recorded: 386 two-tier memory safety ([]T checked, [N]T unchecked, *u8 raw), 387 arena/handle discipline, 388 error policy, 389 feature budget, 390 post-bootstrap tooling. No code change; current surface docs remain accurate until P1 lands.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        ".aikit/task_ledger.json",
-        ".aikit/task_ledger_archive.jsonl"
-      ],
-      "handoff": {
-        "evidence": "6 of 6 gates",
-        "failed": "none",
-        "next": "P1 slice tests and []u8",
-        "open": "slices",
-        "state": "ADRs 386..390"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796762067.82982,
-      "timestamp_str": "2026-12-08 23:34:27",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P0 verified: aikit check cairn 6/6; ADR IDs 386..390 are consecutive, every citation resolves, and no current-surface document claims slices are implemented.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "6 of 6 gates",
-        "failed": "none",
-        "next": "commit P0 and start P1",
-        "open": "P1",
-        "state": "ADRs green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796762068.37387,
-      "timestamp_str": "2026-12-08 23:34:28",
       "workspaces": [
         {
           "name": "cairn",
@@ -589,6 +536,66 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796792496.76427,
       "timestamp_str": "2026-12-09 08:01:36",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P2+] Aggregate returns landed (ADR-395): a struct or enum return writes one word per value slot into rax/rdx/r8/r9 (tag first for an enum), at most four slots; wider values are refused with E3037; a returned value must be a binding of that type or a call returning it, so a constructor or scalar in return position is E3038; callers store the words into the destination binding. Aggregate-returning callees take the frame layout and are excluded from the optimizer single-return inliner. fn make(v: i64) -> Value now works end to end with match, so the parse-build-return-match loop for the compiler prototype is closed.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "LLM_SYSTEM.md",
+        "SPEC.md",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/codegen.rs",
+        "rust/src/generator.rs",
+        "rust/src/optimize.rs",
+        "rust/src/sema.rs",
+        "rust/tests/suite/aggregates.rs"
+      ],
+      "handoff": {
+        "evidence": "282/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P2 M3 compiler-shaped fragment, or M4 const tables",
+        "open": ">4-slot returns, f64 payloads, arrays of aggregates",
+        "state": "282 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796793016.24176,
+      "timestamp_str": "2026-12-09 08:10:16",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "Aggregate returns verified: cargo test 282 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the return surface; aikit check cairn 6/6. Fourteen aggregate tests now include an enum return through match (10), a two-slot struct return (4), a five-slot return refused with E3037, and a scalar in aggregate return position refused with E3038.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "282/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P2 M3",
+        "open": "commit, >4-slot returns",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796793019.23806,
+      "timestamp_str": "2026-12-09 08:10:19",
       "workspaces": [
         {
           "name": "cairn",
