@@ -2074,9 +2074,24 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
         return emit_call_local_shape(code, call_value, call_target, base);
     }
     // `var x: i64 = <literal>` then `return x` is the home-register shape the
-    // Rust backend emits (ADR-437), so the binding selects that emitter.
+    // Rust backend emits (ADR-437). The whole body must be exactly those two
+    // statements: a binding followed by anything else is not this shape, and
+    // emitting it as one would silently drop the rest of the function.
     if node_field(nodes, stmt, 0) == 6 && node_field(nodes, node_field(nodes, stmt, 2), 0) == 1 {
-        return emit_local_shape(code, node_field(nodes, node_field(nodes, stmt, 2), 1));
+        let local_ret: i64 = node_field(nodes, stmt, 3);
+        if node_field(nodes, local_ret, 0) == 5 && node_field(nodes, local_ret, 3) < 0 {
+            let local_value: i64 = node_field(nodes, local_ret, 2);
+            if node_field(nodes, local_value, 0) == 2 {
+                if name_hash(word_at_pack(text, node_field(nodes, local_value, 1))) == name_hash(word_at_pack(text, node_field(nodes, stmt, 1))) {
+                    return emit_local_shape(code, node_field(nodes, node_field(nodes, stmt, 2), 1));
+                }
+            }
+        }
+    }
+    if node_field(nodes, stmt, 3) >= 0 || node_field(nodes, stmt, 0) != 5 {
+        // Not a body this stage can emit: a defined stub, never a partial match.
+        code = emit_mov_rax_imm64(code, 0);
+        return emit_ret(code);
     }
     let value: i64 = node_field(nodes, stmt, 2);
     let folded: i64 = fold_literal_sum(nodes, value);

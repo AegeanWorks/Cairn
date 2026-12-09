@@ -1167,7 +1167,7 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     // (name, unresolved call): a body with a call is compiled without a label
     // table here, so its placeholder stays zero - which is exactly what the
     // listing shows before relocation. The call itself is gated separately.
-    let cases: [(&str, bool); 11] = [
+    let cases: [(&str, bool); 12] = [
         ("is_digit", false),
         ("unpack_node", false),
         ("unpack_next", false),
@@ -1179,6 +1179,7 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
         ("type_count", true),
         ("sig_count", true),
         ("error_count", true),
+        ("fixup_count", true),
     ];
 
     let mut program = String::new();
@@ -1467,4 +1468,20 @@ fn the_cairn_compiler_resolves_a_counter_call() {
     assert_eq!(compiled[122], 0xe8, "the call opcode");
     let displacement = i32::from_le_bytes(compiled[123..127].try_into().unwrap()) as i64;
     assert_eq!(displacement, -104, "read_i64_le at 23, operand at 123: 23 - 127");
+}
+
+#[test]
+fn a_body_a_shape_cannot_finish_compiles_to_a_stub_not_a_partial_match() {
+    // The home-register shape is `var x = <literal>; return x;` and nothing else.
+    // A second binding means the body is not that shape, and emitting the shape
+    // anyway would silently drop the rest of the function - which is what the
+    // matcher did before it checked the whole body.
+    let compiled = cairn_function_bytes(
+        "compile-tail",
+        "f",
+        "fn f() -> i64 { var x: i64 = 3; var y: i64 = 4; return x; }",
+    );
+    assert_eq!(compiled.len(), 11, "the stub is 11 bytes: {:02x?}", compiled);
+    assert_eq!(&compiled[..3], &[0x48, 0xb8, 0], "mov rax, 0");
+    assert_eq!(compiled[10], 0xc3, "ret");
 }
