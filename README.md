@@ -815,6 +815,7 @@ cairn/
 │   │       ├── runtime.rs
 │   │       ├── sema.rs
 │   │       ├── aggregates.rs
+│   │       ├── arena.rs
 │   │       ├── compiler_shape.rs
 │   │       ├── consts.rs
 │   │       ├── layout.rs

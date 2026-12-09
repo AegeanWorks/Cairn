@@ -92,6 +92,63 @@ fn assigned_slots(block: &crate::syntax::Block) -> std::collections::BTreeSet<i6
 }
 
 /// The compact width of a type name: 1 = u8, 2 = u32, 0 = an 8-byte element.
+/// Whether the program calls an arena or buffer builtin. A program that never
+/// touches them keeps the old image, so the arena costs nothing (ADR-399).
+fn uses_arena(program: &Program) -> bool {
+    fn called(name: &str) -> bool {
+        matches!(name, "arena_alloc" | "slice_from" | "buf_new" | "buf_push" | "buf_view")
+    }
+    fn scan_expression(expression: &Expr) -> bool {
+        match expression {
+            Expr::Call { name, arguments, .. } => {
+                called(name) || arguments.iter().any(scan_expression)
+            }
+            Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => scan_expression(inner),
+            Expr::Binary { children, .. } => {
+                let crate::syntax::ExprPair { left, right } = &**children;
+                scan_expression(left) || scan_expression(right)
+            }
+            Expr::Index { operand, index, .. } => scan_expression(operand) || scan_expression(index),
+            Expr::Field { operand, .. } => scan_expression(operand),
+            Expr::ArrayLiteral { elements, .. } => elements.iter().any(scan_expression),
+            Expr::ArrayFill { value, .. } => scan_expression(value),
+            Expr::Cast { inner, .. } => scan_expression(inner),
+            Expr::StructLiteral { arguments, .. } | Expr::EnumLiteral { arguments, .. } => {
+                arguments.iter().any(scan_expression)
+            }
+            _ => false,
+        }
+    }
+    fn scan_block(block: &crate::syntax::Block) -> bool {
+        block.statements.iter().any(|statement| match statement {
+            Stmt::Let { value, .. } | Stmt::Assign { value, .. } | Stmt::Return { value, .. } => {
+                scan_expression(value)
+            }
+            Stmt::ExprStmt { expression, .. } => scan_expression(expression),
+            Stmt::If { condition, then_block, else_block, .. } => {
+                scan_expression(condition) || scan_block(then_block)
+                    || else_block.as_ref().is_some_and(|other| scan_block(other))
+            }
+            Stmt::While { condition, body, .. } => scan_expression(condition) || scan_block(body),
+            Stmt::For { start, end, body, .. } => {
+                scan_expression(start) || scan_expression(end) || scan_block(body)
+            }
+            Stmt::Block(inner) => scan_block(inner),
+            Stmt::Match { scrutinee, arms, .. } => {
+                scan_expression(scrutinee) || arms.iter().any(|arm| scan_block(&arm.body))
+            }
+            _ => false,
+        })
+    }
+    program.functions.iter().any(|function| scan_block(&function.body))
+}
+/// The frame slot of an aggregate argument passed by name.
+fn aggregate_argument_slot(argument: &Expr) -> Option<i64> {
+    match crate::optimize::peel_parens(Some(argument)).unwrap() {
+        Expr::Name { slot, .. } => Some(*slot),
+        _ => None,
+    }
+}
 fn compact_width(type_name: &str) -> u8 {
     match type_name {
         "u8" => 1,
@@ -2989,7 +3046,26 @@ impl<'a> CodeGenerator<'a> {
                     _ => {}
                 }
             }
-            // A field store resolves to the field's absolute slot in sema.
+            // A whole-aggregate assignment copies the run: a call delivers the
+            // words in the return registers, a binding copies its slots (ADR-400).
+            Stmt::Assign { slot, aggregate, value, .. } if *aggregate > 0 => {
+                match value {
+                    Expr::Call { .. } => {
+                        self.emit_expression(value, homes);
+                        for index in 0..*aggregate as i64 {
+                            let register = crate::codegen::RETURN_REGISTERS[index as usize];
+                            self.store_slot(*slot + index, register, homes);
+                        }
+                    }
+                    Expr::Name { slot: source, .. } => {
+                        for index in 0..*aggregate as i64 {
+                            self.load_slot(*source + index, "rax", homes);
+                            self.store_slot(*slot + index, "rax", homes);
+                        }
+                    }
+                    _ => {}
+                }
+            }            // A field store resolves to the field's absolute slot in sema.
             Stmt::Assign { slot, field: Some(_), value, .. } => {
                 self.emit_value(*slot, value, homes);
             }            Stmt::Let { slot, type_name, value, .. } if type_name.starts_with("[]") => {
@@ -4460,9 +4536,7 @@ Some((*slot, *index_slot))
                 self.assembler.cmp_reg_reg("rax", "rcx");
                 let ok = self.fresh("slice.ok");
                 self.assembler.jcc("b", &ok);
-                self.assembler.mov_imm32("rcx", 3);
-                self.assembler.call_indirect_iat("ExitProcess");
-                self.assembler.hlt();
+                self.emit_arena_trap();
                 self.assembler.label(&ok);
                 self.load_slot(*slot, "rdx", homes);
                 // `width` is the element stride in bytes (ADR-391).
@@ -6507,6 +6581,12 @@ Some((*slot, *index_slot))
                 self.assembler.shift_cl(5);
                 return;
             }
+            // P3 arena and buffer builtins (ADR-399, ADR-400).
+            "arena_alloc" => self.emit_arena_alloc(arguments, homes),
+            "slice_from" => self.emit_slice_from(arguments, homes),
+            "buf_new" => self.emit_buf_new(arguments, homes),
+            "buf_push" => self.emit_buf_push(arguments, homes),
+            "buf_view" => self.emit_buf_view(arguments, homes),
             "slice_len" => {
                 match &arguments[0] {
                     Expr::Name { slot, .. } => {
@@ -8034,6 +8114,84 @@ Some((*slot, *index_slot))
     }
 
     /// A user call whose arguments are evaluated strictly left to right. Register
+    /// Trap with exit code 3: the arena or a buffer ran out.
+    fn emit_arena_trap(&mut self) {
+        // Flush first: a trap must not swallow output the program already wrote.
+        self.call_site(crate::runtime::OUT_FLUSH_LABEL);
+        self.assembler.mov_imm32("rcx", 3);
+        self.assembler.call_indirect_iat("ExitProcess");
+        self.assembler.hlt();
+    }
+
+    /// Bump `rcx` bytes: address in rax, length in rdx; traps when exhausted.
+    fn emit_arena_bump(&mut self) {
+        let ok = self.fresh("arena.ok");
+        self.assembler.mov_load_rip("rax", crate::runtime::ARENA_CURSOR_LABEL);
+        self.assembler.lea_scale("rdx", "rax", "rcx", 0, 0);
+        self.assembler.mov_imm32("rsi", crate::runtime::ARENA_SIZE);
+        self.assembler.cmp_reg_reg("rdx", "rsi");
+        self.assembler.jcc("be", &ok);
+        self.emit_arena_trap();
+        self.assembler.label(&ok);
+        self.assembler.mov_store_rip("rdx", crate::runtime::ARENA_CURSOR_LABEL);
+        self.assembler.lea_rip("rdx", crate::runtime::ARENA_LABEL);
+        self.assembler.lea_scale("rax", "rdx", "rax", 0, 0);
+    }
+
+    fn emit_arena_alloc(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_expression(&arguments[0], homes);
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.emit_arena_bump();
+        self.assembler.mov_reg_reg("rdx", "rcx");
+    }
+
+    fn emit_slice_from(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_expression(&arguments[0], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.pop("rax");
+        self.depth -= 8;
+    }
+
+    fn emit_buf_new(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_expression(&arguments[0], homes);
+        self.assembler.mov_reg_reg("rcx", "rax");
+        // The bump overwrites rdx with the base address, so the cap is saved first.
+        self.assembler.mov_reg_reg("r8", "rcx");
+        self.emit_arena_bump();
+        self.assembler.xor_zero("rdx");
+    }
+
+    fn emit_buf_push(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
+        // The byte is evaluated first so a call in that position cannot clobber
+        // the handle words, then parked while the three words load.
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.load_slot(slot, "rcx", homes);
+        self.load_slot(slot + 1, "rdx", homes);
+        self.load_slot(slot + 2, "r8", homes);
+        self.assembler.pop("r9");
+        self.depth -= 8;
+        let ok = self.fresh("buf.ok");
+        self.assembler.cmp_reg_reg("rdx", "r8");
+        self.assembler.jcc("b", &ok);
+        self.emit_arena_trap();
+        self.assembler.label(&ok);
+        self.assembler.lea_scale("rsi", "rcx", "rdx", 0, 0);
+        self.assembler.mov_store8("rsi", 0, "r9");
+        self.assembler.add_imm("rdx", 1);
+        self.assembler.mov_reg_reg("rax", "rcx");
+    }
+
+    fn emit_buf_view(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
+        self.load_slot(slot, "rax", homes);
+        self.load_slot(slot + 1, "rdx", homes);
+    }
     /// arguments wait on the stack until all are known; stack arguments 4.. are stored
     /// into an outgoing area at `[rsp + 8(k-4)]`, where the callee reads them at
     /// `[rbp + 16 + 8(k-4)]` (SPEC Â§12).
@@ -8199,12 +8357,15 @@ Some((*slot, *index_slot))
         self.struct_slots = program.structs.iter()
             .map(|declared| (declared.name.to_string(), declared.fields.len()))
             .collect();
+        // `Buf` is built in and has no AST declaration (ADR-399).
+        self.struct_slots.insert("Buf".to_string(), 3);
         self.pure_functions = pure_functions(&program.functions);
         self.emit_entry();
         for function in &program.functions {
             self.emit_function(function);
         }
-        emit_runtime(&mut self.assembler, &mut self.rodata, &mut self.writable);
+        let needs_arena = uses_arena(program);
+        emit_runtime(&mut self.assembler, &mut self.rodata, &mut self.writable, needs_arena);
         // linked_size only asks whether the entry is a .text label, so on the
         // check path collecting thousands of label keys into a tree is waste.
         let text_labels = if self.size_only {

@@ -36,7 +36,9 @@ pub fn has_aggregates(program: &Program) -> bool {
             _ => false,
         })
     }
-    !program.enums.is_empty() || program.functions.iter().any(|function| {
+    !program.enums.is_empty()
+        || !program.structs.is_empty()
+        || program.functions.iter().any(|function| {
         function.return_type.starts_with("[]")
             || function.parameters.iter().any(|p| p.type_name.starts_with("[]"))
             || walk(&function.body)

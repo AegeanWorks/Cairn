@@ -182,7 +182,15 @@ fn capabilities() -> Json {
             ("elements_per_array", Json::number(65536)),
             ("identifiers", Json::string("ASCII letters, digits and underscore; no shadowing")),
         ])),
-        ("layout", object(vec![
+        ("arena", object(vec![
+            ("storage", Json::string("one static .bss region (1 MiB) plus a byte cursor; no syscall")),
+            ("arena_alloc", Json::string("arena_alloc(n) -> []u8; traps with exit 3 when exhausted")),
+            ("slice_from", Json::string("slice_from(address, len) -> []u8")),
+            ("buf", Json::string("Buf is a built-in struct { data, len, cap }; buf_new(cap) -> Buf")),
+            ("buf_push", Json::string("buf_push(b, byte) -> Buf; traps when len == cap")),
+            ("buf_view", Json::string("buf_view(b) -> []u8 over the written bytes")),
+            ("release", Json::string("arena-wide at a scope boundary; a view is invalid afterwards")),
+        ])),        ("layout", object(vec![
             ("slot", Json::string("8 bytes; the frame unit")),
             ("struct", Json::string("one slot per field, declaration order, no padding; size is the field count")),
             ("enum", Json::string("one tag slot plus the widest payload; every variant has the same run length")),

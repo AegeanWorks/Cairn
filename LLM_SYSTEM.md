@@ -51,6 +51,7 @@ return 0;
   remainder and logical shift above `i64.max`.
 - `true` is `1`, `false` is `0`. String literals (`"bytes"`) are read-only `i64` handles.
 - A struct or enum parameter takes one argument word per value slot (tag first for an enum) and must be passed as a binding of the same type. An aggregate return writes one word per slot into rax/rdx/r8/r9 (at most four) and must return a binding or a call.
+- `arena_alloc(n) -> []u8` bumps a static arena and traps with exit 3 when exhausted; `slice_from(address, len) -> []u8`; `Buf` is a built-in `{data, len, cap}` with `buf_new`, `buf_push(b, byte) -> Buf` and `buf_view(b) -> []u8`.
 - `const NAME: [n]T = [...];` is a constant table in .rodata, usable only as an [n]T argument, `NAME[i]`, or `NAME[..]`.
 - `const NAME: T = expr;` is a compile-time integer constant (i64/usize/u8/u32/u64) folded to a literal at every use; it is immutable and has no storage.
 - `enum Name { Variant, Variant(T, ...) }` is a tagged value (tag slot plus the widest payload); `Variant(a, b)` constructs it and `match v { ... }` is exhaustive with one arm per variant and immutable payload bindings.

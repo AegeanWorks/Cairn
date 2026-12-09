@@ -62,6 +62,11 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("umod", 2),
     ("ushr", 2),
     ("slice_len", 1),
+    ("arena_alloc", 1),
+    ("slice_from", 2),
+    ("buf_new", 1),
+    ("buf_push", 2),
+    ("buf_view", 1),
 ];
 
 /// `exit(code)` stops the program, so it has no value and may only stand as its own statement.
@@ -88,7 +93,8 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "saturating_mul" | "abs_diff" | "saturating_div" | "str_chr" | "str_str"
         | "str_rchr" | "str_starts_with" | "str_ends_with" | "ucmp_lt" | "ucmp_le"
         | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr" => Some(2),
-        "slice_len" => Some(1),
+        "slice_len" | "arena_alloc" | "buf_new" | "buf_view" => Some(1),
+        "slice_from" | "buf_push" => Some(2),
         _ => None,
     }
 }
@@ -429,6 +435,36 @@ impl Analyzer {
         self.struct_names.iter().position(|name| name == type_name).map(|id| id as u16)
     }
 
+    /// The declared result type of a builtin that produces a value, if any.
+    fn builtin_return(&self, callee: &str) -> Option<&'static str> {
+        match callee {
+            "buf_new" | "buf_push" => Some("Buf"),
+            "arena_alloc" | "slice_from" | "buf_view" => Some("[]u8"),
+            _ => None,
+        }
+    }
+    /// The value slots of a struct or enum binding.
+    fn binding_aggregate_slots(&self, binding: Binding) -> Option<i64> {
+        if binding.struct_id != NO_STRUCT {
+            return self.structs.get(&self.struct_names[binding.struct_id as usize]).map(|layout| layout.slots);
+        }
+        if binding.enum_id != NO_ENUM {
+            return self.enums.get(&self.enum_names[binding.enum_id as usize]).map(|layout| layout.slots);
+        }
+        None
+    }
+
+    /// The declared type name of a struct or enum binding.
+    fn binding_aggregate_name(&self, binding: Binding) -> Option<Cow<'static, str>> {
+        if binding.struct_id != NO_STRUCT {
+            return self.struct_names.get(binding.struct_id as usize).cloned();
+        }
+        if binding.enum_id != NO_ENUM {
+            return self.enum_names.get(binding.enum_id as usize).cloned();
+        }
+        None
+    }
+
     /// The declared layout of a binding, or None for a scalar, array or slice.
     fn binding_struct(&self, binding: Binding) -> Option<&StructLayout> {
         if binding.struct_id == NO_STRUCT { return None; }
@@ -471,6 +507,18 @@ impl Analyzer {
             }
             self.struct_names.push(declared.name.clone());
             self.structs.insert(declared.name.clone(), StructLayout { slots, fields });
+        }
+        // `Buf` is built in: three integer slots, no AST declaration (ADR-399).
+        if !self.structs.contains_key("Buf") {
+            self.struct_names.push(Cow::Borrowed("Buf"));
+            self.structs.insert(Cow::Borrowed("Buf"), StructLayout {
+                slots: 3,
+                fields: vec![
+                    (Cow::Borrowed("data"), 0, 3, false),
+                    (Cow::Borrowed("len"), 1, 3, false),
+                    (Cow::Borrowed("cap"), 2, 3, false),
+                ],
+            });
         }
         // A function and a struct cannot share a name: `Point(...)` would be ambiguous.
         for function in &program.functions {
@@ -1015,7 +1063,9 @@ impl Analyzer {
                 Expr::StrLiteral { bytes: true, .. } | Expr::Name { .. } => {}
                 Expr::Index { slice_all: true, .. } => {}
                 Expr::Call { name: callee, .. } => {
-                    let returns_slice = self.returns.get(callee.as_ref())
+                    let returns_slice = self.builtin_return(callee.as_ref())
+                        .is_some_and(|declared| declared.starts_with("[]"))
+                        || self.returns.get(callee.as_ref())
                         .is_some_and(|declared| declared.starts_with("[]"));
                     if !returns_slice {
                         self.report(
@@ -1039,7 +1089,8 @@ impl Analyzer {
             match value.unwrap_parens() {
                 Expr::StructLiteral { .. } => {}
                 Expr::Call { name: callee, .. }
-                    if self.returns.get(callee.as_ref()).is_some_and(|t| t == type_name) => {}
+                    if self.returns.get(callee.as_ref()).is_some_and(|t| t == type_name)
+                        || self.builtin_return(callee.as_ref()) == Some(type_name.as_str()) => {}
                 Expr::Name { name: source, span: at, .. } => {
                     let same = self.lookup_binding(source)
                         .is_some_and(|binding| binding.struct_id == id);
@@ -1405,7 +1456,7 @@ impl Analyzer {
 
     /// Assignment requires an existing `var` binding; `a[i] = e;` a `var` array.
     fn check_assign(&mut self, statement: &mut Stmt, path: &str) {
-        let Stmt::Assign { name, span, value, slot, index, field, temp_slot, array_size, float, elem_size } = statement
+        let Stmt::Assign { name, span, value, slot, index, field, temp_slot, array_size, float, elem_size, aggregate } = statement
         else {
             return;
         };
@@ -1511,6 +1562,28 @@ impl Analyzer {
                 path,
             ),
             Some(binding) => *slot = binding.slot,
+        }
+        // `q = p` or `q = make()` copies the whole aggregate run (ADR-400).
+        if let Some(binding) = binding {
+            if let Some(slots) = self.binding_aggregate_slots(binding) {
+                *aggregate = slots as u8;
+                let want = self.binding_aggregate_name(binding);
+                let same = match value.unwrap_parens() {
+                    Expr::Name { name: source, .. } => self.lookup_binding(source).is_some_and(|other| {
+                        other.struct_id == binding.struct_id && other.enum_id == binding.enum_id
+                    }),
+                    Expr::Call { name: callee, .. } => want.as_ref().is_some_and(|want| {
+                        self.returns.get(callee.as_ref()).is_some_and(|declared| declared == want.as_ref())
+                            || self.builtin_return(callee.as_ref()) == Some(want.as_ref())
+                    }),
+                    _ => false,
+                };
+                if !same {
+                    self.report("E3041", &format!("'{}' is an aggregate", name), "Assign a value of the same type, or a call that returns it.", *span, path);
+                }
+                self.check_expression(value, path);
+                return;
+            }
         }
         let saved_literal_max = self.literal_max;
         if binding.map_or(false, |binding| binding.width == 3) {

@@ -111,7 +111,7 @@ impl Parser {
             eof_at: 0,
             last_span: Span::point(0, 1, 1),
             depth: 0,
-            declared_structs: std::collections::BTreeSet::new(),
+            declared_structs: std::collections::BTreeSet::from(["Buf".to_string()]),
         }
     }
 
@@ -140,7 +140,7 @@ impl Parser {
             eof_at: usize::MAX,
             last_span: Span::point(0, 1, 1),
             depth: 0,
-            declared_structs: std::collections::BTreeSet::new(),
+            declared_structs: std::collections::BTreeSet::from(["Buf".to_string()]),
         };
         for k in 0..6 {
             let token = if parser.eof_at != usize::MAX {
@@ -782,6 +782,7 @@ impl Parser {
                 array_size: None,
                 float: false,
                 elem_size: 8,
+                aggregate: 0,
             });
         }
         let expression = self.parse_expression(1)?;
@@ -814,6 +815,7 @@ impl Parser {
                     array_size: None,
                     float: false,
                     elem_size: 8,
+                    aggregate: 0,
                 });
             }
             if let Expr::Field { span: field_span, operand, name: field_name, .. } = expression {
@@ -841,6 +843,7 @@ impl Parser {
                     array_size: None,
                     float: false,
                     elem_size: 8,
+                    aggregate: 0,
                 });
             }
             let name = match expression {
@@ -867,6 +870,7 @@ impl Parser {
                 array_size: None,
                 float: false,
                 elem_size: 8,
+                aggregate: 0,
             });
         }
         let semi = self.expect_symbol(";")?;

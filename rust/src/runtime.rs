@@ -8,6 +8,10 @@ use crate::machine::Assembler;
 
 /// The divide-by-zero message written to stderr before exiting with code 3.
 pub const DIV_ZERO_MESSAGE: &[u8] = b"cairn: runtime error: divide by zero\n";
+/// The arena: one writable region plus a byte cursor, bump-allocated (ADR-399).
+pub const ARENA_LABEL: &str = "cairn.arena";
+pub const ARENA_CURSOR_LABEL: &str = "cairn.arena.cursor";
+pub const ARENA_SIZE: i64 = 1 << 20;
 
 pub const PRINT_LABEL: &str = "cairn.runtime.print_i64";
 pub const PRINT_FLOAT_LABEL: &str = "cairn.runtime.print_float";
@@ -652,11 +656,15 @@ pub fn emit_print_float(asm: &mut Assembler) {
 }
 
 /// Emit every helper routine and the data they reference, in a stable order.
-pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &mut WritableData) {
+pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &mut WritableData, needs_arena: bool) {
     rodata.add(NEWLINE_LABEL, b"\n");
     rodata.add(PRINT_FLOAT_SCALE_LABEL, &1_000_000_f64.to_bits().to_le_bytes());
     rodata.add(DIV_ZERO_DATA_LABEL, DIV_ZERO_MESSAGE);
     writable.reserve(ARGV_CACHE_LABEL, ARGV_CACHE_SIZE);
+    if needs_arena {
+        writable.reserve(ARENA_LABEL, ARENA_SIZE as usize);
+        writable.reserve(ARENA_CURSOR_LABEL, 8);
+    }
     writable.reserve(ARGV_ARENA_LABEL, ARGV_ARENA_SIZE as usize);
     writable.reserve(STDIN_BUFFER_LABEL, STDIN_BUFFER_SIZE as usize);
     writable.reserve(STDIN_CURSOR_LABEL, 8);
@@ -691,6 +699,6 @@ pub fn emit_all() -> (Assembler, ReadOnlyData, WritableData) {
     let mut asm = Assembler::new();
     let mut rodata = ReadOnlyData::default();
     let mut writable = WritableData::default();
-    emit_runtime(&mut asm, &mut rodata, &mut writable);
+    emit_runtime(&mut asm, &mut rodata, &mut writable, false);
     (asm, rodata, writable)
 }

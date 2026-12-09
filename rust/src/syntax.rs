@@ -193,6 +193,8 @@ pub enum Stmt {
         float: bool,
         /// Element size in bytes for an array store: 1 = u8, 4 = u32, 8 = the rest.
         elem_size: u8,
+        /// Slots of the whole aggregate this assignment copies, or 0 (ADR-400).
+        aggregate: u8,
     },
     /// `if cond { ... } else { ... }`.
     If {
