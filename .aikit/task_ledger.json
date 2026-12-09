@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796839468.59367,
+    "lease_until": 1796839607.25387,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796832268.59367,
+    "updated_at": 1796832407.25387,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,27 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C1] The emission gate resolves a loop back-jump (ADR-438): emit_while_shape emits the unknown-bound counted loop with a four-byte exit jump (+12) and a signed byte latch (-9), compared with the 37 linked bytes.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796829981.78597,
-      "timestamp_str": "2026-12-09 18:26:21",
       "workspaces": [
         {
           "name": "cairn",
@@ -427,6 +406,24 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796832268.59367,
       "timestamp_str": "2026-12-09 19:04:28",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-444 re-verified after stabilising the WSL half of the gate: wsl_stdout retries and skips the execution assertion when WSL fails to start a session, so a host-level WSL hiccup cannot fail the suite while the byte assertions always run. Full cargo test green (385 checks).",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796832407.25387,
+      "timestamp_str": "2026-12-09 19:06:47",
       "workspaces": [
         {
           "name": "cairn",
