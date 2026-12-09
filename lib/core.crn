@@ -1058,6 +1058,91 @@ fn type_push(types: Buf, name_pack: i64, type_code: i64) -> Buf {
 // The first slice of a Cairn-written backend (C1): the leaf function shape
 // `return <literal>` becomes `mov rax, imm64` followed by `ret`, the same
 // bytes the Rust generator emits for that function.
+// C2 begins: a Cairn-written linker. Text sits at 0x401000 behind a 64-byte
+// ELF header and one read-execute program header, and the entry stub calls
+// main and exits through syscall 60 with its status.
+fn elf_put16(b: Buf, at: i64, value: i64) -> Buf {
+    var out: Buf = b;
+    out = buf_set(out, at, value & 255);
+    out = buf_set(out, at + 1, ushr(value, 8) & 255);
+    return out;
+}
+
+fn elf_put32(b: Buf, at: i64, value: i64) -> Buf {
+    var out: Buf = elf_put16(b, at, value);
+    out = elf_put16(out, at + 2, ushr(value, 16));
+    return out;
+}
+
+fn elf_put64(b: Buf, at: i64, value: i64) -> Buf {
+    var out: Buf = elf_put32(b, at, value);
+    out = elf_put32(out, at + 4, ushr(value, 32));
+    return out;
+}
+
+fn emit_linux_entry(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72);
+    b = buf_push(b, 129);
+    b = buf_push(b, 236);
+    b = buf_push(b, 40);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 232);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 199);
+    b = buf_push(b, 184);
+    b = buf_push(b, 60);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 15);
+    b = buf_push(b, 5);
+    b = buf_push(b, 244);
+    return b;
+}
+
+fn elf_image(text: Buf) -> Buf {
+    let view: []u8 = buf_view(text);
+    let size: i64 = slice_len(view);
+    let total: i64 = 4096 + size;
+    let empty: Buf = buf_new(total);
+    var b: Buf = buf_reserve(empty, total);
+    b = buf_set(b, 0, 127);
+    b = buf_set(b, 1, 69);
+    b = buf_set(b, 2, 76);
+    b = buf_set(b, 3, 70);
+    b = buf_set(b, 4, 2);
+    b = buf_set(b, 5, 1);
+    b = buf_set(b, 6, 1);
+    b = elf_put16(b, 16, 2);
+    b = elf_put16(b, 18, 62);
+    b = elf_put32(b, 20, 1);
+    b = elf_put64(b, 24, 4198400);
+    b = elf_put64(b, 32, 64);
+    b = elf_put16(b, 52, 64);
+    b = elf_put16(b, 54, 56);
+    b = elf_put16(b, 56, 1);
+    b = elf_put16(b, 58, 64);
+    b = elf_put32(b, 64, 1);
+    b = elf_put32(b, 68, 5);
+    b = elf_put64(b, 72, 0);
+    b = elf_put64(b, 80, 4194304);
+    b = elf_put64(b, 88, 4194304);
+    b = elf_put64(b, 96, total);
+    b = elf_put64(b, 104, total);
+    b = elf_put64(b, 112, 4096);
+    var i: i64 = 0;
+    while i < size {
+        b = buf_set(b, 4096 + i, view[i] as i64);
+        i = i + 1;
+    }
+    return b;
+}
+
 // A whole library function end to end: `is_digit` is two range tests and two
 // returns, with no runtime call, so it is the first function from lib/core.crn
 // that the Cairn emitter can reproduce byte for byte.

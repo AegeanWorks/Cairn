@@ -650,3 +650,68 @@ fn the_cairn_emitter_reproduces_a_library_function_whole() {
     assert_eq!(cairn.len(), 51);
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// Have the Cairn linker write `fn main() -> i64 { return 42; }` to `path`.
+fn cairn_writes_linked_image(path: &str) -> String {
+    format!(
+        r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {{
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}}
+
+fn main() -> i64 {{
+    let fresh: Buf = buf_new(64);
+    let entry: Buf = emit_linux_entry(fresh);
+    let body: Buf = emit_mov_rax_imm64(entry, 42);
+    let code: Buf = emit_ret(body);
+    let text: Buf = emit_patch_i32(code, 8, 11);
+    let image: Buf = elf_image(text);
+    let bytes: []u8 = buf_view(image);
+    let name: []u8 = b"{path}";
+    let handle: i64 = CreateFileA(name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if handle == 0 - 1 {{ print(0 - 1); return 0; }}
+    let done: []u8 = arena_alloc(8);
+    let ok: i64 = WriteFile(handle, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(handle);
+    print(slice_len(bytes));
+    return 0;
+}}"#
+    )
+}
+
+#[test]
+fn the_cairn_linker_writes_a_byte_correct_image() {
+    // The gate needs no execution: the file the Cairn linker writes is checked
+    // at the offsets its own layout defines - header, entry stub, call
+    // displacement, main, and the segment that describes them.
+    let folder = scratch("linker-bytes");
+    let out = folder.join("linked.elf");
+    let program = cairn_writes_linked_image(&out.to_string_lossy().replace('\\', "/"));
+    let report = run_with_core("cairn-linker-bytes", &program);
+    assert_eq!(report.trim(), "4130", "the Cairn linker wrote {report}");
+
+    let image = std::fs::read(&out).unwrap();
+    assert_eq!(image.len(), 4130);
+    assert_eq!(&image[..4], b"\x7fELF");
+    assert_eq!(image[4], 2, "not a 64-bit ELF");
+    assert_eq!(u16::from_le_bytes([image[16], image[17]]), 2, "not ET_EXEC");
+    assert_eq!(u16::from_le_bytes([image[18], image[19]]), 62, "not x86-64");
+    assert_eq!(u64::from_le_bytes(image[24..32].try_into().unwrap()), 0x401000, "entry");
+    assert_eq!(u16::from_le_bytes([image[56], image[57]]), 1, "program headers");
+    // The read-execute segment covers headers and text.
+    assert_eq!(u32::from_le_bytes(image[64..68].try_into().unwrap()), 1, "PT_LOAD");
+    assert_eq!(u64::from_le_bytes(image[96..104].try_into().unwrap()), 4130, "filesz");
+
+    let text = &image[0x1000..0x1000 + 34];
+    assert_eq!(&text[0..7], &[0x48, 0x81, 0xec, 0x28, 0, 0, 0], "entry prologue");
+    assert_eq!(&text[7..12], &[0xe8, 11, 0, 0, 0], "call main");
+    assert_eq!(&text[12..15], &[0x48, 0x89, 0xc7], "mov rdi, rax");
+    assert_eq!(&text[15..20], &[0xb8, 60, 0, 0, 0], "mov eax, 60");
+    assert_eq!(&text[20..23], &[0x0f, 0x05, 0xf4], "syscall; hlt");
+    assert_eq!(&text[23..34], &[0x48, 0xb8, 42, 0, 0, 0, 0, 0, 0, 0, 0xc3], "main");
+    let _ = std::fs::remove_dir_all(&folder);
+}
