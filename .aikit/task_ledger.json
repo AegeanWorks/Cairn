@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796845528.16575,
+    "lease_until": 1796845885.51257,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796838328.16575,
+    "updated_at": 1796838685.51257,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] C2 compiles an equality chain (ADR-457): count_eq_tests/eq_chain_name/eq_chain_ok validate that every term compares the same name with a literal, and emit_eq_chain_shape emits one compare per term with displacements from the final layout. is_space joins the library ratchet at six functions.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796836358.56847,
-      "timestamp_str": "2026-12-09 20:12:38",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-457 verified: full cargo test green (394 passed); 591 goldens unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796836360.27963,
-      "timestamp_str": "2026-12-09 20:12:40",
       "workspaces": [
         {
           "name": "cairn",
@@ -429,6 +390,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796838328.16575,
       "timestamp_str": "2026-12-09 20:45:28",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] C2 compiles the three token readers (ADR-464): match_token_reader_shape validates the guard, the default and the strided read_i64_le return, and emit_token_reader_shape emits a 41-byte guarded load. The gate runs four programs over a real 24-byte record and requires 5, 7, 9 and 5 for an out-of-range index; the library gate asserts the shape and the audit lists all three.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796838684.85331,
+      "timestamp_str": "2026-12-09 20:51:24",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-464 verified: full cargo test green (400 passed) including the token reader gate; 591 goldens unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796838685.51257,
+      "timestamp_str": "2026-12-09 20:51:25",
       "workspaces": [
         {
           "name": "cairn",

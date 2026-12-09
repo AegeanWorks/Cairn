@@ -1237,6 +1237,25 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert_eq!(read, library_text.len() as i64);
     assert_eq!(reader, vec![0x53, 0x48, 0x89, 0xcb, 0x4a, 0x8b, 0x04, 0x03, 0x5b, 0xc3],
         "the reader compiles to one load: push rbx; mov rbx, rcx; mov rax, [rbx+r8]; pop rbx; ret");
+
+    // The token readers share one shape: a 24-byte stride behind a guard, then a
+    // wide load at a fixed offset. Their default (5 for the kind, 0 for a and b)
+    // and their offset are the only differences.
+    for (name, default, offset) in [("token_kind", 5i64, 0i64), ("token_a", 0, 8), ("token_b", 0, 16)] {
+        let (read, code) = cairn_compiles_library_function(&library, name);
+        assert_eq!(read, library_text.len() as i64);
+        assert_eq!(code.len(), 41, "{name}: the reader is 41 bytes");
+        assert_eq!(
+            &code[..19],
+            &[0x49, 0x6b, 0xc0, 0x18, 0x4c, 0x8d, 0x48, 0x18, 0x49, 0x83, 0xf8, 0x00, 0x7c, 16, 0x4c, 0x39, 0xca, 0x7c, 11],
+            "{name}: imul, lea, cmp, jl, cmp, jl"
+        );
+        assert_eq!(&code[19..25], &[0x48, 0x05, (offset & 255) as u8, 0, 0, 0], "{name}: add offset");
+        assert_eq!(&code[25..30], &[0x48, 0x8b, 0x04, 0x01, 0xc3], "{name}: the load");
+        assert_eq!(&code[30..32], &[0x48, 0xb8], "{name}: mov rax, default");
+        assert_eq!(&code[32..40], &default.to_le_bytes(), "{name}: the default");
+        assert_eq!(code[40], 0xc3, "{name}: ret");
+    }
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -1590,6 +1609,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         "is_digit", "unpack_node", "unpack_next", "pack", "hex_digit", "is_space",
         "is_word_byte", "node_count", "type_count", "sig_count", "error_count", "fixup_count",
         "read_i64_le",
+        "token_kind", "token_a", "token_b",
     ];
     gated.sort();
     assert_eq!(recognised, gated, "the audit and the gate disagree");
@@ -1758,6 +1778,131 @@ fn the_compiled_reader_reads_real_bytes() {
             let raw: Vec<u8> = stdout.bytes().collect();
             assert_eq!(raw.len(), 8, "eight bytes of result");
             assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), 0x6867666564636261, "abcdefgh little-endian");
+        }
+        None => eprintln!("wsl did not answer: the execution half of this gate is skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+const TOKEN_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let space: []u8 = arena_alloc(size);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, space, size, counter, null_ptr());
+    CloseHandle(handle);
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(24576);
+    let body: Buf = compile_function(space, tv, nodes, b"__NAME__");
+
+    let fresh: Buf = buf_new(128);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    text = buf_push(text, 72);
+    text = buf_push(text, 185);
+    text = buf_put_i32_le(text, 4202496);
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72);
+    text = buf_push(text, 199);
+    text = buf_push(text, 194);
+    text = buf_put_i32_le(text, 24);
+    text = buf_push(text, 73);
+    text = buf_push(text, 199);
+    text = buf_push(text, 192);
+    text = buf_put_i32_le(text, __INDEX__);
+    text = buf_push(text, 232);
+    let call_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 195);
+    let caller_end: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(body));
+    text = emit_patch_i32(text, 8, 54 - 12);
+    text = emit_patch_i32(text, call_site, caller_end - (call_site + 4));
+
+    let d0: Buf = buf_new(32);
+    var payload: Buf = buf_reserve(d0, 24);
+    payload = buf_set_i64_le(payload, 0, 5);
+    payload = buf_set_i64_le(payload, 8, 7);
+    payload = buf_set_i64_le(payload, 16, 9);
+
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(slice_len(buf_view(body)));
+    return 0;
+}
+"#;
+
+/// Compile one token reader from the library and link it behind a fixed caller.
+fn cairn_links_a_token_reader(case: &str, name: &str, index: i64, library: &Path, out: &Path) -> i64 {
+    let program = TOKEN_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__NAME__", name)
+        .replace("__INDEX__", &index.to_string())
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
+    let text = run_with_core(case, &program);
+    text.trim().lines().filter_map(|line| line.trim().parse().ok()).next().unwrap_or(-1)
+}
+
+#[test]
+fn the_compiled_token_readers_guard_and_load_real_records() {
+    // Three readers, one shape: a 24-byte stride, a guard against a negative index
+    // or a record past the end, and a wide load at a fixed offset. The records are
+    // in the data segment (kind 5, a 7, b 9) and each program returns one word,
+    // which the observable entry prints.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the token reader gate is skipped");
+        return;
+    }
+    let folder = scratch("token-readers");
+    let library = root().join("lib").join("core.crn");
+    let cases = [
+        ("token-kind", "token_kind", 0i64),
+        ("token-a", "token_a", 0),
+        ("token-b", "token_b", 0),
+        ("token-oob", "token_kind", 1),
+    ];
+    let mut paths = Vec::new();
+    for (case, name, index) in cases {
+        let out = folder.join(format!("{case}.elf"));
+        let size = cairn_links_a_token_reader(&format!("token-{case}"), name, index, &library, &out);
+        assert_eq!(size, 41, "{case}: the reader is 41 bytes");
+        paths.push(out);
+    }
+
+    let script = paths
+        .iter()
+        .map(|path| format!("cp {} /tmp/tok && chmod +x /tmp/tok && /tmp/tok", wsl_path(path)))
+        .collect::<Vec<_>>()
+        .join("; ");
+    match wsl_stdout(&script) {
+        Some(stdout) => {
+            let raw: Vec<u8> = stdout.bytes().collect();
+            assert_eq!(raw.len(), 32, "four eight-byte results");
+            let words: Vec<i64> = raw
+                .chunks(8)
+                .map(|chunk| i64::from_le_bytes(chunk.try_into().unwrap()))
+                .collect();
+            assert_eq!(words, vec![5, 7, 9, 5], "kind, a, b, out-of-bounds kind");
         }
         None => eprintln!("wsl did not answer: the execution half of this gate is skipped"),
     }

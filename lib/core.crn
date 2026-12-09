@@ -2121,6 +2121,133 @@ fn match_read_i64_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// The index expression of a token reader: `index * 24` or `index * 24 + k`.
+fn reader_index_name(nodes: Buf, expr: i64) -> i64 {
+    if node_field(nodes, expr, 0) == 4 && node_field(nodes, expr, 1) == 43 {
+        return reader_index_name(nodes, node_field(nodes, expr, 2));
+    }
+    return node_field(nodes, node_field(nodes, expr, 2), 1);
+}
+
+// `token_kind`/`token_a`/`token_b`: a guarded 24-byte-stride load. The guard is
+// `index < 0 || (index + 1) * 24 > slice_len(tokens)`, the default differs per
+// reader (5 for the kind, 0 for the payload words), and the load sits at a fixed
+// offset inside the record.
+fn emit_token_reader_shape(out: Buf, default_value: i64, offset: i64) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 73);
+    b = buf_push(b, 107);
+    b = buf_push(b, 192);
+    b = buf_push(b, 24);
+    b = buf_push(b, 76);
+    b = buf_push(b, 141);
+    b = buf_push(b, 72);
+    b = buf_push(b, 24);
+    b = buf_push(b, 73);
+    b = buf_push(b, 131);
+    b = buf_push(b, 248);
+    b = buf_push(b, 0);
+    b = buf_push(b, 124);
+    b = buf_push(b, 16);
+    b = buf_push(b, 76);
+    b = buf_push(b, 57);
+    b = buf_push(b, 202);
+    b = buf_push(b, 124);
+    b = buf_push(b, 11);
+    b = buf_push(b, 72);
+    b = buf_push(b, 5);
+    b = buf_put_i32_le(b, offset);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 4);
+    b = buf_push(b, 1);
+    b = buf_push(b, 195);
+    b = buf_push(b, 72);
+    b = buf_push(b, 184);
+    b = buf_put_i32_le(b, default_value);
+    b = buf_put_i32_le(b, 0);
+    return emit_ret(b);
+}
+
+fn match_token_reader_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let stmt: i64 = node_field(nodes, block, 2);
+    if node_field(nodes, stmt, 0) != 12 {
+        return 0;
+    }
+    let guard: i64 = node_field(nodes, stmt, 2);
+    if node_field(nodes, guard, 0) != 4 || node_field(nodes, guard, 1) != 107 {
+        return 0;
+    }
+    let low: i64 = node_field(nodes, guard, 2);
+    if node_field(nodes, low, 0) != 4 || node_field(nodes, low, 1) != 60 {
+        return 0;
+    }
+    let index_name_node: i64 = node_field(nodes, low, 2);
+    if node_field(nodes, index_name_node, 0) != 2 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, low, 3), 0) != 1 || node_field(nodes, node_field(nodes, low, 3), 1) != 0 {
+        return 0;
+    }
+    let high: i64 = node_field(nodes, guard, 3);
+    if node_field(nodes, high, 0) != 4 || node_field(nodes, high, 1) != 62 {
+        return 0;
+    }
+    let length_call: i64 = node_field(nodes, high, 3);
+    if node_field(nodes, length_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, length_call, 1))) != name_hash(b"slice_len") {
+        return 0;
+    }
+    let slice_arg: i64 = node_field(nodes, length_call, 2);
+    if node_field(nodes, slice_arg, 0) != 2 {
+        return 0;
+    }
+    let then_block: i64 = node_field(nodes, stmt, 1);
+    if node_field(nodes, then_block, 0) != 7 || node_field(nodes, then_block, 3) >= 0 {
+        return 0;
+    }
+    let guard_ret: i64 = node_field(nodes, then_block, 2);
+    if node_field(nodes, guard_ret, 0) != 5 || node_field(nodes, guard_ret, 3) >= 0 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, guard_ret, 2), 0) != 1 {
+        return 0;
+    }
+    let ret: i64 = node_field(nodes, stmt, 3);
+    if node_field(nodes, ret, 0) != 5 || node_field(nodes, ret, 3) >= 0 {
+        return 0;
+    }
+    let load: i64 = node_field(nodes, ret, 2);
+    if node_field(nodes, load, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, load, 1))) != name_hash(b"read_i64_le") {
+        return 0;
+    }
+    let load_slice: i64 = node_field(nodes, load, 2);
+    if node_field(nodes, load_slice, 0) != 2 {
+        return 0;
+    }
+    if name_hash(word_at_pack(text, node_field(nodes, load_slice, 1))) != name_hash(word_at_pack(text, node_field(nodes, slice_arg, 1))) {
+        return 0;
+    }
+    let index_arg: i64 = node_field(nodes, load_slice, 3);
+    if node_field(nodes, index_arg, 0) != 4 {
+        return 0;
+    }
+    var scale_expr: i64 = index_arg;
+    if node_field(nodes, index_arg, 1) == 43 {
+        scale_expr = node_field(nodes, index_arg, 2);
+    }
+    if node_field(nodes, scale_expr, 0) != 4 || node_field(nodes, scale_expr, 1) != 42 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, scale_expr, 3), 0) != 1 || node_field(nodes, node_field(nodes, scale_expr, 3), 1) != 24 {
+        return 0;
+    }
+
+    if name_hash(word_at_pack(text, reader_index_name(nodes, index_arg))) != name_hash(word_at_pack(text, node_field(nodes, index_name_node, 1))) {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -2143,6 +2270,18 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The packed-word reader: eight bytes at `view[at]` are one load.
     if match_read_i64_shape(text, nodes, block) == 1 {
         return emit_read_i64_shape(code);
+    }
+    // The token readers: a guarded 24-byte-stride load.
+    if match_token_reader_shape(text, nodes, block) == 1 {
+        let guard_ret: i64 = node_field(nodes, node_field(nodes, stmt, 1), 2);
+        let default_value: i64 = node_field(nodes, node_field(nodes, guard_ret, 2), 1);
+        let load: i64 = node_field(nodes, node_field(nodes, stmt, 3), 2);
+        let index_arg: i64 = node_field(nodes, node_field(nodes, load, 2), 3);
+        var offset: i64 = 0;
+        if node_field(nodes, index_arg, 1) == 43 {
+            offset = node_field(nodes, node_field(nodes, index_arg, 3), 1);
+        }
+        return emit_token_reader_shape(code, default_value, offset);
     }
     // The counters: `let view = buf_view(x); return read_i64_le(view, 0);`.
     if match_counter_shape(text, nodes, block) == 1 {
