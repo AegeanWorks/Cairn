@@ -1119,32 +1119,63 @@ fn cairn_compiles_library_function(library: &Path, name: &str) -> (i64, Vec<u8>)
     (read, lines.map(|value| value as u8).collect())
 }
 
+/// Every label in a listing with its address, in listing order.
+fn listing_labels(listing: &str) -> Vec<(usize, String)> {
+    listing
+        .lines()
+        .filter_map(|line| {
+            let (address, rest) = line.trim_end().split_once(" <")?;
+            if !address.chars().all(|c| c.is_ascii_hexdigit()) {
+                return None;
+            }
+            let (label, _) = rest.split_once('>')?;
+            Some((usize::from_str_radix(address, 16).ok()?, label.to_string()))
+        })
+        .collect()
+}
+
+/// The extent of one function in a listing: its label to the next top-level
+/// function label, or the runtime. Internal labels (`if.else.N`, `while.*`) and
+/// the epilogue fall inside the extent, which is why it needs no name list.
+fn listing_extent(listing: &str, name: &str) -> (usize, usize) {
+    let labels = listing_labels(listing);
+    let start = labels
+        .iter()
+        .position(|(_, label)| label == &format!("fn.{name}"))
+        .unwrap_or_else(|| panic!("no fn.{name} in the listing"));
+    let end = labels[start + 1..]
+        .iter()
+        .find(|(_, label)| {
+            (label.starts_with("fn.") && !label[3..].contains('.')) || label.starts_with("cairn.runtime")
+        })
+        .map(|(at, _)| *at)
+        .expect("a following function or the runtime section");
+    (labels[start].0, end)
+}
+
 #[test]
 fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     // Functions compiled from the library's own text rather than from a source
     // written for a test: the probe reads `lib/core.crn` from disk, tokenizes the
-    // whole file, and compiles each named function out of the stream. The table
-    // is a ratchet - every shape added to `compile_body` must move a name into it.
+    // whole file, and compiles each named function out of the stream. The list is
+    // a ratchet - every shape added to `compile_body` must move a name into it -
+    // and the reference bytes are each function's whole extent in the linked
+    // image, internal branch labels included.
     let folder = scratch("compile-library-gate");
     let library = root().join("lib").join("core.crn");
     let library_text = std::fs::read_to_string(&library).unwrap();
-    let cases: [(&str, &[&str]); 4] = [
-        ("is_digit", &["fn.is_digit", "if.else.1", "fn.is_digit.epilogue"]),
-        ("unpack_node", &["fn.unpack_node", "fn.unpack_node.epilogue"]),
-        ("unpack_next", &["fn.unpack_next", "fn.unpack_next.epilogue"]),
-        ("pack", &["fn.pack", "fn.pack.epilogue"]),
-    ];
+    let names = ["is_digit", "unpack_node", "unpack_next", "pack", "hex_digit"];
 
-    // One Rust program holding every extracted function, so the listing gives
-    // each function's address and section sizes for the same shapes.
     let mut program = String::new();
-    for (name, _) in cases {
-        let start = library_text.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("fn {name} in the library"));
+    for name in names {
+        let start = library_text
+            .find(&format!("fn {name}("))
+            .unwrap_or_else(|| panic!("fn {name} in the library"));
         let end = library_text[start..].find("\n}").unwrap() + start + 2;
         program.push_str(&library_text[start..end]);
         program.push('\n');
     }
-    program.push_str("fn main() -> i64 { var a: i64 = 55; return is_digit(a) + unpack_node(a); }\n");
+    program.push_str("fn main() -> i64 { var a: i64 = 55; return is_digit(a) + unpack_node(a) + pack(a, a) + hex_digit(a); }\n");
     let source = folder.join("library.crn");
     std::fs::write(&source, &program).unwrap();
 
@@ -1160,19 +1191,12 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert!(status.success());
     let image = std::fs::read(&exe).unwrap();
 
-    for (name, sections) in cases {
-        let at = text.find(&format!("<fn.{name}>")).unwrap_or_else(|| panic!("fn.{name} in the listing"));
-        let address_line = text[at..].lines().nth(1).unwrap_or("");
-        let address = u32::from_str_radix(address_line.trim().split_whitespace().next().unwrap_or("0"), 16).unwrap() as usize;
-        let mut rust = Vec::new();
-        for section in sections {
-            rust.extend(listing_section(&text, section));
-        }
-
+    for name in names {
+        let (address, end) = listing_extent(&text, name);
+        let linked = image[0x200 + address..0x200 + end].to_vec();
         let (read, compiled) = cairn_compiles_library_function(&library, name);
         assert_eq!(read, library_text.len() as i64, "the probe read the whole library");
-        assert_eq!(compiled.len(), rust.len(), "{name}: compiled {:02x?}", compiled);
-        let linked = image[0x200 + address..0x200 + address + rust.len()].to_vec();
+        assert_eq!(compiled.len(), linked.len(), "{name}: compiled {:02x?}", compiled);
         assert_eq!(compiled, linked, "{name}: compiled {:02x?} vs rust {:02x?}", compiled, linked);
     }
     let _ = std::fs::remove_dir_all(&folder);

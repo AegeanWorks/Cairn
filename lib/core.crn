@@ -1345,6 +1345,99 @@ fn match_pack_shape(nodes: Buf, block: i64) -> i64 {
     }
     return 1;
 }
+// `if value < bound { return a + value; } return b + value;`: `hex_digit`, the
+// first branch shape whose arms both return. The jump over the arm is a rel32
+// to the arm's start, the arm's own exit a rel32 to the epilogue.
+fn emit_hex_shape(out: Buf, bound: i64, then_value: i64, else_value: i64) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 83);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 203);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 251);
+    b = buf_push(b, bound & 255);
+    b = buf_push(b, 15);
+    b = buf_push(b, 141);
+    let jge_site: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    b = emit_mov_rax_imm64(b, then_value);
+    b = buf_push(b, 72);
+    b = buf_push(b, 1);
+    b = buf_push(b, 216);
+    b = buf_push(b, 233);
+    let jmp_site: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    let else_at: i64 = slice_len(buf_view(b));
+    b = emit_mov_rax_imm64(b, else_value);
+    b = buf_push(b, 72);
+    b = buf_push(b, 1);
+    b = buf_push(b, 216);
+    let end_at: i64 = slice_len(buf_view(b));
+    b = buf_push(b, 91);
+    var patched: Buf = emit_patch_i32(b, jge_site, else_at - (jge_site + 4));
+    patched = emit_patch_i32(patched, jmp_site, end_at - (jmp_site + 4));
+    return emit_ret(patched);
+}
+
+// Recognise `if value < bound { return a + value; } return b + value;`.
+fn match_hex_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let first: i64 = node_field(nodes, block, 2);
+    if node_field(nodes, first, 0) != 12 {
+        return 0;
+    }
+    let condition: i64 = node_field(nodes, first, 2);
+    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 60 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, condition, 2), 0) != 2 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, condition, 3), 0) != 1 {
+        return 0;
+    }
+    let name: i64 = name_hash(word_at_pack(text, node_field(nodes, node_field(nodes, condition, 2), 1)));
+    let then_block: i64 = node_field(nodes, first, 1);
+    if node_field(nodes, then_block, 3) >= 0 {
+        return 0;
+    }
+    let then_ret: i64 = node_field(nodes, then_block, 2);
+    if node_field(nodes, then_ret, 0) != 5 {
+        return 0;
+    }
+    let then_sum: i64 = node_field(nodes, then_ret, 2);
+    if node_field(nodes, then_sum, 0) != 4 || node_field(nodes, then_sum, 1) != 43 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, then_sum, 2), 0) != 1 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, then_sum, 3), 0) != 2 {
+        return 0;
+    }
+    if name_hash(word_at_pack(text, node_field(nodes, node_field(nodes, then_sum, 3), 1))) != name {
+        return 0;
+    }
+    let final_ret: i64 = node_field(nodes, first, 3);
+    if node_field(nodes, final_ret, 0) != 5 || node_field(nodes, final_ret, 3) >= 0 {
+        return 0;
+    }
+    let else_sum: i64 = node_field(nodes, final_ret, 2);
+    if node_field(nodes, else_sum, 0) != 4 || node_field(nodes, else_sum, 1) != 43 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, else_sum, 2), 0) != 1 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, else_sum, 3), 0) != 2 {
+        return 0;
+    }
+    if name_hash(word_at_pack(text, node_field(nodes, node_field(nodes, else_sum, 3), 1))) != name {
+        return 0;
+    }
+    return 1;
+}
 fn compile_body(text: []u8, nodes: Buf, block: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -1370,6 +1463,18 @@ fn compile_body(text: []u8, nodes: Buf, block: i64) -> Buf {
         let sum: i64 = node_field(nodes, stmt, 2);
         let shift: i64 = node_field(nodes, node_field(nodes, sum, 2), 3);
         return emit_pack_shape(code, node_field(nodes, shift, 1));
+    }
+    // `if value < bound { return a + value; } return b + value;`.
+    if match_hex_shape(text, nodes, block) == 1 {
+        let condition: i64 = node_field(nodes, stmt, 2);
+        let then_ret: i64 = node_field(nodes, node_field(nodes, stmt, 1), 2);
+        let then_sum: i64 = node_field(nodes, then_ret, 2);
+        let final_ret: i64 = node_field(nodes, stmt, 3);
+        let else_sum: i64 = node_field(nodes, final_ret, 2);
+        let bound: i64 = node_field(nodes, node_field(nodes, condition, 3), 1);
+        let then_value: i64 = node_field(nodes, node_field(nodes, then_sum, 2), 1);
+        let else_value: i64 = node_field(nodes, node_field(nodes, else_sum, 2), 1);
+        return emit_hex_shape(code, bound, then_value, else_value);
     }
     // The counted loop is recognised before the single-binding branch, which
     // would otherwise take the loop's first statement on its own.

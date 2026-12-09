@@ -694,10 +694,13 @@ fn main() -> i64 {{
     let tokens: Buf = tokens_new(space);
     let count: i64 = tokenize(space, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(49152);
-    let types: Buf = types_new(4096);
-    let sigs: Buf = sigs_new(512);
-    let errors: Buf = errors_new(32768);
+    // Sized to the library as it stands, not to the 4 MiB arena: the token
+    // buffer alone costs 24 bytes per source byte, so the walk's other buffers
+    // must stay proportional or the arena traps before the walk finishes.
+    let nodes: Buf = nodes_new(16384);
+    let types: Buf = types_new(1024);
+    let sigs: Buf = sigs_new(256);
+    let errors: Buf = errors_new(8192);
     let functions: i64 = type_check(space, tv, nodes, types, sigs, errors, count);
     if functions > 60 {{ print(1); }}
     if node_count(nodes) > 6000 {{ print(1); }}

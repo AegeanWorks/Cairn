@@ -3628,3 +3628,10 @@ external compiler and was verified end to end.
 - **Context**: `pack(node, next)` is `(next << 32) + node` - the inverse of `unpack_node`/`unpack_next` and the only way the front end builds a packed node+next pair. Two parameters make it the first shape whose operands are both parameters, in reverse role.
 - **Decision**: `match_pack_shape` recognises `return (<name> << <literal>) + <name>`; `emit_pack_shape` emits Rust's 23 bytes exactly - homes in rbx and r12, `mov rax, r12`, `shl rax, imm8`, `add rax, rbx`, restored homes. `pack` joins the library table, which now holds four functions.
 - **Consequences**: Four of 92 library functions compile from the library's own text. The pack/unpack trio is complete on the Cairn side, which matters because every parser and emitter function in the library is expressed in terms of it.
+
+### ADR-453: C2 compiles a branching library function, and the gate measures whole extents
+- **Date**: 2026-12-09
+- **Status**: Accepted
+- **Context**: `hex_digit` is the first shape with a branch whose arms both return (`if nibble < 10 { return 48 + nibble; } return 87 + nibble;`). The library gate also listed Rust's section names by hand, which breaks as soon as a second `if` exists in the compiled program, and the whole-library walk was sized so tightly that ~1.5 KB of new library text pushed it into the 4 MiB arena trap.
+- **Decision**: `match_hex_shape`/`emit_hex_shape` reproduce the 47 bytes (`cmp rbx, imm8`, `jge` over the arm, `jmp` to the epilogue, both rel32). The library gate now derives each function's reference bytes from its **extent** in the linked image - its label to the next top-level `fn.` label or the runtime - so internal `if.else.N`/`while.*` labels need no naming. The walk's buffers are sized to the library as it stands (16384 nodes, 1024 types, 256 signatures, 8192 errors) with a comment explaining the arena budget.
+- **Consequences**: Five of 92 library functions compile from the library's own text. The extent rule means each new function is one array entry, and the arena budget of the walk test is documented instead of implicit.
