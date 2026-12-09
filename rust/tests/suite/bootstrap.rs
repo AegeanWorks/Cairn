@@ -868,8 +868,10 @@ fn the_cairn_linker_resolves_a_call_between_two_functions() {
     assert_eq!(&text[74..79], &[0xe8, 0xc8, 0xff, 0xff, 0xff], "cross call");
 
     let script = format!("cp {} /tmp/cairn-linked && chmod +x /tmp/cairn-linked && /tmp/cairn-linked", wsl_path(&out));
-    let run = std::process::Command::new("wsl").arg("sh").arg("-c").arg(&script).output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&run.stdout), "ok\n");
+    match wsl_stdout(&script) {
+        Some(text) => assert_eq!(text, "ok\n"),
+        None => eprintln!("wsl did not answer: the execution half of this gate is skipped"),
+    }
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -922,11 +924,11 @@ fn main() -> i64 {
 "#;
 
 /// Compile one source with the Cairn front end and linker; return the reported size.
-fn cairn_compiles(source: &str, path: &str) -> String {
+fn cairn_compiles(name: &str, source: &str, path: &str) -> String {
     let program = COMPILE_PROBE
         .replace("__SOURCE__", source)
         .replace("__PATH__", &path.replace('\\', "/"));
-    run_with_core("cairn-compile", &program)
+    run_with_core(name, &program)
 }
 
 #[test]
@@ -937,8 +939,8 @@ fn the_cairn_compiler_compiles_a_program_from_source() {
     let folder = scratch("compile-source");
     let literal = folder.join("literal.elf");
     let folded = folder.join("folded.elf");
-    let first = cairn_compiles("fn main() -> i64 { return 42; }", &literal.to_string_lossy());
-    let second = cairn_compiles("fn main() -> i64 { return 40 + 2; }", &folded.to_string_lossy());
+    let first = cairn_compiles("compile-literal", "fn main() -> i64 { return 42; }", &literal.to_string_lossy());
+    let second = cairn_compiles("compile-folded", "fn main() -> i64 { return 40 + 2; }", &folded.to_string_lossy());
     assert_eq!(first.trim(), "8195", "literal compile wrote {first}");
     assert_eq!(second.trim(), "8195", "folded compile wrote {second}");
 
@@ -948,5 +950,33 @@ fn the_cairn_compiler_compiles_a_program_from_source() {
     assert_eq!(&text[0..7], &[0x48, 0x81, 0xec, 0x28, 0, 0, 0], "entry prologue");
     assert_eq!(&text[7..12], &[0xe8, 11, 0, 0, 0], "entry call resolved from the label");
     assert_eq!(&text[23..34], &[0x48, 0xb8, 42, 0, 0, 0, 0, 0, 0, 0, 0xc3], "compiled main");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn the_cairn_compiler_compiles_a_local_binding_from_source() {
+    // Second statement kind: a `var` with a literal initialiser followed by a
+    // return of that local. The compiled body must equal the Rust backend's
+    // bytes for the same source, which the listing provides.
+    let folder = scratch("compile-local");
+    let source = folder.join("local.crn");
+    std::fs::write(&source, "fn main() -> i64 { var x: i64 = 3; return x; }\n").unwrap();
+    let listing = std::process::Command::new(binary())
+        .arg("listing").arg(&source)
+        .output().expect("build the Rust binary before running this test");
+    assert!(listing.status.success(), "listing failed");
+    let text = String::from_utf8_lossy(&listing.stdout).into_owned();
+    let mut rust = listing_section(&text, "fn.main");
+    rust.extend(listing_section(&text, "fn.main.epilogue"));
+    assert_eq!(rust.len(), 19, "the Rust body is 19 bytes");
+
+    let out = folder.join("local.elf");
+    let report = cairn_compiles("compile-local-run", "fn main() -> i64 { var x: i64 = 3; return x; }", &out.to_string_lossy());
+    assert_eq!(report.trim(), "8195", "the Cairn compiler wrote {report}");
+
+    let image = std::fs::read(&out).unwrap();
+    let compiled = &image[0x1000 + 23..0x1000 + 23 + 19];
+    assert_eq!(compiled, &rust[..], "compiled body {:02x?} vs rust {:02x?}", compiled, rust);
+    assert_eq!(&image[0x1007..0x100c], &[0xe8, 11, 0, 0, 0], "entry call");
     let _ = std::fs::remove_dir_all(&folder);
 }

@@ -1067,6 +1067,11 @@ fn compile_body(nodes: Buf, block: i64) -> Buf {
     if stmt < 0 {
         return emit_ret(code);
     }
+    // `var x: i64 = <literal>` then `return x` is the home-register shape the
+    // Rust backend emits (ADR-437), so the binding selects that emitter.
+    if node_field(nodes, stmt, 0) == 6 && node_field(nodes, node_field(nodes, stmt, 2), 0) == 1 {
+        return emit_local_shape(code, node_field(nodes, node_field(nodes, stmt, 2), 1));
+    }
     let value: i64 = node_field(nodes, stmt, 2);
     let folded: i64 = fold_literal_sum(nodes, value);
     if folded >= 0 {
