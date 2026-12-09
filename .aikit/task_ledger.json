@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796801320.81173,
+    "lease_until": 1796801607.59246,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796794120.81173,
+    "updated_at": 1796794407.59246,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,72 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P1b-b verified: cargo test 268 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for slice parameters/return/stride; aikit check cairn 6/6 exit 0. Eleven slice tests cover byte-literal length/read, dynamic read, out-of-bounds exit 3, array-to-slice, slice parameter, slice parameter shifting a later scalar, slice return, a slice after four scalars on the stack, []u32 stride 4 and []i64 stride 8.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "268/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P2",
-        "open": "commit, []f64",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796769117.16555,
-      "timestamp_str": "2026-12-09 01:31:57",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[5/7] P2 M1 structs landed: struct Name { field: T } with declaration-order flat slot layout (ADR-392); positional constructor Point(a, b) rewritten by sema to a StructLiteral; p.x reads and p.x = v writes resolve to absolute frame slots; let q: Point = p copies the run; the parser pre-scans struct names so a struct is a valid type in any position and struct-free files keep the six-token streaming window and the exact old diagnostics; f64 fields, struct parameters/returns and nested structs are refused with clear errors.",
-      "files_affected": [
-        ".aikit/codebase_map.md",
-        ".aikit/decisions.md",
-        "LLM_SYSTEM.md",
-        "README.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/dump.rs",
-        "rust/src/generator.rs",
-        "rust/src/lexer.rs",
-        "rust/src/optimize.rs",
-        "rust/src/parser.rs",
-        "rust/src/sema.rs",
-        "rust/src/syntax.rs",
-        "rust/tests/suite/mod.rs",
-        "rust/tests/suite/aggregates.rs"
-      ],
-      "handoff": {
-        "evidence": "271/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P2 M2 tagged enums and match, or []f64",
-        "open": "struct params/returns, f64 fields",
-        "state": "271 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796770260.99167,
-      "timestamp_str": "2026-12-09 01:51:00",
       "workspaces": [
         {
           "name": "cairn",
@@ -580,6 +514,65 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796794120.81173,
       "timestamp_str": "2026-12-09 08:28:40",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P2 M5] Layout contract published and tested (ADR-398): slot = 8 bytes; struct = one slot per field in declaration order with no padding, size = field count; enum = tag slot plus widest payload with the same run length for every variant; aggregate arguments/returns move one word per slot and returns cap at four. tests/suite/layout.rs proves the invariants behaviourally - access order does not change field meaning, a following binding cannot overwrite a trailing field, tag or payload, a mixed u8/i64 struct still takes two slots, and the argument/return word counts equal the field count. capabilities gains a layout section; SPEC states the rules. The FFI half of the layout contract is explicitly deferred to P5. Also improved: a struct constructor used where a value is required now reports E3036 instead of the misleading E3003.",
+      "files_affected": [
+        ".aikit/codebase_map.md",
+        ".aikit/decisions.md",
+        "README.md",
+        "SPEC.md",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/sema.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/tests/suite/layout.rs"
+      ],
+      "handoff": {
+        "evidence": "300/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P2 M6 docs sweep, then P3 arena/Buf/Map",
+        "open": "FFI layout, packing",
+        "state": "300 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796794406.75033,
+      "timestamp_str": "2026-12-09 08:33:26",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P2 M5 verified: cargo test 300 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the layout surface; aikit check cairn 6/6. Six layout tests pin the invariants; each would fail under a one-slot, packed or reordered implementation.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "300/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P2 M6",
+        "open": "commit, FFI layout",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796794407.59246,
+      "timestamp_str": "2026-12-09 08:33:27",
       "workspaces": [
         {
           "name": "cairn",
