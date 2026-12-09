@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796861457.36993,
+    "lease_until": 1796861470.23681,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796854257.36993,
+    "updated_at": 1796854270.23681,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,26 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] First differential test against the reference (ADR-480): the compiled tokenize chain writes the same 24-byte records for ab 12 as the Rust-compiled library - 11 tokens, record 0 = 2/2/1, record 1 = 1/12/2, record 2 = 5/5/3 - read straight out of the buffer.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796850017.00941,
-      "timestamp_str": "2026-12-10 00:00:17",
       "workspaces": [
         {
           "name": "cairn",
@@ -432,6 +412,24 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796854257.36993,
       "timestamp_str": "2026-12-10 01:10:57",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-487 verified: the arena gate passes at 2,500,000 bytes with 127,230 bytes of headroom above the 2,372,770-byte walk, and fails with the exact overage when the budget is below the measurement; full cargo test green (420 passed); aikit check cairn 7/7.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796854270.23681,
+      "timestamp_str": "2026-12-10 01:11:10",
       "workspaces": [
         {
           "name": "cairn",
