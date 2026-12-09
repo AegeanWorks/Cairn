@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796802538.50718,
+    "lease_until": 1796803218.32523,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796795338.50718,
+    "updated_at": 1796796018.32523,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,66 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "Aggregate ABI verified: cargo test 278 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the aggregate-parameter surface; aikit check cairn 6/6. Ten aggregate tests now cover struct construct/read/write/copy, fields across a loop, unknown field, enum payload matching, exhaustive match, cross-enum variant, aggregate literal argument refusal, aggregate return refusal, an enum parameter through eval (12, 9) and a four-slot struct parameter after a scalar that crosses onto the stack (40).",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "278/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P2 M4",
-        "open": "commit, aggregate returns",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796792496.76427,
-      "timestamp_str": "2026-12-09 08:01:36",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P2+] Aggregate returns landed (ADR-395): a struct or enum return writes one word per value slot into rax/rdx/r8/r9 (tag first for an enum), at most four slots; wider values are refused with E3037; a returned value must be a binding of that type or a call returning it, so a constructor or scalar in return position is E3038; callers store the words into the destination binding. Aggregate-returning callees take the frame layout and are excluded from the optimizer single-return inliner. fn make(v: i64) -> Value now works end to end with match, so the parse-build-return-match loop for the compiler prototype is closed.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "LLM_SYSTEM.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/codegen.rs",
-        "rust/src/generator.rs",
-        "rust/src/optimize.rs",
-        "rust/src/sema.rs",
-        "rust/tests/suite/aggregates.rs"
-      ],
-      "handoff": {
-        "evidence": "282/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P2 M3 compiler-shaped fragment, or M4 const tables",
-        "open": ">4-slot returns, f64 payloads, arrays of aggregates",
-        "state": "282 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796793016.24176,
-      "timestamp_str": "2026-12-09 08:10:16",
       "workspaces": [
         {
           "name": "cairn",
@@ -566,6 +506,65 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796795338.50718,
       "timestamp_str": "2026-12-09 08:48:58",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P3b] Buffers grow and Map landed (ADR-401): buf_push now doubles a full buffer (eight from empty), copies the old bytes into a fresh arena run and appends, so an accumulator can accept input of unknown length; Map is a built-in {keys, values, len, cap} over two parallel eight-byte arena arrays - chosen because x86 scales only by 1/2/4/8, so a 16-byte (key, value) stride would need an extra shift and register on every probe. map_set scans linearly, overwrites a found key, appends a new one and traps when full; map_get returns zero on a miss and map_has distinguishes a stored zero. The trap path now aligns rsp before the flush call, which fixed an access violation when a trap was reached with words parked on the stack.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "LLM_SYSTEM.md",
+        "SPEC.md",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/generator.rs",
+        "rust/src/parser.rs",
+        "rust/src/sema.rs",
+        "rust/tests/suite/arena.rs"
+      ],
+      "handoff": {
+        "evidence": "309/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P3c Map growth or P4 core library",
+        "open": "map growth/deletion, hashing",
+        "state": "309 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796796017.76663,
+      "timestamp_str": "2026-12-09 09:00:17",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P3b verified: cargo test 309 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for growth and Map; aikit check cairn 6/6. Nine arena tests cover allocation, slice_from, push/view, buffer growth (len 5, cap 8, bytes 65 and 69 preserved), map overwrite (2/71/90), misses (0/1/0), a full-map trap with flushed output, and arena exhaustion blocking later allocation. The obsolete buf-overflow test was removed because growth replaces the trap.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "309/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P3c",
+        "open": "commit, map growth",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796796018.32523,
+      "timestamp_str": "2026-12-09 09:00:18",
       "workspaces": [
         {
           "name": "cairn",
