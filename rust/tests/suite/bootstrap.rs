@@ -1347,3 +1347,39 @@ fn the_cairn_compiler_links_the_whole_library_deterministically() {
     assert_eq!(&image[image.len() - 3..], b"ok\n", "the data segment");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn the_cairn_compiler_resolves_a_call_between_functions() {
+    // The label table's first job: `main` calls `f`, so the rel32 is resolved
+    // against f's recorded offset. The callee is recursive, which is the one
+    // shape the Rust backend does not inline - so its reference `main` is the
+    // same 24 bytes as ours apart from the displacement.
+    let folder = scratch("compile-call");
+    let source = folder.join("call.crn");
+    std::fs::write(&source, "fn f(n: i64) -> i64 { if n < 1 { return 1; } return n * f(n - 1); }\nfn main() -> i64 { var x: i64 = 3; return f(x); }\n").unwrap();
+    let listing = std::process::Command::new(binary())
+        .arg("listing").arg(&source)
+        .output().expect("build the Rust binary before running this test");
+    assert!(listing.status.success(), "listing failed");
+    let text = String::from_utf8_lossy(&listing.stdout).into_owned();
+    let mut rust = listing_section(&text, "fn.main");
+    rust.extend(listing_section(&text, "fn.main.epilogue"));
+    assert_eq!(rust.len(), 24, "the reference main is 24 bytes");
+
+    let compiled = cairn_program_bytes(
+        "compile-call",
+        "fn f(n: i64) -> i64 { if n < 1 { return 1; } return n * f(n - 1); } fn main() -> i64 { var x: i64 = 3; return f(x); }",
+    );
+    assert_eq!(compiled.len(), 58, "entry + f stub + main");
+    assert_eq!(&compiled[7..12], &[0xe8, 22, 0, 0, 0], "entry calls main at 34");
+    assert_eq!(&compiled[23..34], &[0x48, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0xc3], "f is the stub");
+
+    let main = &compiled[34..58];
+    assert_eq!(&main[..18], &rust[..18], "main before the call");
+    assert_eq!(&main[22..], &rust[22..], "main after the call");
+    assert_eq!(main[17], 0xe8, "the call opcode");
+    let displacement = i32::from_le_bytes(main[18..22].try_into().unwrap()) as i64;
+    assert_eq!(displacement, -33, "f at 23, call operand at 56: 23 - 56");
+    assert_eq!(34 + 18 + 4 + displacement, 23, "the call lands on f");
+    let _ = std::fs::remove_dir_all(&folder);
+}
