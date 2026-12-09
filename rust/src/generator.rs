@@ -8136,25 +8136,37 @@ Some((*slot, *index_slot))
     /// A Win32 import call: arguments in rcx/rdx/r8/r9, thirty-two bytes of
     /// shadow space, rsp 16-byte aligned at the call (ADR-403).
     fn emit_extern_call(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)]) {
+        let count = arguments.len() as i64;
+        // Left-to-right evaluation, each word parked; the parking slot is read
+        // back relative to rsp after the outgoing area is reserved.
         for argument in arguments {
             self.emit_expression(argument, homes);
             self.assembler.push("rax");
             self.depth += 8;
         }
-        // The arguments are popped into their registers first; the shadow space
-        // is then reserved below them, so a parked argument is never read as
-        // padding (it was, and every extern received stack garbage).
-        for index in (0..arguments.len()).rev() {
-            self.assembler.pop(crate::codegen::ARGUMENT_REGISTERS[index]);
-            self.depth -= 8;
-        }
-        let pad = if (self.depth + 32) % 16 != 0 { 8 } else { 0 };
-        let area = 32 + pad;
+        let stack_words = (count - 4).max(0);
+        let base = 32 + 8 * stack_words;
+        let pad = if (self.depth + base) % 16 != 0 { 8 } else { 0 };
+        let area = base + pad;
         self.assembler.sub_rsp(area);
         self.depth += area;
+        // The parked words sit above the outgoing area: argument i (0-based) is
+        // at [rsp + area + 8*(count-1-i)].
+        for index in 0..count {
+            let offset = area + 8 * (count - 1 - index);
+            if index < 4 {
+                self.assembler.mov_load_rsp_disp(offset, crate::codegen::ARGUMENT_REGISTERS[index as usize]);
+            } else {
+                // Windows passes argument five and later above the shadow space.
+                self.assembler.mov_load_rsp_disp(offset, "rax");
+                self.assembler.mov_store_rsp_disp(32 + 8 * (index - 4), "rax");
+            }
+        }
         self.assembler.call_indirect_iat(name);
-        self.assembler.add_rsp(area);
-        self.depth -= area;
+        // Release the outgoing area and the parked arguments together; leaving
+        // the parked words behind corrupts the epilogue's stack.
+        self.assembler.add_rsp(area + 8 * count);
+        self.depth -= area + 8 * count;
     }
     /// Trap with exit code 3: the arena or a buffer ran out.
     fn emit_arena_trap(&mut self) {

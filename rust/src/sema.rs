@@ -629,8 +629,8 @@ impl Analyzer {
                 self.report("E3042", &format!("'{}' is already a type or constant", declared.name), "Give the foreign function a distinct name.", declared.span, path);
                 continue;
             }
-            if declared.parameters.len() > 4 {
-                self.report("E3042", &format!("'{}' takes {} parameters", declared.name, declared.parameters.len()), "An imported function carries at most four scalar parameters in this wave.", declared.span, path);
+            if declared.parameters.len() > MAX_PARAMETERS {
+                self.report("E3042", &format!("'{}' takes {} parameters", declared.name, declared.parameters.len()), "An imported function carries at most eight parameters.", declared.span, path);
             }
             let mut widths = Vec::with_capacity(declared.parameters.len());
             let mut floats = Vec::with_capacity(declared.parameters.len());

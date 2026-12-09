@@ -194,3 +194,55 @@ fn core_tokenizes_bytes() {
         "42\n32\n43\n7\n"
     );
 }
+
+#[test]
+fn reads_a_file_and_tokenizes_it() {
+    // The P6 prerequisite: open a real file, read its bytes into arena memory,
+    // and hand them to the core tokenizer. CreateFileA takes seven arguments,
+    // so five-argument-and-later calls exercise the stack argument path.
+    // A distinct scratch name: run_with_core below wipes its own folder.
+    let folder = scratch("file-read-input");
+    let input = folder.join("input.txt");
+    std::fs::write(&input, "42 ab +").unwrap();
+    let path = input.to_string_lossy().replace('\\', "/");
+    let program = format!(
+        r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {{
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}}
+
+fn main() -> i64 {{
+    let handle: i64 = CreateFileA(b"{path}", 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 {{
+        print(0 - 1);
+        return 0;
+    }}
+    let size: i64 = GetFileSize(handle, null_ptr());
+    print(size);
+    let space: []u8 = arena_alloc(size);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, space, size, counter, null_ptr());
+    print(ok);
+    CloseHandle(handle);
+    var pos: i64 = 0;
+    var done: i64 = 0;
+    while done == 0 {{
+        let tok: Token = token_at(space, pos);
+        match tok {{
+            Number(value, next) => {{ print(value); pos = next; }}
+            Word(start, length) => {{ print(start * 10 + length); pos = start + length; }}
+            Punct(byte, next) => {{ print(byte); pos = next; }}
+            End(size2) => {{ print(size2); done = 1; }}
+        }}
+    }}
+    return 0;
+}}"#
+    );
+    assert_eq!(run_with_core("file-read", &program), "7\n1\n42\n32\n43\n7\n");
+    let _ = std::fs::remove_dir_all(&folder);
+}

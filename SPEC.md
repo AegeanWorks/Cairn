@@ -328,6 +328,8 @@ one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
   `true`/`false`; read-only string literals (`"bytes"`, double-quoted, NUL-terminated,
   strengthened to an `i64` handle). Casts: `expr as i64|f64|usize|u8|u32|u64`. A `*u8` extern parameter takes a `[]u8` (its data word), a literal (a NUL-terminated copy) or an integer address; the length is a separate parameter and a slice is not automatically terminated (ADR-404).
 
+An `extern fn` takes at most eight scalar parameters; the first four ride `rcx`, `rdx`, `r8` and `r9`, the rest are placed above a thirty-two-byte shadow space (ADR-405).
+
 `extern fn Name(a: i64, ...) -> i64;` (or without a return type) imports a kernel32 function; the image gains its IAT slot and calls marshal scalar arguments into `rcx`, `rdx`, `r8` and `r9` with thirty-two bytes of shadow space (ADR-403).
 
 Arena: one static `.bss` region with a byte cursor. `buf_push` grows a full buffer (eight, then doubling) by copying its bytes into a fresh run. `Map` is a built-in `{keys, values, len, cap}` over parallel arena arrays with `map_new(cap)`, `map_set(m, key, value) -> Map` (traps when full), `map_get(m, key) -> i64` (zero on a miss) and `map_has(m, key) -> 1/0` (ADR-401). `arena_alloc(n) -> []u8` bumps it and traps with exit 3 when exhausted; `slice_from(address, len) -> []u8` builds a slice over an address; `Buf` is a built-in `{data, len, cap}` handle with `buf_new(cap)`, `buf_push(b, byte) -> Buf` (traps when full) and `buf_view(b) -> []u8`. Release is arena-wide at a scope boundary (ADR-399).

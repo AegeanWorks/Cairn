@@ -110,7 +110,7 @@ fn void_extern_cannot_initialize_a_binding() {
 #[test]
 fn extern_with_too_many_parameters_is_refused() {
     let error = diagnostic_of(concat!(
-        "extern fn Wide(a: i64, b: i64, c: i64, d: i64, e: i64) -> i64;\n",
+        "extern fn Wide(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64, i: i64) -> i64;\n",
         "fn main() -> i64 { return 0; }",
     ));
     assert_eq!(error.code, "E3042");
