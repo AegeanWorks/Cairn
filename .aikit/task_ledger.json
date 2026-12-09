@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796803534.69761,
+    "lease_until": 1796803988.39496,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796796334.69761,
+    "updated_at": 1796796788.39496,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,69 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P2 M4] Integer constants landed (ADR-396): const NAME: T = expr; folds over literals, earlier constants, parentheses, unary - ~ ! and the wrapping arithmetic the optimizer already trusts; the folded literal is substituted at every use, so a constant has no storage, symbol or load. Types are i64/usize/u8/u32/u64 with a fit check; duplicate names, collisions with functions/builtins/types, non-constant initializers and assigning a constant are all E3039. Scalar half of M4 only: f64 constants and array/table constants in .rdata are deferred to the aggregate-data wave.",
-      "files_affected": [
-        ".aikit/codebase_map.md",
-        ".aikit/decisions.md",
-        "LLM_SYSTEM.md",
-        "README.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/lexer.rs",
-        "rust/src/parser.rs",
-        "rust/src/sema.rs",
-        "rust/src/syntax.rs",
-        "rust/tests/suite/mod.rs",
-        "rust/tests/suite/consts.rs"
-      ],
-      "handoff": {
-        "evidence": "288/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P2 M5 layout/FFI tests or M4 aggregate tables",
-        "open": "f64 consts, const tables, arrays of aggregates",
-        "state": "288 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796793542.72785,
-      "timestamp_str": "2026-12-09 08:19:02",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P2 M4 verified: cargo test 288 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the constants surface; aikit check cairn 6/6. Five const tests cover folding across a constant chain (42/3/255/-1 including a u64 maximum), duplicate, non-constant, assignment and out-of-range diagnostics.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "288/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P2 M5",
-        "open": "commit, const tables",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796793543.44868,
-      "timestamp_str": "2026-12-09 08:19:03",
       "workspaces": [
         {
           "name": "cairn",
@@ -574,6 +511,61 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796796334.69761,
       "timestamp_str": "2026-12-09 09:05:34",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P4b] Core library extended: buf_put_hex (lowercase pattern of the unsigned value, leading zeros skipped, 0 prints 0), str_compare over slices (-1/0/1 including the prefix case), and a byte-level tokenizer - enum Token { Number(value, next), Word(start, length), Punct(byte, next), End(size) } plus token_at(text, pos) with whitespace skipping and digit/word/punct scanning. Writing the library surfaced a silent generator bug: an aggregate return whose value is a call emitted nothing at all, so fn buf_put_char(b, x) -> Buf { return buf_push(b, x); } was a no-op. The aggregate return path now emits a non-Name value; the regression is pinned by a test that appends two bytes through returned builtin calls.",
+      "files_affected": [
+        "lib/core.crn",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/generator.rs",
+        "rust/tests/suite/core.rs"
+      ],
+      "handoff": {
+        "evidence": "316/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P5 FFI (calling-convention contract on top of ADR-398) or more core",
+        "open": "modules, hash collisions in sym_intern",
+        "state": "316 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796796787.81008,
+      "timestamp_str": "2026-12-09 09:13:07",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P4b verified: cargo test 316 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the extended core entry; aikit check cairn 6/6. Seven core tests now prepend lib/core.crn and cover strings and numbers, symbol interning, negative formatting, appending through a returned builtin call (the regression test), hex (21 bytes, f f 0 f), slice comparison (0/-1/1/-1) and the tokenizer (42, 32, 43, 7).",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "316/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P5",
+        "open": "commit",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796796788.39496,
+      "timestamp_str": "2026-12-09 09:13:08",
       "workspaces": [
         {
           "name": "cairn",
