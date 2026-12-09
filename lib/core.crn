@@ -438,7 +438,13 @@ fn node_set(nodes: Buf, id: i64, kind: i64, value: i64, first: i64, next: i64) -
 }
 
 fn node_field(nodes: Buf, id: i64, which: i64) -> i64 {
+    // An id outside the buffer is not a node: answer 0 rather than read past the
+    // allocation. A matcher that follows a `next` of -1 into this call then sees
+    // an unknown node and fails its check, which is the intended outcome.
     let view: []u8 = buf_view(nodes);
+    if id < 0 || id >= read_i64_le(view, 0) {
+        return 0;
+    }
     return read_i64_le(view, 8 + id * 32 + which * 8);
 }
 
@@ -987,7 +993,11 @@ fn token_record(tokens: Buf, index: i64, kind: i64, value: i64) -> Buf {
 }
 
 fn tokens_new(text: []u8) -> Buf {
-    let room: i64 = slice_len(text) + 64;
+    // Records are written in place, so the buffer must be reserved up front. A
+    // Cairn source runs about four bytes per token; reserving one token per two
+    // bytes halves the old 24-bytes-per-source-byte reservation, which is what
+    // pushed whole-library probes past the 4 MiB arena.
+    let room: i64 = slice_len(text) / 2 + 64;
     let fresh: Buf = buf_new(room * 24);
     return buf_reserve(fresh, room * 24);
 }
@@ -2541,6 +2551,106 @@ fn match_slice_equal_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `word_is`: the first frame function. Seven argument words - two slices, the
+// index and the wanted slice - so words 5-7 arrive at [rbp+16], [rbp+24] and
+// [rbp+32]. The body guards on the token kind, reads the packed word, rebuilds
+// the sliced word and asks slice_equal.
+fn emit_word_is_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 85);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 229);
+    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 236); b = buf_push(b, 48);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 77); b = buf_push(b, 232);
+    b = buf_push(b, 76); b = buf_push(b, 137); b = buf_push(b, 69); b = buf_push(b, 248);
+    b = buf_push(b, 76); b = buf_push(b, 137); b = buf_push(b, 77); b = buf_push(b, 240);
+    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 77); b = buf_push(b, 248);
+    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 85); b = buf_push(b, 240);
+    b = buf_push(b, 76); b = buf_push(b, 139); b = buf_push(b, 69); b = buf_push(b, 16);
+    b = buf_push(b, 232);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 248); b = buf_push(b, 2);
+    b = buf_push(b, 117); b = buf_push(b, 55);
+    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 77); b = buf_push(b, 248);
+    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 85); b = buf_push(b, 240);
+    b = buf_push(b, 76); b = buf_push(b, 139); b = buf_push(b, 69); b = buf_push(b, 16);
+    b = buf_push(b, 232);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 193);
+    b = buf_push(b, 72); b = buf_push(b, 193); b = buf_push(b, 233); b = buf_push(b, 32);
+    b = buf_push(b, 72); b = buf_push(b, 3); b = buf_push(b, 77); b = buf_push(b, 232);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 194);
+    b = buf_push(b, 65); b = buf_push(b, 185); b = buf_put_i32_le(b, 4294967295);
+    b = buf_push(b, 76); b = buf_push(b, 33); b = buf_push(b, 202);
+    b = buf_push(b, 76); b = buf_push(b, 139); b = buf_push(b, 69); b = buf_push(b, 24);
+    b = buf_push(b, 76); b = buf_push(b, 139); b = buf_push(b, 77); b = buf_push(b, 32);
+    b = buf_push(b, 232);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 201);
+    b = buf_push(b, 195);
+    b = buf_push(b, 49); b = buf_push(b, 192);
+    b = buf_push(b, 201);
+    return emit_ret(b);
+}
+
+fn match_word_is_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let guard: i64 = node_field(nodes, block, 2);
+    if guard < 0 || node_field(nodes, guard, 0) != 12 {
+        return 0;
+    }
+    let condition: i64 = node_field(nodes, guard, 2);
+    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 103 {
+        return 0;
+    }
+    let kind_call: i64 = node_field(nodes, condition, 2);
+    if node_field(nodes, kind_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, kind_call, 1))) != name_hash(b"token_kind") {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, condition, 3), 0) != 1 || node_field(nodes, node_field(nodes, condition, 3), 1) != 2 {
+        return 0;
+    }
+    let packed: i64 = node_field(nodes, guard, 3);
+    if packed < 0 || node_field(nodes, packed, 0) != 6 {
+        return 0;
+    }
+    let packed_call: i64 = node_field(nodes, packed, 2);
+    if node_field(nodes, packed_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, packed_call, 1))) != name_hash(b"token_a") {
+        return 0;
+    }
+    let at_stmt: i64 = node_field(nodes, packed, 3);
+    if at_stmt < 0 || node_field(nodes, at_stmt, 0) != 6 {
+        return 0;
+    }
+    let sum: i64 = node_field(nodes, at_stmt, 2);
+    if node_field(nodes, sum, 0) != 4 || node_field(nodes, sum, 1) != 43 {
+        return 0;
+    }
+    let data_call: i64 = node_field(nodes, sum, 2);
+    if node_field(nodes, data_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, data_call, 1))) != name_hash(b"slice_data") {
+        return 0;
+    }
+    let shr_call: i64 = node_field(nodes, sum, 3);
+    if node_field(nodes, shr_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, shr_call, 1))) != name_hash(b"ushr") {
+        return 0;
+    }
+    let word_stmt: i64 = node_field(nodes, at_stmt, 3);
+    if word_stmt < 0 || node_field(nodes, word_stmt, 0) != 6 {
+        return 0;
+    }
+    let from_call: i64 = node_field(nodes, word_stmt, 2);
+    if node_field(nodes, from_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, from_call, 1))) != name_hash(b"slice_from") {
+        return 0;
+    }
+    let ret: i64 = node_field(nodes, word_stmt, 3);
+    if ret < 0 || node_field(nodes, ret, 0) != 5 || node_field(nodes, ret, 3) >= 0 {
+        return 0;
+    }
+    let equal_call: i64 = node_field(nodes, ret, 2);
+    if node_field(nodes, equal_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, equal_call, 1))) != name_hash(b"slice_equal") {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -2567,6 +2677,32 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The two-slice comparison: `str_compare`.
     if match_str_compare_shape(text, nodes, block) == 1 {
         return emit_str_compare_shape(code);
+    }
+    // `word_is`: the frame function, three calls out.
+    if match_word_is_shape(text, nodes, block) == 1 {
+        var word_code: Buf = emit_word_is_shape(code);
+        let kind_hash: i64 = name_hash(b"token_kind");
+        let kind_at: i64 = label_find(labels, kind_hash);
+        if kind_at < 0 {
+            fixups = fixup_put(fixups, base + 33, kind_hash);
+        } else {
+            word_code = emit_patch_i32(word_code, 33, kind_at - (base + 33 + 4));
+        }
+        let a_hash: i64 = name_hash(b"token_a");
+        let a_at: i64 = label_find(labels, a_hash);
+        if a_at < 0 {
+            fixups = fixup_put(fixups, base + 56, a_hash);
+        } else {
+            word_code = emit_patch_i32(word_code, 56, a_at - (base + 56 + 4));
+        }
+        let equal_hash: i64 = name_hash(b"slice_equal");
+        let equal_at: i64 = label_find(labels, equal_hash);
+        if equal_at < 0 {
+            fixups = fixup_put(fixups, base + 92, equal_hash);
+        } else {
+            word_code = emit_patch_i32(word_code, 92, equal_at - (base + 92 + 4));
+        }
+        return word_code;
     }
     // `slice_equal`: one comparison call, then 1 or 0.
     if match_slice_equal_shape(text, nodes, block) == 1 {
@@ -2738,7 +2874,9 @@ fn find_function(text: []u8, tokens: []u8, name: []u8) -> i64 {
 // cannot be resolved and the body falls back to whichever shape matches.
 fn compile_function(text: []u8, tokens: []u8, nodes: Buf, name: []u8) -> Buf {
     let empty: Buf = labels_new(1);
-    let unused: Buf = fixups_new(1);
+    // Room for every call a single function can carry: a standalone compile has
+    // no label table, so each call becomes a fixup that is never applied.
+    let unused: Buf = fixups_new(16);
     return compile_function_labelled(text, tokens, nodes, name, empty, unused, 0);
 }
 

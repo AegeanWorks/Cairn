@@ -697,7 +697,7 @@ fn main() -> i64 {{
     // Sized to the library as it stands, not to the 4 MiB arena: the token
     // buffer alone costs 24 bytes per source byte, so the walk's other buffers
     // must stay proportional or the arena traps before the walk finishes.
-    let nodes: Buf = nodes_new(16384);
+    let nodes: Buf = nodes_new(20480);
     let types: Buf = types_new(1024);
     let sigs: Buf = sigs_new(256);
     let errors: Buf = errors_new(8192);

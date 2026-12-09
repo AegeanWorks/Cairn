@@ -1238,6 +1238,18 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert_eq!(reader, vec![0x53, 0x48, 0x89, 0xcb, 0x4a, 0x8b, 0x04, 0x03, 0x5b, 0xc3],
         "the reader compiles to one load: push rbx; mov rbx, rcx; mov rax, [rbx+r8]; pop rbx; ret");
 
+    // `word_is` is the first frame function: seven argument words, a 48-byte
+    // frame and three calls whose operands are placeholders in a standalone compile.
+    let (read, word) = cairn_compiles_library_function(&library, "word_is");
+    assert_eq!(read, library_text.len() as i64);
+    assert_eq!(word.len(), 102, "word_is is 102 bytes");
+    assert_eq!(&word[..8], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xec, 0x30], "push rbp; mov rbp, rsp; sub rsp, 48");
+    assert_eq!(&word[32..37], &[0xe8, 0, 0, 0, 0], "call token_kind");
+    assert_eq!(&word[41..43], &[0x75, 55], "jne over the fail block");
+    assert_eq!(&word[55..60], &[0xe8, 0, 0, 0, 0], "call token_a");
+    assert_eq!(&word[91..96], &[0xe8, 0, 0, 0, 0], "call slice_equal");
+    assert_eq!(&word[96..102], &[0xc9, 0xc3, 0x31, 0xc0, 0xc9, 0xc3], "leave; ret; fail: xor; leave; ret");
+
     // `slice_equal` is one call to the comparison and a 1/0 answer, so its bytes
     // carry a placeholder at the call operand until a label table fills it in.
     let (read, equal) = cairn_compiles_library_function(&library, "slice_equal");
@@ -1393,7 +1405,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(source);
     let count: i64 = tokenize(source, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(16384);
+    let nodes: Buf = nodes_new(20480);
     let text: Buf = compile_program(source, tv, nodes);
     let d0: Buf = buf_new(8);
     let d1: Buf = buf_push(d0, 111);
@@ -1594,7 +1606,9 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(space);
     let count: i64 = tokenize(space, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(16384);
+    // The audit parses one body at a time, so the node buffer is reset between
+    // functions instead of growing to hold the whole library.
+    var nodes: Buf = nodes_new(2048);
     var index: i64 = 0;
     var running: i64 = 1;
     while running == 1 {
@@ -1614,6 +1628,7 @@ fn main() -> i64 {
             }
         } else if word_is(space, tv, index, b"fn") == 1 && token_kind(tv, index + 1) == 2 {
             let name: []u8 = word_at_pack(space, token_a(tv, index + 1));
+            nodes = buf_set_i64_le(nodes, 0, 0);
             let body: Buf = compile_function(space, tv, nodes, name);
             var k: i64 = 0;
             while k < slice_len(name) {
@@ -1673,6 +1688,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         "name_hash",
         "str_compare",
         "slice_equal",
+        "word_is",
     ];
     gated.sort();
     assert_eq!(recognised, gated, "the audit and the gate disagree");
@@ -2375,6 +2391,163 @@ fn the_compiled_slice_equal_calls_the_comparison() {
         assert_eq!(compare_size, 64, "{case}: str_compare is 64 bytes");
         let script = format!(
             "cp {} /tmp/cairn-eq && chmod +x /tmp/cairn-eq && printf BEGIN && /tmp/cairn-eq | od -An -tu1 -v && printf END",
+            wsl_path(&out)
+        );
+        match wsl_words(&script) {
+            Some(raw) => {
+                assert_eq!(raw.len(), 8, "{case}: one eight-byte result");
+                assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), expected, "{case}");
+            }
+            None => eprintln!("{case}: wsl did not answer, execution skipped"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+const WORD_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let joined: Buf = buf_new(size);
+    let filled: Buf = buf_reserve(joined, size);
+    let view: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, view, size, counter, null_ptr());
+    CloseHandle(handle);
+    let space: []u8 = view;
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(4096);
+    let word_body: Buf = compile_function(space, tv, nodes, b"word_is");
+    let equal_body: Buf = compile_function(space, tv, nodes, b"slice_equal");
+    let compare_body: Buf = compile_function(space, tv, nodes, b"str_compare");
+    let kind_body: Buf = compile_function(space, tv, nodes, b"token_kind");
+    let a_body: Buf = compile_function(space, tv, nodes, b"token_a");
+
+    let fresh: Buf = buf_new(256);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    // The caller: four register words pushed, three stack words above them.
+    text = buf_push(text, 72); text = buf_push(text, 131); text = buf_push(text, 236); text = buf_push(text, 24);
+    text = buf_push(text, 72); text = buf_push(text, 184);
+    text = buf_put_i32_le(text, __TEXT__); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 80);
+    text = buf_push(text, 72); text = buf_push(text, 184);
+    text = buf_put_i32_le(text, 3); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 80);
+    text = buf_push(text, 72); text = buf_push(text, 184);
+    text = buf_put_i32_le(text, __TOKBASE__); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 80);
+    text = buf_push(text, 72); text = buf_push(text, 184);
+    text = buf_put_i32_le(text, 24); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 80);
+    text = buf_push(text, 72); text = buf_push(text, 184);
+    text = buf_put_i32_le(text, 0); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 68); text = buf_push(text, 36); text = buf_push(text, 32);
+    text = buf_push(text, 72); text = buf_push(text, 184);
+    text = buf_put_i32_le(text, __TEXT__); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 68); text = buf_push(text, 36); text = buf_push(text, 40);
+    text = buf_push(text, 72); text = buf_push(text, 184);
+    text = buf_put_i32_le(text, __WANTLEN__); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 68); text = buf_push(text, 36); text = buf_push(text, 48);
+    text = buf_push(text, 65); text = buf_push(text, 89);
+    text = buf_push(text, 65); text = buf_push(text, 88);
+    text = buf_push(text, 90);
+    text = buf_push(text, 89);
+    text = buf_push(text, 232);
+    let call_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 131); text = buf_push(text, 196); text = buf_push(text, 24);
+    text = buf_push(text, 195);
+    let caller_end: i64 = slice_len(buf_view(text));
+
+    let equal_start: i64 = caller_end;
+    text = buf_put_str(text, buf_view(word_body));
+    let compare_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(equal_body));
+    let kind_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(compare_body));
+    let a_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(kind_body));
+    let tail: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(a_body));
+
+    text = emit_patch_i32(text, 8, 54 - 12);
+    text = emit_patch_i32(text, call_site, caller_end - (call_site + 4));
+    text = emit_patch_i32(text, equal_start + 33, a_start - (equal_start + 33 + 4));
+    text = emit_patch_i32(text, equal_start + 56, tail - (equal_start + 56 + 4));
+    text = emit_patch_i32(text, equal_start + 92, compare_start - (equal_start + 92 + 4));
+    text = emit_patch_i32(text, compare_start + 5, kind_start - (compare_start + 5 + 4));
+
+    let d0: Buf = buf_new(64);
+    var payload: Buf = buf_reserve(d0, 40);
+    payload = buf_set(payload, 0, 97);
+    payload = buf_set(payload, 1, 98);
+    payload = buf_set(payload, 2, 99);
+    payload = buf_set_i64_le(payload, 16, __KIND__);
+    payload = buf_set_i64_le(payload, 24, __PACKED__);
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(slice_len(buf_view(word_body)));
+    return 0;
+}
+"#;
+
+/// Compile the four functions, chain them behind a caller and a data payload.
+fn cairn_words(case: &str, kind: i64, packed: i64, want: i64, library: &Path, out: &Path) -> i64 {
+    let program = WORD_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__TEXT__", "4202496")
+        .replace("__TOKBASE__", "4202512")
+        .replace("__WANTLEN__", &want.to_string())
+        .replace("__KIND__", &kind.to_string())
+        .replace("__PACKED__", &packed.to_string())
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
+    let text = run_with_core(case, &program);
+    text.trim().lines().filter_map(|line| line.trim().parse().ok()).next().unwrap_or(-1)
+}
+
+#[test]
+fn the_compiled_word_is_walks_text_tokens_and_a_wanted_word() {
+    // The frame function: seven argument words, three calls out, and a slice built
+    // at runtime. The payload is "abc" at the data segment's start and one 24-byte
+    // token record after it, so each case varies the kind, the packed word and the
+    // wanted length.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the word gate is skipped");
+        return;
+    }
+    let folder = scratch("word-is");
+    let library = root().join("lib").join("core.crn");
+    let cases: [(&str, i64, i64, i64, i64); 3] = [
+        ("word-same", 2, 3, 3, 1),
+        ("word-prefix", 2, 2, 3, 0),
+        ("word-kind", 1, 3, 3, 0),
+    ];
+    for (case, kind, packed, want, expected) in cases {
+        let out = folder.join(format!("{case}.elf"));
+        let size = cairn_words(&format!("{case}-build"), kind, packed, want, &library, &out);
+        assert_eq!(size, 102, "{case}: word_is is 102 bytes");
+        let script = format!(
+            "cp {} /tmp/cairn-word && chmod +x /tmp/cairn-word && printf BEGIN && /tmp/cairn-word | od -An -tu1 -v && printf END",
             wsl_path(&out)
         );
         match wsl_words(&script) {
