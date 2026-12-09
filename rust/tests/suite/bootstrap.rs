@@ -715,3 +715,82 @@ fn the_cairn_linker_writes_a_byte_correct_image() {
     assert_eq!(&text[23..34], &[0x48, 0xb8, 42, 0, 0, 0, 0, 0, 0, 0, 0xc3], "main");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// Have the Cairn linker write an image whose main prints "ok\n" by syscall 1.
+fn cairn_writes_a_printing_image(path: &str) -> String {
+    format!(
+        r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {{
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}}
+
+fn main() -> i64 {{
+    let fresh: Buf = buf_new(64);
+    let entry: Buf = emit_linux_entry(fresh);
+    let body: Buf = emit_linux_write(entry, 4202496, 3);
+    let text: Buf = emit_patch_i32(body, 8, 11);
+    let d0: Buf = buf_new(8);
+    let d1: Buf = buf_push(d0, 111);
+    let d2: Buf = buf_push(d1, 107);
+    let payload: Buf = buf_push(d2, 10);
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let name: []u8 = b"{path}";
+    let handle: i64 = CreateFileA(name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if handle == 0 - 1 {{ print(0 - 1); return 0; }}
+    let done: []u8 = arena_alloc(8);
+    let ok: i64 = WriteFile(handle, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(handle);
+    print(slice_len(bytes));
+    return 0;
+}}"#
+    )
+}
+
+#[test]
+fn the_cairn_linker_writes_an_image_that_prints() {
+    // The second segment is what makes a linked image observable: main loads the
+    // data address, calls write(1, address, 3) by syscall 1, and the bytes "ok\n"
+    // arrive on stdout - the one channel this harness can read from Linux.
+    if !wsl_ready() {
+        eprintln!("no WSL on this host: the printing-linker gate is skipped");
+        return;
+    }
+    let folder = scratch("linker-rw");
+    let out = folder.join("linked.elf");
+    let program = cairn_writes_a_printing_image(&out.to_string_lossy().replace('\\', "/"));
+    let report = run_with_core("cairn-linker-rw", &program);
+    assert_eq!(report.trim(), "8195", "the Cairn linker wrote {report}");
+
+    let image = std::fs::read(&out).unwrap();
+    assert_eq!(image.len(), 8195);
+    assert_eq!(u16::from_le_bytes([image[56], image[57]]), 2, "program headers");
+    assert_eq!(u32::from_le_bytes(image[124..128].try_into().unwrap()), 6, "RW flags");
+    assert_eq!(u64::from_le_bytes(image[136..144].try_into().unwrap()), 0x402000, "data address");
+    assert_eq!(&image[8192..8195], b"ok\n", "data segment");
+
+    let script = format!("cp {} /tmp/cairn-linked && chmod +x /tmp/cairn-linked && /tmp/cairn-linked", wsl_path(&out));
+    let run = std::process::Command::new("wsl").arg("sh").arg("-c").arg(&script).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "ok\n");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+fn wsl_ready() -> bool {
+    std::process::Command::new("wsl").arg("sh").arg("-c").arg("true")
+        .output().map(|output| output.status.success()).unwrap_or(false)
+}
+
+/// A Windows path as the WSL mount path for the same file.
+fn wsl_path(path: &Path) -> String {
+    let text = path.display().to_string().replace('\\', "/");
+    let bytes = text.as_bytes();
+    if bytes.len() > 2 && bytes[1] == b':' {
+        format!("/mnt/{}{}", (bytes[0] as char).to_ascii_lowercase(), &text[2..])
+    } else {
+        text
+    }
+}

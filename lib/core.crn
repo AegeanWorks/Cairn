@@ -1143,6 +1143,92 @@ fn elf_image(text: Buf) -> Buf {
     return b;
 }
 
+fn emit_linux_write(out: Buf, address: i64, length: i64) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72);
+    b = buf_push(b, 129);
+    b = buf_push(b, 236);
+    b = buf_push(b, 8);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 190);
+    b = buf_put_i32_le(b, address & 4294967295);
+    b = buf_put_i32_le(b, ushr(address, 32));
+    b = buf_push(b, 186);
+    b = buf_put_i32_le(b, length);
+    b = buf_push(b, 191);
+    b = buf_put_i32_le(b, 1);
+    b = buf_push(b, 184);
+    b = buf_put_i32_le(b, 1);
+    b = buf_push(b, 15);
+    b = buf_push(b, 5);
+    b = buf_push(b, 49);
+    b = buf_push(b, 192);
+    b = buf_push(b, 72);
+    b = buf_push(b, 129);
+    b = buf_push(b, 196);
+    b = buf_push(b, 8);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = emit_ret(b);
+    return b;
+}
+fn elf_image_rw(text: Buf, data: Buf) -> Buf {
+    let text_view: []u8 = buf_view(text);
+    let data_view: []u8 = buf_view(data);
+    let text_size: i64 = slice_len(text_view);
+    let data_size: i64 = slice_len(data_view);
+    let data_at: i64 = 8192;
+    let total: i64 = data_at + data_size;
+    let empty: Buf = buf_new(total);
+    var b: Buf = buf_reserve(empty, total);
+    b = buf_set(b, 0, 127);
+    b = buf_set(b, 1, 69);
+    b = buf_set(b, 2, 76);
+    b = buf_set(b, 3, 70);
+    b = buf_set(b, 4, 2);
+    b = buf_set(b, 5, 1);
+    b = buf_set(b, 6, 1);
+    b = elf_put64(b, 24, 4198400);
+    b = elf_put64(b, 32, 64);
+    b = elf_put16(b, 16, 2);
+    b = elf_put16(b, 18, 62);
+    b = elf_put16(b, 52, 64);
+    b = elf_put16(b, 54, 56);
+    b = elf_put16(b, 56, 2);
+    b = elf_put16(b, 58, 64);
+    b = elf_put32(b, 64, 1);
+    b = elf_put32(b, 68, 5);
+    b = elf_put64(b, 72, 0);
+    b = elf_put64(b, 80, 4194304);
+    b = elf_put64(b, 88, 4194304);
+    b = elf_put64(b, 96, 4096 + text_size);
+    b = elf_put64(b, 104, 4096 + text_size);
+    b = elf_put64(b, 112, 4096);
+    b = elf_put32(b, 120, 1);
+    b = elf_put32(b, 124, 6);
+    b = elf_put64(b, 128, data_at);
+    b = elf_put64(b, 136, 4194304 + data_at);
+    b = elf_put64(b, 144, 4194304 + data_at);
+    b = elf_put64(b, 152, data_size);
+    b = elf_put64(b, 160, data_size);
+    b = elf_put64(b, 168, 4096);
+    var i: i64 = 0;
+    while i < text_size {
+        b = buf_set(b, 4096 + i, text_view[i] as i64);
+        i = i + 1;
+    }
+    var j: i64 = 0;
+    while j < data_size {
+        b = buf_set(b, data_at + j, data_view[j] as i64);
+        j = j + 1;
+    }
+    return b;
+}
+
 // A whole library function end to end: `is_digit` is two range tests and two
 // returns, with no runtime call, so it is the first function from lib/core.crn
 // that the Cairn emitter can reproduce byte for byte.
