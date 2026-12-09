@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796836589.78775,
+    "lease_until": 1796836817.7039,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796829389.78775,
+    "updated_at": 1796829617.7039,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,46 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P7] Linux argv works (ADR-429). The blocker was a compiler bug, not the runtime: arg_byte had an inline fast path only for index 0 and no general path, so arg_byte(i, j) with i != 0 emitted no code and returned the previous expression's value. The arm now always calls the runtime with the index in rcx and the byte in rdx; Linux reads argc and argv from the initial stack saved at entry in a Linux-only slot.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "rust/src/generator.rs",
-        "rust/src/runtime.rs",
-        "rust/tests/suite/elf.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796827179.81592,
-      "timestamp_str": "2026-12-09 17:39:39",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-429 verified: full cargo test green (370 checks) including the WSL argv test asserting argc 2, argv[0][0]=47, argv[1][0]=104, argv[1][1]=101; golden 591 unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796827185.19307,
-      "timestamp_str": "2026-12-09 17:39:45",
       "workspaces": [
         {
           "name": "cairn",
@@ -433,6 +393,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796829389.78775,
       "timestamp_str": "2026-12-09 18:16:29",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C1] The emission gate resolves branch displacements (ADR-436): emit_if_shape emits the conditional-return shape with both jumps patched from the layout being built (jle +15, jmp +10), compared with the 41 linked bytes.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796829616.53875,
+      "timestamp_str": "2026-12-09 18:20:16",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-436 verified: full cargo test green including the branch emission gate; 591 goldens unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796829617.7039,
+      "timestamp_str": "2026-12-09 18:20:17",
       "workspaces": [
         {
           "name": "cairn",

@@ -1058,6 +1058,58 @@ fn type_push(types: Buf, name_pack: i64, type_code: i64) -> Buf {
 // The first slice of a Cairn-written backend (C1): the leaf function shape
 // `return <literal>` becomes `mov rax, imm64` followed by `ret`, the same
 // bytes the Rust generator emits for that function.
+fn buf_put_i32_le(b: Buf, value: i64) -> Buf {
+    var out: Buf = b;
+    out = buf_push(out, value & 255);
+    out = buf_push(out, ushr(value, 8) & 255);
+    out = buf_push(out, ushr(value, 16) & 255);
+    out = buf_push(out, ushr(value, 24) & 255);
+    return out;
+}
+
+// The conditional-return shape: `if a > 0 { return 1; } return 0;` becomes a
+// cmp, a jle over the then-branch and a jmp over the else-branch. Both
+// displacements are resolved here from the layout this function builds, the
+// same way the call gate resolves its own.
+fn emit_if_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 83);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 203);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 251);
+    b = buf_push(b, 0);
+    b = buf_push(b, 15);
+    b = buf_push(b, 142);
+    let jle_site: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    let else_at: i64 = slice_len(buf_view(b)) + 10 + 5;
+    let jle_disp: i64 = else_at - (jle_site + 4);
+    b = emit_mov_rax_imm64(b, 1);
+    b = buf_push(b, 233);
+    let jmp_site: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    let ending_at: i64 = else_at + 10;
+    let jmp_disp: i64 = ending_at - (jmp_site + 4);
+    b = emit_mov_rax_imm64(b, 0);
+    b = buf_push(b, 91);
+    b = emit_ret(b);
+    var patched: Buf = emit_patch_i32(b, jle_site, jle_disp);
+    patched = emit_patch_i32(patched, jmp_site, jmp_disp);
+    return patched;
+}
+
+fn emit_patch_i32(out: Buf, at: i64, value: i64) -> Buf {
+    var b: Buf = out;
+    b = buf_set(b, at, value & 255);
+    b = buf_set(b, at + 1, ushr(value, 8) & 255);
+    b = buf_set(b, at + 2, ushr(value, 16) & 255);
+    b = buf_set(b, at + 3, ushr(value, 24) & 255);
+    return b;
+}
+
 fn emit_sub_rsp8(out: Buf) -> Buf {
     var b: Buf = out;
     b = buf_push(b, 72);
