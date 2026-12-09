@@ -980,3 +980,91 @@ fn the_cairn_compiler_compiles_a_local_binding_from_source() {
     assert_eq!(&image[0x1007..0x100c], &[0xe8, 11, 0, 0, 0], "entry call");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+const FUNCTION_PROBE: &str = r#"fn main() -> i64 {
+    let src: []u8 = b"__SRC__";
+    let tokens: Buf = tokens_new(src);
+    let count: i64 = tokenize(src, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(1024);
+    let body: Buf = compile_function(src, tv, nodes, b"__NAME__");
+    let view: []u8 = buf_view(body);
+    var i: i64 = 0;
+    while i < slice_len(view) {
+        print(view[i] as i64);
+        i = i + 1;
+    }
+    return 0;
+}
+"#;
+
+/// Compile one named function from source with the Cairn compiler; return its bytes.
+fn cairn_function_bytes(case: &str, name: &str, source: &str) -> Vec<u8> {
+    let program = FUNCTION_PROBE.replace("__SRC__", source).replace("__NAME__", name);
+    let text = run_with_core(case, &program);
+    text.lines().filter_map(|line| line.trim().parse().ok()).collect()
+}
+
+#[test]
+fn the_cairn_compiler_compiles_a_two_parameter_sum_from_source() {
+    // Third statement kind: `return a + b` over declared parameters. The source is
+    // parsed, the two-name sum selects the frame-aware shape, and the bytes must
+    // equal both the Rust backend's listing and the hand-driven Cairn emitter.
+    let folder = scratch("compile-sum");
+    let source = folder.join("sum.crn");
+    std::fs::write(&source, "fn f(a: i64, b: i64) -> i64 { return a + b; }\nfn main() -> i64 { print(f(20, 22)); return 0; }\n").unwrap();
+    let listing = std::process::Command::new(binary())
+        .arg("listing").arg(&source)
+        .output().expect("build the Rust binary before running this test");
+    assert!(listing.status.success(), "listing failed");
+    let text = String::from_utf8_lossy(&listing.stdout).into_owned();
+    let mut rust = listing_section(&text, "fn.f");
+    rust.extend(listing_section(&text, "fn.f.epilogue"));
+
+    let compiled = cairn_function_bytes("compile-sum", "f", "fn f(a: i64, b: i64) -> i64 { return a + b; }");
+    assert_eq!(compiled.len(), 18, "the sum body is 18 bytes: {:02x?}", compiled);
+    assert_eq!(compiled, rust, "compiled {:02x?} vs rust {:02x?}", compiled, rust);
+    assert_eq!(compiled, cairn_sum_bytes(), "compiled from source must equal the driven emitter");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn the_cairn_compiler_compiles_a_counted_loop_from_source() {
+    // Fourth statement kind: a counted loop. The parser now hangs an `if` or
+    // `while` body off the statement itself, so the condition keeps both of its
+    // operands; before that change the body link erased the loop bound.
+    let folder = scratch("compile-loop");
+    let source = folder.join("loop.crn");
+    std::fs::write(&source, "fn f(n: i64) -> i64 { var i: i64 = 0; while i < n { i = i + 1; } return i; }\nfn main() -> i64 { print(f(3)); return 0; }\n").unwrap();
+    let listing = std::process::Command::new(binary())
+        .arg("listing").arg(&source)
+        .output().expect("build the Rust binary before running this test");
+    assert!(listing.status.success(), "listing failed");
+    let text = String::from_utf8_lossy(&listing.stdout).into_owned();
+    let start = text.find("<fn.f>").expect("fn.f in the listing");
+    let address_line = text[start..].lines().nth(1).unwrap_or("");
+    let address = u32::from_str_radix(address_line.trim().split_whitespace().next().unwrap_or("0"), 16).unwrap() as usize;
+    let size = listing_section(&text, "fn.f").len()
+        + listing_section(&text, "while.start.1").len()
+        + listing_section(&text, "while.latch.3").len()
+        + listing_section(&text, "while.end.2").len()
+        + listing_section(&text, "fn.f.epilogue").len();
+    assert_eq!(size, 37, "the Rust loop body is 37 bytes");
+
+    // The listing shows the forward jump before relocation, so the reference
+    // bytes come from the linked image, exactly as the emitter gate does.
+    let exe = folder.join("loop.exe");
+    let status = std::process::Command::new(binary())
+        .arg("build").arg(&source).arg("-o").arg(&exe)
+        .status().expect("build the Rust binary before running this test");
+    assert!(status.success());
+    let image = std::fs::read(&exe).unwrap();
+    let rust = image[0x200 + address..0x200 + address + size].to_vec();
+
+    let compiled = cairn_function_bytes("compile-loop", "f", "fn f(n: i64) -> i64 { var i: i64 = 0; while i < n { i = i + 1; } return i; }");
+    assert_eq!(compiled.len(), 37, "compiled {:02x?}", compiled);
+    assert_eq!(compiled, rust, "compiled {:02x?} vs rust {:02x?}", compiled, rust);
+    assert_eq!(&compiled[12..18], &[0x0f, 0x8d, 12, 0, 0, 0], "exit jumps over the body");
+    assert_eq!(&compiled[28..30], &[0x7c, 0xf7], "latch jumps back -9");
+    let _ = std::fs::remove_dir_all(&folder);
+}

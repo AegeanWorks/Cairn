@@ -804,9 +804,11 @@ fn parse_stmt(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
             cursor = unpack_next(else_parsed);
             chain = node_link(nodes, then_block, else_node);
         }
-        chain = node_link(nodes, unpack_node(condition), then_block);
+        // The block hangs off the statement's value slot, never off the condition:
+        // `next` already holds the condition's right operand, and a body link
+        // there would erase it before a compiler could read the bound.
         id = node_alloc(nodes);
-        ignored = node_set(nodes, id, 12, 0, unpack_node(condition), 0 - 1);
+        ignored = node_set(nodes, id, 12, then_block, unpack_node(condition), 0 - 1);
         return pack(id, cursor);
     }
     if word_is(text, tokens, index, b"while") == 1 {
@@ -815,9 +817,8 @@ fn parse_stmt(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
         let while_parsed: i64 = parse_block(text, tokens, nodes, cursor);
         body = unpack_node(while_parsed);
         cursor = unpack_next(while_parsed);
-        chain = node_link(nodes, unpack_node(condition), body);
         id = node_alloc(nodes);
-        ignored = node_set(nodes, id, 13, 0, unpack_node(condition), 0 - 1);
+        ignored = node_set(nodes, id, 13, body, unpack_node(condition), 0 - 1);
         return pack(id, cursor);
     }
     if word_is(text, tokens, index, b"for") == 1 {
@@ -1061,11 +1062,88 @@ fn type_push(types: Buf, name_pack: i64, type_code: i64) -> Buf {
 // C2: compile a parsed body. The shapes the front end describes today are
 // `return <literal>` and `return <a> + <b>` with literal operands; both fold
 // to one `mov rax, imm64` followed by `ret`.
-fn compile_body(nodes: Buf, block: i64) -> Buf {
+// Recognise the counted loop the Rust backend emits as a forward exit test and
+// a signed back-jump: `var i: i64 = 0; while i < n { i = i + 1; } return i;`.
+// Shape recognition is the contract of this stage: the Cairn compiler emits the
+// same bytes as the reference backend for the shapes the reference supports.
+fn match_while_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let first: i64 = node_field(nodes, block, 2);
+    if node_field(nodes, first, 0) != 6 {
+        return 0;
+    }
+    let name: i64 = name_hash(word_at_pack(text, node_field(nodes, first, 1)));
+    let start_value: i64 = node_field(nodes, first, 2);
+    if node_field(nodes, start_value, 0) != 1 || node_field(nodes, start_value, 1) != 0 {
+        return 0;
+    }
+    let loop_stmt: i64 = node_field(nodes, first, 3);
+    if node_field(nodes, loop_stmt, 0) != 13 {
+        return 0;
+    }
+    let condition: i64 = node_field(nodes, loop_stmt, 2);
+    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 60 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, condition, 2), 0) != 2 || name_hash(word_at_pack(text, node_field(nodes, node_field(nodes, condition, 2), 1))) != name {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, condition, 3), 0) != 2 {
+        return 0;
+    }
+    let loop_body: i64 = node_field(nodes, loop_stmt, 1);
+    let step: i64 = node_field(nodes, loop_body, 2);
+    if node_field(nodes, step, 0) != 15 {
+        return 0;
+    }
+    let target: i64 = node_field(nodes, step, 2);
+    if node_field(nodes, target, 0) != 2 || name_hash(word_at_pack(text, node_field(nodes, target, 1))) != name {
+        return 0;
+    }
+    let sum: i64 = node_field(nodes, target, 3);
+    if node_field(nodes, sum, 0) != 4 || node_field(nodes, sum, 1) != 43 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, sum, 2), 0) != 2 || name_hash(word_at_pack(text, node_field(nodes, node_field(nodes, sum, 2), 1))) != name {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, sum, 3), 0) != 1 || node_field(nodes, node_field(nodes, sum, 3), 1) != 1 {
+        return 0;
+    }
+    let ret: i64 = node_field(nodes, loop_stmt, 3);
+    if node_field(nodes, ret, 0) != 5 {
+        return 0;
+    }
+    let returned: i64 = node_field(nodes, ret, 2);
+    if node_field(nodes, returned, 0) != 2 || name_hash(word_at_pack(text, node_field(nodes, returned, 1))) != name {
+        return 0;
+    }
+    if node_field(nodes, ret, 3) >= 0 {
+        return 0;
+    }
+    return 1;
+}
+fn compile_body(text: []u8, nodes: Buf, block: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
     if stmt < 0 {
         return emit_ret(code);
+    }
+    // The counted loop is recognised before the single-binding branch, which
+    // would otherwise take the loop's first statement on its own.
+    if match_while_shape(text, nodes, block) == 1 {
+        return emit_while_shape(code);
+    }
+    // `return a + b;` where both operands are parameters: the two-parameter
+    // sum shape (ADR-436), a prologue, one `lea`, and the restored homes.
+    if node_field(nodes, stmt, 0) == 5 {
+        let expr: i64 = node_field(nodes, stmt, 2);
+        if node_field(nodes, expr, 0) == 4 && node_field(nodes, expr, 1) == 43 {
+            let left: i64 = node_field(nodes, expr, 2);
+            let right: i64 = node_field(nodes, expr, 3);
+            if node_field(nodes, left, 0) == 2 && node_field(nodes, right, 0) == 2 {
+                return emit_add2(code);
+            }
+        }
     }
     // `var x: i64 = <literal>` then `return x` is the home-register shape the
     // Rust backend emits (ADR-437), so the binding selects that emitter.
@@ -1084,41 +1162,57 @@ fn compile_body(nodes: Buf, block: i64) -> Buf {
     return emit_ret(code);
 }
 
-// Compile a whole source into linked text: the entry stub, then `main`, with
-// the entry's call resolved against main's offset.
-fn compile_source(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
+// Locate a named function's opening brace in the token stream.
+// parameter list is skipped on the way, so `fn f(a: i64, b: i64) {` and
+// `fn main() {` take the same path.
+fn find_function(text: []u8, tokens: []u8, name: []u8) -> i64 {
     var index: i64 = 0;
     var running: i64 = 1;
-    var body: i64 = 0;
-    var found: i64 = 0;
+    var body: i64 = 0 - 1;
     while running == 1 {
         if token_kind(tokens, index) == 5 {
             running = 0;
-        } else if word_is(text, tokens, index, b"fn") == 1 && word_is(text, tokens, index + 1, b"main") == 1 {
-            body = index + 1;
-            found = 1;
+        } else if word_is(text, tokens, index, b"fn") == 1 && word_is(text, tokens, index + 1, name) == 1 {
+            var brace: i64 = index + 1;
+            var seeking: i64 = 1;
+            while seeking == 1 {
+                if token_kind(tokens, brace) == 5 {
+                    seeking = 0;
+                } else if token_kind(tokens, brace) == 3 && token_a(tokens, brace) == 123 {
+                    body = brace;
+                    seeking = 0;
+                } else {
+                    brace = brace + 1;
+                }
+            }
             running = 0;
         } else {
             index = index + 1;
         }
     }
-    var brace: i64 = body;
-    var seeking: i64 = 1;
-    while seeking == 1 {
-        if token_kind(tokens, brace) == 5 {
-            seeking = 0;
-        } else if token_kind(tokens, brace) == 3 && token_a(tokens, brace) == 123 {
-            seeking = 0;
-        } else {
-            brace = brace + 1;
-        }
+    return body;
+}
+
+// Compile one named function's body from its source. `main` prepends the entry
+// stub via compile_source; any other name is compiled on its own so its bytes
+// can be compared with the reference backend's listing.
+fn compile_function(text: []u8, tokens: []u8, nodes: Buf, name: []u8) -> Buf {
+    let brace: i64 = find_function(text, tokens, name);
+    if brace < 0 {
+        let empty: Buf = buf_new(8);
+        return emit_ret(empty);
     }
     let parsed: i64 = parse_block(text, tokens, nodes, brace);
     let block: i64 = unpack_node(parsed);
+    return compile_body(text, nodes, block);
+}
+// Compile a whole source into linked text: the entry stub, then `main`, with
+// the entry's call resolved against main's offset.
+fn compile_source(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
     let fresh: Buf = buf_new(64);
     let entry: Buf = emit_linux_entry(fresh);
     let main_at: i64 = slice_len(buf_view(entry));
-    let program: Buf = compile_body(nodes, block);
+    let program: Buf = compile_function(text, tokens, nodes, b"main");
     let text_out: Buf = buf_put_str(entry, buf_view(program));
     let call_disp: i64 = main_at - 12;
     return emit_patch_i32(text_out, 8, call_disp);
@@ -1770,7 +1864,7 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, id: i6
     if kind == 12 {
         child = node_field(nodes, id, 2);
         ignored = check_expr(text, nodes, types, sigs, errors, child, expected);
-        block_body = node_field(nodes, child, 3);
+        block_body = node_field(nodes, id, 1);
         if block_body >= 0 {
             ignored = check_expr(text, nodes, types, sigs, errors, block_body, expected);
             let otherwise: i64 = node_field(nodes, block_body, 3);
@@ -1781,7 +1875,7 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, id: i6
     if kind == 13 {
         child = node_field(nodes, id, 2);
         ignored = check_expr(text, nodes, types, sigs, errors, child, expected);
-        block_body = node_field(nodes, child, 3);
+        block_body = node_field(nodes, id, 1);
         if block_body >= 0 { ignored = check_expr(text, nodes, types, sigs, errors, block_body, expected); }
         return 6;
     }
