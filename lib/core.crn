@@ -957,7 +957,9 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, id: i6
         if left < 0 || right < 0 {
             return 6;
         }
-        if left != right {
+        // An unknown operand is not evidence of a mismatch: an index or a call the
+        // checker cannot type must not cascade into a diagnostic at every use.
+        if left != right && left != 6 && right != 6 {
             errors = error_add(errors, id);
             return 6;
         }
@@ -1035,6 +1037,21 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, id: i6
     return 6;
 }
 
+// Pass one: record every function signature before any body is checked, so a
+// call to a function defined later in the file still has a type.
+fn collect_signatures(text: []u8, tokens: []u8, sigs: Buf, count: i64) -> Buf {
+    var index: i64 = 0;
+    var out: Buf = sigs;
+    while index < count {
+        if word_is(text, tokens, index, b"fn") == 1 {
+            let declared: []u8 = word_at_pack(text, token_a(tokens, index + 1));
+            out = sig_push(out, name_hash(declared), fn_return_type(text, tokens, index + 1));
+        }
+        index = index + 1;
+    }
+    return out;
+}
+
 fn type_check(text: []u8, tokens: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, count: i64) -> i64 {
     var functions: i64 = 0;
     var index: i64 = 0;
@@ -1043,14 +1060,13 @@ fn type_check(text: []u8, tokens: []u8, nodes: Buf, types: Buf, sigs: Buf, error
     var seeking: i64 = 1;
     var parsed: i64 = 0;
     var ignored: i64 = 0;
+    sigs = collect_signatures(text, tokens, sigs, count);
     while running == 1 {
         if index >= count {
             running = 0;
         } else if word_is(text, tokens, index, b"fn") == 1 {
             types = seed_params(text, tokens, types, index + 1);
             let expected: i64 = fn_return_type(text, tokens, index + 1);
-            let fn_word: []u8 = word_at_pack(text, token_a(tokens, index + 1));
-            sigs = sig_push(sigs, name_hash(fn_word), expected);
             block = index + 1;
             seeking = 1;
             while seeking == 1 {

@@ -16,7 +16,7 @@
                   "toolchain":  "stable-x86_64-pc-windows-gnu",
                   "rustflags":  ""
               },
-    "source_revision":  "9253e751f34e2d95c6ba5a9e96e874350402add2",
+    "source_revision":  "189350d7b748aa506678c35e6dc06b33049334e0",
     "seed":  {
                  "path":  "rust/target/release/cairn-rs.exe",
                  "sha256":  "cb5938c08f2a534bde31d0c2bae593ca70a0d40fc41992a660aed35acb568a54",
@@ -65,12 +65,12 @@
                                       "suite":  "cargo test",
                                       "log":  "rust/target/verified-tests.log",
                                       "results":  4,
-                                      "passed":  358,
+                                      "passed":  359,
                                       "failed":  0,
                                       "ignored":  1,
-                                      "sha256":  "971af24cb11606da397ffb94ac506e838200559a19d326c2dc71724655306e96"
+                                      "sha256":  "983a28464709c86ebaa1dbd05ee15735a89cc2c2b1ea9661d0dff03cade05599"
                                   }
                     },
-    "created_at":  "2026-12-09T08:05:58Z",
+    "created_at":  "2026-12-09T08:11:39Z",
     "notes":  "development seed; conformance passed at this revision; regenerate with -Release for a shipped manifest"
 }

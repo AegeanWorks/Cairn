@@ -624,7 +624,9 @@ fn signatures_type_a_call() {
 fn front_end_reads_and_declares_the_core_library() {
     // P6g measurement: the lexer and declaration pass handle the whole library;
     // body parsing stops at the first construct the expression grammar lacks
-    // (an array literal), which is recorded rather than claimed.
+    // (statement forms such as if, while and match), which is recorded rather than
+    // claimed: 63 functions, about 4,600 nodes, 66 signatures and 624 diagnostics.
+    // The ceiling fails if the front end gets noisier than that.
     let path = root().join("lib").join("core.crn").to_string_lossy().replace('\\', "/");
     let program = format!(
         r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
@@ -699,9 +701,25 @@ fn main() -> i64 {{
     let functions: i64 = type_check(space, tv, nodes, types, sigs, errors, count);
     if functions > 50 {{ print(1); }}
     if node_count(nodes) > 4000 {{ print(1); }}
-    if error_count(errors) > 0 {{ print(1); }}
+    if error_count(errors) < 700 {{ print(1); }}
     return 0;
 }}"#
     );
     assert_eq!(run_with_core("walk-core", &program), "1\n1\n1\n");
+}
+
+#[test]
+fn a_call_to_a_later_function_types() {
+    // Pass one records every signature before any body is checked, so the
+    // order of declarations stops mattering to the checker.
+    let folder = scratch("later-input");
+    let file = folder.join("later.crn");
+    std::fs::write(
+        &file,
+        "fn use() -> i64 { return value(); }\nfn value() -> i64 { return 7; }\n",
+    )
+    .unwrap();
+    let path = file.to_string_lossy().replace('\\', "/");
+    assert_eq!(run_with_core("later-run", &sig_probe_program(&path)), "2\n2\n0\n");
+    let _ = std::fs::remove_dir_all(&folder);
 }
