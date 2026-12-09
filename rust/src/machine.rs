@@ -364,14 +364,26 @@ impl Assembler {
 
     pub fn mov_store_rsp_disp(&mut self, offset: i64, source: &str) {
         let src = register(source);
-        self.emit([rex(true, src >> 3, 0, 0), 0x89, 0x44 | ((src & 7) << 3), 0x24,
-                   offset as u8 & 0xFF]);
+        if (-128..=127).contains(&offset) {
+            self.emit([rex(true, src >> 3, 0, 0), 0x89, 0x44 | ((src & 7) << 3), 0x24,
+                       offset as u8 & 0xFF]);
+        } else {
+            // A displacement past 127 needs the 32-bit form; truncating to disp8
+            // silently wrote below rsp instead of into the outgoing area.
+            self.emit([rex(true, src >> 3, 0, 0), 0x89, 0x84 | ((src & 7) << 3), 0x24]);
+            self.emit((offset as i32).to_le_bytes());
+        }
     }
 
     pub fn mov_load_rsp_disp(&mut self, offset: i64, destination: &str) {
         let dst = register(destination);
-        self.emit([rex(true, dst >> 3, 0, 0), 0x8B, 0x44 | ((dst & 7) << 3), 0x24,
-                   offset as u8 & 0xFF]);
+        if (-128..=127).contains(&offset) {
+            self.emit([rex(true, dst >> 3, 0, 0), 0x8B, 0x44 | ((dst & 7) << 3), 0x24,
+                       offset as u8 & 0xFF]);
+        } else {
+            self.emit([rex(true, dst >> 3, 0, 0), 0x8B, 0x84 | ((dst & 7) << 3), 0x24]);
+            self.emit((offset as i32).to_le_bytes());
+        }
     }
 
     pub fn lea_rbp(&mut self, destination: &str, offset: i64) {

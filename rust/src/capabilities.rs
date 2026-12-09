@@ -202,7 +202,7 @@ fn capabilities() -> Json {
             ("parser", Json::string("Decl enum and collect_decls: (offset, length) records into the source")),
             ("modules", Json::string("none: the fragment shares the program namespace (ADR-402)")),
         ])),        ("arena", object(vec![
-            ("storage", Json::string("one static .bss region (1 MiB) plus a byte cursor; no syscall")),
+            ("storage", Json::string("one static .bss region (4 MiB) plus a byte cursor; no syscall")),
             ("arena_alloc", Json::string("arena_alloc(n) -> []u8; traps with exit 3 when exhausted")),
             ("slice_from", Json::string("slice_from(address, len) -> []u8")),
             ("buf", Json::string("Buf is a built-in struct { data, len, cap }; buf_new(cap) -> Buf")),

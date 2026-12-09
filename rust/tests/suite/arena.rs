@@ -99,7 +99,7 @@ fn arena_exhaustion_traps_after_flushing() {
     let (code, stdout, stderr) = run_output(
         "exhaust",
         "fn main() -> i64 {\n\
-            let a: []u8 = arena_alloc(1048576);\n\
+            let a: []u8 = arena_alloc(4194304);\n\
             print(slice_len(a));\n\
             let b: []u8 = arena_alloc(1);\n\
             print(999);\n\
@@ -107,7 +107,7 @@ fn arena_exhaustion_traps_after_flushing() {
         }",
     );
     assert_eq!(code, Some(3), "stderr: {stderr}");
-    assert_eq!(stdout, "1048576\n", "the trap must flush what was printed");
+    assert_eq!(stdout, "4194304\n", "the trap must flush what was printed");
 }
 
 #[test]
@@ -194,7 +194,7 @@ fn arena_exhaustion_blocks_later_allocations() {
     let (code, stdout, stderr) = run_output(
         "arena-exhaust",
         "fn main() -> i64 {\n\
-            let big: []u8 = arena_alloc(1048576);\n\
+            let big: []u8 = arena_alloc(4194304);\n\
             print(slice_len(big));\n\
             var b: Buf = buf_new(8);\n\
             print(999);\n\
@@ -202,5 +202,5 @@ fn arena_exhaustion_blocks_later_allocations() {
         }",
     );
     assert_eq!(code, Some(3), "stderr: {stderr}");
-    assert_eq!(stdout, "1048576\n");
+    assert_eq!(stdout, "4194304\n");
 }

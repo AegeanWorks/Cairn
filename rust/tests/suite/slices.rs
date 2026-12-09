@@ -236,3 +236,26 @@ fn slice_returning_call_passes_both_words() {
         "3\n105\n"
     );
 }
+
+#[test]
+fn seventeen_argument_words_all_arrive() {
+    // A rsp-relative store past 127 bytes was truncated to disp8, so the last
+    // stack argument was written below rsp and lost.
+    assert_eq!(
+        run_source(
+            "wide-args",
+            "fn w(a: []u8, b: []u8, c: Buf, d: Buf, e: Buf, f: Buf, n: i64) -> i64 {\n\
+                return slice_len(a) * 1000000 + slice_len(b) * 100000 + c.len * 10000 + d.len * 1000 + e.len * 100 + f.len * 10 + n;\n\
+            }\n\
+            fn main() -> i64 {\n\
+                let c1: Buf = buf_new(4);\n\
+                let c2: Buf = buf_new(4);\n\
+                let c3: Buf = buf_new(4);\n\
+                let c4: Buf = buf_new(4);\n\
+                print(w(b\"xy\", b\"z\", c1, c2, c3, c4, 7));\n\
+                return 0;\n\
+            }",
+        ),
+        "2100007\n"
+    );
+}

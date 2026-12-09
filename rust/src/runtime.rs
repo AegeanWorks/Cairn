@@ -11,7 +11,7 @@ pub const DIV_ZERO_MESSAGE: &[u8] = b"cairn: runtime error: divide by zero\n";
 /// The arena: one writable region plus a byte cursor, bump-allocated (ADR-399).
 pub const ARENA_LABEL: &str = "cairn.arena";
 pub const ARENA_CURSOR_LABEL: &str = "cairn.arena.cursor";
-pub const ARENA_SIZE: i64 = 1 << 20;
+pub const ARENA_SIZE: i64 = 4 << 20;
 
 pub const PRINT_LABEL: &str = "cairn.runtime.print_i64";
 pub const PRINT_FLOAT_LABEL: &str = "cairn.runtime.print_float";

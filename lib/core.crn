@@ -566,10 +566,13 @@ fn parse_expr(tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -> i64 {
             cursor = cursor + 1;
         }
     } else {
+        // A construct the expression parser does not know (an array literal, an
+        // operator it cannot start an expression with) must still consume a token,
+        // or the statement loop never advances and the front end hangs.
         id = node_alloc(nodes);
         ignored = node_set(nodes, id, 0, 0, 0 - 1, 0 - 1);
         left = id;
-        cursor = index;
+        cursor = index + 1;
     }
     running = 1;
     while running == 1 {
@@ -865,7 +868,7 @@ fn fn_return_type(text: []u8, tokens: []u8, name_index: i64) -> i64 {
     return 6;
 }
 
-fn check_expr(text: []u8, nodes: Buf, types: Buf, errors: Buf, id: i64, expected: i64) -> i64 {
+fn check_expr(text: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, id: i64, expected: i64) -> i64 {
     let kind: i64 = node_field(nodes, id, 0);
     var child: i64 = 0;
     var left: i64 = 0;
@@ -886,8 +889,8 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, errors: Buf, id: i64, expected
         return found;
     }
     if kind == 4 {
-        left = check_expr(text, nodes, types, errors, node_field(nodes, id, 2), expected);
-        right = check_expr(text, nodes, types, errors, node_field(nodes, id, 3), expected);
+        left = check_expr(text, nodes, types, sigs, errors, node_field(nodes, id, 2), expected);
+        right = check_expr(text, nodes, types, sigs, errors, node_field(nodes, id, 3), expected);
         if left < 0 || right < 0 {
             return 6;
         }
@@ -898,7 +901,7 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, errors: Buf, id: i64, expected
         return left;
     }
     if kind == 6 {
-        value = check_expr(text, nodes, types, errors, node_field(nodes, id, 2), expected);
+        value = check_expr(text, nodes, types, sigs, errors, node_field(nodes, id, 2), expected);
         if value >= 0 {
             let bound_word: []u8 = word_at_pack(text, node_field(nodes, id, 1));
             types = type_push(types, name_hash(bound_word), value);
@@ -906,7 +909,7 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, errors: Buf, id: i64, expected
         return value;
     }
     if kind == 5 {
-        value = check_expr(text, nodes, types, errors, node_field(nodes, id, 2), expected);
+        value = check_expr(text, nodes, types, sigs, errors, node_field(nodes, id, 2), expected);
         if value >= 0 && value != 6 && expected >= 0 && expected != 6 && value != expected {
             errors = error_add(errors, id);
         }
@@ -915,7 +918,7 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, errors: Buf, id: i64, expected
     if kind == 7 {
         child = node_field(nodes, id, 2);
         while child >= 0 {
-            ignored = check_expr(text, nodes, types, errors, child, expected);
+            ignored = check_expr(text, nodes, types, sigs, errors, child, expected);
             child = node_field(nodes, child, 3);
         }
         return 6;
@@ -923,15 +926,26 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, errors: Buf, id: i64, expected
     if kind == 3 {
         arg = node_field(nodes, id, 2);
         while arg >= 0 {
-            ignored = check_expr(text, nodes, types, errors, arg, expected);
+            ignored = check_expr(text, nodes, types, sigs, errors, arg, expected);
             arg = node_field(nodes, arg, 3);
         }
+        let callee_word: []u8 = word_at_pack(text, node_field(nodes, id, 1));
+        let callee_hash: i64 = name_hash(callee_word);
+        let declared: i64 = sig_lookup(sigs, callee_hash);
+        if declared >= 0 {
+            return declared;
+        }
+        let builtin: i64 = builtin_return_type(callee_hash);
+        if builtin >= 0 {
+            return builtin;
+        }
+        errors = error_add(errors, id);
         return 6;
     }
     return 6;
 }
 
-fn type_check(text: []u8, tokens: []u8, nodes: Buf, types: Buf, errors: Buf, count: i64) -> i64 {
+fn type_check(text: []u8, tokens: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, count: i64) -> i64 {
     var functions: i64 = 0;
     var index: i64 = 0;
     var running: i64 = 1;
@@ -945,6 +959,8 @@ fn type_check(text: []u8, tokens: []u8, nodes: Buf, types: Buf, errors: Buf, cou
         } else if word_is(text, tokens, index, b"fn") == 1 {
             types = seed_params(text, tokens, types, index + 1);
             let expected: i64 = fn_return_type(text, tokens, index + 1);
+            let fn_word: []u8 = word_at_pack(text, token_a(tokens, index + 1));
+            sigs = sig_push(sigs, name_hash(fn_word), expected);
             block = index + 1;
             seeking = 1;
             while seeking == 1 {
@@ -957,7 +973,7 @@ fn type_check(text: []u8, tokens: []u8, nodes: Buf, types: Buf, errors: Buf, cou
                 }
             }
             parsed = parse_block(text, tokens, nodes, block);
-            ignored = check_expr(text, nodes, types, errors, unpack_node(parsed), expected);
+            ignored = check_expr(text, nodes, types, sigs, errors, unpack_node(parsed), expected);
             index = unpack_next(parsed);
             functions = functions + 1;
         } else {

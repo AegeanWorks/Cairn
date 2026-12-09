@@ -518,8 +518,9 @@ fn main() -> i64 {{
     let tv: []u8 = buf_view(tokens);
     let nodes: Buf = nodes_new(128);
     let types: Buf = types_new(32);
+    let sigs: Buf = sigs_new(32);
     let errors: Buf = errors_new(32);
-    let functions: i64 = type_check(space, tv, nodes, types, errors, count);
+    let functions: i64 = type_check(space, tv, nodes, types, sigs, errors, count);
     print(functions);
     print(type_count(types));
     print(error_count(errors));
@@ -560,4 +561,103 @@ fn signature_store_maps_a_name_to_its_return_type() {
         ),
         "0\n1\n2\n"
     );
+}
+
+/// Read `path`, tokenize and type-check; prints (functions, signatures, errors).
+fn sig_probe_program(path: &str) -> String {
+    format!(
+        r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {{
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}}
+
+fn main() -> i64 {{
+    let name: []u8 = b"{path}";
+    let handle: i64 = CreateFileA(name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 {{ print(0 - 1); return 0; }}
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let space: []u8 = arena_alloc(size);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, space, size, counter, null_ptr());
+    CloseHandle(handle);
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(256);
+    let types: Buf = types_new(64);
+    let sigs: Buf = sigs_new(64);
+    let errors: Buf = errors_new(64);
+    let functions: i64 = type_check(space, tv, nodes, types, sigs, errors, count);
+    print(functions);
+    print(sig_count(sigs));
+    print(error_count(errors));
+    return 0;
+}}"#
+    )
+}
+
+#[test]
+fn signatures_type_a_call() {
+    let folder = scratch("sig-input");
+    let file = folder.join("calls.crn");
+    std::fs::write(
+        &file,
+        "fn value() -> i64 { return 7; }\nfn use() -> i64 { return value(); }\n",
+    )
+    .unwrap();
+    let path = file.to_string_lossy().replace('\\', "/");
+    assert_eq!(run_with_core("sig-call", &sig_probe_program(&path)), "2\n2\n0\n");
+
+    let bad = folder.join("unknown.crn");
+    std::fs::write(&bad, "fn bad() -> i64 { return nope(); }\n").unwrap();
+    let bad_path = bad.to_string_lossy().replace('\\', "/");
+    assert_eq!(run_with_core("sig-unknown", &sig_probe_program(&bad_path)), "1\n1\n1\n");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn front_end_reads_and_declares_the_core_library() {
+    // P6g measurement: the lexer and declaration pass handle the whole library;
+    // body parsing stops at the first construct the expression grammar lacks
+    // (an array literal), which is recorded rather than claimed.
+    let path = root().join("lib").join("core.crn").to_string_lossy().replace('\\', "/");
+    let program = format!(
+        r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {{
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}}
+
+fn main() -> i64 {{
+    let name: []u8 = b"{path}";
+    let handle: i64 = CreateFileA(name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 {{ print(0 - 1); return 0; }}
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let space: []u8 = arena_alloc(size);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, space, size, counter, null_ptr());
+    CloseHandle(handle);
+    if size > 20000 {{ print(1); }}
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    if count > 5000 {{ print(1); }}
+    let tv: []u8 = buf_view(tokens);
+    let empty: Buf = buf_new(256);
+    let pool: Buf = buf_reserve(empty, 256);
+    let records: Buf = collect_decls(space, pool);
+    let declarations: i64 = slice_len(buf_view(records)) / 16;
+    if declarations > 50 {{ print(1); }}
+    return 0;
+}}"#
+    );
+    assert_eq!(run_with_core("measure-core", &program), "1\n1\n1\n");
 }
