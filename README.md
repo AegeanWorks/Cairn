@@ -49,11 +49,8 @@ disagree, `rust/target/release/cairn-rs.exe capabilities` wins.
   cargo test --quiet --manifest-path rust/Cargo.toml --test golden_parity
   ```
   (run from `projects/cairn`)
-- **Arena Budget Gate**: the self-hosted front end must keep its walk inside the 4 MiB arena, so
-  the gate measures every buffer and fails past 3 MiB:
-  ```bash
-  cargo build --quiet --manifest-path rust/Cargo.toml && python scripts/arena_budget.py
-  ```
+- **Arena Budget Gate**: `python scripts/arena_budget.py` measures every buffer the front-end walk
+  reserves and fails past 3 MiB of the 4 MiB arena, naming the row that grew.
 - **Compile and run something now** (under 10 seconds):
   ```bash
   rust/target/release/cairn-rs.exe run examples/hello.crn
@@ -855,6 +852,7 @@ cairn/
 ├── lib/
 │   └── core.crn
 ├── scripts/
+│   ├── arena_budget.py
 │   └── seed-manifest.ps1
 ├── .gitignore
 ├── COMMERCIAL.md
