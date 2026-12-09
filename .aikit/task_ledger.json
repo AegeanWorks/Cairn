@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796843560.27963,
+    "lease_until": 1796844033.679,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796836360.27963,
+    "updated_at": 1796836833.679,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] C2 compiles unpack_next, the third library function (ADR-451): match_ushr_shape recognises return ushr(<name>, <literal>) and emit_ushr_shape emits the reference's 27 bytes (park the operand, build the amount in rcx, shr by cl). The library table now proves is_digit, unpack_node and unpack_next.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796834889.86079,
-      "timestamp_str": "2026-12-09 19:48:09",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-451 verified: full cargo test green (391 passed); 591 goldens unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796834891.22941,
-      "timestamp_str": "2026-12-09 19:48:11",
       "workspaces": [
         {
           "name": "cairn",
@@ -431,6 +392,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796836360.27963,
       "timestamp_str": "2026-12-09 20:12:40",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] C2 compiles repeated range tests (ADR-458): match_word_byte_shape validates the statement chain (shared operand, arms return 1, final return 0, at least two tests) and emit_word_byte_shape lays out 35-byte range tests and 25-byte equality tests with displacements from the total. is_word_byte joins the library ratchet at seven functions.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796836832.69497,
+      "timestamp_str": "2026-12-09 20:20:32",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-458 verified: full cargo test green (394 passed); 591 goldens unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796836833.679,
+      "timestamp_str": "2026-12-09 20:20:33",
       "workspaces": [
         {
           "name": "cairn",

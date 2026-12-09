@@ -1164,7 +1164,7 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     let folder = scratch("compile-library-gate");
     let library = root().join("lib").join("core.crn");
     let library_text = std::fs::read_to_string(&library).unwrap();
-    let names = ["is_digit", "unpack_node", "unpack_next", "pack", "hex_digit", "is_space"];
+    let names = ["is_digit", "unpack_node", "unpack_next", "pack", "hex_digit", "is_space", "is_word_byte"];
 
     let mut program = String::new();
     for name in names {
@@ -1175,7 +1175,7 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
         program.push_str(&library_text[start..end]);
         program.push('\n');
     }
-    program.push_str("fn main() -> i64 { var a: i64 = 55; return is_digit(a) + unpack_node(a) + pack(a, a) + hex_digit(a) + is_space(a); }\n");
+    program.push_str("fn main() -> i64 { var a: i64 = 55; return is_digit(a) + unpack_node(a) + pack(a, a) + hex_digit(a) + is_space(a) + is_word_byte(a); }\n");
     let source = folder.join("library.crn");
     std::fs::write(&source, &program).unwrap();
 

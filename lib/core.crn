@@ -1670,6 +1670,200 @@ fn match_eq_chain_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `if a >= lo && a <= hi { return 1; } ... return 0;` repeated: `is_word_byte`.
+// Each range test compares twice and skips to the next test on either side; the
+// arm returns 1 and jumps to the epilogue; the last return is 0. The layout is
+// fixed per test kind, so every displacement follows from `at` and the total.
+fn emit_range_test(out: Buf, nodes: Buf, condition: i64, at: i64) -> Buf {
+    let low_cmp: i64 = node_field(nodes, condition, 2);
+    let low_lit: i64 = node_field(nodes, low_cmp, 3);
+    let low: i64 = node_field(nodes, low_lit, 1);
+    let high_cmp: i64 = node_field(nodes, condition, 3);
+    let high_lit: i64 = node_field(nodes, high_cmp, 3);
+    let high: i64 = node_field(nodes, high_lit, 1);
+    // The masks are taken before any buffer call: a masked local read after a
+    // long push sequence is what the first version got wrong.
+    let low_byte: i64 = low & 255;
+    let high_byte: i64 = high & 255;
+    var b: Buf = out;
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 251);
+    b = buf_push(b, low_byte);
+    b = buf_push(b, 15);
+    b = buf_push(b, 140);
+    let low_site: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, (at + 35) - (low_site + 4));
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 251);
+    b = buf_push(b, high_byte);
+    b = buf_push(b, 15);
+    b = buf_push(b, 143);
+    let high_site: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, (at + 35) - (high_site + 4));
+    return b;
+}
+
+fn emit_single_test(out: Buf, nodes: Buf, condition: i64, at: i64) -> Buf {
+    let value: i64 = node_field(nodes, node_field(nodes, condition, 3), 1);
+    var b: Buf = out;
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 251);
+    b = buf_push(b, value & 255);
+    b = buf_push(b, 15);
+    b = buf_push(b, 133);
+    let site: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, (at + 25) - (site + 4));
+    return b;
+}
+
+fn emit_word_byte_shape(out: Buf, nodes: Buf, first: i64) -> Buf {
+    var total: i64 = 0;
+    var scan: i64 = first;
+    while node_field(nodes, scan, 0) == 12 {
+        if node_field(nodes, node_field(nodes, scan, 2), 1) == 106 {
+            total = total + 35;
+        } else {
+            total = total + 25;
+        }
+        scan = node_field(nodes, scan, 3);
+    }
+    let epilogue: i64 = 4 + total + 10;
+    var b: Buf = out;
+    b = buf_push(b, 83);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 203);
+    var stmt: i64 = first;
+    var at: i64 = 4;
+    while node_field(nodes, stmt, 0) == 12 {
+        let condition: i64 = node_field(nodes, stmt, 2);
+        if node_field(nodes, condition, 1) == 106 {
+            b = emit_range_test(b, nodes, condition, at);
+            at = at + 35;
+        } else {
+            b = emit_single_test(b, nodes, condition, at);
+            at = at + 25;
+        }
+        b = emit_mov_rax_imm64(b, 1);
+        b = buf_push(b, 233);
+        let jump_site: i64 = slice_len(buf_view(b));
+        b = buf_put_i32_le(b, epilogue - (jump_site + 4));
+        stmt = node_field(nodes, stmt, 3);
+    }
+    b = emit_mov_rax_imm64(b, 0);
+    b = buf_push(b, 91);
+    return emit_ret(b);
+}
+
+// The name pack compared by the first test: for a range it is the left operand
+// of the `>=` node, for an equality the left operand of `==`.
+fn word_condition_name(nodes: Buf, condition: i64) -> i64 {
+    if node_field(nodes, condition, 1) == 106 {
+        return node_field(nodes, node_field(nodes, node_field(nodes, condition, 2), 2), 1);
+    }
+    return node_field(nodes, node_field(nodes, condition, 2), 1);
+}
+
+fn range_test_ok(text: []u8, nodes: Buf, condition: i64, name: i64) -> i64 {
+    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 106 {
+        return 0;
+    }
+    let low: i64 = node_field(nodes, condition, 2);
+    let high: i64 = node_field(nodes, condition, 3);
+    if node_field(nodes, low, 0) != 4 || node_field(nodes, low, 1) != 105 {
+        return 0;
+    }
+    if node_field(nodes, high, 0) != 4 || node_field(nodes, high, 1) != 104 {
+        return 0;
+    }
+    let low_name: i64 = node_field(nodes, low, 2);
+    let high_name: i64 = node_field(nodes, high, 2);
+    if node_field(nodes, low_name, 0) != 2 || node_field(nodes, high_name, 0) != 2 {
+        return 0;
+    }
+    if name_hash(word_at_pack(text, node_field(nodes, low_name, 1))) != name {
+        return 0;
+    }
+    if name_hash(word_at_pack(text, node_field(nodes, high_name, 1))) != name {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, low, 3), 0) != 1 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, high, 3), 0) != 1 {
+        return 0;
+    }
+    return 1;
+}
+
+fn single_test_ok(text: []u8, nodes: Buf, condition: i64, name: i64) -> i64 {
+    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 102 {
+        return 0;
+    }
+    let left: i64 = node_field(nodes, condition, 2);
+    if node_field(nodes, left, 0) != 2 {
+        return 0;
+    }
+    if name_hash(word_at_pack(text, node_field(nodes, left, 1))) != name {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, condition, 3), 0) != 1 {
+        return 0;
+    }
+    return 1;
+}
+
+fn match_word_byte_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let start: i64 = node_field(nodes, block, 2);
+    if node_field(nodes, start, 0) != 12 {
+        return 0;
+    }
+    let name: i64 = name_hash(word_at_pack(text, word_condition_name(nodes, node_field(nodes, start, 2))));
+    var cursor: i64 = start;
+    var ok: i64 = 1;
+    var tests: i64 = 0;
+    while node_field(nodes, cursor, 0) == 12 {
+        let cond: i64 = node_field(nodes, cursor, 2);
+        let arm: i64 = node_field(nodes, cursor, 1);
+        if node_field(nodes, arm, 3) >= 0 {
+            ok = 0;
+        }
+        let arm_ret: i64 = node_field(nodes, arm, 2);
+        if node_field(nodes, arm_ret, 0) != 5 {
+            ok = 0;
+        }
+        if node_field(nodes, node_field(nodes, arm_ret, 2), 0) != 1 || node_field(nodes, node_field(nodes, arm_ret, 2), 1) != 1 {
+            ok = 0;
+        }
+        if node_field(nodes, cond, 1) == 106 {
+            if range_test_ok(text, nodes, cond, name) == 0 {
+                ok = 0;
+            }
+        } else if node_field(nodes, cond, 1) == 102 {
+            if single_test_ok(text, nodes, cond, name) == 0 {
+                ok = 0;
+            }
+        } else {
+            ok = 0;
+        }
+        tests = tests + 1;
+        cursor = node_field(nodes, cursor, 3);
+    }
+    if ok == 0 || tests < 2 {
+        return 0;
+    }
+    if node_field(nodes, cursor, 0) != 5 || node_field(nodes, cursor, 3) >= 0 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, cursor, 2), 0) != 1 || node_field(nodes, node_field(nodes, cursor, 2), 1) != 0 {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -1684,6 +1878,10 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     if match_eq_chain_shape(text, nodes, block) == 1 {
         let chain: i64 = node_field(nodes, node_field(nodes, stmt, 2), 0);
         return emit_eq_chain_shape(code, nodes, node_field(nodes, stmt, 2));
+    }
+    // Repeated range tests: `is_word_byte`.
+    if match_word_byte_shape(text, nodes, block) == 1 {
+        return emit_word_byte_shape(code, nodes, stmt);
     }
     // `return value & mask`, the packed-word accessor.
     if match_mask_shape(nodes, block) == 1 {
