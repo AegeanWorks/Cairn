@@ -1878,82 +1878,14 @@ fn match_word_byte_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // counters. The marshalling is fixed: the slice travels as data and length, the
 // index as a third argument, and the call's operand at offset 63 is the only
 // byte that depends on the callee's position.
+const EMIT_COUNTER_SHAPE_CODE: [77]i64 = [83, 65, 84, 65, 85, 65, 86, 65, 87, 69, 49, 228, 69, 49, 237, 69, 49, 255, 72, 137, 203, 73, 137, 212, 77, 137, 197, 72, 137, 216, 76, 137, 226, 73, 137, 198, 73, 137, 215, 76, 137, 240, 80, 76, 137, 248, 80, 72, 184, 0, 0, 0, 0, 0, 0, 0, 0, 80, 65, 88, 90, 89, 232, 0, 0, 0, 0, 65, 95, 65, 94, 65, 93, 65, 92, 91, 195];
 fn emit_counter_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 83);
-    b = buf_push(b, 65);
-    b = buf_push(b, 84);
-    b = buf_push(b, 65);
-    b = buf_push(b, 85);
-    b = buf_push(b, 65);
-    b = buf_push(b, 86);
-    b = buf_push(b, 65);
-    b = buf_push(b, 87);
-    b = buf_push(b, 69);
-    b = buf_push(b, 49);
-    b = buf_push(b, 228);
-    b = buf_push(b, 69);
-    b = buf_push(b, 49);
-    b = buf_push(b, 237);
-    b = buf_push(b, 69);
-    b = buf_push(b, 49);
-    b = buf_push(b, 255);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 203);
-    b = buf_push(b, 73);
-    b = buf_push(b, 137);
-    b = buf_push(b, 212);
-    b = buf_push(b, 77);
-    b = buf_push(b, 137);
-    b = buf_push(b, 197);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 216);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 226);
-    b = buf_push(b, 73);
-    b = buf_push(b, 137);
-    b = buf_push(b, 198);
-    b = buf_push(b, 73);
-    b = buf_push(b, 137);
-    b = buf_push(b, 215);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 240);
-    b = buf_push(b, 80);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 248);
-    b = buf_push(b, 80);
-    b = buf_push(b, 72);
-    b = buf_push(b, 184);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 80);
-    b = buf_push(b, 65);
-    b = buf_push(b, 88);
-    b = buf_push(b, 90);
-    b = buf_push(b, 89);
-    b = buf_push(b, 232);
-    b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 65);
-    b = buf_push(b, 95);
-    b = buf_push(b, 65);
-    b = buf_push(b, 94);
-    b = buf_push(b, 65);
-    b = buf_push(b, 93);
-    b = buf_push(b, 65);
-    b = buf_push(b, 92);
-    b = buf_push(b, 91);
-    b = buf_push(b, 195);
+    var i: i64 = 0;
+    while i < 77 {
+        b = buf_push(b, EMIT_COUNTER_SHAPE_CODE[i]);
+        i = i + 1;
+    }
     return b;
 }
 
@@ -3230,196 +3162,14 @@ fn match_precedence_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // the payload byte is looked up in precedence_of, and a recognised operator packs
 // its code with the token's second word. It needs frame slots for the slice, the
 // index and each intermediate, and seven call sites.
+const EMIT_BINARY_AT_SHAPE_CODE: [218]i64 = [85, 72, 137, 229, 72, 131, 236, 64, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 232, 0, 0, 0, 0, 72, 137, 69, 224, 72, 131, 248, 3, 117, 79, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 232, 0, 0, 0, 0, 72, 137, 69, 216, 72, 137, 193, 232, 0, 0, 0, 0, 72, 133, 192, 124, 33, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 232, 0, 0, 0, 0, 72, 139, 77, 216, 72, 193, 225, 32, 72, 1, 200, 233, 0, 0, 0, 0, 72, 199, 192, 255, 255, 255, 255, 233, 0, 0, 0, 0, 72, 139, 69, 224, 72, 131, 248, 4, 117, 73, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 232, 0, 0, 0, 0, 72, 5, 100, 0, 0, 0, 72, 137, 69, 208, 72, 137, 193, 232, 0, 0, 0, 0, 72, 133, 192, 124, 33, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 232, 0, 0, 0, 0, 72, 139, 77, 208, 72, 193, 225, 32, 72, 1, 200, 233, 0, 0, 0, 0, 72, 199, 192, 255, 255, 255, 255, 201, 195];
 fn emit_binary_at_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 85);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 229);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 236);
-    b = buf_push(b, 64);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 232);
-    b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 224);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 248);
-    b = buf_push(b, 3);
-    b = buf_push(b, 117);
-    b = buf_push(b, 79);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 232);
-    b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 216);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 193);
-    b = buf_push(b, 232);
-    b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 133);
-    b = buf_push(b, 192);
-    b = buf_push(b, 124);
-    b = buf_push(b, 33);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 232);
-    b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 216);
-    b = buf_push(b, 72);
-    b = buf_push(b, 193);
-    b = buf_push(b, 225);
-    b = buf_push(b, 32);
-    b = buf_push(b, 72);
-    b = buf_push(b, 1);
-    b = buf_push(b, 200);
-    b = buf_push(b, 233);
-    b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 199);
-    b = buf_push(b, 192);
-    b = buf_push(b, 255);
-    b = buf_push(b, 255);
-    b = buf_push(b, 255);
-    b = buf_push(b, 255);
-    b = buf_push(b, 233);
-    b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 224);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 248);
-    b = buf_push(b, 4);
-    b = buf_push(b, 117);
-    b = buf_push(b, 73);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 232);
-    b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 5);
-    b = buf_push(b, 100);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 208);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 193);
-    b = buf_push(b, 232);
-    b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 133);
-    b = buf_push(b, 192);
-    b = buf_push(b, 124);
-    b = buf_push(b, 33);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 232);
-    b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 208);
-    b = buf_push(b, 72);
-    b = buf_push(b, 193);
-    b = buf_push(b, 225);
-    b = buf_push(b, 32);
-    b = buf_push(b, 72);
-    b = buf_push(b, 1);
-    b = buf_push(b, 200);
-    b = buf_push(b, 233);
-    b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 199);
-    b = buf_push(b, 192);
-    b = buf_push(b, 255);
-    b = buf_push(b, 255);
-    b = buf_push(b, 255);
-    b = buf_push(b, 255);
-    b = buf_push(b, 201);
-    b = buf_push(b, 195);
+    var i: i64 = 0;
+    while i < 218 {
+        b = buf_push(b, EMIT_BINARY_AT_SHAPE_CODE[i]);
+        i = i + 1;
+    }
     return b;
 }
 
@@ -3469,126 +3219,14 @@ fn match_binary_at_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // is a Buf, so its three words are data, length and capacity in rcx, rdx and r8,
 // and the searched hash follows in r9. The counter lives in a frame slot because
 // every iteration calls read_i64_le.
+const EMIT_SIG_LOOKUP_SHAPE_CODE: [127]i64 = [85, 72, 137, 229, 72, 131, 236, 48, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 77, 232, 72, 139, 77, 248, 72, 139, 85, 240, 69, 49, 192, 232, 0, 0, 0, 0, 72, 137, 69, 216, 72, 139, 77, 216, 72, 131, 249, 0, 126, 68, 72, 131, 233, 1, 72, 137, 77, 216, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 216, 73, 193, 224, 4, 73, 131, 192, 8, 232, 0, 0, 0, 0, 72, 59, 69, 232, 117, 27, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 216, 73, 193, 224, 4, 73, 131, 192, 16, 232, 0, 0, 0, 0, 201, 195, 235, 178, 72, 199, 192, 255, 255, 255, 255, 201, 195];
 fn emit_sig_lookup_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 85);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 229);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 236);
-    b = buf_push(b, 48);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 77);
-    b = buf_push(b, 232);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 69);
-    b = buf_push(b, 49);
-    b = buf_push(b, 192);
-    b = buf_push(b, 232);
-    b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 216);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 216);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 249);
-    b = buf_push(b, 0);
-    b = buf_push(b, 126);
-    b = buf_push(b, 68);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 233);
-    b = buf_push(b, 1);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 77);
-    b = buf_push(b, 216);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 216);
-    b = buf_push(b, 73);
-    b = buf_push(b, 193);
-    b = buf_push(b, 224);
-    b = buf_push(b, 4);
-    b = buf_push(b, 73);
-    b = buf_push(b, 131);
-    b = buf_push(b, 192);
-    b = buf_push(b, 8);
-    b = buf_push(b, 232);
-    b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 59);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 117);
-    b = buf_push(b, 27);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 216);
-    b = buf_push(b, 73);
-    b = buf_push(b, 193);
-    b = buf_push(b, 224);
-    b = buf_push(b, 4);
-    b = buf_push(b, 73);
-    b = buf_push(b, 131);
-    b = buf_push(b, 192);
-    b = buf_push(b, 16);
-    b = buf_push(b, 232);
-    b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 201);
-    b = buf_push(b, 195);
-    b = buf_push(b, 235);
-    b = buf_push(b, 178);
-    b = buf_push(b, 72);
-    b = buf_push(b, 199);
-    b = buf_push(b, 192);
-    b = buf_push(b, 255);
-    b = buf_push(b, 255);
-    b = buf_push(b, 255);
-    b = buf_push(b, 255);
-    b = buf_push(b, 201);
-    b = buf_push(b, 195);
+    var i: i64 = 0;
+    while i < 127 {
+        b = buf_push(b, EMIT_SIG_LOOKUP_SHAPE_CODE[i]);
+        i = i + 1;
+    }
     return b;
 }
 
@@ -3668,117 +3306,14 @@ fn match_sig_lookup_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // The working set - the data word, the base offset, the value and the counter -
 // lives in frame slots because the loop shifts by a variable amount and the shift
 // needs cl.
+const EMIT_RECORD_FIELD_SHAPE_CODE: [109]i64 = [85, 72, 137, 229, 72, 131, 236, 32, 72, 137, 77, 248, 76, 137, 192, 72, 193, 224, 4, 76, 137, 201, 72, 193, 225, 3, 72, 1, 200, 72, 137, 69, 240, 72, 199, 69, 232, 0, 0, 0, 0, 72, 199, 69, 224, 0, 0, 0, 0, 72, 139, 77, 224, 72, 131, 249, 8, 125, 46, 72, 139, 85, 240, 72, 1, 202, 72, 139, 69, 248, 15, 182, 52, 16, 72, 139, 77, 224, 72, 193, 225, 3, 72, 137, 240, 72, 211, 224, 72, 3, 69, 232, 72, 137, 69, 232, 72, 131, 69, 224, 1, 235, 202, 72, 139, 69, 232, 201, 195];
 fn emit_record_field_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 85);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 229);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 236);
-    b = buf_push(b, 32);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 192);
-    b = buf_push(b, 72);
-    b = buf_push(b, 193);
-    b = buf_push(b, 224);
-    b = buf_push(b, 4);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 201);
-    b = buf_push(b, 72);
-    b = buf_push(b, 193);
-    b = buf_push(b, 225);
-    b = buf_push(b, 3);
-    b = buf_push(b, 72);
-    b = buf_push(b, 1);
-    b = buf_push(b, 200);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 240);
-    b = buf_push(b, 72);
-    b = buf_push(b, 199);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 199);
-    b = buf_push(b, 69);
-    b = buf_push(b, 224);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 224);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 249);
-    b = buf_push(b, 8);
-    b = buf_push(b, 125);
-    b = buf_push(b, 46);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 72);
-    b = buf_push(b, 1);
-    b = buf_push(b, 202);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 248);
-    b = buf_push(b, 15);
-    b = buf_push(b, 182);
-    b = buf_push(b, 52);
-    b = buf_push(b, 16);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 224);
-    b = buf_push(b, 72);
-    b = buf_push(b, 193);
-    b = buf_push(b, 225);
-    b = buf_push(b, 3);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 240);
-    b = buf_push(b, 72);
-    b = buf_push(b, 211);
-    b = buf_push(b, 224);
-    b = buf_push(b, 72);
-    b = buf_push(b, 3);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 69);
-    b = buf_push(b, 224);
-    b = buf_push(b, 1);
-    b = buf_push(b, 235);
-    b = buf_push(b, 202);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 201);
-    b = buf_push(b, 195);
+    var i: i64 = 0;
+    while i < 109 {
+        b = buf_push(b, EMIT_RECORD_FIELD_SHAPE_CODE[i]);
+        i = i + 1;
+    }
     return b;
 }
 
@@ -3895,193 +3430,14 @@ fn match_token_at_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // buffer. This is the first shape with a `Buf` argument and a `Buf` return: the
 // buffer travels as data, length and capacity in rcx, rdx and r8, and comes back
 // in rax, rdx and r8.
+const EMIT_TOKEN_RECORD_SHAPE_CODE: [185]i64 = [85, 72, 137, 229, 72, 131, 236, 64, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 76, 137, 77, 224, 72, 139, 69, 224, 72, 107, 192, 24, 72, 137, 69, 216, 72, 131, 236, 8, 72, 139, 69, 16, 72, 137, 4, 36, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 72, 139, 77, 216, 232, 0, 0, 0, 0, 72, 131, 196, 8, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 131, 236, 8, 72, 139, 69, 24, 72, 137, 4, 36, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 72, 139, 77, 216, 72, 131, 193, 8, 232, 0, 0, 0, 0, 72, 131, 196, 8, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 131, 236, 8, 72, 139, 69, 224, 72, 131, 192, 1, 72, 137, 4, 36, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 72, 139, 77, 216, 72, 131, 193, 16, 232, 0, 0, 0, 0, 72, 131, 196, 8, 201, 195];
 fn emit_token_record_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 85);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 229);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 236);
-    b = buf_push(b, 64);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 77);
-    b = buf_push(b, 224);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 224);
-    b = buf_push(b, 72);
-    b = buf_push(b, 107);
-    b = buf_push(b, 192);
-    b = buf_push(b, 24);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 216);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 236);
-    b = buf_push(b, 8);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 16);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 4);
-    b = buf_push(b, 36);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 216);
-    b = buf_push(b, 232);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 196);
-    b = buf_push(b, 8);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 236);
-    b = buf_push(b, 8);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 24);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 4);
-    b = buf_push(b, 36);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 216);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 193);
-    b = buf_push(b, 8);
-    b = buf_push(b, 232);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 196);
-    b = buf_push(b, 8);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 236);
-    b = buf_push(b, 8);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 224);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 192);
-    b = buf_push(b, 1);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 4);
-    b = buf_push(b, 36);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 216);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 193);
-    b = buf_push(b, 16);
-    b = buf_push(b, 232);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 196);
-    b = buf_push(b, 8);
-    b = buf_push(b, 201);
-    b = buf_push(b, 195);
+    var i: i64 = 0;
+    while i < 185 {
+        b = buf_push(b, EMIT_TOKEN_RECORD_SHAPE_CODE[i]);
+        i = i + 1;
+    }
     return b;
 }
 
@@ -4187,144 +3543,14 @@ fn match_tokenize_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // itself is inlined - `buf_set` is a builtin the reference backend lowers, so a
 // compiled library has to do the store, the length extension and nothing else.
 // Capacity is the caller's business, as it is for the reference runtime.
+const EMIT_BUF_SET_I64_SHAPE_CODE: [136]i64 = [85, 72, 137, 229, 72, 131, 236, 64, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 76, 137, 77, 224, 72, 139, 69, 16, 72, 137, 69, 216, 72, 199, 69, 208, 0, 0, 0, 0, 72, 131, 125, 208, 8, 15, 141, 71, 0, 0, 0, 72, 139, 77, 208, 72, 193, 225, 3, 72, 139, 69, 216, 72, 211, 232, 37, 255, 0, 0, 0, 72, 139, 85, 224, 72, 3, 85, 208, 72, 139, 77, 248, 136, 4, 17, 72, 139, 77, 224, 72, 3, 77, 208, 72, 59, 77, 240, 15, 140, 8, 0, 0, 0, 72, 131, 193, 1, 72, 137, 77, 240, 72, 131, 69, 208, 1, 233, 174, 255, 255, 255, 72, 139, 69, 248, 72, 139, 85, 240, 76, 139, 69, 232, 201, 195];
 fn emit_buf_set_i64_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 85);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 229);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 236);
-    b = buf_push(b, 64);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 77);
-    b = buf_push(b, 224);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 16);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 216);
-    b = buf_push(b, 72);
-    b = buf_push(b, 199);
-    b = buf_push(b, 69);
-    b = buf_push(b, 208);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 125);
-    b = buf_push(b, 208);
-    b = buf_push(b, 8);
-    b = buf_push(b, 15);
-    b = buf_push(b, 141);
-    b = buf_push(b, 71);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 208);
-    b = buf_push(b, 72);
-    b = buf_push(b, 193);
-    b = buf_push(b, 225);
-    b = buf_push(b, 3);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 216);
-    b = buf_push(b, 72);
-    b = buf_push(b, 211);
-    b = buf_push(b, 232);
-    b = buf_push(b, 37);
-    b = buf_push(b, 255);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 85);
-    b = buf_push(b, 224);
-    b = buf_push(b, 72);
-    b = buf_push(b, 3);
-    b = buf_push(b, 85);
-    b = buf_push(b, 208);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 136);
-    b = buf_push(b, 4);
-    b = buf_push(b, 17);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 224);
-    b = buf_push(b, 72);
-    b = buf_push(b, 3);
-    b = buf_push(b, 77);
-    b = buf_push(b, 208);
-    b = buf_push(b, 72);
-    b = buf_push(b, 59);
-    b = buf_push(b, 77);
-    b = buf_push(b, 240);
-    b = buf_push(b, 15);
-    b = buf_push(b, 140);
-    b = buf_push(b, 8);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 193);
-    b = buf_push(b, 1);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 77);
-    b = buf_push(b, 240);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 69);
-    b = buf_push(b, 208);
-    b = buf_push(b, 1);
-    b = buf_push(b, 233);
-    b = buf_push(b, 174);
-    b = buf_push(b, 255);
-    b = buf_push(b, 255);
-    b = buf_push(b, 255);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 201);
-    b = buf_push(b, 195);
+    var i: i64 = 0;
+    while i < 136 {
+        b = buf_push(b, EMIT_BUF_SET_I64_SHAPE_CODE[i]);
+        i = i + 1;
+    }
     return b;
 }
 
@@ -4395,133 +3621,14 @@ fn match_buf_put_char_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // `buf_put_str`: append a slice through the emitted push. The buffer's three
 // words, the text's data and length, and the cursor live in frame slots because
 // every iteration calls buf_push.
+const EMIT_BUF_PUT_STR_SHAPE_CODE: [125]i64 = [85, 72, 137, 229, 72, 131, 236, 96, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 76, 137, 77, 224, 72, 139, 69, 16, 72, 137, 69, 216, 72, 199, 69, 208, 0, 0, 0, 0, 72, 139, 77, 208, 72, 59, 77, 216, 15, 141, 57, 0, 0, 0, 72, 139, 69, 224, 72, 139, 77, 208, 15, 182, 52, 8, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 72, 137, 241, 73, 137, 241, 232, 0, 0, 0, 0, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 131, 69, 208, 1, 233, 185, 255, 255, 255, 72, 139, 69, 248, 72, 139, 85, 240, 76, 139, 69, 232, 201, 195];
 fn emit_buf_put_str_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 85);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 229);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 236);
-    b = buf_push(b, 96);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 77);
-    b = buf_push(b, 224);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 16);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 216);
-    b = buf_push(b, 72);
-    b = buf_push(b, 199);
-    b = buf_push(b, 69);
-    b = buf_push(b, 208);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 208);
-    b = buf_push(b, 72);
-    b = buf_push(b, 59);
-    b = buf_push(b, 77);
-    b = buf_push(b, 216);
-    b = buf_push(b, 15);
-    b = buf_push(b, 141);
-    b = buf_push(b, 57);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 224);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 208);
-    b = buf_push(b, 15);
-    b = buf_push(b, 182);
-    b = buf_push(b, 52);
-    b = buf_push(b, 8);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 77);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 241);
-    b = buf_push(b, 73);
-    b = buf_push(b, 137);
-    b = buf_push(b, 241);
-    b = buf_push(b, 232);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 69);
-    b = buf_push(b, 208);
-    b = buf_push(b, 1);
-    b = buf_push(b, 233);
-    b = buf_push(b, 185);
-    b = buf_push(b, 255);
-    b = buf_push(b, 255);
-    b = buf_push(b, 255);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 248);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 85);
-    b = buf_push(b, 240);
-    b = buf_push(b, 76);
-    b = buf_push(b, 139);
-    b = buf_push(b, 69);
-    b = buf_push(b, 232);
-    b = buf_push(b, 201);
-    b = buf_push(b, 195);
+    var i: i64 = 0;
+    while i < 125 {
+        b = buf_push(b, EMIT_BUF_PUT_STR_SHAPE_CODE[i]);
+        i = i + 1;
+    }
     return b;
 }
 
@@ -4565,6 +3672,58 @@ fn match_buf_put_str_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `node_set` writes one 32-byte node record from seven argument words; the table
+// is the instruction stream, with a zero operand where each of the four stores
+// calls the byte writer.
+const NODE_SET_CODE: [281]i64 = [85, 72, 137, 229, 72, 131, 236, 64, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 76, 137, 200, 72, 193, 224, 5, 72, 131, 192, 8, 72, 137, 69, 224, 72, 131, 236, 16, 72, 139, 69, 16, 72, 137, 4, 36, 72, 199, 68, 36, 8, 0, 0, 0, 0, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 76, 139, 77, 224, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 131, 236, 16, 72, 139, 69, 24, 72, 137, 4, 36, 72, 199, 68, 36, 8, 0, 0, 0, 0, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 76, 139, 77, 224, 73, 131, 193, 8, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 131, 236, 16, 72, 139, 69, 32, 72, 137, 4, 36, 72, 199, 68, 36, 8, 0, 0, 0, 0, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 76, 139, 77, 224, 73, 131, 193, 16, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 131, 236, 16, 72, 139, 69, 40, 72, 137, 4, 36, 72, 199, 68, 36, 8, 0, 0, 0, 0, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 76, 139, 77, 224, 73, 131, 193, 24, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 201, 195];
+fn emit_node_set_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    var i: i64 = 0;
+    while i < 281 {
+        b = buf_push(b, NODE_SET_CODE[i]);
+        i = i + 1;
+    }
+    return b;
+}
+
+fn match_node_set_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let at_stmt: i64 = node_field(nodes, block, 2);
+    if at_stmt < 0 || node_field(nodes, at_stmt, 0) != 6 {
+        return 0;
+    }
+    let sum: i64 = node_field(nodes, at_stmt, 2);
+    if node_field(nodes, sum, 0) != 4 || node_field(nodes, sum, 1) != 43 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, sum, 2), 0) != 1 {
+        return 0;
+    }
+    let product: i64 = node_field(nodes, sum, 3);
+    if node_field(nodes, product, 0) != 4 || node_field(nodes, product, 1) != 42 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, product, 3), 0) != 1 || node_field(nodes, node_field(nodes, product, 3), 1) != 32 {
+        return 0;
+    }
+    var stmt: i64 = node_field(nodes, at_stmt, 3);
+    var sets: i64 = 0;
+    while sets < 4 {
+        if stmt < 0 || node_field(nodes, stmt, 0) != 15 {
+            return 0;
+        }
+        let call: i64 = node_field(nodes, node_field(nodes, stmt, 2), 3);
+        if node_field(nodes, call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, call, 1))) != name_hash(b"buf_set_i64_le") {
+            return 0;
+        }
+        stmt = node_field(nodes, stmt, 3);
+        sets = sets + 1;
+    }
+    if stmt < 0 || node_field(nodes, stmt, 0) != 5 || node_field(nodes, stmt, 3) >= 0 {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -4591,6 +3750,39 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The two-slice comparison: `str_compare`.
     if match_str_compare_shape(text, nodes, block) == 1 {
         return emit_str_compare_shape(code);
+    }
+    // A node record: four stores of 32-byte fields.
+    if match_node_set_shape(text, nodes, block) == 1 {
+        var set_code: Buf = emit_node_set_shape(code);
+        let nh73: i64 = name_hash(b"buf_set_i64_le");
+        let nt73: i64 = label_find(labels, nh73);
+        if nt73 < 0 {
+            fixups = fixup_put(fixups, base + 73, nh73);
+        } else {
+            set_code = emit_patch_i32(set_code, 73, nt73 - (base + 73 + 4));
+        }
+        let nh135: i64 = name_hash(b"buf_set_i64_le");
+        let nt135: i64 = label_find(labels, nh135);
+        if nt135 < 0 {
+            fixups = fixup_put(fixups, base + 135, nh135);
+        } else {
+            set_code = emit_patch_i32(set_code, 135, nt135 - (base + 135 + 4));
+        }
+        let nh197: i64 = name_hash(b"buf_set_i64_le");
+        let nt197: i64 = label_find(labels, nh197);
+        if nt197 < 0 {
+            fixups = fixup_put(fixups, base + 197, nh197);
+        } else {
+            set_code = emit_patch_i32(set_code, 197, nt197 - (base + 197 + 4));
+        }
+        let nh259: i64 = name_hash(b"buf_set_i64_le");
+        let nt259: i64 = label_find(labels, nh259);
+        if nt259 < 0 {
+            fixups = fixup_put(fixups, base + 259, nh259);
+        } else {
+            set_code = emit_patch_i32(set_code, 259, nt259 - (base + 259 + 4));
+        }
+        return set_code;
     }
     // Append a slice: a loop through the emitted push.
     if match_buf_put_str_shape(text, nodes, block) == 1 {
@@ -5169,6 +4361,9 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
                 main_at = at;
             }
             labels = label_put(labels, name_hash(name), at);
+            // Each function is parsed on its own: the node buffer is reused, not
+            // accumulated.
+            nodes = buf_set_i64_le(nodes, 0, 0);
             let body: Buf = compile_function_labelled(text, tokens, nodes, name, labels, fixups, at);
             out = buf_put_str(out, buf_view(body));
             index = index + 2;

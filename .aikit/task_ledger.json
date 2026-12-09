@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796858287.10418,
+    "lease_until": 1796859647.43986,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796851087.10418,
+    "updated_at": 1796852447.43986,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] C2 compiles the tokenizer core (ADR-476): token_at is a 1365-byte composed stream in a const table with five patched call sites; seed_consts registers const names so a table indexed by a variable type-checks. The gate checks word, number, punctuation, empty, operator, comment and string. The word-start defect was one missing mov rdx, [rbp-0xb8].",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796848258.91816,
-      "timestamp_str": "2026-12-09 23:30:58",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-476 verified: full cargo test green (412 passed); 591 goldens unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796848259.61711,
-      "timestamp_str": "2026-12-09 23:30:59",
       "workspaces": [
         {
           "name": "cairn",
@@ -429,6 +390,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796851087.10418,
       "timestamp_str": "2026-12-10 00:18:07",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] Const tables for the emitters and the compiled node writer (ADR-483, ADR-484): seven instruction streams moved from 935 buf_push lines into [N]i64 tables, so the library shrank 245,982 -> 220,494 bytes and the whole-library walk fits again (183 functions, 0 errors, 23,314 nodes); node_set compiles to 281 bytes of four stores through buf_set_i64_le, and compile_program rewinds the node buffer per function.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796852446.28523,
+      "timestamp_str": "2026-12-10 00:40:46",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-483/484 verified: full cargo test green (419 passed); 591 goldens unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796852447.43986,
+      "timestamp_str": "2026-12-10 00:40:47",
       "workspaces": [
         {
           "name": "cairn",

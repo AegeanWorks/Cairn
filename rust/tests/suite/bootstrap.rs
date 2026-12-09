@@ -1254,6 +1254,15 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert_eq!(read, library_text.len() as i64);
     assert_eq!(ret, vec![0xe9, 0, 0, 0, 0], "emit_ret is a five-byte tail jump");
 
+    // `node_set`: four stores of a 32-byte node record, seven argument words.
+    let (read, node_set) = cairn_compiles_library_function(&library, "node_set");
+    assert_eq!(read, library_text.len() as i64);
+    assert_eq!(node_set.len(), 281, "node_set is 281 bytes");
+    assert_eq!(&node_set[..8], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xec, 0x40], "frame");
+    assert_eq!(&node_set[72..77], &[0xe8, 0, 0, 0, 0], "first store (placeholder)");
+    assert_eq!(&node_set[258..263], &[0xe8, 0, 0, 0, 0], "last store (placeholder)");
+    assert_eq!(&node_set[279..281], &[0xc9, 0xc3], "leave; ret");
+
     // `buf_put_str`: a loop through the emitted push.
     let (read, put_str) = cairn_compiles_library_function(&library, "buf_put_str");
     assert_eq!(read, library_text.len() as i64);
@@ -1728,7 +1737,7 @@ fn main() -> i64 {
     let tv: []u8 = buf_view(tokens);
     // The audit parses one body at a time, so the node buffer is reset between
     // functions instead of growing to hold the whole library.
-    var nodes: Buf = nodes_new(2048);
+    var nodes: Buf = nodes_new(6144);
     var index: i64 = 0;
     var running: i64 = 1;
     while running == 1 {
@@ -1821,6 +1830,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         "buf_set_i64_le",
         "buf_put_char",
         "buf_put_str",
+        "node_set",
         "emit_ret",
     ];
     gated.sort();
@@ -4484,6 +4494,147 @@ fn the_compiled_string_writer_appends_a_slice() {
         assert_eq!(size, 125, "{case}: buf_put_str is 125 bytes");
         let script = format!(
             "cp {} /tmp/cairn-str && chmod +x /tmp/cairn-str && printf BEGIN && /tmp/cairn-str | od -An -tu1 -v && printf END",
+            wsl_path(&out)
+        );
+        match wsl_words(&script) {
+            Some(raw) => {
+                assert_eq!(raw.len(), 8, "{case}: one eight-byte result");
+                assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), expected, "{case}");
+            }
+            None => eprintln!("{case}: wsl did not answer, execution skipped"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+const NSET_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let joined: Buf = buf_new(size);
+    let filled: Buf = buf_reserve(joined, size);
+    let view: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, view, size, counter, null_ptr());
+    CloseHandle(handle);
+    let space: []u8 = view;
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(4096);
+    let set_body: Buf = compile_function(space, tv, nodes, b"node_set");
+    let bs_body: Buf = compile_function(space, tv, nodes, b"buf_set_i64_le");
+    let read_body: Buf = compile_function(space, tv, nodes, b"read_i64_le");
+
+    let fresh: Buf = buf_new(256);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    text = buf_push(text, 72); text = buf_push(text, 185);
+    text = buf_put_i32_le(text, 4202496); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 199); text = buf_push(text, 194);
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 73); text = buf_push(text, 199); text = buf_push(text, 192);
+    text = buf_put_i32_le(text, 1024);
+    text = buf_push(text, 73); text = buf_push(text, 199); text = buf_push(text, 193);
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 131); text = buf_push(text, 236); text = buf_push(text, 32);
+    text = buf_push(text, 72); text = buf_push(text, 184);
+    text = buf_put_i32_le(text, 7); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 4); text = buf_push(text, 36);
+    text = buf_push(text, 72); text = buf_push(text, 184);
+    text = buf_put_i32_le(text, 0); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 68); text = buf_push(text, 36); text = buf_push(text, 8);
+    text = buf_push(text, 72); text = buf_push(text, 184);
+    text = buf_put_i32_le(text, 3); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 68); text = buf_push(text, 36); text = buf_push(text, 16);
+    text = buf_push(text, 72); text = buf_push(text, 184);
+    text = buf_put_i32_le(text, 4294967295); text = buf_put_i32_le(text, 4294967295);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 68); text = buf_push(text, 36); text = buf_push(text, 24);
+    text = buf_push(text, 232);
+    let set_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 131); text = buf_push(text, 196); text = buf_push(text, 32);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 193);
+    text = buf_push(text, 73); text = buf_push(text, 199); text = buf_push(text, 192);
+    text = buf_put_i32_le(text, __OFFSET__);
+    text = buf_push(text, 232);
+    let read_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 195);
+    let caller_end: i64 = slice_len(buf_view(text));
+    let set_start: i64 = caller_end;
+    text = buf_put_str(text, buf_view(set_body));
+    let bs_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(bs_body));
+    let read_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(read_body));
+    text = emit_patch_i32(text, 8, 54 - 12);
+    text = emit_patch_i32(text, set_site, set_start - (set_site + 4));
+    text = emit_patch_i32(text, read_site, read_start - (read_site + 4));
+    text = emit_patch_i32(text, set_start + 73, bs_start - (set_start + 73 + 4));
+    text = emit_patch_i32(text, set_start + 135, bs_start - (set_start + 135 + 4));
+    text = emit_patch_i32(text, set_start + 197, bs_start - (set_start + 197 + 4));
+    text = emit_patch_i32(text, set_start + 259, bs_start - (set_start + 259 + 4));
+
+    let d0: Buf = buf_new(1100);
+    let payload: Buf = buf_reserve(d0, 1024);
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(slice_len(buf_view(set_body)));
+    return 0;
+}
+"#;
+
+/// Compile `node_set` with its writer and reader, write node 0 and read one field.
+fn cairn_sets(case: &str, offset: i64, library: &Path, out: &Path) -> i64 {
+    let program = NSET_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__OFFSET__", &(8 + offset).to_string())
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
+    let report = run_with_core(case, &program);
+    report.trim().lines().filter_map(|line| line.trim().parse().ok()).next().unwrap_or(-1)
+}
+
+#[test]
+fn the_compiled_node_set_writes_a_record() {
+    // The node buffer's writer: seven argument words, four stores, and a record that
+    // reads back field by field. This is the primitive parse_block and parse_stmt
+    // build their trees with.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the node gate is skipped");
+        return;
+    }
+    let folder = scratch("node-set");
+    let library = root().join("lib").join("core.crn");
+    let cases: [(&str, i64, i64); 4] = [
+        ("node-kind", 0, 7),
+        ("node-value", 8, 0),
+        ("node-first", 16, 3),
+        ("node-next", 24, -1),
+    ];
+    for (case, offset, expected) in cases {
+        let out = folder.join(format!("{case}.elf"));
+        let size = cairn_sets(&format!("{case}-build"), offset, &library, &out);
+        assert_eq!(size, 281, "{case}: node_set is 281 bytes");
+        let script = format!(
+            "cp {} /tmp/cairn-node && chmod +x /tmp/cairn-node && printf BEGIN && /tmp/cairn-node | od -An -tu1 -v && printf END",
             wsl_path(&out)
         );
         match wsl_words(&script) {
