@@ -3664,6 +3664,186 @@ fn match_sig_lookup_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `record_field`: a fixed eight-byte field assembled from a record, byte by byte.
+// The working set - the data word, the base offset, the value and the counter -
+// lives in frame slots because the loop shifts by a variable amount and the shift
+// needs cl.
+fn emit_record_field_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 85);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 229);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 236);
+    b = buf_push(b, 32);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 77);
+    b = buf_push(b, 248);
+    b = buf_push(b, 76);
+    b = buf_push(b, 137);
+    b = buf_push(b, 192);
+    b = buf_push(b, 72);
+    b = buf_push(b, 193);
+    b = buf_push(b, 224);
+    b = buf_push(b, 4);
+    b = buf_push(b, 76);
+    b = buf_push(b, 137);
+    b = buf_push(b, 201);
+    b = buf_push(b, 72);
+    b = buf_push(b, 193);
+    b = buf_push(b, 225);
+    b = buf_push(b, 3);
+    b = buf_push(b, 72);
+    b = buf_push(b, 1);
+    b = buf_push(b, 200);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 69);
+    b = buf_push(b, 240);
+    b = buf_push(b, 72);
+    b = buf_push(b, 199);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 199);
+    b = buf_push(b, 69);
+    b = buf_push(b, 224);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 224);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 249);
+    b = buf_push(b, 8);
+    b = buf_push(b, 125);
+    b = buf_push(b, 46);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 72);
+    b = buf_push(b, 1);
+    b = buf_push(b, 202);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 248);
+    b = buf_push(b, 15);
+    b = buf_push(b, 182);
+    b = buf_push(b, 52);
+    b = buf_push(b, 16);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 224);
+    b = buf_push(b, 72);
+    b = buf_push(b, 193);
+    b = buf_push(b, 225);
+    b = buf_push(b, 3);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 240);
+    b = buf_push(b, 72);
+    b = buf_push(b, 211);
+    b = buf_push(b, 224);
+    b = buf_push(b, 72);
+    b = buf_push(b, 3);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 69);
+    b = buf_push(b, 224);
+    b = buf_push(b, 1);
+    b = buf_push(b, 235);
+    b = buf_push(b, 202);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 201);
+    b = buf_push(b, 195);
+    return b;
+}
+
+fn match_record_field_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let value_stmt: i64 = node_field(nodes, block, 2);
+    if value_stmt < 0 || node_field(nodes, value_stmt, 0) != 6 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, value_stmt, 2), 0) != 1 || node_field(nodes, node_field(nodes, value_stmt, 2), 1) != 0 {
+        return 0;
+    }
+    let base_stmt: i64 = node_field(nodes, value_stmt, 3);
+    if base_stmt < 0 || node_field(nodes, base_stmt, 0) != 6 {
+        return 0;
+    }
+    let base_sum: i64 = node_field(nodes, base_stmt, 2);
+    if node_field(nodes, base_sum, 0) != 4 || node_field(nodes, base_sum, 1) != 43 {
+        return 0;
+    }
+    let counter_stmt: i64 = node_field(nodes, base_stmt, 3);
+    if counter_stmt < 0 || node_field(nodes, counter_stmt, 0) != 6 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, counter_stmt, 2), 0) != 1 || node_field(nodes, node_field(nodes, counter_stmt, 2), 1) != 0 {
+        return 0;
+    }
+    let loop_stmt: i64 = node_field(nodes, counter_stmt, 3);
+    if loop_stmt < 0 || node_field(nodes, loop_stmt, 0) != 13 {
+        return 0;
+    }
+    let condition: i64 = node_field(nodes, loop_stmt, 2);
+    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 60 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, condition, 3), 0) != 1 || node_field(nodes, node_field(nodes, condition, 3), 1) != 8 {
+        return 0;
+    }
+    let body: i64 = node_field(nodes, loop_stmt, 1);
+    let step: i64 = node_field(nodes, body, 2);
+    if step < 0 || node_field(nodes, step, 0) != 15 {
+        return 0;
+    }
+    let sum: i64 = node_field(nodes, node_field(nodes, step, 2), 3);
+    if node_field(nodes, sum, 0) != 4 || node_field(nodes, sum, 1) != 43 {
+        return 0;
+    }
+    let shift: i64 = node_field(nodes, sum, 3);
+    if node_field(nodes, shift, 0) != 4 || node_field(nodes, shift, 1) != 108 {
+        return 0;
+    }
+    let cast: i64 = node_field(nodes, shift, 2);
+    if node_field(nodes, cast, 0) != 19 {
+        return 0;
+    }
+    let latch: i64 = node_field(nodes, step, 3);
+    if latch < 0 || node_field(nodes, latch, 0) != 15 {
+        return 0;
+    }
+    let ret: i64 = node_field(nodes, loop_stmt, 3);
+    if ret < 0 || node_field(nodes, ret, 0) != 5 || node_field(nodes, ret, 3) >= 0 {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -3690,6 +3870,10 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The two-slice comparison: `str_compare`.
     if match_str_compare_shape(text, nodes, block) == 1 {
         return emit_str_compare_shape(code);
+    }
+    // A record field: a fixed eight-byte loop with a variable shift.
+    if match_record_field_shape(text, nodes, block) == 1 {
+        return emit_record_field_shape(code);
     }
     // The backwards scan: a loop with an early return.
     if match_sig_lookup_shape(text, nodes, block) == 1 {
