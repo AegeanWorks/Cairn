@@ -7,9 +7,11 @@ measures every buffer the whole-library walk reserves, prints the breakdown,
 and fails while the arena still has room, so growth is a red gate with a number
 instead of a mystery.
 
-The budgets sit below the real arena so the gate fires before the trap:
-  total  <= 3 MiB  (at least 1 MiB stays free for growth)
-  tokens <= 2 MiB  (the walk's largest single term)
+The budgets are a ratchet, not a ceiling: they sit a few percent above today's
+measurement, so every few waves the gate fires and the next wave has to reclaim
+memory instead of spending it (ADR-487).
+  total  <= 2,500,000 bytes  (about 5% above the walk as it stands)
+  tokens <= 1,350,000 bytes  (the largest single term, about 6% above)
 """
 
 from __future__ import annotations
@@ -23,8 +25,8 @@ ROOT = Path(__file__).resolve().parent.parent
 LIBRARY = ROOT / "lib" / "core.crn"
 COMPILER = ROOT / "rust" / "target" / "debug" / "cairn-rs.exe"
 ARENA_SIZE = 4 << 20
-TOTAL_BUDGET = 3 << 20
-TOKENS_BUDGET = 2 << 20
+TOTAL_BUDGET = 2_500_000
+TOKENS_BUDGET = 1_350_000
 
 PROBE = """
 extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
@@ -120,7 +122,8 @@ def main() -> int:
         print("  " + name.ljust(width) + str(value).rjust(9) + "  " + format(value / (1 << 20), ".2f").rjust(6) + " MiB")
     print("  " + "total".ljust(width) + str(total).rjust(9) + "  " + format(total / (1 << 20), ".2f").rjust(6) + " MiB")
     print("  " + "budget".ljust(width) + str(TOTAL_BUDGET).rjust(9) + "  " + format(TOTAL_BUDGET / (1 << 20), ".2f").rjust(6) + " MiB")
-    print("  " + "headroom".ljust(width) + str(ARENA_SIZE - total).rjust(9) + "  " + format((ARENA_SIZE - total) / (1 << 20), ".2f").rjust(6) + " MiB to the arena")
+    print("  " + "headroom".ljust(width) + str(TOTAL_BUDGET - total).rjust(9) + "  " + format((TOTAL_BUDGET - total) / (1 << 20), ".2f").rjust(6) + " MiB to the budget")
+    print("  " + "arena".ljust(width) + str(ARENA_SIZE - total).rjust(9) + "  " + format((ARENA_SIZE - total) / (1 << 20), ".2f").rjust(6) + " MiB to the trap")
 
     if tokens > TOKENS_BUDGET:
         return fail(

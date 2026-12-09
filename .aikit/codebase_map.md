@@ -11,7 +11,7 @@
 - **Total Classes**: `1`
 - **Total Top-Level Functions**: `45`
 - **Total Class Methods**: `0`
-- **Total Source Lines**: `1379`
+- **Total Source Lines**: `1382`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`5` module(s)), rust (`79` module(s))
@@ -106,7 +106,7 @@
 ### [`scripts/arena_budget.py`](scripts/arena_budget.py)
 > *Arena budget gate for the Cairn front end.*
 
-**Size**: `140` lines
+**Size**: `143` lines
 
 **Functions:**
 - `def fail(why, fix)`

@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796860967.06151,
+    "lease_until": 1796861457.36993,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796853767.06151,
+    "updated_at": 1796854257.36993,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] C2 compiles a byte store (ADR-479): buf_set_i64_le emits 136 bytes with the store inlined (mov [rcx+rdx], al), the length extension and the buffer return. The store gate writes and reads back three values, and the token-record gate was re-pointed to this writer, so its assertions now hold over written bytes.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796849638.29232,
-      "timestamp_str": "2026-12-09 23:53:58",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-479 verified: full cargo test green (415 passed); 591 goldens unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796849639.28298,
-      "timestamp_str": "2026-12-09 23:53:59",
       "workspaces": [
         {
           "name": "cairn",
@@ -431,6 +392,46 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796853767.06151,
       "timestamp_str": "2026-12-10 01:02:47",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] The arena budget is a ratchet (ADR-487): 2,500,000 bytes total and 1,350,000 of tokens, about 5% above today's 2,372,770 and 1,266,648, so the gate fires every few shapes and the next wave must reclaim memory rather than spend it; the report now prints headroom to the budget and, separately, distance to the trap.",
+      "files_affected": [
+        ".aikit/codebase_map.md",
+        ".aikit/decisions.md",
+        "README.md",
+        "scripts/arena_budget.py"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796854256.64338,
+      "timestamp_str": "2026-12-10 01:10:56",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passedologies",
+      "description": "x",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796854257.36993,
+      "timestamp_str": "2026-12-10 01:10:57",
       "workspaces": [
         {
           "name": "cairn",

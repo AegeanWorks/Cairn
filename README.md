@@ -50,7 +50,7 @@ disagree, `rust/target/release/cairn-rs.exe capabilities` wins.
   ```
   (run from `projects/cairn`)
 - **Arena Budget Gate**: `python scripts/arena_budget.py` measures every buffer the front-end walk
-  reserves and fails past 3 MiB of the 4 MiB arena, naming the row that grew.
+  reserves and fails a few percent past today's measurement, naming the row that grew.
 - **Compile and run something now** (under 10 seconds):
   ```bash
   rust/target/release/cairn-rs.exe run examples/hello.crn
