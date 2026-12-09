@@ -196,7 +196,7 @@ fn capabilities() -> Json {
             ("symbols", Json::string("name_hash (djb2), sym_lookup, sym_intern over Map")),
             ("hex", Json::string("buf_put_hex: lowercase hex of the unsigned bit pattern")),
             ("compare", Json::string("str_compare(left, right) -> -1, 0 or 1 over slices")),
-            ("tokenizer", Json::string("Token enum and token_at(text, pos) -> Token")),
+            ("tokenizer", Json::string("Token enum with comment skipping and multi-character operators; token_at(text, pos) -> Token")),
             ("modules", Json::string("none: the fragment shares the program namespace (ADR-402)")),
         ])),        ("arena", object(vec![
             ("storage", Json::string("one static .bss region (1 MiB) plus a byte cursor; no syscall")),

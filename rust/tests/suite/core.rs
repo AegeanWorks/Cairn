@@ -185,6 +185,7 @@ fn core_tokenizes_bytes() {
                         Number(value, next) => { print(value); pos = next; }\n\
                         Word(start, length) => { print(start * 10 + length); pos = start + length; }\n\
                         Punct(byte, next) => { print(byte); pos = next; }\n\
+                        Operator(code, next) => { print(code); pos = next; }\n\
                         End(size) => { print(size); done = 1; }\n\
                     }\n\
                 }\n\
@@ -237,6 +238,7 @@ fn main() -> i64 {{
             Number(value, next) => {{ print(value); pos = next; }}
             Word(start, length) => {{ print(start * 10 + length); pos = start + length; }}
             Punct(byte, next) => {{ print(byte); pos = next; }}
+            Operator(code, next) => {{ print(code); pos = next; }}
             End(size2) => {{ print(size2); done = 1; }}
         }}
     }}
@@ -245,4 +247,121 @@ fn main() -> i64 {{
     );
     assert_eq!(run_with_core("file-read", &program), "7\n1\n42\n32\n43\n7\n");
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The file the tokenizer is pointed at: a comment, operators and ranges.
+const SAMPLE: &str = "// a comment line\nfn f() -> i64 { return 1 == 2; }\nvar s: [2]i64 = [1, 2];\nlet r: [2]i64 = a[..];\nfor i in 0..=9 { return i; }\n";
+
+/// The exact stream the tokenizer must produce: 1xxx number, 2xxx word length,
+/// 3xxx punctuation byte, 4xxx operator code, 5000 end.
+const EXPECTED_STREAM: &str = "127\n2002\n2001\n3040\n3041\n4001\n2003\n3123\n2006\n1001\n4002\n1002\n3059\n3125\n2003\n2001\n3058\n3091\n1002\n3093\n2003\n3061\n3091\n1001\n3044\n1002\n3093\n3059\n2003\n2001\n3058\n3091\n1002\n3093\n2003\n3061\n2001\n3091\n4010\n3093\n3059\n2003\n2001\n2002\n1000\n4011\n1009\n3123\n2006\n2001\n3059\n3125\n5000\n";
+
+/// A Cairn program that reads `path` through the OS and prints its token stream.
+fn token_stream_program(path: &str) -> String {
+    format!(
+        r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {{
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}}
+
+fn main() -> i64 {{
+    let name: []u8 = b"{path}";
+    let handle: i64 = CreateFileA(name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 {{
+        print(0 - 1);
+        return 0;
+    }}
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let space: []u8 = arena_alloc(size);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, space, size, counter, null_ptr());
+    CloseHandle(handle);
+    print(size);
+    var pos: i64 = 0;
+    var done: i64 = 0;
+    while done == 0 {{
+        let tok: Token = token_at(space, pos);
+        match tok {{
+            Number(value, next) => {{ print(1000 + value); pos = next; }}
+            Word(start, length) => {{ print(2000 + length); pos = start + length; }}
+            Punct(byte, next) => {{ print(3000 + byte); pos = next; }}
+            Operator(code, next) => {{ print(4000 + code); pos = next; }}
+            End(size2) => {{ print(5000); done = 1; }}
+        }}
+    }}
+    return 0;
+}}"#
+    )
+}
+
+#[test]
+fn tokenizes_a_comment_and_operators_in_a_real_file() {
+    let folder = scratch("tokens-input");
+    let input = folder.join("sample.crn");
+    std::fs::write(&input, SAMPLE).unwrap();
+    let path = input.to_string_lossy().replace('\\', "/");
+    assert_eq!(
+        run_with_core("tokens-file", &token_stream_program(&path)),
+        EXPECTED_STREAM
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn tokenizes_the_core_library_itself() {
+    // A real 150-line Cairn source with comments, read through the OS.
+    let path = root().join("lib").join("core.crn").to_string_lossy().replace('\\', "/");
+    let program = format!(
+        r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {{
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}}
+
+fn main() -> i64 {{
+    let name: []u8 = b"{path}";
+    let handle: i64 = CreateFileA(name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 {{ print(0 - 1); return 0; }}
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let space: []u8 = arena_alloc(size);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, space, size, counter, null_ptr());
+    CloseHandle(handle);
+    if size > 1000 {{ print(1); }}
+    let first: Token = token_at(space, 0);
+    match first {{
+        Word(start, length) => {{ print(length); }}
+        Number(value, next) => {{ print(0 - 1); }}
+        Punct(byte, next) => {{ print(0 - 2); }}
+        Operator(code, next) => {{ print(0 - 3); }}
+        End(size2) => {{ print(0 - 4); }}
+    }}
+    var pos: i64 = 0;
+    var done: i64 = 0;
+    var count: i64 = 0;
+    while done == 0 {{
+        let tok: Token = token_at(space, pos);
+        count = count + 1;
+        match tok {{
+            Number(value, next) => {{ pos = next; }}
+            Word(start, length) => {{ pos = start + length; }}
+            Punct(byte, next) => {{ pos = next; }}
+            Operator(code, next) => {{ pos = next; }}
+            End(size2) => {{ done = 1; }}
+        }}
+    }}
+    if count > 100 {{ print(1); }}
+    return 0;
+}}"#
+    );
+    assert_eq!(run_with_core("tokens-core", &program), "1\n2\n1\n");
 }

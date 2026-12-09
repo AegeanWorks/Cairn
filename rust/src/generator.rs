@@ -1498,7 +1498,11 @@ impl<'a> CodeGenerator<'a> {
     }
     fn bytes_label(&mut self, text: &str) -> String {
         let label = self.fresh("bytes");
-        self.rodata.add(&label, text.as_bytes());
+        // A byte literal is stored NUL-terminated so a slice over it can be
+        // handed to a C API; the slice's length stays the text length (ADR-406).
+        let mut bytes = text.as_bytes().to_vec();
+        bytes.push(0);
+        self.rodata.add(&label, &bytes);
         label
     }
 
