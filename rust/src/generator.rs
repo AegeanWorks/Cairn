@@ -96,7 +96,8 @@ fn assigned_slots(block: &crate::syntax::Block) -> std::collections::BTreeSet<i6
 /// touches them keeps the old image, so the arena costs nothing (ADR-399).
 fn uses_arena(program: &Program) -> bool {
     fn called(name: &str) -> bool {
-        matches!(name, "arena_alloc" | "slice_from" | "buf_new" | "buf_push" | "buf_view")
+        matches!(name, "arena_alloc" | "slice_from" | "buf_new" | "buf_push" | "buf_view"
+            | "map_new" | "map_set" | "map_get" | "map_has")
     }
     fn scan_expression(expression: &Expr) -> bool {
         match expression {
@@ -6587,6 +6588,10 @@ Some((*slot, *index_slot))
             "buf_new" => self.emit_buf_new(arguments, homes),
             "buf_push" => self.emit_buf_push(arguments, homes),
             "buf_view" => self.emit_buf_view(arguments, homes),
+            "map_new" => self.emit_map_new(arguments, homes),
+            "map_set" => self.emit_map_set(arguments, homes),
+            "map_get" => self.emit_map_get(arguments, homes, false),
+            "map_has" => self.emit_map_get(arguments, homes, true),
             "slice_len" => {
                 match &arguments[0] {
                     Expr::Name { slot, .. } => {
@@ -8116,8 +8121,10 @@ Some((*slot, *index_slot))
     /// A user call whose arguments are evaluated strictly left to right. Register
     /// Trap with exit code 3: the arena or a buffer ran out.
     fn emit_arena_trap(&mut self) {
-        // Flush first: a trap must not swallow output the program already wrote.
-        self.call_site(crate::runtime::OUT_FLUSH_LABEL);
+        // The trap never returns, so aligning rsp here is free and keeps the
+        // flush call ABI-correct regardless of what is parked on the stack.
+        self.assembler.align_rsp();
+        self.assembler.call(crate::runtime::OUT_FLUSH_LABEL);
         self.assembler.mov_imm32("rcx", 3);
         self.assembler.call_indirect_iat("ExitProcess");
         self.assembler.hlt();
@@ -8166,27 +8173,175 @@ Some((*slot, *index_slot))
 
     fn emit_buf_push(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
         let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
-        // The byte is evaluated first so a call in that position cannot clobber
-        // the handle words, then parked while the three words load.
+        // The byte is evaluated first and parked so a call in that position
+        // cannot clobber the handle words.
         self.emit_expression(&arguments[1], homes);
         self.assembler.push("rax");
         self.depth += 8;
         self.load_slot(slot, "rcx", homes);
         self.load_slot(slot + 1, "rdx", homes);
         self.load_slot(slot + 2, "r8", homes);
+        let in_place = self.fresh("buf.inplace");
+        let have_cap = self.fresh("buf.havecap");
+        let grew = self.fresh("buf.grew");
+        let copy = self.fresh("buf.copy");
+        let copied = self.fresh("buf.copied");
+        let append = self.fresh("buf.append");
+        self.assembler.cmp_reg_reg("rdx", "r8");
+        self.assembler.jcc("b", &in_place);
+        // Full: double the run (or start at eight), copy the old bytes, append.
+        self.assembler.push("rcx");
+        self.depth += 8;
+        self.assembler.push("rdx");
+        self.depth += 8;
+        self.assembler.mov_imm32("rsi", 0);
+        self.assembler.cmp_reg_reg("r8", "rsi");
+        self.assembler.jcc("ne", &have_cap);
+        self.assembler.mov_imm32("rcx", 8);
+        self.assembler.jmp(&grew);
+        self.assembler.label(&have_cap);
+        self.assembler.lea_scale("rcx", "r8", "r8", 0, 0);
+        self.assembler.label(&grew);
+        self.emit_arena_bump();
+        self.assembler.mov_reg_reg("r8", "rcx");
+        self.assembler.pop("rdx");
+        self.depth -= 8;
+        self.assembler.pop("rsi");
+        self.depth -= 8;
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.assembler.xor_zero("rcx");
+        self.assembler.label(&copy);
+        self.assembler.cmp_reg_reg("rcx", "rdx");
+        self.assembler.jcc("ae", &copied);
+        self.assembler.mov_load8_zx("r9", "rsi", 0);
+        self.assembler.mov_store8("rax", 0, "r9");
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.add_imm("rax", 1);
+        self.assembler.add_imm("rcx", 1);
+        self.assembler.jmp(&copy);
+        self.assembler.label(&copied);
+        self.assembler.pop("rax");
+        self.depth -= 8;
+        self.assembler.jmp(&append);
+        self.assembler.label(&in_place);
+        self.assembler.mov_reg_reg("rax", "rcx");
+        self.assembler.label(&append);
         self.assembler.pop("r9");
         self.depth -= 8;
-        let ok = self.fresh("buf.ok");
-        self.assembler.cmp_reg_reg("rdx", "r8");
-        self.assembler.jcc("b", &ok);
-        self.emit_arena_trap();
-        self.assembler.label(&ok);
-        self.assembler.lea_scale("rsi", "rcx", "rdx", 0, 0);
+        self.assembler.lea_scale("rsi", "rax", "rdx", 0, 0);
         self.assembler.mov_store8("rsi", 0, "r9");
         self.assembler.add_imm("rdx", 1);
+    }
+
+    fn emit_map_new(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_expression(&arguments[0], homes);
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.assembler.push("rcx");
+        self.depth += 8;
+        self.assembler.mov_imm32("rsi", 0);
+        self.assembler.lea_scale("rcx", "rsi", "rcx", 3, 0);
+        self.emit_arena_bump();
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.assembler.mov_load_rsp_disp(8, "rcx");
+        self.assembler.mov_imm32("rsi", 0);
+        self.assembler.lea_scale("rcx", "rsi", "rcx", 3, 0);
+        self.emit_arena_bump();
+        // Words: keys (rax), values (rdx), len (r8), cap (r9).
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.pop("rax");
+        self.depth -= 8;
+        self.assembler.pop("r9");
+        self.depth -= 8;
+        self.assembler.xor_zero("r8");
+    }
+
+    fn emit_map_set(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.emit_expression(&arguments[2], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.load_slot(slot, "rcx", homes);
+        self.load_slot(slot + 1, "rdx", homes);
+        self.load_slot(slot + 2, "r8", homes);
+        self.load_slot(slot + 3, "r9", homes);
+        self.assembler.push("r9");
+        self.depth += 8;
+        self.assembler.mov_load_rsp_disp(16, "r9");
+        self.assembler.xor_zero("rsi");
+        let scan = self.fresh("map.scan");
+        let hit = self.fresh("map.hit");
+        let miss = self.fresh("map.miss");
+        let full = self.fresh("map.full");
+        let done = self.fresh("map.done");
+        self.assembler.label(&scan);
+        self.assembler.cmp_reg_reg("rsi", "r8");
+        self.assembler.jcc("ae", &miss);
+        self.assembler.mov_load_indexed("rax", "rcx", "rsi", 3, 0);
+        self.assembler.cmp_reg_reg("rax", "r9");
+        self.assembler.jcc("e", &hit);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.jmp(&scan);
+        self.assembler.label(&hit);
+        self.assembler.mov_load_rsp_disp(8, "rax");
+        self.assembler.mov_store_indexed("rdx", "rsi", 3, 0, "rax");
+        self.assembler.jmp(&done);
+        self.assembler.label(&miss);
+        self.assembler.mov_load_rsp("rax");
+        self.assembler.cmp_reg_reg("r8", "rax");
+        self.assembler.jcc("ae", &full);
+        self.assembler.mov_store_indexed("rcx", "rsi", 3, 0, "r9");
+        self.assembler.mov_load_rsp_disp(8, "rax");
+        self.assembler.mov_store_indexed("rdx", "rsi", 3, 0, "rax");
+        self.assembler.add_imm("r8", 1);
+        self.assembler.jmp(&done);
+        self.assembler.label(&full);
+        self.emit_arena_trap();
+        self.assembler.label(&done);
+        self.assembler.add_rsp(24);
+        self.depth -= 24;
         self.assembler.mov_reg_reg("rax", "rcx");
     }
 
+    fn emit_map_get(&mut self, arguments: &[Expr], homes: &[(i64, &str)], present: bool) {
+        let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.load_slot(slot, "rcx", homes);
+        self.load_slot(slot + 1, "rdx", homes);
+        self.load_slot(slot + 2, "r8", homes);
+        self.assembler.mov_load_rsp("r9");
+        self.assembler.xor_zero("rsi");
+        let scan = self.fresh("map.scan");
+        let hit = self.fresh("map.hit");
+        let miss = self.fresh("map.miss");
+        let done = self.fresh("map.done");
+        self.assembler.label(&scan);
+        self.assembler.cmp_reg_reg("rsi", "r8");
+        self.assembler.jcc("ae", &miss);
+        self.assembler.mov_load_indexed("rax", "rcx", "rsi", 3, 0);
+        self.assembler.cmp_reg_reg("rax", "r9");
+        self.assembler.jcc("e", &hit);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.jmp(&scan);
+        self.assembler.label(&hit);
+        if present {
+            self.assembler.mov_imm32("rax", 1);
+        } else {
+            self.assembler.mov_load_indexed("rax", "rdx", "rsi", 3, 0);
+        }
+        self.assembler.jmp(&done);
+        self.assembler.label(&miss);
+        self.assembler.xor_zero("rax");
+        self.assembler.label(&done);
+        self.assembler.add_rsp(8);
+        self.depth -= 8;
+    }
     fn emit_buf_view(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
         let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
         self.load_slot(slot, "rax", homes);
@@ -8359,6 +8514,7 @@ Some((*slot, *index_slot))
             .collect();
         // `Buf` is built in and has no AST declaration (ADR-399).
         self.struct_slots.insert("Buf".to_string(), 3);
+        self.struct_slots.insert("Map".to_string(), 4);
         self.pure_functions = pure_functions(&program.functions);
         self.emit_entry();
         for function in &program.functions {

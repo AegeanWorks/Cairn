@@ -111,19 +111,96 @@ fn arena_exhaustion_traps_after_flushing() {
 }
 
 #[test]
-fn buf_overflow_traps_after_flushing() {
+fn buf_push_grows_a_full_buffer() {
+    assert_eq!(
+        run_source(
+            "grow",
+            "fn main() -> i64 {\n\
+                var b: Buf = buf_new(2);\n\
+                b = buf_push(b, 65);\n\
+                b = buf_push(b, 66);\n\
+                b = buf_push(b, 67);\n\
+                b = buf_push(b, 68);\n\
+                b = buf_push(b, 69);\n\
+                print(b.len);\n\
+                print(b.cap);\n\
+                let v: []u8 = buf_view(b);\n\
+                print(v[0]);\n\
+                print(v[4]);\n\
+                return 0;\n\
+            }",
+        ),
+        "5\n8\n65\n69\n"
+    );
+}
+
+#[test]
+fn map_set_and_get_overwrite_a_key() {
+    assert_eq!(
+        run_source(
+            "map",
+            "fn main() -> i64 {\n\
+                var m: Map = map_new(4);\n\
+                m = map_set(m, 7, 70);\n\
+                m = map_set(m, 9, 90);\n\
+                m = map_set(m, 7, 71);\n\
+                print(m.len);\n\
+                print(map_get(m, 7));\n\
+                print(map_get(m, 9));\n\
+                return 0;\n\
+            }",
+        ),
+        "2\n71\n90\n"
+    );
+}
+
+#[test]
+fn map_lookup_misses_return_zero() {
+    assert_eq!(
+        run_source(
+            "map-miss",
+            "fn main() -> i64 {\n\
+                var m: Map = map_new(4);\n\
+                m = map_set(m, 3, 33);\n\
+                print(map_get(m, 8));\n\
+                print(map_has(m, 3));\n\
+                print(map_has(m, 8));\n\
+                return 0;\n\
+            }",
+        ),
+        "0\n1\n0\n"
+    );
+}
+
+#[test]
+fn map_full_traps_after_flushing() {
     let (code, stdout, stderr) = run_output(
-        "buf-overflow",
+        "map-full",
         "fn main() -> i64 {\n\
-            var buf: Buf = buf_new(2);\n\
-            buf = buf_push(buf, 1);\n\
-            buf = buf_push(buf, 2);\n\
-            print(buf.len);\n\
-            buf = buf_push(buf, 3);\n\
+            var m: Map = map_new(1);\n\
+            m = map_set(m, 1, 10);\n\
+            print(m.len);\n\
+            m = map_set(m, 2, 20);\n\
             print(999);\n\
             return 0;\n\
         }",
     );
     assert_eq!(code, Some(3), "stderr: {stderr}");
-    assert_eq!(stdout, "2\n", "the trap must flush what was printed");
+    assert_eq!(stdout, "1\n");
+}
+
+#[test]
+fn arena_exhaustion_blocks_later_allocations() {
+    let (code, stdout, stderr) = run_output(
+        "arena-exhaust",
+        "fn main() -> i64 {\n\
+            let big: []u8 = arena_alloc(1048576);\n\
+            print(slice_len(big));\n\
+            var b: Buf = buf_new(8);\n\
+            print(999);\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+    assert_eq!(stdout, "1048576\n");
 }

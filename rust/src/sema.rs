@@ -67,6 +67,10 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("buf_new", 1),
     ("buf_push", 2),
     ("buf_view", 1),
+    ("map_new", 1),
+    ("map_set", 3),
+    ("map_get", 2),
+    ("map_has", 2),
 ];
 
 /// `exit(code)` stops the program, so it has no value and may only stand as its own statement.
@@ -93,8 +97,9 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "saturating_mul" | "abs_diff" | "saturating_div" | "str_chr" | "str_str"
         | "str_rchr" | "str_starts_with" | "str_ends_with" | "ucmp_lt" | "ucmp_le"
         | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr" => Some(2),
-        "slice_len" | "arena_alloc" | "buf_new" | "buf_view" => Some(1),
-        "slice_from" | "buf_push" => Some(2),
+        "slice_len" | "arena_alloc" | "buf_new" | "buf_view" | "map_new" => Some(1),
+        "slice_from" | "buf_push" | "map_get" | "map_has" => Some(2),
+        "map_set" => Some(3),
         _ => None,
     }
 }
@@ -439,6 +444,7 @@ impl Analyzer {
     fn builtin_return(&self, callee: &str) -> Option<&'static str> {
         match callee {
             "buf_new" | "buf_push" => Some("Buf"),
+            "map_new" | "map_set" => Some("Map"),
             "arena_alloc" | "slice_from" | "buf_view" => Some("[]u8"),
             _ => None,
         }
@@ -517,6 +523,20 @@ impl Analyzer {
                     (Cow::Borrowed("data"), 0, 3, false),
                     (Cow::Borrowed("len"), 1, 3, false),
                     (Cow::Borrowed("cap"), 2, 3, false),
+                ],
+            });
+        }
+        // `Map` is built in: parallel key and value arrays, {keys, values, len, cap}.
+        // Two eight-byte arrays keep the x86 scale factor legal (ADR-401).
+        if !self.structs.contains_key("Map") {
+            self.struct_names.push(Cow::Borrowed("Map"));
+            self.structs.insert(Cow::Borrowed("Map"), StructLayout {
+                slots: 4,
+                fields: vec![
+                    (Cow::Borrowed("keys"), 0, 3, false),
+                    (Cow::Borrowed("values"), 1, 3, false),
+                    (Cow::Borrowed("len"), 2, 3, false),
+                    (Cow::Borrowed("cap"), 3, 3, false),
                 ],
             });
         }
@@ -2235,6 +2255,17 @@ impl Analyzer {
                 *span,
                 path,
             );
+        }
+        // A builtin that takes a handle needs a binding of that built-in type.
+        let aggregate_first = match name.as_ref() {
+            "buf_push" | "buf_view" => Some("Buf"),
+            "map_set" | "map_get" | "map_has" => Some("Map"),
+            _ => None,
+        };
+        if let Some(want) = aggregate_first {
+            if let Some(argument) = arguments.get(0) {
+                self.check_aggregate_argument(argument, name, 0, want, path);
+            }
         }
         let kinds = self.param_arrays.get(name).cloned();
         let float_args = self.param_floats.get(name).cloned();

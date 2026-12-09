@@ -111,7 +111,7 @@ impl Parser {
             eof_at: 0,
             last_span: Span::point(0, 1, 1),
             depth: 0,
-            declared_structs: std::collections::BTreeSet::from(["Buf".to_string()]),
+            declared_structs: std::collections::BTreeSet::from(["Buf".to_string(), "Map".to_string()]),
         }
     }
 
@@ -140,7 +140,7 @@ impl Parser {
             eof_at: usize::MAX,
             last_span: Span::point(0, 1, 1),
             depth: 0,
-            declared_structs: std::collections::BTreeSet::from(["Buf".to_string()]),
+            declared_structs: std::collections::BTreeSet::from(["Buf".to_string(), "Map".to_string()]),
         };
         for k in 0..6 {
             let token = if parser.eof_at != usize::MAX {
