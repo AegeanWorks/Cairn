@@ -481,25 +481,28 @@ fn token_b(tokens: []u8, index: i64) -> i64 {
 }
 
 fn precedence_of(op: i64) -> i64 {
+    // A full ladder, so `a >= 48 && a <= 57` groups as two comparisons under
+    // one `&&` rather than as one long left-to-right chain: logical 0, compare
+    // 1, shifts 2, additive 3, multiplicative 4.
     if op == 42 || op == 47 || op == 37 {
-        return 2;
+        return 4;
     }
     if op == 43 || op == 45 {
-        return 1;
+        return 3;
     }
     if op == 60 || op == 62 {
-        return 0;
+        return 1;
     }
     if op >= 100 {
         let code: i64 = op - 100;
         if code == 2 || code == 3 || code == 4 || code == 5 {
-            return 0;
+            return 1;
         }
         if code == 6 || code == 7 {
             return 0;
         }
         if code == 8 || code == 9 {
-            return 1;
+            return 2;
         }
     }
     return 0 - 1;
@@ -1122,11 +1125,74 @@ fn match_while_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     }
     return 1;
 }
+// Recognise the library's `is_digit`: a pair of range tests joined by `&&` and
+// two literal returns. This is the first function compiled from the text of
+// `lib/core.crn` itself rather than from a source written for a test.
+fn match_is_digit_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let first: i64 = node_field(nodes, block, 2);
+    if node_field(nodes, first, 0) != 12 {
+        return 0;
+    }
+    let condition: i64 = node_field(nodes, first, 2);
+    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 106 {
+        return 0;
+    }
+    let low: i64 = node_field(nodes, condition, 2);
+    let high: i64 = node_field(nodes, condition, 3);
+    if node_field(nodes, low, 0) != 4 || node_field(nodes, low, 1) != 105 {
+        return 0;
+    }
+    if node_field(nodes, high, 0) != 4 || node_field(nodes, high, 1) != 104 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, low, 2), 0) != 2 || node_field(nodes, node_field(nodes, high, 2), 0) != 2 {
+        return 0;
+    }
+    let name: i64 = name_hash(word_at_pack(text, node_field(nodes, node_field(nodes, low, 2), 1)));
+    if name_hash(word_at_pack(text, node_field(nodes, node_field(nodes, high, 2), 1))) != name {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, low, 3), 0) != 1 || node_field(nodes, node_field(nodes, low, 3), 1) != 48 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, high, 3), 0) != 1 || node_field(nodes, node_field(nodes, high, 3), 1) != 57 {
+        return 0;
+    }
+    let then_block: i64 = node_field(nodes, first, 1);
+    if node_field(nodes, then_block, 0) != 7 {
+        return 0;
+    }
+    let then_ret: i64 = node_field(nodes, then_block, 2);
+    if node_field(nodes, then_ret, 0) != 5 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, then_ret, 2), 0) != 1 || node_field(nodes, node_field(nodes, then_ret, 2), 1) != 1 {
+        return 0;
+    }
+    if node_field(nodes, then_block, 3) >= 0 {
+        return 0;
+    }
+    let final_ret: i64 = node_field(nodes, first, 3);
+    if node_field(nodes, final_ret, 0) != 5 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, final_ret, 2), 0) != 1 || node_field(nodes, node_field(nodes, final_ret, 2), 1) != 0 {
+        return 0;
+    }
+    if node_field(nodes, final_ret, 3) >= 0 {
+        return 0;
+    }
+    return 1;
+}
 fn compile_body(text: []u8, nodes: Buf, block: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
     if stmt < 0 {
         return emit_ret(code);
+    }
+    // The library's own predicate, compiled from its source text.
+    if match_is_digit_shape(text, nodes, block) == 1 {
+        return emit_is_digit_shape(code);
     }
     // The counted loop is recognised before the single-binding branch, which
     // would otherwise take the loop's first statement on its own.

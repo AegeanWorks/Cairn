@@ -239,7 +239,7 @@ fn the_cairn_tokenizer_reports_number_values() {
 }
 
 /// The Cairn emitter's bytes for `fn f(a: i64, b: i64) -> i64 { return a + b; }`.
-fn cairn_sum_bytes() -> Vec<u8> {
+fn cairn_sum_bytes(case: &str) -> Vec<u8> {
     let probe = r#"fn main() -> i64 {
     let src: []u8 = b"fn f(a: i64, b: i64) -> i64 { return a + b; }";
     let tokens: Buf = tokens_new(src);
@@ -270,7 +270,7 @@ fn cairn_sum_bytes() -> Vec<u8> {
     }
     return 0;
 }"#;
-    let text = run_with_core("cairn-sum", probe);
+    let text = run_with_core(case, probe);
     text.lines().filter_map(|line| line.trim().parse().ok()).collect()
 }
 
@@ -289,7 +289,7 @@ fn the_cairn_emitter_matches_the_rust_generator_for_a_two_parameter_sum() {
     let mut rust = listing_section(&text, "fn.f");
     rust.extend(listing_section(&text, "fn.f.epilogue"));
 
-    let cairn = cairn_sum_bytes();
+    let cairn = cairn_sum_bytes("emission-sum-bytes");
     assert_eq!(
         cairn, rust,
         "the Cairn emitter and the Rust generator disagree: cairn {:02x?}, rust {:02x?}",
@@ -1024,7 +1024,7 @@ fn the_cairn_compiler_compiles_a_two_parameter_sum_from_source() {
     let compiled = cairn_function_bytes("compile-sum", "f", "fn f(a: i64, b: i64) -> i64 { return a + b; }");
     assert_eq!(compiled.len(), 18, "the sum body is 18 bytes: {:02x?}", compiled);
     assert_eq!(compiled, rust, "compiled {:02x?} vs rust {:02x?}", compiled, rust);
-    assert_eq!(compiled, cairn_sum_bytes(), "compiled from source must equal the driven emitter");
+    assert_eq!(compiled, cairn_sum_bytes("compile-sum-bytes"), "compiled from source must equal the driven emitter");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -1066,5 +1066,95 @@ fn the_cairn_compiler_compiles_a_counted_loop_from_source() {
     assert_eq!(compiled, rust, "compiled {:02x?} vs rust {:02x?}", compiled, rust);
     assert_eq!(&compiled[12..18], &[0x0f, 0x8d, 12, 0, 0, 0], "exit jumps over the body");
     assert_eq!(&compiled[28..30], &[0x7c, 0xf7], "latch jumps back -9");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+const LIBRARY_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let path: []u8 = b"__PATH__";
+    let handle: i64 = CreateFileA(path, 2147483648, 1, null_ptr(), 3, 128, null_ptr());
+    if handle == 0 - 1 {
+        print(0 - 1);
+        return 0;
+    }
+    let room: i64 = 262144;
+    let buffer: []u8 = arena_alloc(room);
+    let done: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, buffer, room, done, null_ptr());
+    CloseHandle(handle);
+    let n: i64 = read_i64_le(done, 0);
+    let source: []u8 = slice_from(slice_data(buffer), n);
+    let tokens: Buf = tokens_new(source);
+    let count: i64 = tokenize(source, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(1024);
+    let body: Buf = compile_function(source, tv, nodes, b"is_digit");
+    let view: []u8 = buf_view(body);
+    print(n);
+    var i: i64 = 0;
+    while i < slice_len(view) {
+        print(view[i] as i64);
+        i = i + 1;
+    }
+    return 0;
+}
+"#;
+
+/// Compile `is_digit` out of the real `lib/core.crn` file; return (bytes read, code).
+fn cairn_compiles_library_function(library: &Path) -> (i64, Vec<u8>) {
+    let program = LIBRARY_PROBE.replace("__PATH__", &library.to_string_lossy().replace('\\', "/"));
+    let text = run_with_core("compile-library", &program);
+    let mut lines = text.lines().filter_map(|line| line.trim().parse::<i64>().ok());
+    let read = lines.next().unwrap_or(-1);
+    (read, lines.map(|value| value as u8).collect())
+}
+
+#[test]
+fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
+    // The first function compiled from the library's own text rather than from a
+    // source written for a test: the probe reads `lib/core.crn` from disk,
+    // tokenizes the whole file, and compiles `is_digit` out of the stream.
+    let folder = scratch("compile-library-gate");
+    let library = root().join("lib").join("core.crn");
+    let library_text = std::fs::read_to_string(&library).unwrap();
+    let start = library_text.find("fn is_digit(").expect("is_digit in the library");
+    let end = library_text[start..].find("\n}").expect("end of is_digit") + start + 2;
+    let function = &library_text[start..end];
+    let source = folder.join("digit.crn");
+    std::fs::write(&source, format!("{function}\nfn main() -> i64 {{ print(is_digit(55)); return 0; }}\n")).unwrap();
+
+    let listing = std::process::Command::new(binary())
+        .arg("listing").arg(&source)
+        .output().expect("build the Rust binary before running this test");
+    assert!(listing.status.success(), "listing failed");
+    let text = String::from_utf8_lossy(&listing.stdout).into_owned();
+    let at = text.find("<fn.is_digit>").expect("fn.is_digit in the listing");
+    let address_line = text[at..].lines().nth(1).unwrap_or("");
+    let address = u32::from_str_radix(address_line.trim().split_whitespace().next().unwrap_or("0"), 16).unwrap() as usize;
+    let size = listing_section(&text, "fn.is_digit").len()
+        + listing_section(&text, "if.else.1").len()
+        + listing_section(&text, "fn.is_digit.epilogue").len();
+    assert_eq!(size, 51, "is_digit is 51 bytes of Rust code");
+
+    let exe = folder.join("digit.exe");
+    let status = std::process::Command::new(binary())
+        .arg("build").arg(&source).arg("-o").arg(&exe)
+        .status().expect("build the Rust binary before running this test");
+    assert!(status.success());
+    let image = std::fs::read(&exe).unwrap();
+    let rust = image[0x200 + address..0x200 + address + size].to_vec();
+
+    let (read, compiled) = cairn_compiles_library_function(&library);
+    assert_eq!(read, library_text.len() as i64, "the probe read the whole library");
+    assert_eq!(compiled.len(), 51, "compiled {:02x?}", compiled);
+    assert_eq!(compiled, rust, "compiled {:02x?} vs rust {:02x?}", compiled, rust);
     let _ = std::fs::remove_dir_all(&folder);
 }

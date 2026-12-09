@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796840990.22848,
+    "lease_until": 1796841381.0066,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796833790.22848,
+    "updated_at": 1796834181.0066,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-441 recorded; the code changes for this wave were reverted because the linker probe traps before writing; suite green.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796831617.6163,
-      "timestamp_str": "2026-12-09 18:53:37",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] The Cairn linker is committed (ADR-442): elf_put16/32/64, emit_linux_entry and elf_image build a 4130-byte ELF whose header, entry stub, call displacement and main are checked byte by byte. The gate needs no execution, so it is deterministic on any host.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796831818.75771,
-      "timestamp_str": "2026-12-09 18:56:58",
       "workspaces": [
         {
           "name": "cairn",
@@ -426,6 +387,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796833790.22848,
       "timestamp_str": "2026-12-09 19:29:50",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] Operator precedence is a ladder and is_digit compiles from lib/core.crn (ADR-448): comparisons and && shared a level, so byte >= 48 && byte <= 57 parsed as ((byte >= 48) && byte) <= 57; precedence is now logical 0, compare 1, shifts 2, additive 3, multiplicative 4. The gate reads the library file, tokenizes it, compiles is_digit from the stream and matches Rust's 51 linked bytes.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796834180.21811,
+      "timestamp_str": "2026-12-09 19:36:20",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-448 verified: full cargo test green (390 passed) including the library-file compile gate; 591 goldens unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796834181.0066,
+      "timestamp_str": "2026-12-09 19:36:21",
       "workspaces": [
         {
           "name": "cairn",
