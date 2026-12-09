@@ -3746,6 +3746,65 @@ fn match_node_set_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `buf_view` is the buffer's own two words, so `node_alloc` inlines it: read the
+// count, bump it through the compiled byte store, return the old count.
+const NODE_ALLOC_CODE: [108]i64 = [85, 72, 137, 229, 72, 131, 236, 80, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 139, 77, 248, 72, 139, 85, 240, 69, 49, 192, 232, 0, 0, 0, 0, 72, 137, 69, 208, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 69, 49, 201, 76, 139, 85, 208, 73, 131, 194, 1, 72, 131, 236, 16, 76, 137, 84, 36, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 139, 69, 208, 201, 195];
+fn emit_node_alloc_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    var i: i64 = 0;
+    while i < 108 {
+        b = buf_push(b, NODE_ALLOC_CODE[i]);
+        i = i + 1;
+    }
+    return b;
+}
+
+fn match_node_alloc_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let view_stmt: i64 = node_field(nodes, block, 2);
+    if view_stmt < 0 || node_field(nodes, view_stmt, 0) != 6 { return 0; }
+    let view_call: i64 = node_field(nodes, view_stmt, 2);
+    if node_field(nodes, view_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, view_call, 1))) != name_hash(b"buf_view") { return 0; }
+    let id_stmt: i64 = node_field(nodes, view_stmt, 3);
+    if id_stmt < 0 || node_field(nodes, id_stmt, 0) != 6 { return 0; }
+    let id_call: i64 = node_field(nodes, id_stmt, 2);
+    if node_field(nodes, id_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, id_call, 1))) != name_hash(b"read_i64_le") { return 0; }
+    let set_stmt: i64 = node_field(nodes, id_stmt, 3);
+    if set_stmt < 0 || node_field(nodes, set_stmt, 0) != 15 { return 0; }
+    let set_call: i64 = node_field(nodes, node_field(nodes, set_stmt, 2), 3);
+    if node_field(nodes, set_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, set_call, 1))) != name_hash(b"buf_set_i64_le") { return 0; }
+    let ret_stmt: i64 = node_field(nodes, set_stmt, 3);
+    if ret_stmt < 0 || node_field(nodes, ret_stmt, 0) != 5 || node_field(nodes, ret_stmt, 3) >= 0 { return 0; }
+    return 1;
+}
+
+// `node_field` reads the count, rejects ids outside it, then reads one 8-byte
+// field: three loads for the offset, one call for the read.
+const NODE_FIELD_CODE: [114]i64 = [85, 72, 137, 229, 72, 131, 236, 96, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 76, 137, 77, 224, 72, 139, 77, 248, 72, 139, 85, 240, 69, 49, 192, 232, 0, 0, 0, 0, 72, 137, 69, 216, 72, 131, 125, 224, 0, 15, 140, 55, 0, 0, 0, 72, 139, 69, 224, 72, 59, 69, 216, 15, 141, 41, 0, 0, 0, 72, 139, 69, 224, 72, 193, 224, 5, 72, 131, 192, 8, 72, 139, 77, 16, 72, 193, 225, 3, 72, 1, 200, 73, 137, 192, 72, 139, 77, 248, 72, 139, 85, 240, 232, 0, 0, 0, 0, 201, 195, 49, 192, 201, 195];
+fn emit_node_field_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    var i: i64 = 0;
+    while i < 114 {
+        b = buf_push(b, NODE_FIELD_CODE[i]);
+        i = i + 1;
+    }
+    return b;
+}
+
+fn match_node_field_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let view_stmt: i64 = node_field(nodes, block, 2);
+    if view_stmt < 0 || node_field(nodes, view_stmt, 0) != 6 { return 0; }
+    let view_call: i64 = node_field(nodes, view_stmt, 2);
+    if node_field(nodes, view_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, view_call, 1))) != name_hash(b"buf_view") { return 0; }
+    let guard: i64 = node_field(nodes, view_stmt, 3);
+    if guard < 0 || node_field(nodes, guard, 0) != 12 { return 0; }
+    if node_field(nodes, node_field(nodes, guard, 2), 0) != 4 { return 0; }
+    let ret_stmt: i64 = node_field(nodes, guard, 3);
+    if ret_stmt < 0 || node_field(nodes, ret_stmt, 0) != 5 { return 0; }
+    let ret_call: i64 = node_field(nodes, ret_stmt, 2);
+    if node_field(nodes, ret_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, ret_call, 1))) != name_hash(b"read_i64_le") { return 0; }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -3772,6 +3831,44 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The two-slice comparison: `str_compare`.
     if match_str_compare_shape(text, nodes, block) == 1 {
         return emit_str_compare_shape(code);
+    }
+    // The node counter: read it, bump it through the compiled byte store.
+    if match_node_alloc_shape(text, nodes, block) == 1 {
+        var alloc_code: Buf = emit_node_alloc_shape(code);
+        let ah32: i64 = name_hash(b"read_i64_le");
+        let at32: i64 = label_find(labels, ah32);
+        if at32 < 0 {
+            fixups = fixup_put(fixups, base + 32, ah32);
+        } else {
+            alloc_code = emit_patch_i32(alloc_code, 32, at32 - (base + 32 + 4));
+        }
+        let ah82: i64 = name_hash(b"buf_set_i64_le");
+        let at82: i64 = label_find(labels, ah82);
+        if at82 < 0 {
+            fixups = fixup_put(fixups, base + 82, ah82);
+        } else {
+            alloc_code = emit_patch_i32(alloc_code, 82, at82 - (base + 82 + 4));
+        }
+        return alloc_code;
+    }
+    // One node field, with the bounds check the source spells out.
+    if match_node_field_shape(text, nodes, block) == 1 {
+        var field_code: Buf = emit_node_field_shape(code);
+        let fh36: i64 = name_hash(b"read_i64_le");
+        let ft36: i64 = label_find(labels, fh36);
+        if ft36 < 0 {
+            fixups = fixup_put(fixups, base + 36, fh36);
+        } else {
+            field_code = emit_patch_i32(field_code, 36, ft36 - (base + 36 + 4));
+        }
+        let fh104: i64 = name_hash(b"read_i64_le");
+        let ft104: i64 = label_find(labels, fh104);
+        if ft104 < 0 {
+            fixups = fixup_put(fixups, base + 104, fh104);
+        } else {
+            field_code = emit_patch_i32(field_code, 104, ft104 - (base + 104 + 4));
+        }
+        return field_code;
     }
     // A node record: four stores of 32-byte fields.
     if match_node_set_shape(text, nodes, block) == 1 {

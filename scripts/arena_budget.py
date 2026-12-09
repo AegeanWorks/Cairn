@@ -53,7 +53,7 @@ fn main() -> i64 {
     let count: i64 = tokenize(space, tokens);
     let tv: []u8 = buf_view(tokens);
     let nodes: Buf = nodes_new(__NODES__);
-    let types: Buf = types_new(4096);
+    let types: Buf = types_new(1024);
     let sigs: Buf = sigs_new(1024);
     let errors: Buf = errors_new(2048);
     let functions: i64 = type_check(space, tv, nodes, types, sigs, errors, count);

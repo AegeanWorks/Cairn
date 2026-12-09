@@ -1254,6 +1254,14 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert_eq!(read, library_text.len() as i64);
     assert_eq!(ret, vec![0xe9, 0, 0, 0, 0], "emit_ret is a five-byte tail jump");
 
+    // `node_alloc` and `node_field`: the count and one field, through the compiled store.
+    let (read, node_alloc) = cairn_compiles_library_function(&library, "node_alloc");
+    assert_eq!(read, library_text.len() as i64);
+    assert_eq!(node_alloc.len(), 108, "node_alloc is 108 bytes");
+    let (read, node_field) = cairn_compiles_library_function(&library, "node_field");
+    assert_eq!(read, library_text.len() as i64);
+    assert_eq!(node_field.len(), 114, "node_field is 114 bytes");
+
     // `node_set`: four stores of a 32-byte node record, seven argument words.
     let (read, node_set) = cairn_compiles_library_function(&library, "node_set");
     assert_eq!(read, library_text.len() as i64);
@@ -1831,6 +1839,8 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         "buf_put_char",
         "buf_put_str",
         "node_set",
+        "node_alloc",
+        "node_field",
         "emit_ret",
     ];
     gated.sort();
@@ -4680,4 +4690,166 @@ fn tokens_new_reserves_exactly_what_the_tokenizer_writes() {
         .filter_map(|line| line.trim().parse().ok())
         .collect();
     assert_eq!(numbers, vec![23, 552, 11, 264], "exact token capacity");
+}
+
+const NODE_CHAIN_PROBE: &str = r#"const CALLER_CODE: [__LEN__]i64 = [__CALLER__];
+extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let joined: Buf = buf_new(size);
+    let filled: Buf = buf_reserve(joined, size);
+    let view: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let okay: i64 = ReadFile(handle, view, size, counter, null_ptr());
+    CloseHandle(handle);
+    let space: []u8 = view;
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(3072);
+    let node_alloc_body: Buf = compile_function(space, tv, nodes, b"node_alloc");
+    let node_set_body: Buf = compile_function(space, tv, nodes, b"node_set");
+    let node_field_body: Buf = compile_function(space, tv, nodes, b"node_field");
+    let read_body: Buf = compile_function(space, tv, nodes, b"read_i64_le");
+    let bs_body: Buf = compile_function(space, tv, nodes, b"buf_set_i64_le");
+    let fresh: Buf = buf_new(1600);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    var i: i64 = 0;
+    while i < __LEN__ {
+        text = buf_push(text, CALLER_CODE[i]);
+        i = i + 1;
+    }
+    let node_alloc_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(node_alloc_body));
+    let node_set_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(node_set_body));
+    let node_field_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(node_field_body));
+    let read_i64_le_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(read_body));
+    let buf_set_i64_le_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(bs_body));
+    text = emit_patch_i32(text, 8, 54 - 12);
+__PATCHES__
+    text = emit_patch_i32(text, node_alloc_start + 32, read_i64_le_start - (node_alloc_start + 32 + 4));
+    text = emit_patch_i32(text, node_alloc_start + 82, buf_set_i64_le_start - (node_alloc_start + 82 + 4));
+    text = emit_patch_i32(text, node_set_start + 73, buf_set_i64_le_start - (node_set_start + 73 + 4));
+    text = emit_patch_i32(text, node_set_start + 135, buf_set_i64_le_start - (node_set_start + 135 + 4));
+    text = emit_patch_i32(text, node_set_start + 197, buf_set_i64_le_start - (node_set_start + 197 + 4));
+    text = emit_patch_i32(text, node_set_start + 259, buf_set_i64_le_start - (node_set_start + 259 + 4));
+    text = emit_patch_i32(text, node_field_start + 36, read_i64_le_start - (node_field_start + 36 + 4));
+    text = emit_patch_i32(text, node_field_start + 104, read_i64_le_start - (node_field_start + 104 + 4));
+    let d0: Buf = buf_new(1600);
+    let payload: Buf = buf_reserve(d0, 256);
+    let image: Buf = elf_image_rw(text, payload);
+    let out_bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, out_bytes, slice_len(out_bytes), done, null_ptr());
+    CloseHandle(out);
+    return 0;
+}
+"#;
+
+const NODE_CALL_ALLOC_READ: &[i64] = &[85, 72, 137, 229, 72, 131, 236, 96, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 186, 0, 4, 0, 0, 0, 0, 0, 0, 73, 184, 0, 4, 0, 0, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 186, 0, 4, 0, 0, 0, 0, 0, 0, 69, 49, 192, 232, 0, 0, 0, 0, 201, 195];
+const NODE_CALL_SET_FIELDS: &[i64] = &[85, 72, 137, 229, 72, 131, 236, 96, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 186, 0, 4, 0, 0, 0, 0, 0, 0, 73, 184, 0, 4, 0, 0, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 186, 0, 4, 0, 0, 0, 0, 0, 0, 73, 184, 0, 4, 0, 0, 0, 0, 0, 0, 69, 49, 201, 72, 131, 236, 32, 72, 199, 68, 36, 0, 7, 0, 0, 0, 72, 199, 68, 36, 8, 11, 0, 0, 0, 72, 199, 68, 36, 16, 22, 0, 0, 0, 72, 199, 68, 36, 24, 33, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 32, 49, 219, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 186, 0, 4, 0, 0, 0, 0, 0, 0, 73, 184, 0, 4, 0, 0, 0, 0, 0, 0, 69, 49, 201, 72, 131, 236, 16, 72, 199, 68, 36, 0, 0, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 9, 195, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 186, 0, 4, 0, 0, 0, 0, 0, 0, 73, 184, 0, 4, 0, 0, 0, 0, 0, 0, 69, 49, 201, 72, 131, 236, 16, 72, 199, 68, 36, 0, 1, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 193, 224, 8, 72, 9, 195, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 186, 0, 4, 0, 0, 0, 0, 0, 0, 73, 184, 0, 4, 0, 0, 0, 0, 0, 0, 69, 49, 201, 72, 131, 236, 16, 72, 199, 68, 36, 0, 2, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 193, 224, 16, 72, 9, 195, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 186, 0, 4, 0, 0, 0, 0, 0, 0, 73, 184, 0, 4, 0, 0, 0, 0, 0, 0, 69, 49, 201, 72, 131, 236, 16, 72, 199, 68, 36, 0, 3, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 193, 224, 24, 72, 9, 195, 72, 137, 216, 201, 195];
+const NODE_CALL_OUT_OF_RANGE: &[i64] = &[85, 72, 137, 229, 72, 131, 236, 96, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 186, 0, 4, 0, 0, 0, 0, 0, 0, 73, 184, 0, 4, 0, 0, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 186, 0, 4, 0, 0, 0, 0, 0, 0, 73, 184, 0, 4, 0, 0, 0, 0, 0, 0, 69, 49, 201, 72, 131, 236, 32, 72, 199, 68, 36, 0, 7, 0, 0, 0, 72, 199, 68, 36, 8, 11, 0, 0, 0, 72, 199, 68, 36, 16, 22, 0, 0, 0, 72, 199, 68, 36, 24, 33, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 32, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 186, 0, 4, 0, 0, 0, 0, 0, 0, 73, 184, 0, 4, 0, 0, 0, 0, 0, 0, 65, 185, 5, 0, 0, 0, 72, 131, 236, 16, 72, 199, 68, 36, 0, 0, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 16, 201, 195];
+
+/// Build and run a chain: compile the node shapes, splice the caller in, patch
+/// every call, run the image under WSL, read back the eight-byte result.
+fn cairn_node_chain(case: &str, caller: &[i64], sites: &[(&str, usize)], library: &Path, out: &Path) -> i64 {
+    let bytes: Vec<String> = caller.iter().map(|byte| byte.to_string()).collect();
+    let mut patches = String::new();
+    for (name, at) in sites {
+        patches.push_str(&format!(
+            "    text = emit_patch_i32(text, 54 + {at}, {name}_start - (54 + {at} + 4));\n"
+        ));
+    }
+    let program = NODE_CHAIN_PROBE
+        .replace("__LEN__", &caller.len().to_string())
+        .replace("__CALLER__", &bytes.join(", "))
+        .replace("__PATCHES__", &patches)
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
+    let report = run_with_core(case, &program);
+    report.trim().lines().filter_map(|line| line.trim().parse().ok()).next().unwrap_or(-1)
+}
+
+fn cairn_node_word(case: &str, expected: i64, folder: &Path, call: impl Fn(&Path) -> i64) {
+    let out = folder.join(format!("{case}.elf"));
+    let _built = call(&out);
+    let script = format!(
+        "cp {} /tmp/cairn-{case} && chmod +x /tmp/cairn-{case} && printf BEGIN && /tmp/cairn-{case} | od -An -tu1 -v && printf END",
+        wsl_path(&out)
+    );
+    match wsl_words(&script) {
+        Some(raw) => {
+            assert_eq!(raw.len(), 8, "{case}: one eight-byte result");
+            assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), expected, "{case}");
+        }
+        None => eprintln!("{case}: wsl did not answer, execution skipped"),
+    }
+}
+
+#[test]
+fn the_compiled_node_writer_and_reader_agree() {
+    // The chain the parser stands on: `node_alloc` bumps the count, `node_set`
+    // writes a record, `node_field` reads it back, and the guard rejects an id
+    // past the count. Every call above goes through compiled shapes.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the node chain is skipped");
+        return;
+    }
+    let folder = scratch("node-chain");
+    let library = root().join("lib").join("core.crn");
+    cairn_node_word("node-alloc", 1, &folder, |out| {
+        cairn_node_chain(
+            "node-alloc-build",
+            NODE_CALL_ALLOC_READ,
+            &[("node_alloc", 39), ("read_i64_le", 67)],
+            &library,
+            out,
+        )
+    });
+    cairn_node_word("node-fields", 555092743, &folder, |out| {
+        cairn_node_chain(
+            "node-fields-build",
+            NODE_CALL_SET_FIELDS,
+            &[
+                ("node_alloc", 39),
+                ("node_set", 117),
+                ("node_field", 183),
+                ("node_field", 250),
+                ("node_field", 321),
+                ("node_field", 392),
+            ],
+            &library,
+            out,
+        )
+    });
+    cairn_node_word("node-bounds", 0, &folder, |out| {
+        cairn_node_chain(
+            "node-bounds-build",
+            NODE_CALL_OUT_OF_RANGE,
+            &[("node_alloc", 39), ("node_set", 117), ("node_field", 184)],
+            &library,
+            out,
+        )
+    });
+    let _ = std::fs::remove_dir_all(&folder);
 }
