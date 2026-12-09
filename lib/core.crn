@@ -3891,6 +3891,236 @@ fn match_token_at_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `token_record`: three `buf_set_i64_le` calls carry the record into the token
+// buffer. This is the first shape with a `Buf` argument and a `Buf` return: the
+// buffer travels as data, length and capacity in rcx, rdx and r8, and comes back
+// in rax, rdx and r8.
+fn emit_token_record_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 85);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 229);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 236);
+    b = buf_push(b, 64);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 77);
+    b = buf_push(b, 248);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 76);
+    b = buf_push(b, 137);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 76);
+    b = buf_push(b, 137);
+    b = buf_push(b, 77);
+    b = buf_push(b, 224);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 224);
+    b = buf_push(b, 72);
+    b = buf_push(b, 107);
+    b = buf_push(b, 192);
+    b = buf_push(b, 24);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 69);
+    b = buf_push(b, 216);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 236);
+    b = buf_push(b, 8);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 16);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 4);
+    b = buf_push(b, 36);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 248);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 76);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 216);
+    b = buf_push(b, 232);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 196);
+    b = buf_push(b, 8);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 69);
+    b = buf_push(b, 248);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 76);
+    b = buf_push(b, 137);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 236);
+    b = buf_push(b, 8);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 24);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 4);
+    b = buf_push(b, 36);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 248);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 76);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 216);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 193);
+    b = buf_push(b, 8);
+    b = buf_push(b, 232);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 196);
+    b = buf_push(b, 8);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 69);
+    b = buf_push(b, 248);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 76);
+    b = buf_push(b, 137);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 236);
+    b = buf_push(b, 8);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 224);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 192);
+    b = buf_push(b, 1);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 4);
+    b = buf_push(b, 36);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 248);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 76);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 216);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 193);
+    b = buf_push(b, 16);
+    b = buf_push(b, 232);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 196);
+    b = buf_push(b, 8);
+    b = buf_push(b, 201);
+    b = buf_push(b, 195);
+    return b;
+}
+
+fn match_token_record_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let at_stmt: i64 = node_field(nodes, block, 2);
+    if at_stmt < 0 || node_field(nodes, at_stmt, 0) != 6 {
+        return 0;
+    }
+    let product: i64 = node_field(nodes, at_stmt, 2);
+    if node_field(nodes, product, 0) != 4 || node_field(nodes, product, 1) != 42 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, product, 3), 0) != 1 || node_field(nodes, node_field(nodes, product, 3), 1) != 24 {
+        return 0;
+    }
+    var stmt: i64 = node_field(nodes, at_stmt, 3);
+    var calls: i64 = 0;
+    while calls < 3 {
+        let kind_of: i64 = node_field(nodes, stmt, 0);
+        var call: i64 = 0 - 1;
+        if kind_of == 6 {
+            call = node_field(nodes, stmt, 2);
+        } else if kind_of == 15 {
+            call = node_field(nodes, node_field(nodes, stmt, 2), 3);
+        } else {
+            return 0;
+        }
+        if node_field(nodes, call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, call, 1))) != name_hash(b"buf_set_i64_le") {
+            return 0;
+        }
+        stmt = node_field(nodes, stmt, 3);
+        calls = calls + 1;
+    }
+    if stmt < 0 || node_field(nodes, stmt, 0) != 5 || node_field(nodes, stmt, 3) >= 0 {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -3917,6 +4147,32 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The two-slice comparison: `str_compare`.
     if match_str_compare_shape(text, nodes, block) == 1 {
         return emit_str_compare_shape(code);
+    }
+    // A token record: the first Buf argument and Buf return.
+    if match_token_record_shape(text, nodes, block) == 1 {
+        var rec_code: Buf = emit_token_record_shape(code);
+        let rh65: i64 = name_hash(b"buf_set_i64_le");
+        let rt65: i64 = label_find(labels, rh65);
+        if rt65 < 0 {
+            fixups = fixup_put(fixups, base + 65, rh65);
+        } else {
+            rec_code = emit_patch_i32(rec_code, 65, rt65 - (base + 65 + 4));
+        }
+        let rh118: i64 = name_hash(b"buf_set_i64_le");
+        let rt118: i64 = label_find(labels, rh118);
+        if rt118 < 0 {
+            fixups = fixup_put(fixups, base + 118, rh118);
+        } else {
+            rec_code = emit_patch_i32(rec_code, 118, rt118 - (base + 118 + 4));
+        }
+        let rh175: i64 = name_hash(b"buf_set_i64_le");
+        let rt175: i64 = label_find(labels, rh175);
+        if rt175 < 0 {
+            fixups = fixup_put(fixups, base + 175, rh175);
+        } else {
+            rec_code = emit_patch_i32(rec_code, 175, rt175 - (base + 175 + 4));
+        }
+        return rec_code;
     }
     // The tokenizer core, composed from the proven constructs.
     if match_token_at_shape(text, nodes, block) == 1 {

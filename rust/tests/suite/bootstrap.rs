@@ -1249,6 +1249,16 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert_eq!(&tail[33..38], &[0xe8, 0, 0, 0, 0], "call is_digit");
     assert_eq!(&tail[38..43], &[0x48, 0x83, 0xc4, 0x18, 0xc3], "add rsp; ret");
 
+    // `token_record`: the first Buf argument and Buf return.
+    let (read, record) = cairn_compiles_library_function(&library, "token_record");
+    assert_eq!(read, library_text.len() as i64);
+    assert_eq!(record.len(), 185, "token_record is 185 bytes");
+    assert_eq!(&record[..8], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xec, 0x40], "frame");
+    assert_eq!(&record[64..69], &[0xe8, 0, 0, 0, 0], "first buf_set (placeholder)");
+    assert_eq!(&record[117..122], &[0xe8, 0, 0, 0, 0], "second buf_set (placeholder)");
+    assert_eq!(&record[174..179], &[0xe8, 0, 0, 0, 0], "third buf_set (placeholder)");
+    assert_eq!(&record[183..185], &[0xc9, 0xc3], "leave; ret");
+
     // `token_at`: the tokenizer core, composed from the proven constructs.
     let (read, tokeniser) = cairn_compiles_library_function(&library, "token_at");
     assert_eq!(read, library_text.len() as i64);
@@ -1771,6 +1781,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         "sig_lookup", "type_lookup",
         "record_field",
         "token_at",
+        "token_record",
     ];
     gated.sort();
     assert_eq!(recognised, gated, "the audit and the gate disagree");
@@ -3586,6 +3597,138 @@ fn the_compiled_tokenizer_reads_cairn_source_into_tokens() {
         assert_eq!(size, 1365, "{case}: token_at is 1365 bytes");
         let script = format!(
             "cp {} /tmp/cairn-tok && chmod +x /tmp/cairn-tok && printf BEGIN && /tmp/cairn-tok | od -An -tu1 -v && printf END",
+            wsl_path(&out)
+        );
+        match wsl_words(&script) {
+            Some(raw) => {
+                assert_eq!(raw.len(), 8, "{case}: one eight-byte result");
+                assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), expected, "{case}");
+            }
+            None => eprintln!("{case}: wsl did not answer, execution skipped"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+const RECORD_WRITE_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let joined: Buf = buf_new(size);
+    let filled: Buf = buf_reserve(joined, size);
+    let view: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, view, size, counter, null_ptr());
+    CloseHandle(handle);
+    let space: []u8 = view;
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(4096);
+    let rec_body: Buf = compile_function(space, tv, nodes, b"token_record");
+    let read_body: Buf = compile_function(space, tv, nodes, b"read_i64_le");
+
+    let fresh: Buf = buf_new(200);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    text = buf_push(text, 72); text = buf_push(text, 185);
+    text = buf_put_i32_le(text, 4202496); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 199); text = buf_push(text, 194);
+    text = buf_put_i32_le(text, 64);
+    text = buf_push(text, 73); text = buf_push(text, 199); text = buf_push(text, 192);
+    text = buf_put_i32_le(text, 64);
+    text = buf_push(text, 73); text = buf_push(text, 199); text = buf_push(text, 193);
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 131); text = buf_push(text, 236); text = buf_push(text, 16);
+    text = buf_push(text, 72); text = buf_push(text, 184);
+    text = buf_put_i32_le(text, __KIND__); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 4); text = buf_push(text, 36);
+    text = buf_push(text, 72); text = buf_push(text, 184);
+    text = buf_put_i32_le(text, __VALUE__); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 68); text = buf_push(text, 36); text = buf_push(text, 8);
+    text = buf_push(text, 232);
+    let rec_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 131); text = buf_push(text, 196); text = buf_push(text, 16);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 193);
+    text = buf_push(text, 73); text = buf_push(text, 199); text = buf_push(text, 192);
+    text = buf_put_i32_le(text, __OFFSET__);
+    text = buf_push(text, 232);
+    let read_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 195);
+    let caller_end: i64 = slice_len(buf_view(text));
+    let rec_start: i64 = caller_end;
+    text = buf_put_str(text, buf_view(rec_body));
+    let read_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(read_body));
+    text = emit_patch_i32(text, 8, 54 - 12);
+    text = emit_patch_i32(text, rec_site, rec_start - (rec_site + 4));
+    text = emit_patch_i32(text, read_site, read_start - (read_site + 4));
+    text = emit_patch_i32(text, rec_start + 65, read_start - (rec_start + 65 + 4));
+    text = emit_patch_i32(text, rec_start + 118, read_start - (rec_start + 118 + 4));
+    text = emit_patch_i32(text, rec_start + 175, read_start - (rec_start + 175 + 4));
+
+    let d0: Buf = buf_new(80);
+    let payload: Buf = buf_reserve(d0, 64);
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(slice_len(buf_view(rec_body)));
+    return 0;
+}
+"#;
+
+/// Compile `token_record` with `read_i64_le`, write one record and read a field back.
+fn cairn_records(case: &str, kind: i64, value: i64, offset: i64, library: &Path, out: &Path) -> i64 {
+    let program = RECORD_WRITE_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__KIND__", &kind.to_string())
+        .replace("__VALUE__", &value.to_string())
+        .replace("__OFFSET__", &offset.to_string())
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
+    let report = run_with_core(case, &program);
+    report.trim().lines().filter_map(|line| line.trim().parse().ok()).next().unwrap_or(-1)
+}
+
+#[test]
+fn the_compiled_record_writer_carries_a_buffer_through_calls() {
+    // The first shape with a `Buf` argument and a `Buf` return: the buffer travels
+    // as data, length and capacity, three calls write the record, and the result
+    // comes back in the same three registers.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the record gate is skipped");
+        return;
+    }
+    let folder = scratch("token-record");
+    let library = root().join("lib").join("core.crn");
+    let cases: [(&str, i64, i64, i64, i64); 3] = [
+        ("rec-kind", 1, 7, 0, 1),
+        ("rec-value", 1, 7, 8, 7),
+        ("rec-index", 1, 7, 16, 1),
+    ];
+    for (case, kind, value, offset, expected) in cases {
+        let out = folder.join(format!("{case}.elf"));
+        let size = cairn_records(&format!("{case}-build"), kind, value, offset, &library, &out);
+        assert_eq!(size, 185, "{case}: token_record is 185 bytes");
+        let script = format!(
+            "cp {} /tmp/cairn-rec && chmod +x /tmp/cairn-rec && printf BEGIN && /tmp/cairn-rec | od -An -tu1 -v && printf END",
             wsl_path(&out)
         );
         match wsl_words(&script) {
