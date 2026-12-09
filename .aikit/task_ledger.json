@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796800467.22902,
+    "lease_until": 1796800743.44868,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796793267.22902,
+    "updated_at": 1796793543.44868,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,66 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P1a verified: cargo test 261 passed / 0 failed / 1 ignored; golden 591/591; aikit check cairn 6/6. Four slice tests cover byte literal length/read, dynamic read, and out-of-bounds exit 3; capjson re-frozen once for slice_len and the slices surface.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "261/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P1b",
-        "open": "commit, slice ABI",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796763243.10026,
-      "timestamp_str": "2026-12-08 23:54:03",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[3/7] P1b-a landed: a[..] makes a checked []u8 slice over a [N]u8 array via an Index slice_all flag (no new Expr variant, so the optimizer match surface is unchanged); slice init reads the element-0 address (or the reference for array parameters) and stores length; sema resolves the array binding and rejects non-arrays; SPEC/LLM/capabilities publish a[..]; capjson re-frozen once. Slice parameters/returns and remaining element widths remain for P1b-b.",
-      "files_affected": [
-        "LLM_SYSTEM.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/generator.rs",
-        "rust/src/optimize.rs",
-        "rust/src/parser.rs",
-        "rust/src/sema.rs",
-        "rust/src/syntax.rs",
-        "rust/tests/suite/slices.rs"
-      ],
-      "handoff": {
-        "evidence": "262/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P1b-b slice params/returns with two-word ABI, []i64/[]u32/[]u64/[]usize/[]f64",
-        "open": "slice ABI",
-        "state": "262 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796765269.02561,
-      "timestamp_str": "2026-12-09 00:27:49",
       "workspaces": [
         {
           "name": "cairn",
@@ -578,6 +518,69 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796793267.22902,
       "timestamp_str": "2026-12-09 08:14:27",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P2 M4] Integer constants landed (ADR-396): const NAME: T = expr; folds over literals, earlier constants, parentheses, unary - ~ ! and the wrapping arithmetic the optimizer already trusts; the folded literal is substituted at every use, so a constant has no storage, symbol or load. Types are i64/usize/u8/u32/u64 with a fit check; duplicate names, collisions with functions/builtins/types, non-constant initializers and assigning a constant are all E3039. Scalar half of M4 only: f64 constants and array/table constants in .rdata are deferred to the aggregate-data wave.",
+      "files_affected": [
+        ".aikit/codebase_map.md",
+        ".aikit/decisions.md",
+        "LLM_SYSTEM.md",
+        "README.md",
+        "SPEC.md",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/lexer.rs",
+        "rust/src/parser.rs",
+        "rust/src/sema.rs",
+        "rust/src/syntax.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/tests/suite/consts.rs"
+      ],
+      "handoff": {
+        "evidence": "288/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P2 M5 layout/FFI tests or M4 aggregate tables",
+        "open": "f64 consts, const tables, arrays of aggregates",
+        "state": "288 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796793542.72785,
+      "timestamp_str": "2026-12-09 08:19:02",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P2 M4 verified: cargo test 288 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the constants surface; aikit check cairn 6/6. Five const tests cover folding across a constant chain (42/3/255/-1 including a u64 maximum), duplicate, non-constant, assignment and out-of-range diagnostics.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "288/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P2 M5",
+        "open": "commit, const tables",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796793543.44868,
+      "timestamp_str": "2026-12-09 08:19:03",
       "workspaces": [
         {
           "name": "cairn",
