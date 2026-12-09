@@ -142,6 +142,9 @@ struct EnumLayout {
     slots: i64,
 }
 
+/// The widest aggregate a function may return: rax, rdx, r8 and r9 (ADR-395).
+const MAX_RETURN_WORDS: i64 = 4;
+
 /// No struct: the value is a scalar, array or slice.
 const NO_STRUCT: u16 = u16::MAX;
 /// No enum: the binding is not a tagged value.
@@ -223,6 +226,17 @@ impl Analyzer {
 
     fn report(&mut self, code: &str, message: &str, fix: &str, span: Span, path: &str) {
         self.diagnostics.push(Diagnostic::new(code, message, fix, span, path));
+    }
+
+    /// The value slots of an aggregate type, or None for a scalar, array or slice.
+    fn aggregate_slots(&self, type_name: &str) -> Option<i64> {
+        if let Some(id) = self.struct_id(type_name) {
+            return self.structs.get(&self.struct_names[id as usize]).map(|layout| layout.slots);
+        }
+        if let Some(id) = self.enum_id(type_name) {
+            return self.enums.get(&self.enum_names[id as usize]).map(|layout| layout.slots);
+        }
+        None
     }
 
     /// The enum id a declared type name refers to, if any.
@@ -448,18 +462,18 @@ impl Analyzer {
         self.slots = 0;
         self.loop_depth = 0;
         self.current_return = function.return_type.clone();
-        if self.struct_id(&function.return_type).is_some()
-            || self.enum_id(&function.return_type).is_some()
-        {
-            self.report(
-                "E3037",
-                &format!("function '{}' returns aggregate '{}'", function.name, function.return_type),
-                "Aggregate returns arrive later; return a scalar or a slice.",
-                function.span,
-                path,
-            );
+        if let Some(slots) = self.aggregate_slots(&function.return_type) {
+            if slots > MAX_RETURN_WORDS as i64 {
+                self.report(
+                    "E3037",
+                    &format!("function '{}' returns '{}', which is {} slots", function.name, function.return_type, slots),
+                    "A return carries at most four words; shrink the aggregate or return a scalar.",
+                    function.span,
+                    path,
+                );
+            }
         }
-        if function.return_type != "i64" && function.return_type != "f64" && function.return_type != "usize" && width_of_type(&function.return_type) == 0 && !function.return_type.starts_with("[]") {
+        if function.return_type != "i64" && function.return_type != "f64" && function.return_type != "usize" && width_of_type(&function.return_type) == 0 && !function.return_type.starts_with("[]") && self.aggregate_slots(&function.return_type).is_none() {
             self.report(
                 "E2002",
                 &format!("unknown return type '{}'", function.return_type),
@@ -602,6 +616,22 @@ impl Analyzer {
             }
             Stmt::For { .. } => self.check_for(statement, path),
             Stmt::Return { value, .. } => {
+                if self.aggregate_slots(&self.current_return).is_some() {
+                    let acceptable = match value.unwrap_parens() {
+                        Expr::Name { name: source, .. } => self.lookup_binding(source).is_some_and(|binding| {
+                            let struct_id = self.struct_id(&self.current_return);
+                            let enum_id = self.enum_id(&self.current_return);
+                            binding.struct_id == struct_id.unwrap_or(NO_STRUCT)
+                                && binding.enum_id == enum_id.unwrap_or(NO_ENUM)
+                        }),
+                        Expr::Call { name: callee, .. } => self.returns.get(callee.as_ref())
+                            .is_some_and(|declared| *declared == self.current_return),
+                        _ => false,
+                    };
+                    if !acceptable {
+                        self.report("E3038", &format!("this function returns '{}'", self.current_return), "Return a binding of that type, or a call that returns it; a literal or scalar has no slots of its own.", value.span(), path);
+                    }
+                }
                 let saved_literal_max = self.literal_max;
                 if width_of_type(&self.current_return) == 3 {
                     self.literal_max = u64::MAX as i128;
@@ -892,6 +922,8 @@ impl Analyzer {
         } else if let Some(id) = struct_id {
             match value.unwrap_parens() {
                 Expr::StructLiteral { .. } => {}
+                Expr::Call { name: callee, .. }
+                    if self.returns.get(callee.as_ref()).is_some_and(|t| t == type_name) => {}
                 Expr::Name { name: source, span: at, .. } => {
                     let same = self.lookup_binding(source)
                         .is_some_and(|binding| binding.struct_id == id);
@@ -904,6 +936,8 @@ impl Analyzer {
         } else if let Some(id) = enum_id {
             match value.unwrap_parens() {
                 Expr::EnumLiteral { .. } => {}
+                Expr::Call { name: callee, .. }
+                    if self.returns.get(callee.as_ref()).is_some_and(|t| t == type_name) => {}
                 Expr::Name { name: source, span: at, .. } => {
                     let same = self.lookup_binding(source)
                         .is_some_and(|binding| binding.enum_id == id);

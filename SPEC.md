@@ -328,7 +328,7 @@ one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
   `true`/`false`; read-only string literals (`"bytes"`, double-quoted, NUL-terminated,
   strengthened to an `i64` handle). Casts: `expr as i64|f64|usize|u8|u32|u64`. A `struct Name { field: T, ... }` declares a record whose integer fields occupy consecutive frame slots in declaration order; `Name(a, b)` constructs it, `p.x` reads a field and `p.x = v` writes one (ADR-392).
 
-Aggregate parameters travel one argument word per value slot, in slot order (the tag first for an enum), so a struct or enum binding can be passed without a pointer (ADR-394). Aggregate returns stay refused until a multi-word return convention exists.
+Aggregate parameters travel one argument word per value slot, in slot order (the tag first for an enum), so a struct or enum binding can be passed without a pointer (ADR-394). An aggregate return writes one word per value slot into `rax`, `rdx`, `r8` and `r9`, at most four slots; the returned value must be a binding or a call that returns it (ADR-395).
 
 An `enum Name { Variant, Variant(T, ...) }` is a tagged value: one tag slot plus the payload slots of the widest variant. `Variant(a, b)` constructs it and `match value { Variant(x, y) => { ... } ... }` must name every variant exactly once; arm bindings are immutable aliases of the payload (ADR-393).
 

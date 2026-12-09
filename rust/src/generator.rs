@@ -913,6 +913,8 @@ pub struct CodeGenerator<'a> {
     current_return_float: bool,
     /// Whether the current function returns a slice: data in rax, length in rdx.
     current_return_slice: bool,
+    /// The current function's aggregate return width in words, or 0 (ADR-395).
+    current_return_aggregate: i64,
     /// f64 literal bits -> the `.rodata` label that materializes them.
     float_labels: std::collections::BTreeMap<u64, String>,
     /// Per-loop float hoist plans (statement pointer -> bits + xmm hoist register).
@@ -1099,6 +1101,7 @@ impl<'a> CodeGenerator<'a> {
             float_homes: Vec::new(),
             current_return_float: false,
             current_return_slice: false,
+            current_return_aggregate: 0,
             float_labels: std::collections::BTreeMap::new(),
             float_hoist_plans: std::collections::BTreeMap::new(),
             float_hoist_imm: std::collections::BTreeMap::new(),
@@ -1563,6 +1566,10 @@ impl<'a> CodeGenerator<'a> {
         self.float_slots = collect_float_slots(function);
         self.current_return_float = function.return_type == "f64";
         self.current_return_slice = function.return_type.starts_with("[]");
+        self.current_return_aggregate = self.struct_slots.get(&function.return_type)
+            .or_else(|| self.enum_slots.get(&function.return_type))
+            .map(|slots| *slots as i64)
+            .unwrap_or(0);
         let mut ranked = Self::home_slots(function, &array_spans);
         // A float slot never takes a general-purpose home (routing its value
         // through rax would lose the low bits); it takes an xmm home instead,
@@ -1602,6 +1609,8 @@ impl<'a> CodeGenerator<'a> {
         let frame_function = function.slots > callee_homes
             || argument_words > 4
             || function.return_type.starts_with("[]")
+            || self.struct_slots.contains_key(&function.return_type)
+            || self.enum_slots.contains_key(&function.return_type)
             || !array_spans.is_empty()
             || !self.float_slots.is_empty();
         let has_floats = !self.float_slots.is_empty();
@@ -2620,6 +2629,16 @@ impl<'a> CodeGenerator<'a> {
         self.store_compact(width, "rcx", 0);
     }
 
+    /// Emit a struct or enum return: one word per value slot, in order
+    /// (ADR-395). The value is always a binding, so each word is a slot load.
+    fn emit_aggregate_return(&mut self, value: &Expr, homes: &[(i64, &str)]) {
+        if let Expr::Name { slot, .. } = crate::optimize::peel_parens(Some(value)).unwrap() {
+            for word in 0..self.current_return_aggregate {
+                let register = crate::codegen::RETURN_REGISTERS[word as usize];
+                self.load_slot(*slot + word, register, homes);
+            }
+        }
+    }
     /// Emit a slice in the two-word convention: data in rax, length in rdx (ADR-391).
     /// Park the outgoing word in rax: on the stack while the first four words
     /// are still being collected, into the outgoing area after them.
@@ -2864,7 +2883,9 @@ impl<'a> CodeGenerator<'a> {
                 // Inside a copy whose result goes to a destination home, an early return
                 // must write that home too, not only rax. A float function returns
                 // through xmm0; its copies never take the home path.
-                if self.current_return_slice {
+                if self.current_return_aggregate > 0 {
+                    self.emit_aggregate_return(value, homes);
+                } else if self.current_return_slice {
                     self.emit_slice_value(value, homes);
                 } else if self.current_return_float {
                     self.emit_float_expr(value, homes);
@@ -2895,6 +2916,13 @@ impl<'a> CodeGenerator<'a> {
                         for index in 0..slots as i64 {
                             self.load_slot(*source + index, "rax", homes);
                             self.store_slot(*slot + index, "rax", homes);
+                        }
+                    }
+                    Expr::Call { .. } => {
+                        self.emit_expression(value, homes);
+                        for index in 0..slots as i64 {
+                            let register = crate::codegen::RETURN_REGISTERS[index as usize];
+                            self.store_slot(*slot + index, register, homes);
                         }
                     }
                     _ => {}
@@ -2942,6 +2970,13 @@ impl<'a> CodeGenerator<'a> {
                         for index in 0..count as i64 {
                             self.load_slot(*source + index, "rax", homes);
                             self.store_slot(*slot + index, "rax", homes);
+                        }
+                    }
+                    Expr::Call { .. } => {
+                        self.emit_expression(value, homes);
+                        for index in 0..count as i64 {
+                            let register = crate::codegen::RETURN_REGISTERS[index as usize];
+                            self.store_slot(*slot + index, register, homes);
                         }
                     }
                     _ => {}
@@ -5772,6 +5807,8 @@ Some((*slot, *index_slot))
         // A slice parameter or return is two words; the copy machinery moves one
         // word per parameter, so slice callees always take the real call (ADR-391).
         if callee.return_type.starts_with("[]")
+            || self.struct_slots.contains_key(&callee.return_type)
+            || self.enum_slots.contains_key(&callee.return_type)
             || callee.parameters.iter().any(|p| {
                 p.type_name.starts_with("[]")
                     || self.struct_slots.contains_key(&p.type_name)

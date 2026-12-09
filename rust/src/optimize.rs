@@ -2723,6 +2723,9 @@ fn single_return_bodies(program: &Program) -> InlineBodies {
         .chain(program.enums.iter().map(|declared| declared.name.as_ref()))
         .collect();
     for function in &program.functions {
+        if aggregates.contains(function.return_type.as_str()) {
+            continue;
+        }
         if function.parameters.iter().any(|p| {
             p.type_name.starts_with("[]")
                 || aggregates.contains(p.type_name.as_str())

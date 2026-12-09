@@ -206,11 +206,67 @@ fn aggregate_literal_argument_is_refused() {
 }
 
 #[test]
-fn aggregate_return_is_refused() {
+fn scalar_return_from_an_aggregate_function_is_refused() {
+    let error = diagnostic_of(concat!(
+        "struct Point { x: i64 }\n",
+        "fn make() -> Point { return 0; }\n",
+        "fn main() -> i64 { return 0; }",
+    ));
+    assert_eq!(error.code, "E3038");
+}
+#[test]
+fn enum_return_transfers_its_words() {
+    assert_eq!(
+        run_source("enum-return", "enum Value { Nil, Int(i64) }\n\
+        fn make(v: i64) -> Value {\n\
+            let out: Value = Int(v);\n\
+            return out;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let x: Value = make(5);\n\
+            match x {\n\
+                Nil() => { print(0); }\n\
+                Int(n) => { print(n * 2); }\n\
+            }\n\
+            return 0;\n\
+        }"),
+        "10\n"
+    );
+}
+
+#[test]
+fn struct_return_transfers_its_words() {
+    assert_eq!(
+        run_source("struct-return", "struct Pair2 { a: i64, b: i64 }\n\
+        fn mk(a: i64, b: i64) -> Pair2 {\n\
+            let p: Pair2 = Pair2(a, b);\n\
+            return p;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let q: Pair2 = mk(7, 3);\n\
+            print(q.a - q.b);\n\
+            return 0;\n\
+        }"),
+        "4\n"
+    );
+}
+
+#[test]
+fn aggregate_return_wider_than_four_words_is_refused() {
     let error = diagnostic_of(
-        "struct Point { x: i64 }\n\
-        fn make() -> Point { return 0; }\n\
+        "struct Wide { a: i64, b: i64, c: i64, d: i64, e: i64 }\n\
+        fn make() -> Wide { return 0; }\n\
         fn main() -> i64 { return 0; }",
     );
     assert_eq!(error.code, "E3037");
+}
+
+#[test]
+fn returned_aggregate_literal_is_refused() {
+    let error = diagnostic_of(
+        "enum Value { Int(i64) }\n\
+        fn make() -> Value { return Int(3); }\n\
+        fn main() -> i64 { return 0; }",
+    );
+    assert_eq!(error.code, "E3038");
 }

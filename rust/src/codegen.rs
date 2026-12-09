@@ -166,6 +166,8 @@ pub const SCRATCH: &str = "rsi";
 pub const HOME_REGISTERS: &[&str] = &["rbx", "r12", "r13", "r14", "r15", "rdi"];
 pub const ARGUMENT_REGISTERS: &[&str] = &["rcx", "rdx", "r8", "r9"];
 pub const EXTRA_HOME_REGISTERS: &[&str] = &["r10", "r11"];
+/// Multi-word return registers, in order (ADR-391, ADR-395).
+pub const RETURN_REGISTERS: &[&str] = &["rax", "rdx", "r8", "r9"];
 /// Callee-preserved xmm homes for float slots. Nothing below the compiler or
 /// the runtime writes xmm4+ (builtins clobber only xmm0-3), so a function
 /// that makes calls saves these in its frame's save area and leaf functions
