@@ -97,3 +97,20 @@ fn the_linux_image_runs_under_wsl() {
     assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn the_linux_image_reads_stdin_under_wsl() {
+    if !wsl_ready() { return; }
+    let folder = scratch("wsl-stdin");
+    let source = folder.join("read.crn");
+    std::fs::write(&source, "fn main() -> i64 {\n    let c: i64 = read_char();\n    print(c);\n    let d: i64 = read_char();\n    print(d);\n    return 0;\n}\n").unwrap();
+    let out = folder.join("read.elf");
+    let status = std::process::Command::new(binary())
+        .arg("build").arg(&source).arg("--target").arg("linux").arg("-o").arg(&out)
+        .status().expect("build runs");
+    assert!(status.success());
+    let script = format!("cp {} /tmp/cairn-read && chmod +x /tmp/cairn-read && printf AB | /tmp/cairn-read", wsl_path(&out));
+    let run = std::process::Command::new("wsl").arg("sh").arg("-c").arg(&script).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "65\n66\n");
+    let _ = std::fs::remove_dir_all(&folder);
+}

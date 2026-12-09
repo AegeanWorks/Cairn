@@ -411,8 +411,49 @@ pub fn emit_linux_stubs(asm: &mut Assembler) {
     asm.label(ARG_BYTE_LABEL);
     asm.mov_imm64("rax", -1);
     asm.ret();
+    emit_read_char_linux(asm);
+}
+
+/// Linux `read_char`: one read(0, ...) fills the buffer, then bytes are served
+/// from it. End of input is -1, exactly as on Windows.
+pub fn emit_read_char_linux(asm: &mut Assembler) {
     asm.label(READ_CHAR_LABEL);
+    asm.push("rbp");
+    asm.mov_reg_reg("rbp", "rsp");
+    asm.sub_rsp(32);
+    asm.label("read_char.top");
+    asm.lea_rip("r10", STDIN_CURSOR_LABEL);
+    asm.mov_load("rax", "r10");
+    asm.lea_rip("r11", STDIN_COUNT_LABEL);
+    asm.mov_load("rdx", "r11");
+    asm.cmp_reg_reg("rdx", "rax");
+    asm.jcc("le", "read_char.fill");
+    asm.lea_rip("r9", STDIN_BUFFER_LABEL);
+    asm.lea_scale("r8", "r9", "rax", 0, 0);
+    asm.add_imm("rax", 1);
+    asm.store_qword("r10", "rax");
+    asm.movzx_load8("rax", "r8");
+    asm.add_rsp(32);
+    asm.pop("rbp");
+    asm.ret();
+    asm.label("read_char.fill");
+    asm.xor_zero("rax");
+    asm.xor_zero("rdi");
+    asm.lea_rip("rsi", STDIN_BUFFER_LABEL);
+    asm.mov_imm32("rdx", STDIN_BUFFER_SIZE);
+    asm.syscall();
+    asm.test("rax");
+    asm.jcc("le", "read_char.empty");
+    asm.lea_rip("r11", STDIN_COUNT_LABEL);
+    asm.store_qword("r11", "rax");
+    asm.lea_rip("r10", STDIN_CURSOR_LABEL);
+    asm.xor_zero("rdx");
+    asm.store_qword("r10", "rdx");
+    asm.jmp("read_char.top");
+    asm.label("read_char.empty");
     asm.mov_imm64("rax", -1);
+    asm.add_rsp(32);
+    asm.pop("rbp");
     asm.ret();
 }
 

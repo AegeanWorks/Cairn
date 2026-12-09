@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796815933.26238,
+    "lease_until": 1796816531.84285,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796808733.26238,
+    "updated_at": 1796809331.84285,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P6g] Field access parses as a postfix (ADR-421). The residual 1,559 diagnostics were a parse symptom, not a type-table gap: value.field ended the expression on the dot, so a while body began at the dot and swallowed the rest of the file. The walk now covers all 65 functions at 5824 nodes, 65 signatures, 137 diagnostics.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/core.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796807567.66934,
-      "timestamp_str": "2026-12-09 12:12:47",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-421 verified: full cargo test green (362 passed), the walk pinned at more than 60 functions, more than 5000 nodes, fewer than 300 diagnostics, a new field-access regression test, golden 591 unchanged, aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796807568.24549,
-      "timestamp_str": "2026-12-09 12:12:48",
       "workspaces": [
         {
           "name": "cairn",
@@ -444,6 +405,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796808733.26238,
       "timestamp_str": "2026-12-09 12:32:13",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P7] Linux read_char is real (ADR-428): syscall 0 fills the shared stdin buffer and bytes are served from it, -1 at end of input. printf AB | prog prints 65 and 66 under WSL, pinned by a gated test. argv remains an empty list; its draft fill reads every argument as the first, which is recorded rather than shipped.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "rust/src/runtime.rs",
+        "rust/tests/suite/elf.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796809331.24321,
+      "timestamp_str": "2026-12-09 12:42:11",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-428 verified: full cargo test green including the WSL stdin test; golden 591 unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796809331.84285,
+      "timestamp_str": "2026-12-09 12:42:11",
       "workspaces": [
         {
           "name": "cairn",
