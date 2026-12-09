@@ -3516,3 +3516,10 @@ external compiler and was verified end to end.
 - **Context**: A conditional return adds the first jumps whose displacements are computed rather than copied, and the listing shows them unpatched (`0f 8e 00 00 00 00`), so the reference has to be the linked image again.
 - **Decision**: `lib/core.crn` gains `buf_put_i32_le`, `emit_patch_i32` and `emit_if_shape`: push the parameter home, compare it with zero, `jle` over the then-branch, return 1, `jmp` over the else-branch, return 0, pop the home, ret - with both displacements resolved from the layout being built. The gate compares the 41 linked bytes with the Cairn emission and asserts `0f 8e 0f 00 00 00` and `e9 0a 00 00 00`.
 - **Consequences**: Branch displacements now resolve exactly as the Rust linker resolves them (`+15` and `+10`), so the Cairn emitter covers control flow as well as calls. The patterns are the same two-pass shape, which means the emitter's fixup mechanism is uniform: record a site, resolve after the layout is known.
+
+### ADR-437: The emission gate covers a local binding
+- **Date**: 2026-12-09
+- **Status**: Accepted
+- **Context**: A local is the first construct whose storage the two implementations must agree about. Measuring first showed that the Rust generator homes a single local in rbx rather than spilling it: `push rbx; mov rax, imm64; mov rbx, rax; mov rax, rbx; pop rbx; ret`. Frame slots appear only when a function needs more than six homes.
+- **Decision**: `lib/core.crn` gains `emit_local_shape`, which emits exactly that shape for a given initialiser. The gate compares the 19 linked bytes with the Cairn emission for `var x: i64 = 3; return x;` and asserts the two register moves literally.
+- **Consequences**: The gate now pins storage allocation as well as encoding, folding, calls and branches. It also records a measured fact rather than an assumption: the frame-slot form begins at the seventh slot, and the seven-local listing (a 0x70 frame with six restored homes) is the next widening, not a defect in this gate.

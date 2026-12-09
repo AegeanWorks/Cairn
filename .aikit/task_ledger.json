@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796836817.7039,
+    "lease_until": 1796837002.3176,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796829617.7039,
+    "updated_at": 1796829802.3176,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,47 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[M6/C1] The bootstrap chain starts with front-end agreement (ADR-430): the Cairn front end and the Rust front end are compared over 20 programs (3 examples, 17 codegen specs) and must agree on declared units with zero Cairn diagnostics. Passing today.",
-      "files_affected": [
-        ".aikit/codebase_map.md",
-        ".aikit/decisions.md",
-        "README.md",
-        "rust/tests/suite/mod.rs",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796827494.81406,
-      "timestamp_str": "2026-12-09 17:44:54",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-430 verified: full cargo test green including the bootstrap test over 20 programs; golden 591 unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796827496.59688,
-      "timestamp_str": "2026-12-09 17:44:56",
       "workspaces": [
         {
           "name": "cairn",
@@ -432,6 +391,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796829617.7039,
       "timestamp_str": "2026-12-09 18:20:17",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C1] The emission gate covers a local binding (ADR-437): emit_local_shape emits the home-register shape for var x: i64 = 3; return x; and the gate compares 19 linked bytes, asserting the two register moves.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796829801.15974,
+      "timestamp_str": "2026-12-09 18:23:21",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-437 verified: full cargo test green including the local-binding gate; 591 goldens unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796829802.3176,
+      "timestamp_str": "2026-12-09 18:23:22",
       "workspaces": [
         {
           "name": "cairn",

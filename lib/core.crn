@@ -1058,6 +1058,24 @@ fn type_push(types: Buf, name_pack: i64, type_code: i64) -> Buf {
 // The first slice of a Cairn-written backend (C1): the leaf function shape
 // `return <literal>` becomes `mov rax, imm64` followed by `ret`, the same
 // bytes the Rust generator emits for that function.
+// A local the generator keeps in a home register: the initialiser is one
+// mov rax, imm64, the binding moves it to rbx, the return moves it back, and
+// the epilogue restores rbx. Frame slots begin at the seventh slot.
+fn emit_local_shape(out: Buf, value: i64) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 83);
+    b = emit_mov_rax_imm64(b, value);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 195);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 216);
+    b = buf_push(b, 91);
+    b = emit_ret(b);
+    return b;
+}
+
 fn buf_put_i32_le(b: Buf, value: i64) -> Buf {
     var out: Buf = b;
     out = buf_push(out, value & 255);

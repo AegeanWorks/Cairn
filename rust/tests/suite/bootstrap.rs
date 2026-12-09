@@ -478,3 +478,59 @@ fn the_cairn_emitter_resolves_branch_displacements_like_the_rust_linker() {
     assert_eq!(&cairn[24..29], &[0xe9, 10, 0, 0, 0]);
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// The Cairn emitter's bytes for `fn f() -> i64 { var x: i64 = 3; return x; }`.
+fn cairn_local_bytes(value: i64) -> Vec<u8> {
+    let probe = format!(
+        r#"fn main() -> i64 {{
+    let empty: Buf = buf_new(64);
+    let code: Buf = emit_local_shape(empty, {value});
+    let view: []u8 = buf_view(code);
+    var i: i64 = 0;
+    while i < slice_len(view) {{
+        print(view[i] as i64);
+        i = i + 1;
+    }}
+    return 0;
+}}"#
+    );
+    let text = run_with_core("cairn-local", &probe);
+    text.lines().filter_map(|line| line.trim().parse().ok()).collect()
+}
+
+#[test]
+fn the_cairn_emitter_matches_the_rust_generator_for_a_home_register_local() {
+    // A single local is homed in rbx, not spilled: the gate pins the shape the
+    // generator actually emits, and the frame-slot form (from the seventh slot)
+    // is the next widening.
+    let folder = scratch("emission-local");
+    let source = folder.join("local.crn");
+    std::fs::write(&source, "fn f() -> i64 { var x: i64 = 3; return x; }\nfn main() -> i64 { print(f()); return 0; }\n").unwrap();
+    let listing = std::process::Command::new(binary())
+        .arg("listing").arg(&source)
+        .output().expect("build the Rust binary before running this test");
+    assert!(listing.status.success(), "listing failed");
+    let text = String::from_utf8_lossy(&listing.stdout).into_owned();
+    let start = text.find("<fn.f>").expect("fn.f in the listing");
+    let address_line = text[start..].lines().nth(1).unwrap_or("");
+    let address = u32::from_str_radix(address_line.trim().split_whitespace().next().unwrap_or("0"), 16).unwrap() as usize;
+    let size = listing_section(&text, "fn.f").len() + listing_section(&text, "fn.f.epilogue").len();
+
+    let exe = folder.join("local.exe");
+    let status = std::process::Command::new(binary())
+        .arg("build").arg(&source).arg("-o").arg(&exe)
+        .status().expect("build the Rust binary before running this test");
+    assert!(status.success());
+    let image = std::fs::read(&exe).unwrap();
+    let rust = image[0x200 + address..0x200 + address + size].to_vec();
+
+    let cairn = cairn_local_bytes(3);
+    assert_eq!(
+        cairn, rust,
+        "the local emission disagrees: cairn {:02x?}, rust {:02x?}",
+        cairn, rust
+    );
+    assert_eq!(&cairn[0..1], &[0x53]);
+    assert_eq!(&cairn[11..17], &[0x48, 0x89, 0xc3, 0x48, 0x89, 0xd8]);
+    let _ = std::fs::remove_dir_all(&folder);
+}
