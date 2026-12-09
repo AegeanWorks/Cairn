@@ -1485,3 +1485,104 @@ fn a_body_a_shape_cannot_finish_compiles_to_a_stub_not_a_partial_match() {
     assert_eq!(&compiled[..3], &[0x48, 0xb8, 0], "mov rax, 0");
     assert_eq!(compiled[10], 0xc3, "ret");
 }
+
+const AUDIT_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__PATH__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let space: []u8 = arena_alloc(size);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, space, size, counter, null_ptr());
+    CloseHandle(handle);
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(24576);
+    var index: i64 = 0;
+    var running: i64 = 1;
+    while running == 1 {
+        if token_kind(tv, index) == 5 {
+            running = 0;
+        } else if word_is(space, tv, index, b"extern") == 1 {
+            var skipping: i64 = 1;
+            while skipping == 1 {
+                if token_kind(tv, index) == 5 {
+                    skipping = 0;
+                } else if token_kind(tv, index) == 3 && token_a(tv, index) == 59 {
+                    skipping = 0;
+                    index = index + 1;
+                } else {
+                    index = index + 1;
+                }
+            }
+        } else if word_is(space, tv, index, b"fn") == 1 && token_kind(tv, index + 1) == 2 {
+            let name: []u8 = word_at_pack(space, token_a(tv, index + 1));
+            let body: Buf = compile_function(space, tv, nodes, name);
+            var k: i64 = 0;
+            while k < slice_len(name) {
+                print(name[k] as i64);
+                k = k + 1;
+            }
+            print(0 - 1);
+            print(slice_len(buf_view(body)));
+            index = index + 2;
+        } else {
+            index = index + 1;
+        }
+    }
+    return 0;
+}
+"#;
+
+/// Every function definition in the library and the size the compiler emits for it.
+fn cairn_audits_the_library(library: &Path) -> Vec<(String, i64)> {
+    let program = AUDIT_PROBE.replace("__PATH__", &library.to_string_lossy().replace('\\', "/"));
+    let text = run_with_core("audit-library", &program);
+    let mut out = Vec::new();
+    let mut name = String::new();
+    let mut numbers = text.lines().filter_map(|line| line.trim().parse::<i64>().ok());
+    while let Some(value) = numbers.next() {
+        if value == -1 {
+            let length = numbers.next().unwrap_or(-1);
+            out.push((name.clone(), length));
+            name.clear();
+        } else {
+            name.push(value as u8 as char);
+        }
+    }
+    out
+}
+
+#[test]
+fn the_library_audit_names_exactly_the_gated_functions() {
+    // The gate's name list is only honest if it matches what the compiler really
+    // recognises. The audit compiles every definition in the library and reports
+    // its size: a non-stub body must be one of the gated functions, and every
+    // gated function must still be a non-stub body.
+    let library = root().join("lib").join("core.crn");
+    let audited = cairn_audits_the_library(&library);
+    assert!(audited.len() > 90, "the library has {} definitions", audited.len());
+    let mut recognised: Vec<String> = audited
+        .iter()
+        .filter(|(_, length)| *length != 11)
+        .map(|(name, _)| name.clone())
+        .collect();
+    recognised.sort();
+    let mut gated = vec![
+        "is_digit", "unpack_node", "unpack_next", "pack", "hex_digit", "is_space",
+        "is_word_byte", "node_count", "type_count", "sig_count", "error_count", "fixup_count",
+    ];
+    gated.sort();
+    assert_eq!(recognised, gated, "the audit and the gate disagree");
+}
