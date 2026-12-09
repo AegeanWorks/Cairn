@@ -58,6 +58,7 @@ disagree, `rust/target/release/cairn-rs.exe capabilities` wins.
   rust/target/release/cairn-rs.exe listing examples/hello.crn
   rust/target/release/cairn-rs.exe capabilities
   rust/target/release/cairn-rs.exe certify
+  rust/target/release/cairn-rs.exe fmt examples/hello.crn
   python benchmarks/run_benchmarks.py
   ```
 
@@ -365,16 +366,14 @@ an in-test evaluator, and reduces a mismatch to a small failing program;
 Cairn emits direct machine code with no interpreter loop, no bounds checks and no GC. The
 generated code is one instruction per operation; the first six slots stay in registers, and only
 the rest are loaded and stored. `benchmarks/run_benchmarks.py` reproduces every number below and
-adds baseline columns whenever a compiler for them is on `PATH` (C for `gcc`/`clang`/`cl`, C++ for
-`g++`/`clang++`/`cl`, Rust for `rustc`); when none is found the line reports `baseline: unavailable`.
+adds baseline columns when a C, C++ or Rust compiler is on `PATH`;
+with none, the line reports `baseline: unavailable`.
 
 Measured on Windows x86-64 with the Rust release build of the compiler, against MinGW
 GCC/G++ 16.2.0 (`-O2`, WinLibs UCRT) and rustc 1.100.0 (pc-windows-gnu). The numbers come from the
-newest clean record in `.aikit/benchmark_history.jsonl`, captured at commit `86b54cd` with the
-harness and every program pinned to one CPU (nine rounds per case, best time kept; runs drain to
-the null device — the pipe capture made the C hex_io twin swing 3.4x). Runs drift about 10
-percent, so a smaller gap reads as a tie, not a standing; each case's lowering history and cycle
-A/Bs live with its `.aikit/decisions.md` entry. A 10 ms case spends most of its time in process
+newest clean record in `.aikit/benchmark_history.jsonl`, captured at commit `86b54cd`, pinned to one CPU (nine rounds per case, best kept; runs drain to
+the null device — pipe capture made the C hex_io twin swing 3.4x). Runs drift about 10
+percent, so a smaller gap reads as a tie, not a standing; each case's history lives in its `.aikit/decisions.md` entry. A 10 ms case spends most of its time in process
 spawn, so the short rows carry more noise than the band implies:
 
 | Case | Work | Cairn | C | C++ | Rust | Cairn image |
@@ -777,6 +776,7 @@ cairn/
 │   │   ├── codes.rs
 │   │   ├── diagnostics.rs
 │   │   ├── dump.rs
+│   │   ├── format.rs
 │   │   ├── generator.rs
 │   │   ├── image.rs
 │   │   ├── lexer.rs
@@ -809,6 +809,7 @@ cairn/
 │   │       ├── differential.rs
 │   │       ├── docs.rs
 │   │       ├── float_ops.rs
+│   │       ├── format.rs
 │   │       ├── front_end.rs
 │   │       ├── golden_parity.rs
 │   │       ├── hoist_direct.rs

@@ -13,6 +13,7 @@ pub mod certify;
 pub mod cli;
 pub mod codes;
 pub mod diagnostics;
+pub mod format;
 pub mod dump;
 pub mod generator;
 pub mod image;

@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796808958.70481,
+    "lease_until": 1796810424.83261,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796801758.70481,
+    "updated_at": 1796803224.83261,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,65 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P6b verified: cargo test 328 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the tokenizer entry; aikit check cairn 6/6. Ten core tests now include the exact token stream for a real file (127 bytes, 54 tokens) and a self-read of lib/core.crn (size, first token length 2, more than 100 tokens).",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "328/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P6c",
-        "open": "commit",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796798456.1364,
-      "timestamp_str": "2026-12-09 09:40:56",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P6c] A declaration parser over the token stream (ADR-407): slice_data(s) -> usize exposes a slice's data word so a sub-slice is slice_from(slice_data(text)+at, len); core gains Decl (Fn/Const/Done), decl_at over the token stream, collect_decls accumulating (offset, length) records in a Buf, and the buf_put_i64_le/record_field encode/decode pair. Names are never copied: a record holds coordinates into the live source buffer, and a consumer rebuilds the name with the same slice_from. Two execution tests read real files through CreateFileA/GetFileSize/ReadFile and parse them: a sample with one const and two fns yields 3 records with names LIMIT/alpha/beta (lengths 5/5/4), and lib/core.crn itself yields 19 declarations whose first is buf_put_char.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "LLM_SYSTEM.md",
-        "SPEC.md",
-        "lib/core.crn",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/generator.rs",
-        "rust/src/sema.rs",
-        "rust/tests/suite/core.rs"
-      ],
-      "handoff": {
-        "evidence": "330/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P6d expressions and statements, or a diagnostics pass",
-        "open": "AST, types",
-        "state": "330 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796798745.47054,
-      "timestamp_str": "2026-12-09 09:45:45",
       "workspaces": [
         {
           "name": "cairn",
@@ -556,6 +497,67 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796801758.70481,
       "timestamp_str": "2026-12-09 10:35:58",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P7] The canonical formatter (ADR-414) lands as cairn-rs fmt: token driven over the compiler own lexer, one fixed rule set with no options, comments recovered from token gaps, str and bytes re-encoded from their decoded token text, --check and --write modes. Struct literals stay inline while match, enum and struct bodies break at commas. capabilities publishes fmt and certify with their flags, so capjson was re-frozen deliberately.",
+      "files_affected": [
+        ".aikit/codebase_map.md",
+        ".aikit/decisions.md",
+        "README.md",
+        "bootstrap/manifest.json",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/lib.rs",
+        "rust/src/main.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/src/format.rs",
+        "rust/tests/suite/format.rs"
+      ],
+      "handoff": {
+        "evidence": "351/0/1, 95 golden entries re-frozen capjson, 6 of 6 gates",
+        "failed": "none",
+        "next": "the test runner (last P7 item), then two-pass signatures",
+        "open": "test runner, error recovery",
+        "state": "351 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796803223.41235,
+      "timestamp_str": "2026-12-09 11:00:23",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P7 formatter verified: cargo test 353 checks green (351 passed, 1 ignored, 0 failed); golden parity 591/591 with capjson re-frozen once for the new commands; aikit check cairn 6/6 with the README tree and command list verified. Idempotence holds over all 69 shipped Cairn sources; the first eight that compile produce byte-identical images before and after formatting; exact layout is pinned for statements, comments, struct literals, and escape round-tripping; --check and --write agree with the library.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "353 checks, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "test runner",
+        "open": "commit, test runner",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796803224.83261,
+      "timestamp_str": "2026-12-09 11:00:24",
       "workspaces": [
         {
           "name": "cairn",

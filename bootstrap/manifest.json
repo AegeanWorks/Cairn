@@ -16,11 +16,11 @@
                   "toolchain":  "stable-x86_64-pc-windows-gnu",
                   "rustflags":  ""
               },
-    "source_revision":  "c5d1dc3f7975a2f0a12aa39918ec6bd3eff34d21",
+    "source_revision":  "6d0e1599e66fbd577648577cef3edcfe005abc09",
     "seed":  {
                  "path":  "rust/target/release/cairn-rs.exe",
-                 "sha256":  "bdb228d1204f52d70caceddd0fcfb4b0366d785eccd013c72aa62504e1f8a21f",
-                 "bytes":  1913893
+                 "sha256":  "8bc04288c83ae753ac8ed6ba0e98fb1aafeb14e0d63a8182494fb18757948fc5",
+                 "bytes":  1931459
              },
     "stages":  [
 
@@ -33,9 +33,9 @@
                     },
     "certificate":  {
                         "source":  {
-                                       "files":  27,
-                                       "bytes":  1079905,
-                                       "sha256":  "a317298130cda7de4ae675e37a47ee71db5e25ccbf919e73b9e9889578246ec4"
+                                       "files":  28,
+                                       "bytes":  1093857,
+                                       "sha256":  "badfa94767f065647b7fcba0aa7dc56cc62b7e904b634d8ca51650edb311328d"
                                    },
                         "compiler":  {
                                          "name":  "cairn",
@@ -58,19 +58,19 @@
                                   },
                         "output":  {
                                        "path":  "rust/target/release/cairn-rs.exe",
-                                       "bytes":  1913893,
-                                       "sha256":  "bdb228d1204f52d70caceddd0fcfb4b0366d785eccd013c72aa62504e1f8a21f"
+                                       "bytes":  1931459,
+                                       "sha256":  "8bc04288c83ae753ac8ed6ba0e98fb1aafeb14e0d63a8182494fb18757948fc5"
                                    },
                         "tests":  {
                                       "suite":  "cargo test",
                                       "log":  "rust/target/verified-tests.log",
                                       "results":  4,
-                                      "passed":  346,
+                                      "passed":  353,
                                       "failed":  0,
                                       "ignored":  1,
-                                      "sha256":  "9ad83b5c94c8211461ca80414d5b8cf2b83dd960bea50cdedc6e8c4038d1b7dc"
+                                      "sha256":  "69f1121c8e74081a620bd3c01efa11906c5bce501fde9dd752ea7aee95fc1121"
                                   }
                     },
-    "created_at":  "2026-12-09T07:33:27Z",
+    "created_at":  "2026-12-09T07:59:48Z",
     "notes":  "development seed; conformance passed at this revision; regenerate with -Release for a shipped manifest"
 }

@@ -333,6 +333,54 @@ fn cli_main() {
         println!("{}", run_report(&display, returncode, timed_out, &out, &err));
         return;
     }
+    if arguments.len() >= 3 && arguments[1] == "fmt" {
+        let mut source: Option<&String> = None;
+        let mut write = false;
+        let mut check = false;
+        let mut index = 2;
+        while index < arguments.len() {
+            match arguments[index].as_str() {
+                "--write" => write = true,
+                "--check" => check = true,
+                _ if source.is_none() => source = Some(&arguments[index]),
+                other => {
+                    eprintln!("fmt: unexpected argument '{}'", other);
+                    std::process::exit(2);
+                }
+            }
+            index += 1;
+        }
+        let Some(source) = source else {
+            eprintln!("fmt: missing source file");
+            std::process::exit(2);
+        };
+        let text = read_source(source);
+        let formatted = match cairn_rs::format::format_source(&text, source) {
+            Ok(formatted) => formatted,
+            Err(error) => {
+                eprint!("{}", error.render(Some(&text)));
+                std::process::exit(1);
+            }
+        };
+        if check {
+            if formatted == text {
+                return;
+            }
+            eprintln!("fmt: {} is not canonical", source);
+            std::process::exit(1);
+        }
+        if write {
+            if formatted != text {
+                if let Err(error) = std::fs::write(source, &formatted) {
+                    eprintln!("fmt: cannot write {}: {}", source, error);
+                    std::process::exit(2);
+                }
+            }
+            return;
+        }
+        print!("{}", formatted);
+        return;
+    }
     if arguments.len() >= 2 && arguments[1] == "certify" {
         let mut root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let mut output: Option<PathBuf> = None;
