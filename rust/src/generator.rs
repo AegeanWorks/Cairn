@@ -7866,6 +7866,32 @@ Some((*slot, *index_slot))
                 self.emit_rotate_into(&arguments[0], &arguments[1], "rax", homes, 1);
                 return;
             }
+            "exit" => {
+                // `exit(code)` stops the program: the value goes straight to the
+                // platform exit path. Without this arm the call fell through to a
+                // user function named exit, which never exists, so the artifact
+                // carried a fixup to "fn.exit".
+                self.emit_expression(&arguments[0], homes);
+                // Buffered output must reach the stream before the process stops:
+                // the code is parked while flush runs, and call_site keeps the
+                // stack aligned around it.
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.call_site(crate::runtime::OUT_FLUSH_LABEL);
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                if self.target == crate::target::Target::Linux {
+                    self.assembler.mov_reg_reg("rdi", "rax");
+                    self.assembler.mov_imm32("rax", 60);
+                    self.assembler.syscall();
+                    self.assembler.hlt();
+                } else {
+                    self.assembler.mov_reg_reg("rcx", "rax");
+                    self.direct_indirect_call("ExitProcess");
+                    self.assembler.hlt();
+                }
+                return;
+            }
             "print" | "print_char" | "print_hex" | "print_str" => {
                 self.emit_expression(&arguments[0], homes);
                 self.assembler.push("rax");

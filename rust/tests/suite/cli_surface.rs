@@ -1328,3 +1328,19 @@ fn main() -> i64 {
     // (0 << 64) - 11 = -11; -7 * -11 = 77; 77 << 6 = 4928.
     assert_eq!(text.trim(), "4928", "a nested shift clobbered the outer value");
 }
+
+#[test]
+fn exit_stops_the_program_with_its_code() {
+    // `exit` had no lowering arm at all: the call fell through to a user
+    // function named `exit`, so the artifact carried a fixup to "fn.exit" that
+    // no target could resolve.
+    let folder = scratch("exit-code");
+    let path = folder.join("quit.crn");
+    std::fs::write(&path, "fn main() -> i64 {\n    print(1);\n    exit(3);\n    return 0;\n}\n").unwrap();
+    let output = std::process::Command::new(binary())
+        .arg("run").arg(&path)
+        .output().expect("build the Rust binary before running this test");
+    assert_eq!(output.status.code(), Some(3), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "1\n");
+    let _ = std::fs::remove_dir_all(&folder);
+}
