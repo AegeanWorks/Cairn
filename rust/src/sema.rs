@@ -68,6 +68,7 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("buf_new", 1),
     ("buf_push", 2),
     ("buf_view", 1),
+    ("buf_set", 3),
     ("map_new", 1),
     ("map_set", 3),
     ("map_get", 2),
@@ -100,6 +101,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr" => Some(2),
         "slice_len" | "slice_data" | "arena_alloc" | "buf_new" | "buf_view" | "map_new" => Some(1),
         "slice_from" | "buf_push" | "map_get" | "map_has" => Some(2),
+        "buf_set" => Some(3),
         "map_set" => Some(3),
         _ => None,
     }
@@ -451,7 +453,7 @@ impl Analyzer {
     /// The declared result type of a builtin that produces a value, if any.
     fn builtin_return(&self, callee: &str) -> Option<&'static str> {
         match callee {
-            "buf_new" | "buf_push" => Some("Buf"),
+            "buf_new" | "buf_push" | "buf_set" => Some("Buf"),
             "map_new" | "map_set" => Some("Map"),
             "arena_alloc" | "slice_from" | "buf_view" => Some("[]u8"),
             _ => None,
@@ -2340,7 +2342,7 @@ impl Analyzer {
         }
         // A builtin that takes a handle needs a binding of that built-in type.
         let aggregate_first = match name.as_ref() {
-            "buf_push" | "buf_view" => Some("Buf"),
+            "buf_push" | "buf_view" | "buf_set" => Some("Buf"),
             "map_set" | "map_get" | "map_has" => Some("Map"),
             _ => None,
         };

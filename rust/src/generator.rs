@@ -6606,6 +6606,7 @@ Some((*slot, *index_slot))
             "buf_new" => self.emit_buf_new(arguments, homes),
             "buf_push" => self.emit_buf_push(arguments, homes),
             "buf_view" => self.emit_buf_view(arguments, homes),
+            "buf_set" => self.emit_buf_set(arguments, homes),
             "map_new" => self.emit_map_new(arguments, homes),
             "map_set" => self.emit_map_set(arguments, homes),
             "map_get" => self.emit_map_get(arguments, homes, false),
@@ -8152,6 +8153,13 @@ Some((*slot, *index_slot))
     /// A Win32 import call: arguments in rcx/rdx/r8/r9, thirty-two bytes of
     /// shadow space, rsp 16-byte aligned at the call (ADR-403).
     fn emit_extern_call(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)]) {
+        // Extra homes ride caller-saved registers, so a Win32 call would destroy
+        // them unless they are saved here, exactly as call_site does.
+        let extras = self.extra_homes.clone();
+        for home in &extras {
+            self.assembler.push(home);
+            self.depth += 8;
+        }
         let count = arguments.len() as i64;
         // Left-to-right evaluation, each word parked; the parking slot is read
         // back relative to rsp after the outgoing area is reserved.
@@ -8183,6 +8191,10 @@ Some((*slot, *index_slot))
         // the parked words behind corrupts the epilogue's stack.
         self.assembler.add_rsp(area + 8 * count);
         self.depth -= area + 8 * count;
+        for home in extras.iter().rev() {
+            self.assembler.pop(home);
+            self.depth -= 8;
+        }
     }
     /// Trap with exit code 3: the arena or a buffer ran out.
     fn emit_arena_trap(&mut self) {
@@ -8299,6 +8311,31 @@ Some((*slot, *index_slot))
         self.assembler.add_imm("rdx", 1);
     }
 
+    /// `buf_set(b, index, byte) -> Buf`: a checked random write (ADR-408).
+    fn emit_buf_set(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.emit_expression(&arguments[2], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.load_slot(slot, "rcx", homes);
+        self.load_slot(slot + 1, "rdx", homes);
+        self.load_slot(slot + 2, "r8", homes);
+        self.assembler.pop("r9");
+        self.depth -= 8;
+        self.assembler.pop("rsi");
+        self.depth -= 8;
+        let ok = self.fresh("bufset.ok");
+        self.assembler.cmp_reg_reg("rsi", "rdx");
+        self.assembler.jcc("b", &ok);
+        self.emit_arena_trap();
+        self.assembler.label(&ok);
+        self.assembler.lea_scale("rsi", "rcx", "rsi", 0, 0);
+        self.assembler.mov_store8("rsi", 0, "r9");
+        self.assembler.mov_reg_reg("rax", "rcx");
+    }
     fn emit_map_new(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
         self.emit_expression(&arguments[0], homes);
         self.assembler.mov_reg_reg("rcx", "rax");

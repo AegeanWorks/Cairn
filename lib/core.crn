@@ -365,3 +365,381 @@ fn collect_decls(text: []u8, out: Buf) -> Buf {
     }
     return records;
 }
+
+fn read_i64_le(view: []u8, at: i64) -> i64 {
+    var value: i64 = 0;
+    var i: i64 = 0;
+    while i < 8 {
+        value = value + ((view[at + i] as i64) << (i * 8));
+        i = i + 1;
+    }
+    return value;
+}
+
+fn buf_set_i64_le(b: Buf, at: i64, value: i64) -> Buf {
+    var out: Buf = b;
+    var i: i64 = 0;
+    while i < 8 {
+        out = buf_set(out, at + i, ushr(value, i * 8) & 255);
+        i = i + 1;
+    }
+    return out;
+}
+
+// A flat node arena: bytes 0..8 hold the next id, then 32-byte nodes of
+// (kind, value, first_child, next_sibling) (ADR-408).
+fn nodes_new(limit: i64) -> Buf {
+    let size: i64 = 8 + limit * 32;
+    var b: Buf = buf_new(size);
+    var i: i64 = 0;
+    while i < size {
+        b = buf_push(b, 0);
+        i = i + 1;
+    }
+    return b;
+}
+
+fn node_alloc(nodes: Buf) -> i64 {
+    let view: []u8 = buf_view(nodes);
+    let id: i64 = read_i64_le(view, 0);
+    nodes = buf_set_i64_le(nodes, 0, id + 1);
+    return id;
+}
+
+fn node_set(nodes: Buf, id: i64, kind: i64, value: i64, first: i64, next: i64) -> i64 {
+    let at: i64 = 8 + id * 32;
+    nodes = buf_set_i64_le(nodes, at, kind);
+    nodes = buf_set_i64_le(nodes, at + 8, value);
+    nodes = buf_set_i64_le(nodes, at + 16, first);
+    nodes = buf_set_i64_le(nodes, at + 24, next);
+    return id;
+}
+
+fn node_field(nodes: Buf, id: i64, which: i64) -> i64 {
+    let view: []u8 = buf_view(nodes);
+    return read_i64_le(view, 8 + id * 32 + which * 8);
+}
+
+fn node_count(nodes: Buf) -> i64 {
+    let view: []u8 = buf_view(nodes);
+    return read_i64_le(view, 0);
+}
+
+fn pack(node: i64, next: i64) -> i64 {
+    return (next << 32) + node;
+}
+
+fn unpack_node(packed: i64) -> i64 {
+    return packed & 4294967295;
+}
+
+fn unpack_next(packed: i64) -> i64 {
+    return ushr(packed, 32);
+}
+
+fn token_kind(tokens: []u8, index: i64) -> i64 {
+    return read_i64_le(tokens, index * 24);
+}
+
+fn token_a(tokens: []u8, index: i64) -> i64 {
+    return read_i64_le(tokens, index * 24 + 8);
+}
+
+fn token_b(tokens: []u8, index: i64) -> i64 {
+    return read_i64_le(tokens, index * 24 + 16);
+}
+
+fn precedence_of(op: i64) -> i64 {
+    if op == 42 || op == 47 || op == 37 {
+        return 2;
+    }
+    if op == 43 || op == 45 {
+        return 1;
+    }
+    if op == 60 || op == 62 {
+        return 0;
+    }
+    if op >= 100 {
+        let code: i64 = op - 100;
+        if code == 2 || code == 3 || code == 4 || code == 5 {
+            return 0;
+        }
+        if code == 6 || code == 7 {
+            return 0;
+        }
+        if code == 8 || code == 9 {
+            return 1;
+        }
+    }
+    return 0 - 1;
+}
+
+// One operator token: value = byte for punctuation, 100 + code for an operator
+// token, and next = the token index after it. Returns (op << 32) + next.
+fn binary_at(tokens: []u8, index: i64) -> i64 {
+    let kind: i64 = token_kind(tokens, index);
+    if kind == 3 {
+        let byte: i64 = token_a(tokens, index);
+        if precedence_of(byte) >= 0 {
+            return (byte << 32) + token_b(tokens, index);
+        }
+        return 0 - 1;
+    }
+    if kind == 4 {
+        let op: i64 = 100 + token_a(tokens, index);
+        if precedence_of(op) >= 0 {
+            return (op << 32) + token_b(tokens, index);
+        }
+    }
+    return 0 - 1;
+}
+
+fn parse_expr(tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -> i64 {
+    var left: i64 = 0;
+    var cursor: i64 = index;
+    var running: i64 = 1;
+    var op_packed: i64 = 0;
+    var op: i64 = 0;
+    var prec: i64 = 0;
+    var right: i64 = 0;
+    var id: i64 = 0;
+    var ignored: i64 = 0;
+    var name_pack: i64 = 0;
+    var after: i64 = 0;
+    var args_first: i64 = 0 - 1;
+    var args_last: i64 = 0 - 1;
+    var more: i64 = 1;
+    var arg: i64 = 0;
+    var arg_node: i64 = 0;
+    var chain: i64 = 0;
+    let kind: i64 = token_kind(tokens, index);
+    if kind == 1 {
+        id = node_alloc(nodes);
+        ignored = node_set(nodes, id, 1, token_a(tokens, index), 0 - 1, 0 - 1);
+        left = id;
+        cursor = token_b(tokens, index);
+    } else if kind == 2 {
+        name_pack = token_a(tokens, index);
+        after = index + 1;
+        if token_kind(tokens, after) == 3 && token_a(tokens, after) == 40 {
+            cursor = after + 2;
+            if token_kind(tokens, after + 1) != 3 || token_a(tokens, after + 1) != 41 {
+                more = 1;
+                while more == 1 {
+                    arg = parse_expr(tokens, nodes, cursor, 0);
+                    arg_node = unpack_node(arg);
+                    cursor = unpack_next(arg);
+                    if args_last < 0 {
+                        args_first = arg_node;
+                    } else {
+                        chain = node_set(nodes, args_last, node_field(nodes, args_last, 0), node_field(nodes, args_last, 1), node_field(nodes, args_last, 2), arg_node);
+                    }
+                    args_last = arg_node;
+                    if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 44 {
+                        cursor = cursor + 1;
+                    } else {
+                        more = 0;
+                    }
+                }
+            }
+            if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 41 {
+                cursor = cursor + 1;
+            }
+            id = node_alloc(nodes);
+            ignored = node_set(nodes, id, 3, name_pack, args_first, 0 - 1);
+            left = id;
+        } else {
+            id = node_alloc(nodes);
+            ignored = node_set(nodes, id, 2, name_pack, 0 - 1, 0 - 1);
+            left = id;
+            cursor = after;
+        }
+    } else if kind == 3 && token_a(tokens, index) == 40 {
+        arg = parse_expr(tokens, nodes, index + 1, 0);
+        left = unpack_node(arg);
+        cursor = unpack_next(arg);
+        if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 41 {
+            cursor = cursor + 1;
+        }
+    } else {
+        id = node_alloc(nodes);
+        ignored = node_set(nodes, id, 0, 0, 0 - 1, 0 - 1);
+        left = id;
+        cursor = index;
+    }
+    running = 1;
+    while running == 1 {
+        op_packed = binary_at(tokens, cursor);
+        if op_packed < 0 {
+            running = 0;
+        } else {
+            op = ushr(op_packed, 32);
+            prec = precedence_of(op);
+            if prec < min_prec {
+                running = 0;
+            } else {
+                right = parse_expr(tokens, nodes, unpack_node(op_packed), prec + 1);
+                id = node_alloc(nodes);
+                ignored = node_set(nodes, id, 4, op, left, unpack_node(right));
+                left = id;
+                cursor = unpack_next(right);
+            }
+        }
+    }
+    return pack(left, cursor);
+}
+
+fn word_is(text: []u8, tokens: []u8, index: i64, want: []u8) -> i64 {
+    if token_kind(tokens, index) != 2 {
+        return 0;
+    }
+    let packed_word: i64 = token_a(tokens, index);
+    let at: i64 = slice_data(text) + ushr(packed_word, 32);
+    let word: []u8 = slice_from(at, packed_word & 4294967295);
+    return slice_equal(word, want);
+}
+
+fn parse_stmt(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
+    var value: i64 = 0;
+    var cursor: i64 = 0;
+    var id: i64 = 0;
+    var ignored: i64 = 0;
+    var name_pack: i64 = 0;
+    if word_is(text, tokens, index, b"return") == 1 {
+        value = parse_expr(tokens, nodes, index + 1, 0);
+        cursor = unpack_next(value);
+        if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 59 {
+            cursor = cursor + 1;
+        }
+        id = node_alloc(nodes);
+        ignored = node_set(nodes, id, 5, 0, unpack_node(value), 0 - 1);
+        return pack(id, cursor);
+    }
+    if word_is(text, tokens, index, b"let") == 1 || word_is(text, tokens, index, b"var") == 1 {
+        name_pack = token_a(tokens, index + 1);
+        value = parse_expr(tokens, nodes, index + 5, 0);
+        cursor = unpack_next(value);
+        if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 59 {
+            cursor = cursor + 1;
+        }
+        id = node_alloc(nodes);
+        ignored = node_set(nodes, id, 6, name_pack, unpack_node(value), 0 - 1);
+        return pack(id, cursor);
+    }
+    if token_kind(tokens, index) == 3 && token_a(tokens, index) == 123 {
+        return parse_block(text, tokens, nodes, index);
+    }
+    if token_kind(tokens, index) == 3 && token_a(tokens, index) == 59 {
+        id = node_alloc(nodes);
+        ignored = node_set(nodes, id, 0, 0, 0 - 1, 0 - 1);
+        return pack(id, index + 1);
+    }
+    value = parse_expr(tokens, nodes, index, 0);
+    cursor = unpack_next(value);
+    if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 59 {
+        cursor = cursor + 1;
+    }
+    return pack(unpack_node(value), cursor);
+}
+
+fn parse_block(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
+    var cursor: i64 = index + 1;
+    var first: i64 = 0 - 1;
+    var last: i64 = 0 - 1;
+    var running: i64 = 1;
+    var stmt: i64 = 0;
+    var stmt_id: i64 = 0;
+    var chained: i64 = 0;
+    var block: i64 = 0;
+    var ignored: i64 = 0;
+    while running == 1 {
+        let kind: i64 = token_kind(tokens, cursor);
+        if kind == 5 {
+            running = 0;
+        } else if kind == 3 && token_a(tokens, cursor) == 125 {
+            running = 0;
+        } else {
+            stmt = parse_stmt(text, tokens, nodes, cursor);
+            stmt_id = unpack_node(stmt);
+            cursor = unpack_next(stmt);
+            if first < 0 {
+                first = stmt_id;
+            } else {
+                chained = node_set(nodes, last, node_field(nodes, last, 0), node_field(nodes, last, 1), node_field(nodes, last, 2), stmt_id);
+            }
+            last = stmt_id;
+        }
+    }
+    block = node_alloc(nodes);
+    ignored = node_set(nodes, block, 7, 0, first, 0 - 1);
+    return pack(block, cursor + 1);
+}
+
+fn parse_bodies(text: []u8, tokens: []u8, nodes: Buf, limit: i64) -> i64 {
+    var index: i64 = 0;
+    var blocks: i64 = 0;
+    var running: i64 = 1;
+    var parsed: i64 = 0;
+    while running == 1 {
+        if index >= limit {
+            running = 0;
+        } else {
+            let kind: i64 = token_kind(tokens, index);
+            if kind == 5 {
+                running = 0;
+            } else if kind == 3 && token_a(tokens, index) == 123 {
+                parsed = parse_block(text, tokens, nodes, index);
+                index = unpack_next(parsed);
+                blocks = blocks + 1;
+            } else {
+                index = index + 1;
+            }
+        }
+    }
+    return blocks;
+}
+
+// Token records are 24 bytes: kind, a packed payload, and the next token index.
+fn token_record(tokens: Buf, index: i64, kind: i64, value: i64) -> Buf {
+    let at: i64 = index * 24;
+    var out: Buf = buf_set_i64_le(tokens, at, kind);
+    out = buf_set_i64_le(out, at + 8, value);
+    out = buf_set_i64_le(out, at + 16, index + 1);
+    return out;
+}
+
+fn tokens_new(text: []u8) -> Buf {
+    let room: i64 = slice_len(text) + 64;
+    var tokens: Buf = buf_new(room * 24);
+    var z: i64 = 0;
+    while z < room * 24 {
+        tokens = buf_push(tokens, 0);
+        z = z + 1;
+    }
+    return tokens;
+}
+
+fn tokenize(text: []u8, tokens: Buf) -> i64 {
+    var buf: Buf = tokens;
+    var count: i64 = 0;
+    var pos: i64 = 0;
+    var done: i64 = 0;
+    while done == 0 {
+        let tok: Token = token_at(text, pos);
+        match tok {
+            Number(value, next) => { buf = token_record(buf, count, 1, value); pos = next; }
+            Word(start, length) => { buf = token_record(buf, count, 2, (start << 32) + length); pos = start + length; }
+            Punct(byte, next) => { buf = token_record(buf, count, 3, byte); pos = next; }
+            Operator(code, next) => { buf = token_record(buf, count, 4, code); pos = next; }
+            End(size) => { buf = token_record(buf, count, 5, size); done = 1; }
+        }
+        count = count + 1;
+    }
+    var pad: i64 = 0;
+    while pad < 8 {
+        buf = token_record(buf, count, 5, 0);
+        count = count + 1;
+        pad = pad + 1;
+    }
+    return count;
+}

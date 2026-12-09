@@ -51,6 +51,7 @@ return 0;
   remainder and logical shift above `i64.max`.
 - `true` is `1`, `false` is `0`. String literals (`"bytes"`) are read-only `i64` handles.
 - A struct or enum parameter takes one argument word per value slot (tag first for an enum) and must be passed as a binding of the same type. An aggregate return writes one word per slot into rax/rdx/r8/r9 (at most four) and must return a binding or a call.
+- `buf_set(b, index, byte) -> Buf` is a checked random write inside a buffer; adapters build flat node arenas with it.
 - `buf_push` grows a full buffer (8, then doubling); `Map` is a built-in {keys, values, len, cap} with `map_new`, `map_set`, `map_get` (0 on miss) and `map_has`.
 - `slice_data(s) -> usize` answers a slice's data word; sub-slice with `slice_from(slice_data(text) + at, n)`.
 - A byte literal's data is NUL-terminated in .rodata while its slice length is the byte count, so it can be passed to a C API.

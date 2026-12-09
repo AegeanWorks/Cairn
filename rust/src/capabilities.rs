@@ -197,7 +197,8 @@ fn capabilities() -> Json {
             ("hex", Json::string("buf_put_hex: lowercase hex of the unsigned bit pattern")),
             ("compare", Json::string("str_compare(left, right) -> -1, 0 or 1 over slices")),
             ("tokenizer", Json::string("Token enum with comment skipping and multi-character operators; token_at(text, pos) -> Token")),
-            ("parser", Json::string("Decl enum (Fn/Const/Done) and collect_decls: records of (offset, length) into the source")),
+            ("expressions", Json::string("tokenize, then a flat node arena (kind, value, first_child, next_sibling) for numbers, names, calls, binary operators, return, let and blocks")),
+            ("parser", Json::string("Decl enum and collect_decls: (offset, length) records into the source")),
             ("modules", Json::string("none: the fragment shares the program namespace (ADR-402)")),
         ])),        ("arena", object(vec![
             ("storage", Json::string("one static .bss region (1 MiB) plus a byte cursor; no syscall")),

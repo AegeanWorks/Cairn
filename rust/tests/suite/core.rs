@@ -435,3 +435,58 @@ fn parses_the_core_library_declarations() {
         "1\n12\n98\n"
     );
 }
+
+#[test]
+fn parses_expressions_and_statements_from_a_real_file() {
+    // Read the file, tokenize it into a flat token buffer, parse the body into a
+    // node arena, and dump (kind, value) for every node.
+    let folder = scratch("nodes-input");
+    let input = folder.join("sample.crn");
+    std::fs::write(
+        &input,
+        "fn alpha(x: i64) -> i64 {\n    let y: i64 = x + 2 * 3;\n    return y;\n}\n",
+    )
+    .unwrap();
+    let path = input.to_string_lossy().replace('\\', "/");
+    let program = format!(
+        r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {{
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}}
+
+fn main() -> i64 {{
+    let name: []u8 = b"{path}";
+    let handle: i64 = CreateFileA(name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 {{ print(0 - 1); return 0; }}
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let space: []u8 = arena_alloc(size);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, space, size, counter, null_ptr());
+    CloseHandle(handle);
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(256);
+    let blocks: i64 = parse_bodies(space, tv, nodes, count);
+    print(blocks);
+    let total: i64 = node_count(nodes);
+    print(total);
+    var n: i64 = 0;
+    while n < total {{
+        print(node_field(nodes, n, 0) * 1000 + (node_field(nodes, n, 1) & 4294967295));
+        n = n + 1;
+    }}
+    return 0;
+}}"#
+    );
+    assert_eq!(
+        run_with_core("nodes-file", &program),
+        "1\n9\n2001\n1002\n1003\n4042\n4043\n6001\n2001\n5000\n7000\n"
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}
