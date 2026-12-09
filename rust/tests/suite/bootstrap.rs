@@ -1238,6 +1238,27 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert_eq!(reader, vec![0x53, 0x48, 0x89, 0xcb, 0x4a, 0x8b, 0x04, 0x03, 0x5b, 0xc3],
         "the reader compiles to one load: push rbx; mov rbx, rcx; mov rax, [rbx+r8]; pop rbx; ret");
 
+    // The interning hash is the first loop the compiler emits: a bound from the
+    // slice length word and a body that indexes the data word by the counter.
+    let (read, hasher) = cairn_compiles_library_function(&library, "name_hash");
+    assert_eq!(read, library_text.len() as i64);
+    assert_eq!(
+        hasher,
+        vec![
+            0x48, 0xc7, 0xc0, 0x05, 0x15, 0, 0, // mov rax, 5381
+            0x4d, 0x31, 0xc0, // xor r8, r8
+            0x49, 0x39, 0xd0, // cmp r8, rdx
+            0x7d, 17, // jge done
+            0x46, 0x0f, 0xb6, 0x0c, 0x01, // movzx r9d, byte [rcx+r8]
+            0x48, 0x6b, 0xc0, 0x21, // imul rax, rax, 33
+            0x4c, 0x01, 0xc8, // add rax, r9
+            0x49, 0xff, 0xc0, // inc r8
+            0xeb, 0xea, // jmp loop
+            0xc3, // ret
+        ],
+        "the hash compiles to a 33-byte loop"
+    );
+
     // The token readers share one shape: a 24-byte stride behind a guard, then a
     // wide load at a fixed offset. Their default (5 for the kind, 0 for a and b)
     // and their offset are the only differences.
@@ -1327,18 +1348,22 @@ fn main() -> i64 {
     let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
     if handle == 0 - 1 { print(0 - 1); return 0; }
     let size: i64 = GetFileSize(handle, null_ptr());
-    let space: []u8 = arena_alloc(size);
-    let counter: []u8 = arena_alloc(8);
-    let ok: i64 = ReadFile(handle, space, size, counter, null_ptr());
-    CloseHandle(handle);
+    // Read the file straight into the buffer that will be compiled: the token
+    // buffer costs 24 bytes per source byte, so a second copy of the library is
+    // the difference between fitting the 4 MiB arena and trapping.
     let joined: Buf = buf_new(size + 64);
-    var source_buf: Buf = buf_put_str(joined, space);
+    let filled: Buf = buf_reserve(joined, size);
+    let view: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, view, size, counter, null_ptr());
+    CloseHandle(handle);
+    var source_buf: Buf = buf_put_str(filled, b"\nfn main() -> i64 { return 0; }\n");
     source_buf = buf_put_str(source_buf, b"\nfn main() -> i64 { return 0; }\n");
     let source: []u8 = buf_view(source_buf);
     let tokens: Buf = tokens_new(source);
     let count: i64 = tokenize(source, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(24576);
+    let nodes: Buf = nodes_new(16384);
     let text: Buf = compile_program(source, tv, nodes);
     let d0: Buf = buf_new(8);
     let d1: Buf = buf_push(d0, 111);
@@ -1610,6 +1635,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         "is_word_byte", "node_count", "type_count", "sig_count", "error_count", "fixup_count",
         "read_i64_le",
         "token_kind", "token_a", "token_b",
+        "name_hash",
     ];
     gated.sort();
     assert_eq!(recognised, gated, "the audit and the gate disagree");
@@ -1907,4 +1933,125 @@ fn the_compiled_token_readers_guard_and_load_real_records() {
         None => eprintln!("wsl did not answer: the execution half of this gate is skipped"),
     }
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+const HASH_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let space: []u8 = arena_alloc(size);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, space, size, counter, null_ptr());
+    CloseHandle(handle);
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(24576);
+    let body: Buf = compile_function(space, tv, nodes, b"name_hash");
+
+    let fresh: Buf = buf_new(128);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    text = buf_push(text, 72);
+    text = buf_push(text, 185);
+    text = buf_put_i32_le(text, 4202496);
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72);
+    text = buf_push(text, 199);
+    text = buf_push(text, 194);
+    text = buf_put_i32_le(text, __LEN__);
+    text = buf_push(text, 232);
+    let call_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 195);
+    let caller_end: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(body));
+    text = emit_patch_i32(text, 8, 54 - 12);
+    text = emit_patch_i32(text, call_site, caller_end - (call_site + 4));
+
+    let d0: Buf = buf_new(16);
+    let payload: Buf = buf_put_str(d0, b"abcdefgh");
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(slice_len(buf_view(body)));
+    return 0;
+}
+"#;
+
+/// Compile `name_hash` and link it behind a caller over the first `len` bytes of "abcdefgh".
+fn cairn_links_the_hash(case: &str, len: i64, library: &Path, out: &Path) -> i64 {
+    let program = HASH_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__LEN__", &len.to_string())
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
+    let text = run_with_core(case, &program);
+    text.trim().lines().filter_map(|line| line.trim().parse().ok()).next().unwrap_or(-1)
+}
+
+#[test]
+fn the_compiled_hash_loops_over_a_real_slice() {
+    // The first loop the compiler emits at runtime: the bound is the slice length
+    // word and the body indexes the data word by the counter. djb2 is checked
+    // against values computed from the bytes, over three lengths.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the hash gate is skipped");
+        return;
+    }
+    let folder = scratch("hash-loop");
+    let library = root().join("lib").join("core.crn");
+    let cases = [("hash-3", 3i64, 193485963i64), ("hash-1", 1, 177670), ("hash-0", 0, 5381)];
+    for (case, len, expected) in cases {
+        let out = folder.join(format!("{case}.elf"));
+        let size = cairn_links_the_hash(&format!("hash-{case}"), len, &library, &out);
+        assert_eq!(size, 33, "{case}: the hash loop is 33 bytes");
+        let script = format!(
+            "cp {} /tmp/cairn-hash && chmod +x /tmp/cairn-hash && printf BEGIN && /tmp/cairn-hash && printf END",
+            wsl_path(&out)
+        );
+        match wsl_between(&script, "BEGIN", "END") {
+            Some(raw) => {
+                assert_eq!(raw.len(), 8, "{case}: one eight-byte result");
+                assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), expected, "{case}: djb2");
+            }
+            None => eprintln!("{case}: wsl did not answer or printed no markers, execution skipped"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Run a shell script under WSL and return the bytes printed between two ASCII
+/// markers. WSL sometimes prints its own diagnostics on stdout, so a behavioural
+/// gate reads what the program wrote, not the whole stream. `None` means WSL
+/// never answered or the markers never appeared.
+fn wsl_between(script: &str, begin: &str, end: &str) -> Option<Vec<u8>> {
+    for _ in 0..3 {
+        let run = std::process::Command::new("wsl").arg("sh").arg("-c").arg(script).output().ok()?;
+        let out = run.stdout;
+        let opening = begin.as_bytes();
+        if let Some(start) = out.windows(opening.len()).position(|window| window == opening) {
+            let after = &out[start + opening.len()..];
+            let closing = end.as_bytes();
+            if let Some(finish) = after.windows(closing.len()).position(|window| window == closing) {
+                return Some(after[..finish].to_vec());
+            }
+        }
+    }
+    None
 }

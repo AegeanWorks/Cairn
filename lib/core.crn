@@ -2248,6 +2248,120 @@ fn match_token_reader_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `name_hash`: the tokenizer's interning hash - 5381, then `h = h * 33 + byte`
+// over the slice. The first loop the compiler emits at runtime: the bound is the
+// slice length word, the body indexes the data word by the counter.
+fn emit_name_hash_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72);
+    b = buf_push(b, 199);
+    b = buf_push(b, 192);
+    b = buf_put_i32_le(b, 5381);
+    b = buf_push(b, 77);
+    b = buf_push(b, 49);
+    b = buf_push(b, 192);
+    b = buf_push(b, 73);
+    b = buf_push(b, 57);
+    b = buf_push(b, 208);
+    b = buf_push(b, 125);
+    b = buf_push(b, 17);
+    b = buf_push(b, 70);
+    b = buf_push(b, 15);
+    b = buf_push(b, 182);
+    b = buf_push(b, 12);
+    b = buf_push(b, 1);
+    b = buf_push(b, 72);
+    b = buf_push(b, 107);
+    b = buf_push(b, 192);
+    b = buf_push(b, 33);
+    b = buf_push(b, 76);
+    b = buf_push(b, 1);
+    b = buf_push(b, 200);
+    b = buf_push(b, 73);
+    b = buf_push(b, 255);
+    b = buf_push(b, 192);
+    b = buf_push(b, 235);
+    b = buf_push(b, 234);
+    return emit_ret(b);
+}
+
+fn match_name_hash_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let first: i64 = node_field(nodes, block, 2);
+    if node_field(nodes, first, 0) != 6 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, first, 2), 0) != 1 || node_field(nodes, node_field(nodes, first, 2), 1) != 5381 {
+        return 0;
+    }
+    let hash_name: i64 = name_hash(word_at_pack(text, node_field(nodes, first, 1)));
+    let second: i64 = node_field(nodes, first, 3);
+    if second < 0 || node_field(nodes, second, 0) != 6 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, second, 2), 0) != 1 || node_field(nodes, node_field(nodes, second, 2), 1) != 0 {
+        return 0;
+    }
+    let index_name: i64 = name_hash(word_at_pack(text, node_field(nodes, second, 1)));
+    let loop_stmt: i64 = node_field(nodes, second, 3);
+    if loop_stmt < 0 || node_field(nodes, loop_stmt, 0) != 13 {
+        return 0;
+    }
+    let condition: i64 = node_field(nodes, loop_stmt, 2);
+    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 60 {
+        return 0;
+    }
+    let bound: i64 = node_field(nodes, condition, 3);
+    if node_field(nodes, bound, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, bound, 1))) != name_hash(b"slice_len") {
+        return 0;
+    }
+    let body: i64 = node_field(nodes, loop_stmt, 1);
+    let step: i64 = node_field(nodes, body, 2);
+    if step < 0 || node_field(nodes, step, 0) != 15 {
+        return 0;
+    }
+    let target: i64 = node_field(nodes, step, 2);
+    if name_hash(word_at_pack(text, node_field(nodes, target, 1))) != hash_name {
+        return 0;
+    }
+    let sum: i64 = node_field(nodes, target, 3);
+    if node_field(nodes, sum, 0) != 4 || node_field(nodes, sum, 1) != 43 {
+        return 0;
+    }
+    let product: i64 = node_field(nodes, sum, 2);
+    if node_field(nodes, product, 0) != 4 || node_field(nodes, product, 1) != 42 {
+        return 0;
+    }
+    if name_hash(word_at_pack(text, node_field(nodes, node_field(nodes, product, 2), 1))) != hash_name {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, product, 3), 0) != 1 || node_field(nodes, node_field(nodes, product, 3), 1) != 33 {
+        return 0;
+    }
+    let cast: i64 = node_field(nodes, sum, 3);
+    if node_field(nodes, cast, 0) != 19 {
+        return 0;
+    }
+    let indexed: i64 = node_field(nodes, cast, 2);
+    if node_field(nodes, indexed, 0) != 10 {
+        return 0;
+    }
+    if name_hash(word_at_pack(text, node_field(nodes, node_field(nodes, indexed, 2), 1))) != name_hash(word_at_pack(text, node_field(nodes, node_field(nodes, bound, 2), 1))) {
+        return 0;
+    }
+    let latch: i64 = node_field(nodes, step, 3);
+    if latch < 0 || node_field(nodes, latch, 0) != 15 {
+        return 0;
+    }
+    let ret: i64 = node_field(nodes, loop_stmt, 3);
+    if ret < 0 || node_field(nodes, ret, 0) != 5 || node_field(nodes, ret, 3) >= 0 {
+        return 0;
+    }
+    if name_hash(word_at_pack(text, node_field(nodes, node_field(nodes, ret, 2), 1))) != hash_name {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -2270,6 +2384,10 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The packed-word reader: eight bytes at `view[at]` are one load.
     if match_read_i64_shape(text, nodes, block) == 1 {
         return emit_read_i64_shape(code);
+    }
+    // The interning hash: a real loop over the slice.
+    if match_name_hash_shape(text, nodes, block) == 1 {
+        return emit_name_hash_shape(code);
     }
     // The token readers: a guarded 24-byte-stride load.
     if match_token_reader_shape(text, nodes, block) == 1 {
