@@ -869,6 +869,8 @@ pub struct CodeGenerator<'a> {
     struct_slots: std::collections::BTreeMap<String, usize>,
     /// Whole-value slots of every declared enum, by name (ADR-393).
     enum_slots: std::collections::BTreeMap<String, usize>,
+    /// Constant tables in `.rodata`: name -> (element count, byte width) (ADR-397).
+    const_tables: std::collections::BTreeMap<String, (usize, u8)>,
     /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
     pure_functions: std::collections::BTreeSet<Cow<'static, str>>,
     /// Slots provably non-negative by literal seeding and non-negative increments.
@@ -1084,6 +1086,7 @@ impl<'a> CodeGenerator<'a> {
             functions: &[],
             struct_slots: std::collections::BTreeMap::new(),
             enum_slots: std::collections::BTreeMap::new(),
+            const_tables: std::collections::BTreeMap::new(),
             pure_functions: std::collections::BTreeSet::new(),
             nonnegative_slots: std::collections::BTreeSet::new(),
             value_slot: -1,
@@ -1428,6 +1431,10 @@ impl<'a> CodeGenerator<'a> {
         label
     }
 
+    /// The `.rodata` label of a constant table.
+    fn table_label(&self, name: &str) -> String {
+        format!("cairn.const.{}", name)
+    }
     fn bytes_label(&mut self, text: &str) -> String {
         let label = self.fresh("bytes");
         self.rodata.add(&label, text.as_bytes());
@@ -3005,8 +3012,15 @@ impl<'a> CodeGenerator<'a> {
                         self.store_slot(*slot, "rax", homes);
                         self.store_slot(*slot + 1, "rdx", homes);
                     }
-                    Expr::Index { slice_all: true, slot: source, size, .. } => {
-                        if self.ref_arrays.iter().any(|(base, _)| base == source) {
+                    Expr::Index { operand, slice_all: true, slot: source, size, .. } => {
+                        if *source < 0 {
+                            // A constant table lives in `.rodata`; its address is
+                            // the slice's data word (ADR-397).
+                            if let Expr::Name { name, .. } = operand.as_ref() {
+                                let label = self.table_label(name);
+                                self.assembler.lea_rip("rax", &label);
+                            }
+                        } else if self.ref_arrays.iter().any(|(base, _)| base == source) {
                             self.load_slot(*source, "rax", homes);
                         } else {
                             self.assembler.lea_rbp("rax", self.array_base_disp(*source, *size));
@@ -4417,6 +4431,29 @@ Some((*slot, *index_slot))
                     _ => self.emit_binary("+", left, right, homes),
                 }
             }
+            Expr::Index { operand, index, slot, width, slice_all: false, .. } if *slot < 0 => {
+                let Expr::Name { name, .. } = operand.as_ref() else {
+                    self.assembler.xor_zero("rax");
+                    return;
+                };
+                let label = self.table_label(name);
+                self.emit_expression(index, homes);
+                self.assembler.lea_rip("rdx", &label);
+                match *width {
+                    1 => {
+                        self.assembler.lea_scale("rdx", "rdx", "rax", 0, 0);
+                        self.assembler.mov_load8_zx("rax", "rdx", 0);
+                    }
+                    4 => {
+                        self.assembler.lea_scale("rdx", "rdx", "rax", 2, 0);
+                        self.assembler.mov_load32("rax", "rdx", 0);
+                    }
+                    _ => {
+                        self.assembler.lea_scale("rdx", "rdx", "rax", 3, 0);
+                        self.assembler.mov_load("rax", "rdx");
+                    }
+                }
+            }
             Expr::Index { index, slot, width, slice: true, .. } => {
                 self.emit_expression(index, homes);
                 self.load_slot(*slot + 1, "rcx", homes);
@@ -4983,6 +5020,17 @@ Some((*slot, *index_slot))
         } else {
             1
         }
+    }
+    /// Whether any argument names a constant table; the ordered path knows how
+    /// to address `.rodata`, the one-register-per-argument path does not.
+    fn call_has_table_argument(&self, arguments: &[Expr]) -> bool {
+        arguments.iter().any(|argument| {
+            if let Expr::Name { name, .. } = crate::optimize::peel_parens(Some(argument)).unwrap() {
+                self.const_tables.contains_key(name.as_ref())
+            } else {
+                false
+            }
+        })
     }
     /// A call whose callee has a slice parameter or a slice return always takes
     /// the ordered two-word path; one register per argument would drop a word.
@@ -7889,7 +7937,7 @@ Some((*slot, *index_slot))
                 // A float parameter also rides the ordered path: its
                 // positional xmm register is set after the general-purpose
                 // pops, so the fast binding path cannot serve it.
-                if self.call_takes_multiword(name) {
+                if self.call_has_table_argument(arguments) || self.call_takes_multiword(name) {
                     self.emit_ordered_call(name, arguments, homes);
                     return;
                 }
@@ -8090,9 +8138,15 @@ Some((*slot, *index_slot))
     /// (the reference an `[N]i64` parameter receives); everything else lowers
     /// to its value, which for a reference parameter already is the pointer.
     fn emit_call_argument(&mut self, argument: &Expr, homes: &[(i64, &str)]) {
-        if let Expr::Name { slot, .. } =
+        if let Expr::Name { name, slot, .. } =
             crate::optimize::peel_parens(Some(argument)).unwrap()
         {
+            // A constant table argument passes its `.rodata` address (ADR-397).
+            if self.const_tables.contains_key(name.as_ref()) {
+                let label = self.table_label(name);
+                self.assembler.lea_rip("rax", &label);
+                return;
+            }
             if let Some((base, size)) =
                 self.arrays.iter().find(|(b, _)| *b == *slot)
             {
@@ -8114,6 +8168,28 @@ Some((*slot, *index_slot))
     pub fn generate(mut self, program: &'a Program) -> Artifact {
         self.assembler.size_only = self.size_only;
         self.functions = &program.functions;
+        for declared in &program.consts {
+            if let Some(size) = declared.array_size {
+                let width = match declared.type_name.as_str() { "u8" => 1, "u32" => 4, _ => 8 };
+                self.const_tables.insert(declared.name.to_string(), (size, width));
+                let label = self.table_label(&declared.name);
+                if let crate::syntax::Expr::ArrayLiteral { elements, .. } = &declared.value {
+                    let mut bytes = Vec::with_capacity(elements.len() * width as usize);
+                    for element in elements {
+                        let value = match element {
+                            crate::syntax::Expr::IntLiteral { value, .. } => *value as i64,
+                            _ => 0,
+                        };
+                        match width {
+                            1 => bytes.push(value as u8),
+                            4 => bytes.extend_from_slice(&(value as u32).to_le_bytes()),
+                            _ => bytes.extend_from_slice(&value.to_le_bytes()),
+                        }
+                    }
+                    self.rodata.add(&label, &bytes);
+                }
+            }
+        }
         self.enum_slots = program.enums.iter()
             .map(|declared| {
                 let payload = declared.variants.iter().map(|variant| variant.payload.len()).max().unwrap_or(0);

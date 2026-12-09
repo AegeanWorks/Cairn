@@ -328,6 +328,9 @@ pub struct ConstDecl {
     pub span: Span,
     pub name: Cow<'static, str>,
     pub type_name: String,
+    /// `Some(n)` for an `[n]T` table of constants, `None` for a scalar.
+    pub array_size: Option<usize>,
+    /// Scalar value, or the folded elements of a table (filled by sema).
     pub value: Expr,
 }
 

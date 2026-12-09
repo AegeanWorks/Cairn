@@ -9,7 +9,7 @@ use std::borrow::Cow;
 
 use crate::diagnostics::{Diagnostic, DiagnosticError, Span};
 use crate::lexer::INT64_MAX;
-use crate::syntax::{Block, Expr, Function, Program, Stmt};
+use crate::syntax::{Block, ConstDecl, Expr, Function, Program, Stmt};
 
 /// The whole standard library and each builtin's arity, in registry order.
 pub const BUILTINS: &[(&str, usize)] = &[
@@ -142,6 +142,14 @@ struct EnumLayout {
     slots: i64,
 }
 
+/// One `const NAME: [n]T = [...]` table: its element count, byte width and
+/// whether the elements are f64 (never in this wave).
+#[derive(Debug, Clone, Copy)]
+struct TableInfo {
+    size: usize,
+    width: u8,
+}
+
 /// The widest aggregate a function may return: rax, rdx, r8 and r9 (ADR-395).
 const MAX_RETURN_WORDS: i64 = 4;
 
@@ -175,6 +183,8 @@ pub struct Analyzer {
     enum_names: Vec<Cow<'static, str>>,
     /// Folded top-level constants: name -> value (ADR-396).
     consts: HashMap<Cow<'static, str>, i128>,
+    /// Constant tables placed in `.rodata` (ADR-397).
+    const_tables: HashMap<Cow<'static, str>, TableInfo>,
     /// The return type of the function being checked.
     current_return: String,
     bindings: HashMap<Cow<'static, str>, Binding>,
@@ -201,6 +211,7 @@ impl Analyzer {
             enums: HashMap::new(),
             enum_names: Vec::new(),
             consts: HashMap::new(),
+            const_tables: HashMap::new(),
             current_return: "i64".to_string(),
             bindings: HashMap::new(),
             binding_cache: [None, None],
@@ -269,8 +280,8 @@ impl Analyzer {
 
     /// Fold every `const` in declaration order; later constants may refer to
     /// earlier ones. Only integer scalars are folded in this wave (ADR-396).
-    fn collect_consts(&mut self, program: &Program, path: &str) {
-        for declared in &program.consts {
+    fn collect_consts(&mut self, program: &mut Program, path: &str) {
+        for declared in &mut program.consts {
             if self.consts.contains_key(&declared.name) {
                 self.report("E3039", &format!("constant '{}' is defined twice", declared.name), "Keep one definition, or rename one.", declared.span, path);
                 continue;
@@ -281,6 +292,10 @@ impl Analyzer {
             }
             if self.struct_id(&declared.name).is_some() || self.enum_id(&declared.name).is_some() {
                 self.report("E3039", &format!("'{}' is already a type", declared.name), "Rename the constant.", declared.span, path);
+                continue;
+            }
+            if let Some(count) = declared.array_size {
+                self.collect_table(declared, count, path);
                 continue;
             }
             if !matches!(declared.type_name.as_str(), "i64" | "usize" | "u8" | "u32" | "u64") {
@@ -300,6 +315,46 @@ impl Analyzer {
         }
     }
 
+    /// `const NAME: [n]T = [...]`: every element must fold to a value that fits
+    /// `T`; the elements are rewritten to literals for the backend (ADR-397).
+    fn collect_table(&mut self, declared: &mut ConstDecl, count: usize, path: &str) {
+        if !matches!(declared.type_name.as_str(), "i64" | "usize" | "u8" | "u32" | "u64") {
+            self.report("E3039", &format!("table '{}' has element type '{}'", declared.name, declared.type_name), "A table holds an integer scalar in this wave.", declared.span, path);
+            return;
+        }
+        if !(1..=MAX_ARRAY_ELEMENTS).contains(&count) {
+            self.report("E3039", &format!("table '{}' declares {} element(s)", declared.name, count), "Declare between 1 and 65536 elements.", declared.span, path);
+            return;
+        }
+        let Expr::ArrayLiteral { elements, .. } = &mut declared.value else {
+            self.report("E3039", &format!("table '{}' is not initialized with a list", declared.name), "Write 'const T: [n]i64 = [a, b, ...];'.", declared.span, path);
+            return;
+        };
+        if elements.len() != count {
+            self.report("E3039", &format!("table '{}' declares {} element(s) but lists {}", declared.name, count, elements.len()), "List exactly one value per element.", declared.span, path);
+            return;
+        }
+        let mut folded = Vec::with_capacity(elements.len());
+        for element in elements.iter_mut() {
+            match self.eval_const(element, path) {
+                Some(value) if const_fits(value, &declared.type_name) => {
+                    *element = Expr::IntLiteral { span: element.span(), value };
+                    folded.push(value);
+                }
+                Some(_) => {
+                    self.report("E3039", &format!("an element of '{}' does not fit '{}'", declared.name, declared.type_name), "Use a value the element type can hold.", element.span(), path);
+                    return;
+                }
+                None => {
+                    self.report("E3039", &format!("an element of '{}' is not a constant expression", declared.name), "Use integer literals and earlier constants.", element.span(), path);
+                    return;
+                }
+            }
+        }
+        let width = match declared.type_name.as_str() { "u8" => 1, "u32" => 4, _ => 8 };
+        self.const_tables.insert(declared.name.clone(), TableInfo { size: count, width });
+        let _ = folded;
+    }
     /// Fold one constant expression; `None` when it is not compile-time known.
     fn eval_const(&self, expression: &Expr, path: &str) -> Option<i128> {
         let _ = path;
@@ -1549,6 +1604,10 @@ impl Analyzer {
         span: Span,
         path: &str,
     ) {
+        if self.const_tables.contains_key(name) {
+            self.report("E3040", &format!("'{}' is a constant table", name), "A table in '.rodata' cannot be written; copy it into a local array first.", span, path);
+            return;
+        }
         match binding {
             None => self.report(
                 "E3007",
@@ -1965,6 +2024,15 @@ impl Analyzer {
             return;
         };
         if *slice_all {
+            if let Expr::Name { name, .. } = operand.as_ref() {
+                if let Some(table) = self.const_tables.get(name).copied() {
+                    *slot = -1;
+                    *size = table.size;
+                    *width = table.width;
+                    *float = false;
+                    return;
+                }
+            }
             if let Expr::Name { name, span, .. } = operand.as_ref() {
                 match self.lookup_binding(name) {
                     Some(binding) if binding.array_size.is_some() => {
@@ -1978,6 +2046,17 @@ impl Analyzer {
                 }
             }
             return;
+        }
+        if let Expr::Name { name, .. } = operand.as_ref() {
+            if let Some(table) = self.const_tables.get(name).copied() {
+                *slot = -1;
+                *size = table.size;
+                *width = table.width;
+                *float = false;
+                *slice = false;
+                self.check_element_index(index, Some(table.size), path);
+                return;
+            }
         }
         let mut binding = None;
         match operand.as_ref() {
@@ -2026,6 +2105,12 @@ impl Analyzer {
 
     /// A name must be a declared local; a builtin is callable but not a value.
     fn check_name(&mut self, expression: &mut Expr, path: &str) {
+        if let Expr::Name { name, span, .. } = expression {
+            if self.const_tables.contains_key(name) {
+                self.report("E3040", &format!("'{}' is a constant table", name), "Index it, pass it to an '[N]T' parameter, or slice it with 'a[..]'.", *span, path);
+                return;
+            }
+        }
         let Expr::Name { span, name, slot } = expression else {
             return;
         };
@@ -2039,6 +2124,7 @@ impl Analyzer {
             );
             return;
         }
+
         match self.lookup_binding(name) {
             None => self.report(
                 "E3007",
@@ -2202,7 +2288,18 @@ impl Analyzer {
             );
             return;
         };
-        match self.lookup_binding(name) {
+        if let Some(table) = self.const_tables.get(name).copied() {
+            let wants_float = self.param_floats.get(callee)
+                .and_then(|k| k.get(position)).copied().unwrap_or(false);
+            if table.size != want {
+                self.report("E3018", &format!("argument {} of '{}' must be an array of {} element(s)", position + 1, callee, want), "The table's element count must equal the parameter's.", *span, path);
+            } else if wants_float {
+                self.report("E3018", &format!("argument {} of '{}' must be an f64 array", position + 1, callee), "A constant table holds integers in this wave.", *span, path);
+            } else {
+                *slot = -1;
+            }
+            return;
+        }        match self.lookup_binding(name) {
             None => self.report(
                 "E3007",
                 &format!("'{}' is not declared", name),

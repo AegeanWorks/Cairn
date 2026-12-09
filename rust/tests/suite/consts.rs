@@ -106,3 +106,86 @@ fn out_of_range_constant_is_refused() {
     assert_eq!(error.code, "E3039");
     assert!(error.message.contains("does not fit"), "{}", error.message);
 }
+
+/// A table program used by the value and determinism tests.
+const TABLE_SOURCE: &str = "\
+const TABLE: [4]i64 = [3, 1, 4, 1];
+const BYTES: [3]u8 = [65, 66, 67];
+const WORDS: [2]u32 = [70000, 2];
+
+fn sum(values: [4]i64) -> i64 {
+    var total: i64 = 0;
+    var i: i64 = 0;
+    while i < 4 {
+        total = total + values[i];
+        i = i + 1;
+    }
+    return total;
+}
+
+fn main() -> i64 {
+    print(sum(TABLE));
+    print(TABLE[2]);
+    let window: []u8 = BYTES[..];
+    print(slice_len(window));
+    print(window[1]);
+    print(WORDS[0] as i64);
+    return 0;
+}
+";
+
+#[test]
+fn constant_tables_live_in_rodata() {
+    assert_eq!(run_source("tables", TABLE_SOURCE), "9\n4\n3\n66\n70000\n");
+}
+
+#[test]
+fn table_layout_is_deterministic() {
+    let folder = scratch("deterministic");
+    let path = folder.join("program.crn");
+    std::fs::write(&path, TABLE_SOURCE).unwrap();
+    let compile = |output: std::path::PathBuf| {
+        let built = std::process::Command::new(binary())
+            .arg("build").arg(&path).arg("-o").arg(&output)
+            .output().expect("build the Rust binary before running this test");
+        assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+        std::fs::read(&output).unwrap()
+    };
+    let first = compile(folder.join("first.exe"));
+    let second = compile(folder.join("second.exe"));
+    assert!(!first.is_empty(), "the linked image is empty");
+    assert_eq!(first, second, "two builds of one table program differ");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn table_store_is_refused() {
+    let error = diagnostic_of("const T: [2]i64 = [1, 2];\nfn main() -> i64 { T[0] = 5; return 0; }");
+    assert_eq!(error.code, "E3040");
+}
+
+#[test]
+fn table_as_a_scalar_is_refused() {
+    let error = diagnostic_of("const T: [2]i64 = [1, 2];\nfn main() -> i64 { print(T); return 0; }");
+    assert_eq!(error.code, "E3040");
+}
+
+#[test]
+fn table_argument_size_must_match() {
+    let error = diagnostic_of(concat!(
+        "const T: [2]i64 = [1, 2];\n",
+        "fn sum(a: [3]i64) -> i64 { return a[0]; }\n",
+        "fn main() -> i64 { print(sum(T)); return 0; }",
+    ));
+    assert_eq!(error.code, "E3018");
+}
+
+#[test]
+fn non_constant_table_element_is_refused() {
+    let error = diagnostic_of(concat!(
+        "fn f() -> i64 { return 1; }\n",
+        "const T: [2]i64 = [f(), 2];\n",
+        "fn main() -> i64 { return 0; }",
+    ));
+    assert_eq!(error.code, "E3039");
+}

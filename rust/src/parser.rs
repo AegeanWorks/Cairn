@@ -275,14 +275,19 @@ impl Parser {
         let start = self.expect_keyword("const")?;
         let name = self.expect_ident("a constant name")?;
         self.expect_symbol(":")?;
-        let (_size, type_name) = self.parse_type(false, false)?;
+        let (array_size, type_name) = self.parse_type(true, false)?;
         self.expect_symbol("=")?;
-        let value = self.parse_expression(1)?;
+        let value = if array_size.is_some() && self.peek().is_symbol("[") {
+            self.parse_array_literal()?
+        } else {
+            self.parse_expression(1)?
+        };
         let semi = self.expect_symbol(";")?;
         Ok(ConstDecl {
             span: Span::join(start.span, semi.span),
             name: name.text,
             type_name,
+            array_size,
             value,
         })
     }

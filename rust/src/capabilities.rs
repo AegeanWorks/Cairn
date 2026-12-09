@@ -187,6 +187,8 @@ fn capabilities() -> Json {
             ("types", Json::string("i64, usize, u8, u32 or u64")),
             ("folding", Json::string("integer literals, earlier constants, - ~ ! and wrapping arithmetic")),
             ("storage", Json::string("none: the folded literal is substituted before code generation")),
+            ("tables", Json::string("const T: [n]T = [...]; lives in .rodata, addressed by name")),
+            ("table_uses", Json::string("as an [n]T argument, as T[i], or as T[..]")),
         ])),        ("slices", object(vec![
             ("syntax", Json::string("[]u8")),
             ("representation", Json::string("{data:*u8, len:usize}")),

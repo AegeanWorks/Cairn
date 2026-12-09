@@ -326,7 +326,9 @@ one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
 - Types: `i64`, `f64`, `usize`, `u8`, `u32` and `u64`. Literals: decimal integer
   (including a non-negative `usize`, `u8`, `u32` or `u64`); float (`1.5`, `2.0e-2`, `1e3`, finite only);
   `true`/`false`; read-only string literals (`"bytes"`, double-quoted, NUL-terminated,
-  strengthened to an `i64` handle). Casts: `expr as i64|f64|usize|u8|u32|u64`. `const NAME: T = expr;` declares an integer constant that is folded at compile time and substituted at every use; it carries no storage (ADR-396).
+  strengthened to an `i64` handle). Casts: `expr as i64|f64|usize|u8|u32|u64`. `const NAME: [n]T = [a, b, ...];` is a constant table emitted in `.rodata` under `cairn.const.NAME`; it is usable as an `[n]T` argument, as `NAME[i]`, or as `NAME[..]`, and never as a scalar (ADR-397).
+
+`const NAME: T = expr;` declares an integer constant that is folded at compile time and substituted at every use; it carries no storage (ADR-396).
 
 A `struct Name { field: T, ... }` declares a record whose integer fields occupy consecutive frame slots in declaration order; `Name(a, b)` constructs it, `p.x` reads a field and `p.x = v` writes one (ADR-392).
 
