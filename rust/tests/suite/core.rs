@@ -105,3 +105,92 @@ fn core_formats_negative_numbers() {
         "2\n45\n55\n"
     );
 }
+
+#[test]
+fn core_put_char_appends_through_a_returned_builtin_call() {
+    // `return buf_push(b, byte);` must actually emit the call: a regression here
+    // once made buf_put_char a silent no-op.
+    assert_eq!(
+        run_with_core(
+            "put-char",
+            "fn main() -> i64 {\n\
+                var b: Buf = buf_new(8);\n\
+                b = buf_put_char(b, 65);\n\
+                b = buf_put_char(b, 66);\n\
+                let v: []u8 = buf_view(b);\n\
+                print(slice_len(v));\n\
+                print(v[0]);\n\
+                print(v[1]);\n\
+                return 0;\n\
+            }",
+        ),
+        "2\n65\n66\n"
+    );
+}
+
+#[test]
+fn core_formats_hex() {
+    assert_eq!(
+        run_with_core(
+            "hex",
+            "fn main() -> i64 {\n\
+                var h: Buf = buf_new(32);\n\
+                h = buf_put_hex(h, 255);\n\
+                h = buf_put_char(h, 44);\n\
+                h = buf_put_hex(h, 0);\n\
+                h = buf_put_char(h, 44);\n\
+                h = buf_put_hex(h, 0 - 1);\n\
+                let v: []u8 = buf_view(h);\n\
+                print(slice_len(v));\n\
+                print(v[0]);\n\
+                print(v[1]);\n\
+                print(v[3]);\n\
+                print(v[19]);\n\
+                return 0;\n\
+            }",
+        ),
+        "21\n102\n102\n48\n102\n"
+    );
+}
+
+#[test]
+fn core_compares_slices() {
+    assert_eq!(
+        run_with_core(
+            "compare",
+            "fn main() -> i64 {\n\
+                print(str_compare(b\"abc\", b\"abc\"));\n\
+                print(str_compare(b\"abc\", b\"abd\"));\n\
+                print(str_compare(b\"abd\", b\"abc\"));\n\
+                print(str_compare(b\"ab\", b\"abc\"));\n\
+                return 0;\n\
+            }",
+        ),
+        "0\n-1\n1\n-1\n"
+    );
+}
+
+#[test]
+fn core_tokenizes_bytes() {
+    assert_eq!(
+        run_with_core(
+            "tokens",
+            "fn main() -> i64 {\n\
+                let text: []u8 = b\"42 ab +\";\n\
+                var pos: i64 = 0;\n\
+                var done: i64 = 0;\n\
+                while done == 0 {\n\
+                    let tok: Token = token_at(text, pos);\n\
+                    match tok {\n\
+                        Number(value, next) => { print(value); pos = next; }\n\
+                        Word(start, length) => { print(start * 10 + length); pos = start + length; }\n\
+                        Punct(byte, next) => { print(byte); pos = next; }\n\
+                        End(size) => { print(size); done = 1; }\n\
+                    }\n\
+                }\n\
+                return 0;\n\
+            }",
+        ),
+        "42\n32\n43\n7\n"
+    );
+}

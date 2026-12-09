@@ -2697,11 +2697,16 @@ impl<'a> CodeGenerator<'a> {
     /// Emit a struct or enum return: one word per value slot, in order
     /// (ADR-395). The value is always a binding, so each word is a slot load.
     fn emit_aggregate_return(&mut self, value: &Expr, homes: &[(i64, &str)]) {
-        if let Expr::Name { slot, .. } = crate::optimize::peel_parens(Some(value)).unwrap() {
-            for word in 0..self.current_return_aggregate {
-                let register = crate::codegen::RETURN_REGISTERS[word as usize];
-                self.load_slot(*slot + word, register, homes);
+        match crate::optimize::peel_parens(Some(value)).unwrap() {
+            Expr::Name { slot, .. } => {
+                for word in 0..self.current_return_aggregate {
+                    let register = crate::codegen::RETURN_REGISTERS[word as usize];
+                    self.load_slot(*slot + word, register, homes);
+                }
             }
+            // A call already leaves its words in the return registers, so it must
+            // be emitted; handling only names silently dropped the call entirely.
+            other => self.emit_expression(other, homes),
         }
     }
     /// Emit a slice in the two-word convention: data in rax, length in rdx (ADR-391).

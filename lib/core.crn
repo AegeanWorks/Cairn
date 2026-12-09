@@ -65,3 +65,119 @@ fn sym_intern(table: Map, next_id: i64, name: []u8) -> Map {
     var updated: Map = map_set(table, key, next_id);
     return updated;
 }
+
+fn hex_digit(nibble: i64) -> i64 {
+    if nibble < 10 {
+        return 48 + nibble;
+    }
+    return 87 + nibble;
+}
+
+fn buf_put_hex(b: Buf, value: i64) -> Buf {
+    var out: Buf = b;
+    var started: i64 = 0;
+    var shift: i64 = 60;
+    while shift >= 0 {
+        let nibble: i64 = ushr(value, shift) & 15;
+        if nibble != 0 || started == 1 || shift == 0 {
+            started = 1;
+            out = buf_push(out, hex_digit(nibble));
+        }
+        shift = shift - 4;
+    }
+    return out;
+}
+
+fn str_compare(left: []u8, right: []u8) -> i64 {
+    let size_left: i64 = slice_len(left);
+    let size_right: i64 = slice_len(right);
+    var limit: i64 = size_left;
+    if size_right < limit {
+        limit = size_right;
+    }
+    var i: i64 = 0;
+    while i < limit {
+        let a: i64 = left[i] as i64;
+        let b: i64 = right[i] as i64;
+        if a < b {
+            return 0 - 1;
+        }
+        if a > b {
+            return 1;
+        }
+        i = i + 1;
+    }
+    if size_left < size_right {
+        return 0 - 1;
+    }
+    if size_left > size_right {
+        return 1;
+    }
+    return 0;
+}
+
+enum Token {
+    Number(i64, i64),
+    Word(i64, i64),
+    Punct(i64, i64),
+    End(i64),
+}
+
+fn is_digit(byte: i64) -> i64 {
+    if byte >= 48 && byte <= 57 {
+        return 1;
+    }
+    return 0;
+}
+
+fn is_word_byte(byte: i64) -> i64 {
+    if byte >= 97 && byte <= 122 {
+        return 1;
+    }
+    if byte >= 65 && byte <= 90 {
+        return 1;
+    }
+    if byte == 95 {
+        return 1;
+    }
+    return 0;
+}
+
+fn is_space(byte: i64) -> i64 {
+    if byte == 32 || byte == 9 || byte == 10 || byte == 13 {
+        return 1;
+    }
+    return 0;
+}
+
+fn token_at(text: []u8, start: i64) -> Token {
+    let size: i64 = slice_len(text);
+    var pos: i64 = start;
+    while pos < size && is_space(text[pos] as i64) == 1 {
+        pos = pos + 1;
+    }
+    if pos >= size {
+        let end: Token = End(size);
+        return end;
+    }
+    let byte: i64 = text[pos] as i64;
+    if is_digit(byte) == 1 {
+        var value: i64 = 0;
+        while pos < size && is_digit(text[pos] as i64) == 1 {
+            value = value * 10 + ((text[pos] as i64) - 48);
+            pos = pos + 1;
+        }
+        let number: Token = Number(value, pos);
+        return number;
+    }
+    if is_word_byte(byte) == 1 {
+        let word_start: i64 = pos;
+        while pos < size && is_word_byte(text[pos] as i64) == 1 {
+            pos = pos + 1;
+        }
+        let word: Token = Word(word_start, pos - word_start);
+        return word;
+    }
+    let punct: Token = Punct(byte, pos + 1);
+    return punct;
+}
