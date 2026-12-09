@@ -1058,6 +1058,46 @@ fn type_push(types: Buf, name_pack: i64, type_code: i64) -> Buf {
 // The first slice of a Cairn-written backend (C1): the leaf function shape
 // `return <literal>` becomes `mov rax, imm64` followed by `ret`, the same
 // bytes the Rust generator emits for that function.
+// A whole library function end to end: `is_digit` is two range tests and two
+// returns, with no runtime call, so it is the first function from lib/core.crn
+// that the Cairn emitter can reproduce byte for byte.
+fn emit_is_digit_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 83);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 203);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 251);
+    b = buf_push(b, 48);
+    b = buf_push(b, 15);
+    b = buf_push(b, 140);
+    let low_site: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 251);
+    b = buf_push(b, 57);
+    b = buf_push(b, 15);
+    b = buf_push(b, 143);
+    let high_site: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    b = emit_mov_rax_imm64(b, 1);
+    b = buf_push(b, 233);
+    let skip_site: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    let else_at: i64 = slice_len(buf_view(b));
+    b = emit_mov_rax_imm64(b, 0);
+    b = buf_push(b, 91);
+    b = emit_ret(b);
+    let end_at: i64 = slice_len(buf_view(b)) - 2;
+    var patched: Buf = emit_patch_i32(b, low_site, else_at - (low_site + 4));
+    patched = emit_patch_i32(patched, high_site, else_at - (high_site + 4));
+    patched = emit_patch_i32(patched, skip_site, end_at - (skip_site + 4));
+    return patched;
+}
+
 // The counted-loop shape: parameters homed, the counter zeroed, an exit test
 // that jumps forward over the body, the body, and a latch that jumps back to
 // the body. The backwards jump is a signed byte displacement.

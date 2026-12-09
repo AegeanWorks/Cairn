@@ -593,3 +593,60 @@ fn the_cairn_emitter_resolves_a_loop_back_jump_like_the_rust_linker() {
     assert_eq!(&cairn[28..30], &[0x7c, 0xf7]);
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// The Cairn emitter's bytes for the library's `is_digit`, emitted whole.
+fn cairn_is_digit_bytes() -> Vec<u8> {
+    let probe = r#"fn main() -> i64 {
+    let empty: Buf = buf_new(64);
+    let code: Buf = emit_is_digit_shape(empty);
+    let view: []u8 = buf_view(code);
+    var i: i64 = 0;
+    while i < slice_len(view) {
+        print(view[i] as i64);
+        i = i + 1;
+    }
+    return 0;
+}"#;
+    let text = run_with_core("cairn-is-digit", probe);
+    text.lines().filter_map(|line| line.trim().parse().ok()).collect()
+}
+
+#[test]
+fn the_cairn_emitter_reproduces_a_library_function_whole() {
+    // The first function taken from lib/core.crn itself: `is_digit` is two range
+    // tests and two returns with no runtime call, so the Cairn emitter can
+    // reproduce every byte. `name_hash` cannot yet: its bounds check embeds the
+    // arena trap, which calls the runtime and the ExitProcess import - that is
+    // the linker work C2 needs, not an emitter shape.
+    let folder = scratch("emission-library");
+    let source = folder.join("digit.crn");
+    std::fs::write(&source, "fn is_digit(byte: i64) -> i64 {\n    if byte >= 48 && byte <= 57 {\n        return 1;\n    }\n    return 0;\n}\nfn main() -> i64 { print(is_digit(55)); return 0; }\n").unwrap();
+    let listing = std::process::Command::new(binary())
+        .arg("listing").arg(&source)
+        .output().expect("build the Rust binary before running this test");
+    assert!(listing.status.success(), "listing failed");
+    let text = String::from_utf8_lossy(&listing.stdout).into_owned();
+    let start = text.find("<fn.is_digit>").expect("fn.is_digit in the listing");
+    let address_line = text[start..].lines().nth(1).unwrap_or("");
+    let address = u32::from_str_radix(address_line.trim().split_whitespace().next().unwrap_or("0"), 16).unwrap() as usize;
+    let size = listing_section(&text, "fn.is_digit").len()
+        + listing_section(&text, "if.else.1").len()
+        + listing_section(&text, "fn.is_digit.epilogue").len();
+
+    let exe = folder.join("digit.exe");
+    let status = std::process::Command::new(binary())
+        .arg("build").arg(&source).arg("-o").arg(&exe)
+        .status().expect("build the Rust binary before running this test");
+    assert!(status.success());
+    let image = std::fs::read(&exe).unwrap();
+    let rust = image[0x200 + address..0x200 + address + size].to_vec();
+
+    let cairn = cairn_is_digit_bytes();
+    assert_eq!(
+        cairn, rust,
+        "the library function emission disagrees: cairn {:02x?}, rust {:02x?}",
+        cairn, rust
+    );
+    assert_eq!(cairn.len(), 51);
+    let _ = std::fs::remove_dir_all(&folder);
+}

@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796837182.97629,
+    "lease_until": 1796837388.47468,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796829982.97629,
+    "updated_at": 1796830188.47468,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C1] Emission begins (ADR-432): lib/core.crn emits the leaf function shape itself - emit_mov_rax_imm64 plus emit_ret - and the gate compares its 11 bytes with listing's fn.f and fn.f.epilogue for fn f() -> i64 { return 7; }. The tokenizer's number values are pinned at 7 and 1234.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796828821.52923,
-      "timestamp_str": "2026-12-09 18:07:01",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-432 verified: full cargo test green including the byte-equality emission gate and the tokenizer value pins; 591 goldens unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796828822.67694,
-      "timestamp_str": "2026-12-09 18:07:02",
       "workspaces": [
         {
           "name": "cairn",
@@ -430,6 +391,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796829982.97629,
       "timestamp_str": "2026-12-09 18:26:22",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C1] A whole library function is emitted (ADR-439): emit_is_digit_shape reproduces is_digit byte for byte (51 bytes, three resolved jumps). name_hash was measured and its boundary recorded: its bounds-check trap carries runtime calls and the ExitProcess import, so emitting it needs the C2 linker.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796830187.28918,
+      "timestamp_str": "2026-12-09 18:29:47",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-439 verified: full cargo test green including the library-function gate; 591 goldens unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796830188.47468,
+      "timestamp_str": "2026-12-09 18:29:48",
       "workspaces": [
         {
           "name": "cairn",
