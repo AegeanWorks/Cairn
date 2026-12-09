@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796814446.29829,
+    "lease_until": 1796814768.24549,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796807246.29829,
+    "updated_at": 1796807568.24549,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,67 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P7] The canonical formatter (ADR-414) lands as cairn-rs fmt: token driven over the compiler own lexer, one fixed rule set with no options, comments recovered from token gaps, str and bytes re-encoded from their decoded token text, --check and --write modes. Struct literals stay inline while match, enum and struct bodies break at commas. capabilities publishes fmt and certify with their flags, so capjson was re-frozen deliberately.",
-      "files_affected": [
-        ".aikit/codebase_map.md",
-        ".aikit/decisions.md",
-        "README.md",
-        "bootstrap/manifest.json",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/lib.rs",
-        "rust/src/main.rs",
-        "rust/tests/suite/mod.rs",
-        "rust/src/format.rs",
-        "rust/tests/suite/format.rs"
-      ],
-      "handoff": {
-        "evidence": "351/0/1, 95 golden entries re-frozen capjson, 6 of 6 gates",
-        "failed": "none",
-        "next": "the test runner (last P7 item), then two-pass signatures",
-        "open": "test runner, error recovery",
-        "state": "351 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796803223.41235,
-      "timestamp_str": "2026-12-09 11:00:23",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P7 formatter verified: cargo test 353 checks green (351 passed, 1 ignored, 0 failed); golden parity 591/591 with capjson re-frozen once for the new commands; aikit check cairn 6/6 with the README tree and command list verified. Idempotence holds over all 69 shipped Cairn sources; the first eight that compile produce byte-identical images before and after formatting; exact layout is pinned for statements, comments, struct literals, and escape round-tripping; --check and --write agree with the library.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "353 checks, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "test runner",
-        "open": "commit, test runner",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796803224.83261,
-      "timestamp_str": "2026-12-09 11:00:24",
       "workspaces": [
         {
           "name": "cairn",
@@ -515,6 +454,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796807246.29829,
       "timestamp_str": "2026-12-09 12:07:26",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P6g] Field access parses as a postfix (ADR-421). The residual 1,559 diagnostics were a parse symptom, not a type-table gap: value.field ended the expression on the dot, so a while body began at the dot and swallowed the rest of the file. The walk now covers all 65 functions at 5824 nodes, 65 signatures, 137 diagnostics.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/core.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796807567.66934,
+      "timestamp_str": "2026-12-09 12:12:47",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-421 verified: full cargo test green (362 passed), the walk pinned at more than 60 functions, more than 5000 nodes, fewer than 300 diagnostics, a new field-access regression test, golden 591 unchanged, aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796807568.24549,
+      "timestamp_str": "2026-12-09 12:12:48",
       "workspaces": [
         {
           "name": "cairn",

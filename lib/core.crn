@@ -605,6 +605,15 @@ fn parse_expr(text: []u8, tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -
                         ignored = node_set(nodes, id, 10, 0, left, 0 - 1);
                         left = id;
                     }
+                } else if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 46 && token_kind(tokens, cursor + 1) == 2 {
+                    // `value.field`: the dot is punctuation, so the binary loop would
+                    // stop on it and the statement after the expression would begin at
+                    // the dot. A field node keeps the chain intact.
+                    let field_pack: i64 = token_a(tokens, cursor + 1);
+                    cursor = cursor + 2;
+                    id = node_alloc(nodes);
+                    ignored = node_set(nodes, id, 20, field_pack, left, 0 - 1);
+                    left = id;
                 } else {
                     postfix = 0;
                 }
@@ -1231,6 +1240,10 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, id: i6
     if kind == 19 {
         ignored = check_expr(text, nodes, types, sigs, errors, node_field(nodes, id, 2), expected);
         return node_field(nodes, id, 1);
+    }
+    if kind == 20 {
+        ignored = check_expr(text, nodes, types, sigs, errors, node_field(nodes, id, 2), expected);
+        return 6;
     }
     if kind == 10 {
         let operand_node: i64 = node_field(nodes, id, 2);

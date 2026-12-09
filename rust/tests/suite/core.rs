@@ -699,9 +699,9 @@ fn main() -> i64 {{
     let sigs: Buf = sigs_new(256);
     let errors: Buf = errors_new(32768);
     let functions: i64 = type_check(space, tv, nodes, types, sigs, errors, count);
-    if functions > 20 {{ print(1); }}
-    if node_count(nodes) > 6000 {{ print(1); }}
-    if error_count(errors) < 2000 {{ print(1); }}
+    if functions > 60 {{ print(1); }}
+    if node_count(nodes) > 5000 {{ print(1); }}
+    if error_count(errors) < 300 {{ print(1); }}
     return 0;
 }}"#
     );
@@ -765,6 +765,24 @@ fn a_multi_argument_call_in_a_condition_reads_its_first_argument() {
     // The invariant is the walk: both functions are found and signed. The
     // residual diagnostic is the checker's own gap, not the argument cursor.
     let report = run_with_core("arg-run", &sig_probe_program(&path));
+    assert!(report.starts_with("2\n2\n"), "report: {report}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_field_access_keeps_the_statement_chain() {
+    // `out.len` used to end the condition on the dot: the while body then
+    // began at the dot and swallowed the rest of the file, so the walk found
+    // one function instead of every function.
+    let folder = scratch("field-input");
+    let file = folder.join("field.crn");
+    std::fs::write(
+        &file,
+        "fn grow(b: i64, size: i64) -> i64 {\n    var out: i64 = b;\n    while out.len < size {\n        out = out.len + 1;\n    }\n    return out;\n}\n\nfn zz() -> i64 { return 1; }\n",
+    )
+    .unwrap();
+    let path = file.to_string_lossy().replace('\\', "/");
+    let report = run_with_core("field-run", &sig_probe_program(&path));
     assert!(report.starts_with("2\n2\n"), "report: {report}");
     let _ = std::fs::remove_dir_all(&folder);
 }
