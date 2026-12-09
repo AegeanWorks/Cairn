@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796815610.40329,
+    "lease_until": 1796815712.87977,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796808410.40329,
+    "updated_at": 1796808512.87977,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P6g] Statement coverage lands (ADR-419): if/else, while, for range, match with bindings and assignment parse and type; quoted literals lex as one token; casts are consumed so a condition no longer ends on as; type_keep scopes the type stack per function. The library walk completes at 22 functions, 6384 nodes, 65 signatures, 1559 diagnostics.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/core.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796806746.16498,
-      "timestamp_str": "2026-12-09 11:59:06",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-419 verified: full cargo test green, 21 core tests including the updated tokenizer expectations and the pinned walk; golden 591 unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796806746.97463,
-      "timestamp_str": "2026-12-09 11:59:06",
       "workspaces": [
         {
           "name": "cairn",
@@ -456,6 +417,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796808410.40329,
       "timestamp_str": "2026-12-09 12:26:50",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P7] The Linux image was executed under WSL 2 Ubuntu 24.04 and segfaults (ADR-426). Diagnosis: RIP-relative operands are encoded with the artifact's internal layout while the ELF writer places sections differently, so a label moves without its displacement. The target is documented as experimental until RIP-relative references become relocations with addends.",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796808512.23756,
+      "timestamp_str": "2026-12-09 12:28:32",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-426 recorded with the execution evidence; the suite is unchanged and green; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796808512.87977,
+      "timestamp_str": "2026-12-09 12:28:32",
       "workspaces": [
         {
           "name": "cairn",
