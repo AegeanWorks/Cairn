@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796800219.23806,
+    "lease_until": 1796800467.22902,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796793019.23806,
+    "updated_at": 1796793267.22902,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,49 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[2/7] P1a landed: []u8 checked slices with b literals, slice_len, static/dynamic reads, bounds trap exit 3, []u8/*u8 type syntax, optimizer bypass for slice programs, capabilities/SPEC/LLM/README publication, and four slice tests. Array-to-slice a[..], slice parameters/returns and all widths remain for P1b.",
-      "files_affected": [
-        ".aikit/codebase_map.md",
-        ".aikit/decisions.md",
-        "LLM_SYSTEM.md",
-        "README.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/builder.rs",
-        "rust/src/capabilities.rs",
-        "rust/src/cli.rs",
-        "rust/src/generator.rs",
-        "rust/src/lexer.rs",
-        "rust/src/optimize.rs",
-        "rust/src/parser.rs",
-        "rust/src/runtime.rs",
-        "rust/src/sema.rs",
-        "rust/src/syntax.rs",
-        "rust/tests/suite/mod.rs",
-        "rust/tests/suite/slices.rs"
-      ],
-      "handoff": {
-        "evidence": "261/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P1b a[..], slice parameters/returns, all element widths",
-        "open": "slice ABI",
-        "state": "261 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796763240.05158,
-      "timestamp_str": "2026-12-08 23:54:00",
       "workspaces": [
         {
           "name": "cairn",
@@ -596,6 +553,31 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796793019.23806,
       "timestamp_str": "2026-12-09 08:10:19",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P2 M3 verified: cargo test 283 passed / 0 failed / 1 ignored; golden 591/591 unchanged (no surface change); aikit check cairn 6/6. The fragment covers a slice parameter, an enum parameter, an enum return, two-level matching and a constructor bound before return.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "283/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P2 M4",
+        "open": "commit",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796793267.22902,
+      "timestamp_str": "2026-12-09 08:14:27",
       "workspaces": [
         {
           "name": "cairn",
