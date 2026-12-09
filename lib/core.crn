@@ -1058,6 +1058,27 @@ fn type_push(types: Buf, name_pack: i64, type_code: i64) -> Buf {
 // The first slice of a Cairn-written backend (C1): the leaf function shape
 // `return <literal>` becomes `mov rax, imm64` followed by `ret`, the same
 // bytes the Rust generator emits for that function.
+// A fold for two integer literals: `40 + 2` is 42 before any code is written,
+// which is why the Rust generator emits one `mov rax, imm64` for it. Answers
+// -1 when the node is not a foldable sum, so callers can fall back.
+fn fold_literal_sum(nodes: Buf, id: i64) -> i64 {
+    if node_field(nodes, id, 0) != 4 {
+        return 0 - 1;
+    }
+    if node_field(nodes, id, 1) != 43 {
+        return 0 - 1;
+    }
+    let left: i64 = node_field(nodes, id, 2);
+    let right: i64 = node_field(nodes, id, 3);
+    if node_field(nodes, left, 0) != 1 {
+        return 0 - 1;
+    }
+    if node_field(nodes, right, 0) != 1 {
+        return 0 - 1;
+    }
+    return node_field(nodes, left, 1) + node_field(nodes, right, 1);
+}
+
 // The two-parameter addition shape: parameters 0 and 1 take the first two home
 // registers, the sum is one lea with a scaled index, and the homes are
 // restored before ret - the same bytes the Rust generator emits.

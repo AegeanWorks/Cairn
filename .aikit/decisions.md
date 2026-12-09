@@ -3495,3 +3495,10 @@ external compiler and was verified end to end.
 - **Context**: ADR-432 compared a leaf function, which touches no frame. The next shape must place parameters, which is where the two most recent defects lived (ADR-411 and ADR-431).
 - **Decision**: `lib/core.crn` gains `emit_add2`, the two-parameter sum: push the two homes, move each parameter into its home register, one scaled-index lea for the sum, pop the homes, ret - the bytes the Rust generator emits. The gate parses `fn f(a: i64, b: i64) -> i64 { return a + b; }` with the Cairn front end and compares the 18 emitted bytes with `fn.f` plus `fn.f.epilogue` from `listing`.
 - **Consequences**: The two implementations agree byte for byte on a function whose prologue and epilogue manipulate the frame, so the gate now covers register homing as well as encoding. The shape is fixed at two integer parameters; widening to locals, calls and constant folding is the next work.
+
+### ADR-434: The emission gate folds before it emits
+- **Date**: 2026-12-09
+- **Status**: Accepted
+- **Context**: For `return 40 + 2;` the Rust generator emits one `mov rax, imm64` of 42, not an addition. A Cairn emitter that only encoded the tree would produce different bytes and fail the gate for a reason that has nothing to do with encoding.
+- **Decision**: `lib/core.crn` gains `fold_literal_sum`, which recognises a `+` node whose operands are integer literals and answers their sum (or -1 when the node is not foldable, so callers can fall back). The probe parses the function, folds the returned sum, then reuses the leaf emitter. The gate compares the result with `fn.f` plus `fn.f.epilogue` from `listing` and asserts the 11 bytes literally.
+- **Consequences**: The gate now covers a folding pass as well as encoding: the two implementations agree on 48 b8 2a ... c3. Calls are the last shape before a Cairn compiler could attempt C2; they need a relative call and a fixup, which the current emitters deliberately avoid.

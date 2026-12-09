@@ -297,3 +297,67 @@ fn the_cairn_emitter_matches_the_rust_generator_for_a_two_parameter_sum() {
     );
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// The Cairn emitter's bytes for `fn f() -> i64 { return 40 + 2; }`, folded.
+fn cairn_folded_sum_bytes() -> Vec<u8> {
+    let probe = r#"fn main() -> i64 {
+    let src: []u8 = b"fn f() -> i64 { return 40 + 2; }";
+    let tokens: Buf = tokens_new(src);
+    let count: i64 = tokenize(src, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(1024);
+    var index: i64 = 0;
+    var body: i64 = 0;
+    var found: i64 = 0;
+    while found == 0 {
+        if token_kind(tv, index) == 3 && token_a(tv, index) == 123 {
+            body = index;
+            found = 1;
+        } else {
+            index = index + 1;
+        }
+    }
+    let parsed: i64 = parse_block(src, tv, nodes, body);
+    let block: i64 = unpack_node(parsed);
+    let ret: i64 = node_field(nodes, block, 2);
+    let sum: i64 = node_field(nodes, ret, 2);
+    let folded: i64 = fold_literal_sum(nodes, sum);
+    let empty: Buf = buf_new(32);
+    let code: Buf = emit_mov_rax_imm64(empty, folded);
+    let full: Buf = emit_ret(code);
+    let view: []u8 = buf_view(full);
+    var i: i64 = 0;
+    while i < slice_len(view) {
+        print(view[i] as i64);
+        i = i + 1;
+    }
+    return 0;
+}"#;
+    let text = run_with_core("cairn-fold", probe);
+    text.lines().filter_map(|line| line.trim().parse().ok()).collect()
+}
+
+#[test]
+fn the_cairn_emitter_folds_a_literal_sum_like_the_rust_generator() {
+    // Rust emits one `mov rax, imm64` for `40 + 2`, so the Cairn side must fold
+    // before it emits: the gate is byte equality with the folded constant.
+    let folder = scratch("emission-fold");
+    let source = folder.join("fold.crn");
+    std::fs::write(&source, "fn f() -> i64 { return 40 + 2; }\nfn main() -> i64 { print(f()); return 0; }\n").unwrap();
+    let listing = std::process::Command::new(binary())
+        .arg("listing").arg(&source)
+        .output().expect("build the Rust binary before running this test");
+    assert!(listing.status.success(), "listing failed");
+    let text = String::from_utf8_lossy(&listing.stdout).into_owned();
+    let mut rust = listing_section(&text, "fn.f");
+    rust.extend(listing_section(&text, "fn.f.epilogue"));
+
+    let cairn = cairn_folded_sum_bytes();
+    assert_eq!(
+        cairn, rust,
+        "the folded emission disagrees: cairn {:02x?}, rust {:02x?}",
+        cairn, rust
+    );
+    assert_eq!(cairn, vec![0x48, 0xb8, 42, 0, 0, 0, 0, 0, 0, 0, 0xc3]);
+    let _ = std::fs::remove_dir_all(&folder);
+}
