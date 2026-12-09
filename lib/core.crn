@@ -4392,6 +4392,179 @@ fn match_buf_put_char_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `buf_put_str`: append a slice through the emitted push. The buffer's three
+// words, the text's data and length, and the cursor live in frame slots because
+// every iteration calls buf_push.
+fn emit_buf_put_str_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 85);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 229);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 236);
+    b = buf_push(b, 96);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 77);
+    b = buf_push(b, 248);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 76);
+    b = buf_push(b, 137);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 76);
+    b = buf_push(b, 137);
+    b = buf_push(b, 77);
+    b = buf_push(b, 224);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 16);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 69);
+    b = buf_push(b, 216);
+    b = buf_push(b, 72);
+    b = buf_push(b, 199);
+    b = buf_push(b, 69);
+    b = buf_push(b, 208);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 208);
+    b = buf_push(b, 72);
+    b = buf_push(b, 59);
+    b = buf_push(b, 77);
+    b = buf_push(b, 216);
+    b = buf_push(b, 15);
+    b = buf_push(b, 141);
+    b = buf_push(b, 57);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 224);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 208);
+    b = buf_push(b, 15);
+    b = buf_push(b, 182);
+    b = buf_push(b, 52);
+    b = buf_push(b, 8);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 77);
+    b = buf_push(b, 248);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 76);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 241);
+    b = buf_push(b, 73);
+    b = buf_push(b, 137);
+    b = buf_push(b, 241);
+    b = buf_push(b, 232);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 69);
+    b = buf_push(b, 248);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 76);
+    b = buf_push(b, 137);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, 69);
+    b = buf_push(b, 208);
+    b = buf_push(b, 1);
+    b = buf_push(b, 233);
+    b = buf_push(b, 185);
+    b = buf_push(b, 255);
+    b = buf_push(b, 255);
+    b = buf_push(b, 255);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 248);
+    b = buf_push(b, 72);
+    b = buf_push(b, 139);
+    b = buf_push(b, 85);
+    b = buf_push(b, 240);
+    b = buf_push(b, 76);
+    b = buf_push(b, 139);
+    b = buf_push(b, 69);
+    b = buf_push(b, 232);
+    b = buf_push(b, 201);
+    b = buf_push(b, 195);
+    return b;
+}
+
+fn match_buf_put_str_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let out_stmt: i64 = node_field(nodes, block, 2);
+    if out_stmt < 0 || node_field(nodes, out_stmt, 0) != 6 || node_field(nodes, node_field(nodes, out_stmt, 2), 0) != 2 {
+        return 0;
+    }
+    let index_stmt: i64 = node_field(nodes, out_stmt, 3);
+    if index_stmt < 0 || node_field(nodes, index_stmt, 0) != 6 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, index_stmt, 2), 0) != 1 || node_field(nodes, node_field(nodes, index_stmt, 2), 1) != 0 {
+        return 0;
+    }
+    let loop: i64 = node_field(nodes, index_stmt, 3);
+    if loop < 0 || node_field(nodes, loop, 0) != 13 {
+        return 0;
+    }
+    let condition: i64 = node_field(nodes, loop, 2);
+    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 60 {
+        return 0;
+    }
+    let bound: i64 = node_field(nodes, condition, 3);
+    if node_field(nodes, bound, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, bound, 1))) != name_hash(b"slice_len") {
+        return 0;
+    }
+    let body: i64 = node_field(nodes, loop, 1);
+    let step: i64 = node_field(nodes, body, 2);
+    if step < 0 || node_field(nodes, step, 0) != 15 {
+        return 0;
+    }
+    let push_call: i64 = node_field(nodes, node_field(nodes, step, 2), 3);
+    if node_field(nodes, push_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, push_call, 1))) != name_hash(b"buf_push") {
+        return 0;
+    }
+    let ret: i64 = node_field(nodes, loop, 3);
+    if ret < 0 || node_field(nodes, ret, 0) != 5 || node_field(nodes, ret, 3) >= 0 {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -4418,6 +4591,18 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The two-slice comparison: `str_compare`.
     if match_str_compare_shape(text, nodes, block) == 1 {
         return emit_str_compare_shape(code);
+    }
+    // Append a slice: a loop through the emitted push.
+    if match_buf_put_str_shape(text, nodes, block) == 1 {
+        var str_code: Buf = emit_buf_put_str_shape(code);
+        let s_push_hash: i64 = name_hash(b"buf_push");
+        let s_push_at: i64 = label_find(labels, s_push_hash);
+        if s_push_at < 0 {
+            fixups = fixup_put(fixups, base + 85, s_push_hash);
+        } else {
+            str_code = emit_patch_i32(str_code, 85, s_push_at - (base + 85 + 4));
+        }
+        return str_code;
     }
     // A tail call: `buf_put_char` jumps to the runtime's push.
     if match_buf_put_char_shape(text, nodes, block) == 1 {

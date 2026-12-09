@@ -1254,6 +1254,14 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert_eq!(read, library_text.len() as i64);
     assert_eq!(ret, vec![0xe9, 0, 0, 0, 0], "emit_ret is a five-byte tail jump");
 
+    // `buf_put_str`: a loop through the emitted push.
+    let (read, put_str) = cairn_compiles_library_function(&library, "buf_put_str");
+    assert_eq!(read, library_text.len() as i64);
+    assert_eq!(put_str.len(), 125, "buf_put_str is 125 bytes");
+    assert_eq!(&put_str[..8], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xec, 0x60], "frame");
+    assert_eq!(&put_str[84..89], &[0xe8, 0, 0, 0, 0], "call buf_push (placeholder)");
+    assert_eq!(&put_str[123..125], &[0xc9, 0xc3], "leave; ret");
+
     // `buf_put_char`: one tail jump to the runtime push.
     let (read, put) = cairn_compiles_library_function(&library, "buf_put_char");
     assert_eq!(read, library_text.len() as i64);
@@ -1812,6 +1820,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         "tokenize",
         "buf_set_i64_le",
         "buf_put_char",
+        "buf_put_str",
         "emit_ret",
     ];
     gated.sort();
@@ -4348,6 +4357,133 @@ fn the_compiled_push_appends_through_the_emitted_runtime() {
         assert_eq!(size, 5, "{case}: buf_put_char is a five-byte tail jump");
         let script = format!(
             "cp {} /tmp/cairn-push && chmod +x /tmp/cairn-push && printf BEGIN && /tmp/cairn-push | od -An -tu1 -v && printf END",
+            wsl_path(&out)
+        );
+        match wsl_words(&script) {
+            Some(raw) => {
+                assert_eq!(raw.len(), 8, "{case}: one eight-byte result");
+                assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), expected, "{case}");
+            }
+            None => eprintln!("{case}: wsl did not answer, execution skipped"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+const STR_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let joined: Buf = buf_new(size);
+    let filled: Buf = buf_reserve(joined, size);
+    let view: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, view, size, counter, null_ptr());
+    CloseHandle(handle);
+    let space: []u8 = view;
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(4096);
+    let str_body: Buf = compile_function(space, tv, nodes, b"buf_put_str");
+
+    let fresh: Buf = buf_new(200);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    text = buf_push(text, 72); text = buf_push(text, 185);
+    text = buf_put_i32_le(text, 4202496); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 199); text = buf_push(text, 194);
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 73); text = buf_push(text, 199); text = buf_push(text, 192);
+    text = buf_put_i32_le(text, 64);
+    text = buf_push(text, 73); text = buf_push(text, 185);
+    text = buf_put_i32_le(text, 4202752); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 131); text = buf_push(text, 236); text = buf_push(text, 8);
+    text = buf_push(text, 72); text = buf_push(text, 199); text = buf_push(text, 4); text = buf_push(text, 36);
+    text = buf_put_i32_le(text, __LEN__);
+    text = buf_push(text, 232);
+    let call_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 131); text = buf_push(text, 196); text = buf_push(text, 8);
+__TAIL__
+    let caller_end: i64 = slice_len(buf_view(text));
+    let str_start: i64 = caller_end;
+    text = buf_put_str(text, buf_view(str_body));
+    let push_start: i64 = slice_len(buf_view(text));
+    text = buf_push(text, 68); text = buf_push(text, 136); text = buf_push(text, 12); text = buf_push(text, 17);
+    text = buf_push(text, 72); text = buf_push(text, 131); text = buf_push(text, 194); text = buf_push(text, 1);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 200);
+    text = buf_push(text, 195);
+    text = emit_patch_i32(text, 8, 54 - 12);
+    text = emit_patch_i32(text, call_site, str_start - (call_site + 4));
+    text = emit_patch_i32(text, str_start + 85, push_start - (str_start + 85 + 4));
+
+    let d0: Buf = buf_new(1024);
+    var payload: Buf = buf_reserve(d0, 512);
+__PUSHES__
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(slice_len(buf_view(str_body)));
+    return 0;
+}
+"#;
+
+/// Compile `buf_put_str` with the emitted push and read back its effect.
+fn cairn_strings(case: &str, text: &[u8], tail: &str, library: &Path, out: &Path) -> i64 {
+    let mut pushes = String::new();
+    for (at, byte) in text.iter().enumerate() {
+        pushes.push_str(&format!("    payload = buf_set(payload, {}, {byte});\n", 256 + at));
+    }
+    let program = STR_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__LEN__", &text.len().to_string())
+        .replace("__TAIL__", tail)
+        .replace("__PUSHES__", &pushes)
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
+    let report = run_with_core(case, &program);
+    report.trim().lines().filter_map(|line| line.trim().parse().ok()).next().unwrap_or(-1)
+}
+
+#[test]
+fn the_compiled_string_writer_appends_a_slice() {
+    // The loop that appends a slice through the emitted push: the buffer's words,
+    // the text's words and the cursor all live in frame slots across the call.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the string gate is skipped");
+        return;
+    }
+    let folder = scratch("buf-put-str");
+    let library = root().join("lib").join("core.crn");
+    let read_len = "    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 208);\n    text = buf_push(text, 195);";
+    let read_first = "    text = buf_push(text, 72); text = buf_push(text, 139); text = buf_push(text, 0);\n    text = buf_push(text, 195);";
+    let cases: [(&str, &[u8], &str, i64); 3] = [
+        ("str-abc-len", b"abc", read_len, 3),
+        ("str-abc-bytes", b"abc", read_first, 0x00636261),
+        ("str-xy-len", b"xy", read_len, 2),
+    ];
+    for (case, text, tail, expected) in cases {
+        let out = folder.join(format!("{case}.elf"));
+        let size = cairn_strings(&format!("{case}-build"), text, tail, &library, &out);
+        assert_eq!(size, 125, "{case}: buf_put_str is 125 bytes");
+        let script = format!(
+            "cp {} /tmp/cairn-str && chmod +x /tmp/cairn-str && printf BEGIN && /tmp/cairn-str | od -An -tu1 -v && printf END",
             wsl_path(&out)
         );
         match wsl_words(&script) {

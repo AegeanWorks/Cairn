@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796857752.03305,
+    "lease_until": 1796858287.10418,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796850552.03305,
+    "updated_at": 1796851087.10418,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] C2 compiles a record field with a variable shift (ADR-475): record_field emits 109 bytes with the data word parked so rcx can hold the shift count, four frame slots and a fixed eight-byte loop. The gate reads the first and second fields out of a 16-byte payload.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796843814.57535,
-      "timestamp_str": "2026-12-09 22:16:54",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-475 verified: full cargo test green (411 passed); 591 goldens unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796843815.20948,
-      "timestamp_str": "2026-12-09 22:16:55",
       "workspaces": [
         {
           "name": "cairn",
@@ -429,6 +390,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796850552.03305,
       "timestamp_str": "2026-12-10 00:09:12",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] C2 compiles the string writer (ADR-482): buf_put_str is 125 bytes - frame slots for the buffer's three words, the text's two and the cursor, a loop through the emitted push at a patched operand. The gate appends abc and xy and reads back the length and the first eight bytes.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796851076.33029,
+      "timestamp_str": "2026-12-10 00:17:56",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-482 verified: full cargo test green (418 passed); 591 goldens unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796851087.10418,
+      "timestamp_str": "2026-12-10 00:18:07",
       "workspaces": [
         {
           "name": "cairn",
