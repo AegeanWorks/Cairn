@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796856839.28298,
+    "lease_until": 1796857217.50439,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796849639.28298,
+    "updated_at": 1796850017.50439,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,46 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] C2 compiles the operator recogniser (ADR-473): binary_at emits 218 bytes with five saved frame words, nested ifs, seven call sites and three exits. The gate chains five compiled functions and checks an operator punctuation, an unknown one, a symbolic operator and a word.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs",
-        "rust/tests/suite/core.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796843124.57403,
-      "timestamp_str": "2026-12-09 22:05:24",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-473 verified: full cargo test green (409 passed); 591 goldens unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796843125.34675,
-      "timestamp_str": "2026-12-09 22:05:25",
       "workspaces": [
         {
           "name": "cairn",
@@ -431,6 +391,44 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796849639.28298,
       "timestamp_str": "2026-12-09 23:53:59",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] First differential test against the reference (ADR-480): the compiled tokenize chain writes the same 24-byte records for ab 12 as the Rust-compiled library - 11 tokens, record 0 = 2/2/1, record 1 = 1/12/2, record 2 = 5/5/3 - read straight out of the buffer.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796850017.00941,
+      "timestamp_str": "2026-12-10 00:00:17",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-480 verified: full cargo test green (416 passed); 591 goldens unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796850017.50439,
+      "timestamp_str": "2026-12-10 00:00:17",
       "workspaces": [
         {
           "name": "cairn",
