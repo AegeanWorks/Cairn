@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796807399.82395,
+    "lease_until": 1796807902.644,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796800199.82395,
+    "updated_at": 1796800702.644,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,50 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P5a verified: cargo test 321 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the externs surface; aikit check cairn 6/6. Five extern tests cover SetLastError/GetLastError (1234 and 7), GetCurrentProcessId, arity checking (E3004), a void result in a binding (E3042) and a six-parameter extern (E3042).",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "321/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P5b",
-        "open": "commit, pointers",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796797237.61783,
-      "timestamp_str": "2026-12-09 09:20:37",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "x",
-      "files_affected": [
-        "desc-auto"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796797610.19662,
-      "timestamp_str": "2026-12-09 09:26:50",
       "workspaces": [
         {
           "name": "cairn",
@@ -544,6 +500,65 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796800199.82395,
       "timestamp_str": "2026-12-09 10:09:59",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P6f/P6g] Diagnosed and fixed the crash that blocked signatures (ADR-411): mov_store_rsp_disp and mov_load_rsp_disp encoded only disp8, so a stack argument at offset 128 or more was written at a negative displacement - below rsp, into the caller frame. A 17-word call lost its last word (2100000 instead of 2100007) and the checker 17-word check_expr call corrupted a local. Both helpers now choose disp8 or disp32 by range. Signatures are wired into check_expr: sig_lookup then builtin_return_type, with an unknown callee diagnosed; the expression parser also consumes a token on a construct it cannot start, so an array literal no longer hangs the statement loop. Measurement of lib/core.crn: 31,482 bytes, 7,349 tokens, 78 declarations are read and declared; body parsing stops at the first array literal, which the grammar does not model yet. The arena is 4 MiB so a library-sized input fits.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/machine.rs",
+        "rust/src/runtime.rs",
+        "rust/tests/suite/arena.rs",
+        "rust/tests/suite/core.rs",
+        "rust/tests/suite/slices.rs"
+      ],
+      "handoff": {
+        "evidence": "337/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "array literals and index expressions in the core grammar, then P7",
+        "open": "array literals, error recovery",
+        "state": "337 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796800702.04734,
+      "timestamp_str": "2026-12-09 10:18:22",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P6f/P6g verified: cargo test 337 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the 4 MiB arena; aikit check cairn 6/6. New tests pin the 17-word call (2100007), signature typing of a call (2 functions, 2 signatures, 0 errors), an unknown callee (1 error), and the core-library measurement (size > 20000, tokens > 5000, declarations > 50).",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "337/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "array literals",
+        "open": "commit",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796800702.644,
+      "timestamp_str": "2026-12-09 10:18:22",
       "workspaces": [
         {
           "name": "cairn",
