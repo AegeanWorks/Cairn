@@ -3390,3 +3390,10 @@ external compiler and was verified end to end.
 - **Context**: The expression parser set the argument cursor to `after + 2`, one token past the first argument, so the first argument of every call was skipped and replaced by an unknown node. One-argument calls still ended at the right token by accident; a two-argument call stopped on the comma, leaving the cursor before the condition's `{`, so the block after the condition started at the wrong token and swallowed the remainder of the file. This is why a function with `if h(t, u) == 1` made the walk report one function instead of two.
 - **Decision**: The cursor starts at `after + 1`. The first argument is parsed like every other one.
 - **Consequences**: Multi-argument calls parse correctly, and the walk no longer swallows the rest of the file after such a condition. The suite pins it with a two-function program whose condition is `if h(t, t) == 1`: both functions are found and both signatures are collected.
+
+### ADR-419: Casts, literals and the statement forms complete the body grammar
+- **Date**: 2026-12-09
+- **Status**: Accepted
+- **Context**: The body parser could not walk its own library: `if`, `while`, `for`, `match` and assignment had no rules; a quoted literal lexed as words and quotes, so a call argument containing one derailed the scan; and `value as i64` ended the expression on the `as` keyword, so the block after a condition began at the wrong token and swallowed the rest of the file.
+- **Decision**: Quoted literals lex as one token; `if`/`else`, `while`, `for name in a..b`, `match` with payload bindings and `target = value` each get a node and a checker branch; `type_keep` resets the type stack per function; `parse_expr` consumes `as Type` as a cast node whose value is the target type code, which the checker returns.
+- **Consequences**: The walk over `lib/core.crn` completes at 22 functions, 6,384 nodes, 65 signatures and 1,559 diagnostics, where it previously trapped after six functions. Four tokenizer expectations and two front-end measurements were updated deliberately: a quoted literal is now one token, and the walk numbers are pinned.

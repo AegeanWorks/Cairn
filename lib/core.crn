@@ -188,6 +188,24 @@ fn token_at(text: []u8, start: i64) -> Token {
         let number: Token = Number(value, pos);
         return number;
     }
+    if byte == 34 {
+        var scan_a: i64 = pos + 1;
+        var closed_a: i64 = 0;
+        while closed_a == 0 && scan_a < size {
+            if (text[scan_a] as i64) == 92 { scan_a = scan_a + 2; } else if (text[scan_a] as i64) == 34 { scan_a = scan_a + 1; closed_a = 1; } else { scan_a = scan_a + 1; }
+        }
+        let text_literal: Token = Number(0, scan_a);
+        return text_literal;
+    }
+    if byte == 98 && pos + 1 < size && (text[pos + 1] as i64) == 34 {
+        var scan_b: i64 = pos + 2;
+        var closed_b: i64 = 0;
+        while closed_b == 0 && scan_b < size {
+            if (text[scan_b] as i64) == 92 { scan_b = scan_b + 2; } else if (text[scan_b] as i64) == 34 { scan_b = scan_b + 1; closed_b = 1; } else { scan_b = scan_b + 1; }
+        }
+        let bytes_literal: Token = Number(0, scan_b);
+        return bytes_literal;
+    }
     if is_word_byte(byte) == 1 {
         let word_start: i64 = pos;
         while pos < size && is_word_tail(text[pos] as i64) == 1 {
@@ -441,9 +459,6 @@ fn unpack_next(packed: i64) -> i64 {
     return ushr(packed, 32);
 }
 
-// Token reads are bounded: a scan that runs past the real tokens sees the end
-// token instead of stepping outside the buffer. One token is at least one
-// source byte, so a record that does not fit cannot be a token.
 fn token_kind(tokens: []u8, index: i64) -> i64 {
     if index < 0 || (index + 1) * 24 > slice_len(tokens) {
         return 5;
@@ -510,7 +525,11 @@ fn binary_at(tokens: []u8, index: i64) -> i64 {
     return 0 - 1;
 }
 
-fn parse_expr(tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -> i64 {
+fn parse_expr(text: []u8, tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -> i64 {
+    if token_kind(tokens, index) == 5 {
+        let stop_node: i64 = node_alloc(nodes);
+        return pack(node_set(nodes, stop_node, 1, 0, 0 - 1, 0 - 1), index + 1);
+    }
     var left: i64 = 0;
     var cursor: i64 = index;
     var running: i64 = 1;
@@ -538,14 +557,11 @@ fn parse_expr(tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -> i64 {
         name_pack = token_a(tokens, index);
         after = index + 1;
         if token_kind(tokens, after) == 3 && token_a(tokens, after) == 40 {
-            // The first argument starts right after the parenthesis. Starting one
-            // further skipped it, so `h(t, u)` left the cursor on the comma and the
-            // block after the condition began at the wrong token.
             cursor = after + 1;
             if token_kind(tokens, after + 1) != 3 || token_a(tokens, after + 1) != 41 {
                 more = 1;
                 while more == 1 {
-                    arg = parse_expr(tokens, nodes, cursor, 0);
+                    arg = parse_expr(text, tokens, nodes, cursor, 0);
                     arg_node = unpack_node(arg);
                     cursor = unpack_next(arg);
                     if args_last < 0 {
@@ -581,7 +597,7 @@ fn parse_expr(tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -> i64 {
                         ignored = node_set(nodes, id, 11, 0, left, 0 - 1);
                         left = id;
                     } else {
-                        let idx: i64 = parse_expr(tokens, nodes, cursor + 1, 0);
+                        let idx: i64 = parse_expr(text, tokens, nodes, cursor + 1, 0);
                         let idx_node: i64 = unpack_node(idx);
                         cursor = unpack_next(idx) + 1;
                         chain = node_set(nodes, left, node_field(nodes, left, 0), node_field(nodes, left, 1), node_field(nodes, left, 2), idx_node);
@@ -601,14 +617,14 @@ fn parse_expr(tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -> i64 {
         var filled: i64 = 0;
         var fill_count: i64 = 1;
         if token_kind(tokens, cursor) != 3 || token_a(tokens, cursor) != 93 {
-            let first_element: i64 = parse_expr(tokens, nodes, cursor, 0);
+            let first_element: i64 = parse_expr(text, tokens, nodes, cursor, 0);
             elements = unpack_node(first_element);
             last_element = elements;
             cursor = unpack_next(first_element);
             if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 59 {
                 filled = 1;
                 cursor = cursor + 1;
-                let count_node: i64 = parse_expr(tokens, nodes, cursor, 0);
+                let count_node: i64 = parse_expr(text, tokens, nodes, cursor, 0);
                 fill_count = node_field(nodes, unpack_node(count_node), 1);
                 cursor = unpack_next(count_node);
             } else {
@@ -616,7 +632,7 @@ fn parse_expr(tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -> i64 {
                 while more_elements == 1 {
                     if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 44 {
                         cursor = cursor + 1;
-                        let element: i64 = parse_expr(tokens, nodes, cursor, 0);
+                        let element: i64 = parse_expr(text, tokens, nodes, cursor, 0);
                         chain = node_set(nodes, last_element, node_field(nodes, last_element, 0), node_field(nodes, last_element, 1), node_field(nodes, last_element, 2), unpack_node(element));
                         last_element = unpack_node(element);
                         cursor = unpack_next(element);
@@ -637,7 +653,7 @@ fn parse_expr(tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -> i64 {
         }
         left = id;
     } else if kind == 3 && token_a(tokens, index) == 40 {
-        arg = parse_expr(tokens, nodes, index + 1, 0);
+        arg = parse_expr(text, tokens, nodes, index + 1, 0);
         left = unpack_node(arg);
         cursor = unpack_next(arg);
         if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 41 {
@@ -654,6 +670,16 @@ fn parse_expr(tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -> i64 {
     }
     running = 1;
     while running == 1 {
+        // A cast is not a binary operator: as is a keyword, so binary_at never
+        // sees it. Leaving it unconsumed ended the expression on the keyword and
+        // the block after the condition began at the wrong token.
+        if word_is(text, tokens, cursor, b"as") == 1 && token_kind(tokens, cursor + 1) == 2 {
+            let cast_code: i64 = type_of_word(word_at_pack(text, token_a(tokens, cursor + 1)));
+            cursor = cursor + 2;
+            id = node_alloc(nodes);
+            ignored = node_set(nodes, id, 19, cast_code, left, 0 - 1);
+            left = id;
+        } else {
         op_packed = binary_at(tokens, cursor);
         if op_packed < 0 {
             running = 0;
@@ -663,12 +689,13 @@ fn parse_expr(tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -> i64 {
             if prec < min_prec {
                 running = 0;
             } else {
-                right = parse_expr(tokens, nodes, unpack_node(op_packed), prec + 1);
+                right = parse_expr(text, tokens, nodes, unpack_node(op_packed), prec + 1);
                 id = node_alloc(nodes);
                 ignored = node_set(nodes, id, 4, op, left, unpack_node(right));
                 left = id;
                 cursor = unpack_next(right);
             }
+        }
         }
     }
     return pack(left, cursor);
@@ -684,31 +711,166 @@ fn word_is(text: []u8, tokens: []u8, index: i64, want: []u8) -> i64 {
     return slice_equal(word, want);
 }
 
+// Link a node's sibling without restating its kind, value or first child.
+fn node_link(nodes: Buf, node: i64, next: i64) -> i64 {
+    return node_set(nodes, node, node_field(nodes, node, 0), node_field(nodes, node, 1), node_field(nodes, node, 2), next);
+}
+
 fn parse_stmt(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
     var value: i64 = 0;
     var cursor: i64 = 0;
     var id: i64 = 0;
     var ignored: i64 = 0;
+    var chain: i64 = 0;
     var name_pack: i64 = 0;
+    var condition: i64 = 0;
+    var then_block: i64 = 0;
+    var else_node: i64 = 0 - 1;
+    var start: i64 = 0;
+    var end: i64 = 0;
+    var body: i64 = 0;
+    var scrutinee: i64 = 0;
+    var pattern: i64 = 0;
+    var arm: i64 = 0;
+    var arm_first: i64 = 0 - 1;
+    var arm_last: i64 = 0 - 1;
+    var bindings: i64 = 0;
+    var binding_first: i64 = 0 - 1;
+    var binding_last: i64 = 0 - 1;
+    var seeking: i64 = 1;
+    var depth: i64 = 0;
+    var arm_body: i64 = 0;
+    var first_child: i64 = 0;
+    var right: i64 = 0;
     if word_is(text, tokens, index, b"return") == 1 {
-        value = parse_expr(tokens, nodes, index + 1, 0);
+        value = parse_expr(text, tokens, nodes, index + 1, 0);
         cursor = unpack_next(value);
-        if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 59 {
-            cursor = cursor + 1;
-        }
+        if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 59 { cursor = cursor + 1; }
         id = node_alloc(nodes);
         ignored = node_set(nodes, id, 5, 0, unpack_node(value), 0 - 1);
         return pack(id, cursor);
     }
     if word_is(text, tokens, index, b"let") == 1 || word_is(text, tokens, index, b"var") == 1 {
         name_pack = token_a(tokens, index + 1);
-        value = parse_expr(tokens, nodes, index + 5, 0);
-        cursor = unpack_next(value);
-        if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 59 {
-            cursor = cursor + 1;
+        cursor = index + 2;
+        seeking = 1;
+        depth = 0;
+        while seeking == 1 {
+            if token_kind(tokens, cursor) == 5 {
+                seeking = 0;
+            } else if depth == 0 && token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 61 {
+                seeking = 0;
+            } else {
+                if token_kind(tokens, cursor) == 3 && (token_a(tokens, cursor) == 91 || token_a(tokens, cursor) == 40) { depth = depth + 1; }
+                if token_kind(tokens, cursor) == 3 && (token_a(tokens, cursor) == 93 || token_a(tokens, cursor) == 41) { depth = depth - 1; }
+                cursor = cursor + 1;
+            }
         }
+        if token_kind(tokens, cursor) == 5 {
+            id = node_alloc(nodes);
+            ignored = node_set(nodes, id, 0, 0, 0 - 1, 0 - 1);
+            return pack(id, cursor);
+        }
+        value = parse_expr(text, tokens, nodes, cursor + 1, 0);
+        cursor = unpack_next(value);
+        if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 59 { cursor = cursor + 1; }
         id = node_alloc(nodes);
         ignored = node_set(nodes, id, 6, name_pack, unpack_node(value), 0 - 1);
+        return pack(id, cursor);
+    }
+    if word_is(text, tokens, index, b"if") == 1 {
+        condition = parse_expr(text, tokens, nodes, index + 1, 0);
+        cursor = unpack_next(condition);
+        let then_parsed: i64 = parse_block(text, tokens, nodes, cursor);
+        then_block = unpack_node(then_parsed);
+        cursor = unpack_next(then_parsed);
+        if word_is(text, tokens, cursor, b"else") == 1 {
+            var else_parsed: i64 = 0;
+            if word_is(text, tokens, cursor + 1, b"if") == 1 {
+                else_parsed = parse_stmt(text, tokens, nodes, cursor + 1);
+            } else {
+                else_parsed = parse_block(text, tokens, nodes, cursor + 1);
+            }
+            else_node = unpack_node(else_parsed);
+            cursor = unpack_next(else_parsed);
+            chain = node_link(nodes, then_block, else_node);
+        }
+        chain = node_link(nodes, unpack_node(condition), then_block);
+        id = node_alloc(nodes);
+        ignored = node_set(nodes, id, 12, 0, unpack_node(condition), 0 - 1);
+        return pack(id, cursor);
+    }
+    if word_is(text, tokens, index, b"while") == 1 {
+        condition = parse_expr(text, tokens, nodes, index + 1, 0);
+        cursor = unpack_next(condition);
+        let while_parsed: i64 = parse_block(text, tokens, nodes, cursor);
+        body = unpack_node(while_parsed);
+        cursor = unpack_next(while_parsed);
+        chain = node_link(nodes, unpack_node(condition), body);
+        id = node_alloc(nodes);
+        ignored = node_set(nodes, id, 13, 0, unpack_node(condition), 0 - 1);
+        return pack(id, cursor);
+    }
+    if word_is(text, tokens, index, b"for") == 1 {
+        name_pack = token_a(tokens, index + 1);
+        start = parse_expr(text, tokens, nodes, index + 3, 0);
+        cursor = unpack_next(start);
+        if token_kind(tokens, cursor) == 4 && token_a(tokens, cursor) >= 10 && token_a(tokens, cursor) <= 11 { cursor = cursor + 1; }
+        end = parse_expr(text, tokens, nodes, cursor, 0);
+        cursor = unpack_next(end);
+        let loop_parsed: i64 = parse_block(text, tokens, nodes, cursor);
+        body = unpack_node(loop_parsed);
+        cursor = unpack_next(loop_parsed);
+        chain = node_link(nodes, unpack_node(start), unpack_node(end));
+        chain = node_link(nodes, unpack_node(end), body);
+        id = node_alloc(nodes);
+        ignored = node_set(nodes, id, 14, name_pack, unpack_node(start), 0 - 1);
+        return pack(id, cursor);
+    }
+    if word_is(text, tokens, index, b"match") == 1 {
+        scrutinee = parse_expr(text, tokens, nodes, index + 1, 0);
+        cursor = unpack_next(scrutinee);
+        if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 123 { cursor = cursor + 1; }
+        while token_kind(tokens, cursor) == 2 {
+            pattern = token_a(tokens, cursor);
+            cursor = cursor + 1;
+            binding_first = 0 - 1;
+            binding_last = 0 - 1;
+            if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 40 {
+                cursor = cursor + 1;
+                while token_kind(tokens, cursor) == 2 {
+                    let binding: i64 = node_alloc(nodes);
+                    ignored = node_set(nodes, binding, 2, token_a(tokens, cursor), 0 - 1, 0 - 1);
+                    if binding_first < 0 { binding_first = binding; } else { chain = node_link(nodes, binding_last, binding); }
+                    binding_last = binding;
+                    cursor = cursor + 1;
+                    if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 44 { cursor = cursor + 1; }
+                }
+                if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 41 { cursor = cursor + 1; }
+            }
+            if token_kind(tokens, cursor) == 4 && token_a(tokens, cursor) == 12 { cursor = cursor + 1; }
+            if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 123 {
+                arm_body = parse_block(text, tokens, nodes, cursor);
+            } else {
+                arm_body = parse_expr(text, tokens, nodes, cursor, 0);
+            }
+            cursor = unpack_next(arm_body);
+            if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 44 { cursor = cursor + 1; }
+            first_child = unpack_node(arm_body);
+            if binding_first >= 0 {
+                bindings = node_alloc(nodes);
+                ignored = node_set(nodes, bindings, 18, 0, binding_first, unpack_node(arm_body));
+                first_child = bindings;
+            }
+            arm = node_alloc(nodes);
+            ignored = node_set(nodes, arm, 17, pattern, first_child, 0 - 1);
+            if arm_first < 0 { arm_first = arm; } else { chain = node_link(nodes, arm_last, arm); }
+            arm_last = arm;
+        }
+        if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 125 { cursor = cursor + 1; }
+        if arm_first >= 0 { chain = node_link(nodes, unpack_node(scrutinee), arm_first); }
+        id = node_alloc(nodes);
+        ignored = node_set(nodes, id, 16, 0, unpack_node(scrutinee), 0 - 1);
         return pack(id, cursor);
     }
     if token_kind(tokens, index) == 3 && token_a(tokens, index) == 123 {
@@ -719,14 +881,20 @@ fn parse_stmt(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
         ignored = node_set(nodes, id, 0, 0, 0 - 1, 0 - 1);
         return pack(id, index + 1);
     }
-    value = parse_expr(tokens, nodes, index, 0);
+    value = parse_expr(text, tokens, nodes, index, 0);
     cursor = unpack_next(value);
-    if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 59 {
-        cursor = cursor + 1;
+    if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 61 {
+        right = parse_expr(text, tokens, nodes, cursor + 1, 0);
+        cursor = unpack_next(right);
+        if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 59 { cursor = cursor + 1; }
+        chain = node_link(nodes, unpack_node(value), unpack_node(right));
+        id = node_alloc(nodes);
+        ignored = node_set(nodes, id, 15, 0, unpack_node(value), 0 - 1);
+        return pack(id, cursor);
     }
+    if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 59 { cursor = cursor + 1; }
     return pack(unpack_node(value), cursor);
 }
-
 fn parse_block(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
     var cursor: i64 = index + 1;
     var first: i64 = 0 - 1;
@@ -848,8 +1016,13 @@ fn type_of_word(word: []u8) -> i64 {
 }
 
 fn word_at_pack(text: []u8, packed: i64) -> []u8 {
-    let at: i64 = slice_data(text) + ushr(packed, 32);
-    return slice_from(at, packed & 4294967295);
+    let offset: i64 = ushr(packed, 32);
+    let length: i64 = packed & 4294967295;
+    if offset + length > slice_len(text) {
+        return slice_from(slice_data(text), 0);
+    }
+    let at: i64 = slice_data(text) + offset;
+    return slice_from(at, length);
 }
 
 // A type stack: 8-byte count header, then 16-byte (name pack, type) records.
@@ -870,6 +1043,11 @@ fn type_push(types: Buf, name_pack: i64, type_code: i64) -> Buf {
     out = buf_set_i64_le(out, 16 + count * 16, type_code);
     out = buf_set_i64_le(out, 0, count + 1);
     return out;
+}
+
+// A function's scope ends with its body: drop every binding above `keep`.
+fn type_keep(types: Buf, keep: i64) -> Buf {
+    return buf_set_i64_le(types, 0, keep);
 }
 
 fn type_lookup(types: Buf, name_pack: i64) -> i64 {
@@ -909,21 +1087,44 @@ fn error_at(errors: Buf, index: i64) -> i64 {
     return read_i64_le(view, 8 + index * 8);
 }
 
+// One parameter is `name: Type`; a bracketed or pointer type is unknown (6).
 fn seed_params(text: []u8, tokens: []u8, types: Buf, name_index: i64) -> Buf {
     var out: Buf = types;
     var i: i64 = name_index + 2;
     var running: i64 = 1;
+    var j: i64 = 0;
+    var stop: i64 = 0;
+    var bracketed: i64 = 0;
+    var type_code: i64 = 6;
+    var saw_word: i64 = 0;
     while running == 1 {
-        if token_kind(tokens, i) == 3 && token_a(tokens, i) == 41 {
+        if token_kind(tokens, i) != 2 {
             running = 0;
         } else {
-            let type_word: []u8 = word_at_pack(text, token_a(tokens, i + 2));
-            let name_word: []u8 = word_at_pack(text, token_a(tokens, i));
-            out = type_push(out, name_hash(name_word), type_of_word(type_word));
-            i = i + 3;
-            if token_kind(tokens, i) == 3 && token_a(tokens, i) == 44 {
-                i = i + 1;
+            let param_name: []u8 = word_at_pack(text, token_a(tokens, i));
+            j = i + 1;
+            stop = 0;
+            bracketed = 0;
+            type_code = 6;
+            saw_word = 0;
+            while stop == 0 {
+                if token_kind(tokens, j) == 5 {
+                    stop = 1;
+                } else if token_kind(tokens, j) == 3 && (token_a(tokens, j) == 44 || token_a(tokens, j) == 41) {
+                    stop = 1;
+                } else {
+                    if token_kind(tokens, j) == 3 && token_a(tokens, j) == 91 { bracketed = 1; }
+                    if token_kind(tokens, j) == 2 && saw_word == 0 {
+                        type_code = type_of_word(word_at_pack(text, token_a(tokens, j)));
+                        saw_word = 1;
+                    }
+                    j = j + 1;
+                }
             }
+            if bracketed == 1 { type_code = 6; }
+            out = type_push(out, name_hash(param_name), type_code);
+            i = j;
+            if token_kind(tokens, i) == 3 && token_a(tokens, i) == 44 { i = i + 1; }
         }
     }
     return out;
@@ -947,6 +1148,9 @@ fn fn_return_type(text: []u8, tokens: []u8, name_index: i64) -> i64 {
 }
 
 fn check_expr(text: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, id: i64, expected: i64) -> i64 {
+    if id < 0 || id >= node_count(nodes) {
+        return 6;
+    }
     let kind: i64 = node_field(nodes, id, 0);
     var child: i64 = 0;
     var left: i64 = 0;
@@ -954,6 +1158,12 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, id: i6
     var value: i64 = 0;
     var arg: i64 = 0;
     var ignored: i64 = 0;
+    var start: i64 = 0;
+    var end: i64 = 0;
+    var block_body: i64 = 0;
+    var arm: i64 = 0;
+    var binding: i64 = 0;
+    var first: i64 = 0;
     if kind == 1 {
         return 0;
     }
@@ -1018,6 +1228,10 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, id: i6
         }
         return 6;
     }
+    if kind == 19 {
+        ignored = check_expr(text, nodes, types, sigs, errors, node_field(nodes, id, 2), expected);
+        return node_field(nodes, id, 1);
+    }
     if kind == 10 {
         let operand_node: i64 = node_field(nodes, id, 2);
         let index_node: i64 = node_field(nodes, operand_node, 3);
@@ -1029,6 +1243,64 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, id: i6
     }
     if kind == 11 {
         return check_expr(text, nodes, types, sigs, errors, node_field(nodes, id, 2), expected);
+    }
+    if kind == 12 {
+        child = node_field(nodes, id, 2);
+        ignored = check_expr(text, nodes, types, sigs, errors, child, expected);
+        block_body = node_field(nodes, child, 3);
+        if block_body >= 0 {
+            ignored = check_expr(text, nodes, types, sigs, errors, block_body, expected);
+            let otherwise: i64 = node_field(nodes, block_body, 3);
+            if otherwise >= 0 { ignored = check_expr(text, nodes, types, sigs, errors, otherwise, expected); }
+        }
+        return 6;
+    }
+    if kind == 13 {
+        child = node_field(nodes, id, 2);
+        ignored = check_expr(text, nodes, types, sigs, errors, child, expected);
+        block_body = node_field(nodes, child, 3);
+        if block_body >= 0 { ignored = check_expr(text, nodes, types, sigs, errors, block_body, expected); }
+        return 6;
+    }
+    if kind == 14 {
+        types = type_push(types, name_hash(word_at_pack(text, node_field(nodes, id, 1))), 0);
+        start = node_field(nodes, id, 2);
+        ignored = check_expr(text, nodes, types, sigs, errors, start, expected);
+        end = node_field(nodes, start, 3);
+        ignored = check_expr(text, nodes, types, sigs, errors, end, expected);
+        block_body = node_field(nodes, end, 3);
+        if block_body >= 0 { ignored = check_expr(text, nodes, types, sigs, errors, block_body, expected); }
+        return 6;
+    }
+    if kind == 15 {
+        first = node_field(nodes, id, 2);
+        let assigned: i64 = check_expr(text, nodes, types, sigs, errors, node_field(nodes, first, 3), expected);
+        if node_field(nodes, first, 0) == 2 && assigned >= 0 {
+            types = type_push(types, name_hash(word_at_pack(text, node_field(nodes, first, 1))), assigned);
+        } else {
+            ignored = check_expr(text, nodes, types, sigs, errors, first, expected);
+        }
+        return 6;
+    }
+    if kind == 16 {
+        child = node_field(nodes, id, 2);
+        ignored = check_expr(text, nodes, types, sigs, errors, child, expected);
+        arm = node_field(nodes, child, 3);
+        while arm >= 0 {
+            first = node_field(nodes, arm, 2);
+            block_body = first;
+            if first >= 0 && node_field(nodes, first, 0) == 18 {
+                binding = node_field(nodes, first, 2);
+                while binding >= 0 {
+                    types = type_push(types, name_hash(word_at_pack(text, node_field(nodes, binding, 1))), 6);
+                    binding = node_field(nodes, binding, 3);
+                }
+                block_body = node_field(nodes, first, 3);
+            }
+            if block_body >= 0 { ignored = check_expr(text, nodes, types, sigs, errors, block_body, expected); }
+            arm = node_field(nodes, arm, 3);
+        }
+        return 6;
     }
     if kind == 3 {
         arg = node_field(nodes, id, 2);
@@ -1076,10 +1348,12 @@ fn type_check(text: []u8, tokens: []u8, nodes: Buf, types: Buf, sigs: Buf, error
     var parsed: i64 = 0;
     var ignored: i64 = 0;
     sigs = collect_signatures(text, tokens, sigs, count);
+    var base: i64 = 0;
     while running == 1 {
         if index >= count {
             running = 0;
         } else if word_is(text, tokens, index, b"fn") == 1 {
+            base = type_count(types);
             types = seed_params(text, tokens, types, index + 1);
             let expected: i64 = fn_return_type(text, tokens, index + 1);
             block = index + 1;
@@ -1095,6 +1369,7 @@ fn type_check(text: []u8, tokens: []u8, nodes: Buf, types: Buf, sigs: Buf, error
             }
             parsed = parse_block(text, tokens, nodes, block);
             ignored = check_expr(text, nodes, types, sigs, errors, unpack_node(parsed), expected);
+            types = type_keep(types, base);
             index = unpack_next(parsed);
             functions = functions + 1;
         } else {

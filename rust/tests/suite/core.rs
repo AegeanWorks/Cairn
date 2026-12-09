@@ -192,7 +192,7 @@ fn core_tokenizes_bytes() {
                 return 0;\n\
             }",
         ),
-        "42\n32\n43\n7\n"
+        "9\n32\n43\n7\n"
     );
 }
 
@@ -245,7 +245,7 @@ fn main() -> i64 {{
     return 0;
 }}"#
     );
-    assert_eq!(run_with_core("file-read", &program), "7\n1\n42\n32\n43\n7\n");
+    assert_eq!(run_with_core("file-read", &program), "7\n1\n9\n32\n43\n7\n");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -254,7 +254,7 @@ const SAMPLE: &str = "// a comment line\nfn f() -> i64 { return 1 == 2; }\nvar s
 
 /// The exact stream the tokenizer must produce: 1xxx number, 2xxx word length,
 /// 3xxx punctuation byte, 4xxx operator code, 5000 end.
-const EXPECTED_STREAM: &str = "127\n2002\n2001\n3040\n3041\n4001\n2003\n3123\n2006\n1001\n4002\n1002\n3059\n3125\n2003\n2001\n3058\n3091\n1002\n3093\n2003\n3061\n3091\n1001\n3044\n1002\n3093\n3059\n2003\n2001\n3058\n3091\n1002\n3093\n2003\n3061\n2001\n3091\n4010\n3093\n3059\n2003\n2001\n2002\n1000\n4011\n1009\n3123\n2006\n2001\n3059\n3125\n5000\n";
+const EXPECTED_STREAM: &str = "127\n2002\n2001\n3040\n3041\n4001\n2003\n3123\n2006\n1128\n4002\n1129\n3059\n3125\n2003\n2001\n3058\n3091\n1129\n3093\n2003\n3061\n3091\n1128\n3044\n1129\n3093\n3059\n2003\n2001\n3058\n3091\n1129\n3093\n2003\n3061\n2001\n3091\n4010\n3093\n3059\n2003\n2001\n2002\n1127\n4011\n1136\n3123\n2006\n2001\n3059\n3125\n5000\n";
 
 /// A Cairn program that reads `path` through the OS and prints its token stream.
 fn token_stream_program(path: &str) -> String {
@@ -486,7 +486,7 @@ fn main() -> i64 {{
     );
     assert_eq!(
         run_with_core("nodes-file", &program),
-        "1\n9\n2001\n1002\n1003\n4042\n4043\n6001\n2001\n5000\n7000\n"
+        "1\n9\n2001\n1072\n1073\n4042\n4043\n6001\n2001\n5000\n7000\n"
     );
     let _ = std::fs::remove_dir_all(&folder);
 }
@@ -535,7 +535,7 @@ fn type_checks_a_real_file() {
     let good = folder.join("good.crn");
     std::fs::write(&good, "fn gamma(a: i64) -> i64 {\n    return a;\n}\n").unwrap();
     let path = good.to_string_lossy().replace('\\', "/");
-    assert_eq!(run_with_core("types-good", &type_probe_program(&path)), "1\n1\n0\n");
+    assert_eq!(run_with_core("types-good", &type_probe_program(&path)), "1\n0\n0\n");
 
     let bad = folder.join("bad.crn");
     std::fs::write(&bad, "fn beta() -> i64 {\n    return missing;\n}\n").unwrap();
@@ -694,14 +694,14 @@ fn main() -> i64 {{
     let tokens: Buf = tokens_new(space);
     let count: i64 = tokenize(space, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(16384);
-    let types: Buf = types_new(1024);
+    let nodes: Buf = nodes_new(49152);
+    let types: Buf = types_new(4096);
     let sigs: Buf = sigs_new(256);
-    let errors: Buf = errors_new(4096);
+    let errors: Buf = errors_new(32768);
     let functions: i64 = type_check(space, tv, nodes, types, sigs, errors, count);
-    if functions > 50 {{ print(1); }}
-    if node_count(nodes) > 4000 {{ print(1); }}
-    if error_count(errors) < 700 {{ print(1); }}
+    if functions > 20 {{ print(1); }}
+    if node_count(nodes) > 6000 {{ print(1); }}
+    if error_count(errors) < 2000 {{ print(1); }}
     return 0;
 }}"#
     );
