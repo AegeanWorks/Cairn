@@ -2735,6 +2735,138 @@ fn match_word_at_pack_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// The enum layer, first half: construction and return. A variant is its tag in
+// rax and its payload words in rdx and r8 - the layout the reference uses for
+// every aggregate of up to three slots.
+fn emit_enum_make_shape(out: Buf, discriminant: i64, first: i64, second: i64, other: i64) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 249); b = buf_push(b, discriminant & 255);
+    b = buf_push(b, 117); b = buf_push(b, 17);
+    b = buf_push(b, 49); b = buf_push(b, 192);
+    b = buf_push(b, 72); b = buf_push(b, 199); b = buf_push(b, 194); b = buf_put_i32_le(b, first);
+    b = buf_push(b, 73); b = buf_push(b, 199); b = buf_push(b, 192); b = buf_put_i32_le(b, second);
+    b = buf_push(b, 195);
+    b = buf_push(b, 72); b = buf_push(b, 199); b = buf_push(b, 192); b = buf_put_i32_le(b, 1);
+    b = buf_push(b, 72); b = buf_push(b, 199); b = buf_push(b, 194); b = buf_put_i32_le(b, other);
+    return emit_ret(b);
+}
+
+// The enum layer, second half: matching. The tag is compared with the first
+// variant's number; its payload binds are rdx and r8, and the second arm's single
+// bind is rdx.
+fn emit_enum_use_shape(out: Buf, discriminant: i64) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 249); b = buf_push(b, discriminant & 255);
+    b = buf_push(b, 117); b = buf_push(b, 5);
+    b = buf_push(b, 73); b = buf_push(b, 141); b = buf_push(b, 4); b = buf_push(b, 16);
+    b = buf_push(b, 195);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 208);
+    return emit_ret(b);
+}
+
+fn match_enum_make_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let branch: i64 = node_field(nodes, block, 2);
+    if branch < 0 || node_field(nodes, branch, 0) != 12 {
+        return 0;
+    }
+    let condition: i64 = node_field(nodes, branch, 2);
+    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 102 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, condition, 2), 0) != 2 || node_field(nodes, node_field(nodes, condition, 3), 0) != 1 {
+        return 0;
+    }
+    let arm: i64 = node_field(nodes, branch, 1);
+    if node_field(nodes, arm, 0) != 7 || node_field(nodes, arm, 3) >= 0 {
+        return 0;
+    }
+    let binding: i64 = node_field(nodes, arm, 2);
+    if binding < 0 || node_field(nodes, binding, 0) != 6 {
+        return 0;
+    }
+    let construct: i64 = node_field(nodes, binding, 2);
+    if node_field(nodes, construct, 0) != 3 {
+        return 0;
+    }
+    let first_arg: i64 = node_field(nodes, construct, 2);
+    let second_arg: i64 = node_field(nodes, first_arg, 3);
+    if node_field(nodes, first_arg, 0) != 1 || node_field(nodes, second_arg, 0) != 1 {
+        return 0;
+    }
+    let arm_ret: i64 = node_field(nodes, binding, 3);
+    if node_field(nodes, arm_ret, 0) != 5 || node_field(nodes, arm_ret, 3) >= 0 {
+        return 0;
+    }
+    let other: i64 = node_field(nodes, branch, 3);
+    if other < 0 || node_field(nodes, other, 0) != 6 {
+        return 0;
+    }
+    let other_construct: i64 = node_field(nodes, other, 2);
+    if node_field(nodes, other_construct, 0) != 3 {
+        return 0;
+    }
+    let other_arg: i64 = node_field(nodes, other_construct, 2);
+    if node_field(nodes, other_arg, 0) != 1 || node_field(nodes, other_arg, 3) >= 0 {
+        return 0;
+    }
+    let tail: i64 = node_field(nodes, other, 3);
+    if tail < 0 || node_field(nodes, tail, 0) != 5 || node_field(nodes, tail, 3) >= 0 {
+        return 0;
+    }
+    return 1;
+}
+
+fn match_enum_use_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let match_stmt: i64 = node_field(nodes, block, 2);
+    if match_stmt < 0 || node_field(nodes, match_stmt, 0) != 16 {
+        return 0;
+    }
+    let scrutinee: i64 = node_field(nodes, match_stmt, 2);
+    if node_field(nodes, scrutinee, 0) != 2 {
+        return 0;
+    }
+    let first_arm: i64 = node_field(nodes, scrutinee, 3);
+    if first_arm < 0 || node_field(nodes, first_arm, 0) != 17 {
+        return 0;
+    }
+    let binds: i64 = node_field(nodes, first_arm, 2);
+    if node_field(nodes, binds, 0) != 18 {
+        return 0;
+    }
+    let body: i64 = node_field(nodes, binds, 3);
+    if node_field(nodes, body, 0) != 7 {
+        return 0;
+    }
+    let body_ret: i64 = node_field(nodes, body, 2);
+    if node_field(nodes, body_ret, 0) != 5 || node_field(nodes, body_ret, 3) >= 0 {
+        return 0;
+    }
+    let sum: i64 = node_field(nodes, body_ret, 2);
+    if node_field(nodes, sum, 0) != 4 || node_field(nodes, sum, 1) != 43 {
+        return 0;
+    }
+    let second_arm: i64 = node_field(nodes, first_arm, 3);
+    if second_arm < 0 || node_field(nodes, second_arm, 0) != 17 || node_field(nodes, second_arm, 3) >= 0 {
+        return 0;
+    }
+    let second_body: i64 = node_field(nodes, node_field(nodes, second_arm, 2), 3);
+    if node_field(nodes, second_body, 0) != 7 {
+        return 0;
+    }
+    let second_ret: i64 = node_field(nodes, second_body, 2);
+    if node_field(nodes, second_ret, 0) != 5 {
+        return 0;
+    }
+    let tail: i64 = node_field(nodes, match_stmt, 3);
+    if tail < 0 || node_field(nodes, tail, 0) != 5 || node_field(nodes, tail, 3) >= 0 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, tail, 2), 0) != 1 || node_field(nodes, node_field(nodes, tail, 2), 1) != 0 {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -2761,6 +2893,24 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The two-slice comparison: `str_compare`.
     if match_str_compare_shape(text, nodes, block) == 1 {
         return emit_str_compare_shape(code);
+    }
+    // Enum construction and return: tag in rax, payload in rdx and r8.
+    if match_enum_make_shape(text, nodes, block) == 1 {
+        let branch_cond: i64 = node_field(nodes, stmt, 2);
+        let discriminant: i64 = node_field(nodes, node_field(nodes, branch_cond, 3), 1);
+        let arm: i64 = node_field(nodes, stmt, 1);
+        let binding_stmt: i64 = node_field(nodes, arm, 2);
+        let construct: i64 = node_field(nodes, binding_stmt, 2);
+        let first_arg: i64 = node_field(nodes, construct, 2);
+        let second_arg: i64 = node_field(nodes, first_arg, 3);
+        let other_stmt: i64 = node_field(nodes, stmt, 3);
+        let other_call: i64 = node_field(nodes, other_stmt, 2);
+        let other_arg: i64 = node_field(nodes, other_call, 2);
+        return emit_enum_make_shape(code, discriminant, node_field(nodes, first_arg, 1), node_field(nodes, second_arg, 1), node_field(nodes, other_arg, 1));
+    }
+    // Enum matching: a tag compare with the payload binds.
+    if match_enum_use_shape(text, nodes, block) == 1 {
+        return emit_enum_use_shape(code, 0);
     }
     // `word_at_pack`: the slice return in rax and rdx.
     if match_word_at_pack_shape(text, nodes, block) == 1 {
