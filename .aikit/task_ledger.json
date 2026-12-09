@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796779207.69465,
+    "lease_until": 1796799696.76427,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796772007.69465,
+    "updated_at": 1796792496.76427,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,72 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode:roadmap-phase0",
-      "description": "[2/6] u64 landed: lexer accepts literals to 18446744073709551615, sema raises the literal limit in u64 contexts, width 3 flows through bindings/parameters/returns/arrays/casts, and the unsigned builtins ucmp_lt/le/gt/ge, udiv, umod and ushr use unsigned conditions, DIV and SHR. Eleven u64 tests cover max literal, unsigned order, division, remainder, logical shift, E3022/E3020, cast round-trip, params and E1003 above max. The frozen rejection case -> u64 is replaced by -> u128 and its two hashes regenerated; ADR-384 records operators staying i64/bit-pattern in 0.2.0.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        ".aikit/task_ledger.json",
-        ".aikit/task_ledger_archive.jsonl",
-        "LLM_SYSTEM.md",
-        "README.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/generator.rs",
-        "rust/src/lexer.rs",
-        "rust/src/parser.rs",
-        "rust/src/sema.rs",
-        "rust/src/values.rs",
-        "rust/tests/suite/front_end.rs",
-        "rust/tests/suite/golden_parity.rs",
-        "rust/tests/suite/widths.rs"
-      ],
-      "handoff": {
-        "evidence": "250/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "compact u8/u32/u64 element layout, then slices",
-        "open": "compact layout",
-        "state": "u64 green, 250 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-phase1-u64",
-      "timestamp": 1796759969.45568,
-      "timestamp_str": "2026-12-08 22:59:29",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap-phase0",
-      "checklists": "passed",
-      "description": "Phase 4 for u64: cargo test 250 passed / 0 failed / 1 ignored; golden parity 591/591; aikit check cairn 6/6 gates. Widths suite 29/29: u64 max literal, ucmp_gt/lt above i64.max, udiv max/2, umod 1, ushr 63 -> 1, negative E3022, cast requirement E3020, cast round-trip, param/return, and E1003 one past max.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "250/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "compact element layout",
-        "open": "commit, compact layout",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-phase1-u64",
-      "timestamp": 1796759970.34643,
-      "timestamp_str": "2026-12-08 22:59:30",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:roadmap-phase0",
       "delivery": {
@@ -596,6 +530,65 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796772007.69465,
       "timestamp_str": "2026-12-09 02:20:07",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[7/7] P2 aggregate ABI landed (ADR-394): a struct or enum parameter takes one argument word per value slot, tag first for an enum, and the callee prologue stores each word into consecutive slots; the caller derives word widths from the declared signature and refuses a literal argument (E3036) so only a same-type binding crosses the boundary; aggregate returns stay refused (E3037). Two optimizer soundness fixes: the single-return inliner skips slice and aggregate callees, and copy propagation no longer substitutes a struct or enum literal into a slot read (that bug silently dropped a Quad initializer and passed repeated garbage words). fn eval(v: Value) -> i64 now works, unblocking the compiler-shaped milestone.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "LLM_SYSTEM.md",
+        "SPEC.md",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/generator.rs",
+        "rust/src/optimize.rs",
+        "rust/src/sema.rs",
+        "rust/tests/suite/aggregates.rs"
+      ],
+      "handoff": {
+        "evidence": "278/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P2 M4 const tables, or M3 compiler-shaped prototype using enum+match+aggregate params",
+        "open": "aggregate returns, f64 payloads",
+        "state": "278 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796792495.98685,
+      "timestamp_str": "2026-12-09 08:01:35",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "Aggregate ABI verified: cargo test 278 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the aggregate-parameter surface; aikit check cairn 6/6. Ten aggregate tests now cover struct construct/read/write/copy, fields across a loop, unknown field, enum payload matching, exhaustive match, cross-enum variant, aggregate literal argument refusal, aggregate return refusal, an enum parameter through eval (12, 9) and a four-slot struct parameter after a scalar that crosses onto the stack (40).",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "278/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P2 M4",
+        "open": "commit, aggregate returns",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796792496.76427,
+      "timestamp_str": "2026-12-09 08:01:36",
       "workspaces": [
         {
           "name": "cairn",
