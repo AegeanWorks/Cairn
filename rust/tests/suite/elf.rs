@@ -114,3 +114,26 @@ fn the_linux_image_reads_stdin_under_wsl() {
     assert_eq!(String::from_utf8_lossy(&run.stdout), "65\n66\n");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn the_linux_image_reads_its_arguments() {
+    if !wsl_ready() { return; }
+    let folder = scratch("wsl-argv");
+    let source = folder.join("args.crn");
+    std::fs::write(&source, "fn main() -> i64 {\n    print(argc());\n    print(arg_byte(0, 0));\n    print(arg_byte(1, 0));\n    print(arg_byte(1, 1));\n    return 0;\n}\n").unwrap();
+    let out = folder.join("args.elf");
+    let status = std::process::Command::new(binary())
+        .arg("build").arg(&source).arg("--target").arg("linux").arg("-o").arg(&out)
+        .status().expect("build runs");
+    assert!(status.success());
+    // argv[0] is the program path, argv[1] is "hello".
+    let script = format!("cp {} /tmp/cairn-args && chmod +x /tmp/cairn-args && /tmp/cairn-args hello", wsl_path(&out));
+    let run = std::process::Command::new("wsl").arg("sh").arg("-c").arg(&script).output().unwrap();
+    let text = String::from_utf8_lossy(&run.stdout).into_owned();
+    let lines: Vec<String> = text.lines().map(|line| line.trim().to_string()).collect();
+    assert_eq!(lines[0], "2", "argc: {:?}", lines);
+    assert_eq!(lines[1], "47", "argv[0][0] should be '/': {:?}", lines);
+    assert_eq!(lines[2], "104", "argv[1][0] should be 'h': {:?}", lines);
+    assert_eq!(lines[3], "101", "argv[1][1] should be 'e': {:?}", lines);
+    let _ = std::fs::remove_dir_all(&folder);
+}

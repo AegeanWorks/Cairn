@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796816531.84285,
+    "lease_until": 1796834385.19307,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796809331.84285,
+    "updated_at": 1796827185.19307,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P6g] The checker type table is completed (ADR-422): builtin_return_type is generated from the published builtin list, enum variants are recorded as constructors, so lib/core.crn checks with 2 diagnostics instead of 1559 across all 65 functions.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/core.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796807735.8326,
-      "timestamp_str": "2026-12-09 12:15:35",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-422 verified: full cargo test green, the walk pinned at more than 60 functions, more than 6000 nodes, fewer than 10 diagnostics; golden 591 unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796807736.47944,
-      "timestamp_str": "2026-12-09 12:15:36",
       "workspaces": [
         {
           "name": "cairn",
@@ -444,6 +405,46 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796809331.84285,
       "timestamp_str": "2026-12-09 12:42:11",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P7] Linux argv works (ADR-429). The blocker was a compiler bug, not the runtime: arg_byte had an inline fast path only for index 0 and no general path, so arg_byte(i, j) with i != 0 emitted no code and returned the previous expression's value. The arm now always calls the runtime with the index in rcx and the byte in rdx; Linux reads argc and argv from the initial stack saved at entry in a Linux-only slot.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "rust/src/generator.rs",
+        "rust/src/runtime.rs",
+        "rust/tests/suite/elf.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796827179.81592,
+      "timestamp_str": "2026-12-09 17:39:39",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-429 verified: full cargo test green (370 checks) including the WSL argv test asserting argc 2, argv[0][0]=47, argv[1][0]=104, argv[1][1]=101; golden 591 unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796827185.19307,
+      "timestamp_str": "2026-12-09 17:39:45",
       "workspaces": [
         {
           "name": "cairn",

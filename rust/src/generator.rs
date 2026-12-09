@@ -1551,6 +1551,7 @@ impl<'a> CodeGenerator<'a> {
             // _start: the kernel enters with the stack holding argc and argv.
             // The return value of main becomes the exit status through syscall 60.
             self.assembler.label(ENTRY_LABEL);
+            self.assembler.mov_store_rip("rsp", crate::runtime::INITIAL_STACK_LABEL);
             self.assembler.sub_rsp(40);
             self.assembler.call(&function_label("main"));
             // The program's output is buffered: drain it before exiting, or
@@ -6761,6 +6762,19 @@ Some((*slot, *index_slot))
                     self.assembler.label(&d);
                     return;
                 }
+                // Any other index: pass it in rcx and the byte in rdx. An
+                // argument expression can clobber rcx, so the index is parked
+                // while the byte index is evaluated.
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.push("rcx");
+                self.depth += 8;
+                self.emit_expression(index, homes);
+                self.assembler.mov_reg_reg("rdx", "rax");
+                self.assembler.pop("rcx");
+                self.depth -= 8;
+                self.call_site(crate::runtime::ARG_BYTE_LABEL);
+                return;
             }
             "read_char" => {
                 if self.emit_read_char_into(None) {

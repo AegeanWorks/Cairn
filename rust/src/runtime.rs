@@ -32,6 +32,8 @@ pub const ARG_FILL_LABEL: &str = "cairn.runtime.arg_fill";
 pub const ARGV_CACHE_LABEL: &str = "cairn.runtime.argv_cache";
 pub const ARGV_ARENA_LABEL: &str = "cairn.runtime.argv_arena";
 pub const ARGV_PTR0_LABEL: &str = "cairn.runtime.argv_ptr0";
+/// The initial stack pointer, saved by the Linux entry stub for `argc`/`arg_byte`.
+pub const INITIAL_STACK_LABEL: &str = "cairn.runtime.initial_stack";
 pub const ARGV_LEN0_LABEL: &str = "cairn.runtime.argv_len0";
 pub const STDIN_BUFFER_LABEL: &str = "cairn.runtime.stdin_buffer";
 pub const STDIN_CURSOR_LABEL: &str = "cairn.runtime.stdin_cursor";
@@ -405,13 +407,53 @@ pub fn emit_div_zero_linux(asm: &mut Assembler) {
 pub fn emit_linux_stubs(asm: &mut Assembler) {
     asm.label(ARG_FILL_LABEL);
     asm.ret();
-    asm.label(ARGC_LABEL);
-    asm.xor_zero("rax");
-    asm.ret();
-    asm.label(ARG_BYTE_LABEL);
-    asm.mov_imm64("rax", -1);
-    asm.ret();
     emit_read_char_linux(asm);
+}
+
+pub fn emit_argc_linux(asm: &mut Assembler) {
+    asm.label(ARGC_LABEL);
+    asm.lea_rip("r10", INITIAL_STACK_LABEL);
+    asm.mov_load("r10", "r10");
+    asm.mov_load("rax", "r10");
+    asm.ret();
+}
+pub fn emit_arg_byte_linux(asm: &mut Assembler) {
+    asm.label(ARG_BYTE_LABEL);
+    asm.push("rbp");
+    asm.mov_reg_reg("rbp", "rsp");
+    asm.sub_rsp(32);
+    asm.lea_rip("r10", INITIAL_STACK_LABEL);
+    asm.mov_load("r10", "r10");
+    asm.mov_load("r8", "r10");
+    asm.test("rcx");
+    asm.jcc("s", "arg_byte.miss");
+    asm.cmp_reg_reg("rcx", "r8");
+    asm.jcc("ge", "arg_byte.miss");
+    asm.test("rdx");
+    asm.jcc("s", "arg_byte.miss");
+    asm.mov_reg_reg("rax", "rcx");
+    asm.shift_imm(4, "rax", 3);
+    asm.lea_scale("r9", "r10", "rax", 0, 8);
+    asm.mov_load("r9", "r9");
+    asm.xor_zero("r11");
+    asm.label("arg_byte.scan");
+    asm.lea_scale("r8", "r9", "r11", 0, 0);
+    asm.movzx_load8("rax", "r8");
+    asm.test("rax");
+    asm.jcc("z", "arg_byte.miss");
+    asm.cmp_reg_reg("r11", "rdx");
+    asm.jcc("e", "arg_byte.hit");
+    asm.add_imm("r11", 1);
+    asm.jmp("arg_byte.scan");
+    asm.label("arg_byte.hit");
+    asm.add_rsp(32);
+    asm.pop("rbp");
+    asm.ret();
+    asm.label("arg_byte.miss");
+    asm.mov_imm64("rax", -1);
+    asm.add_rsp(32);
+    asm.pop("rbp");
+    asm.ret();
 }
 
 /// Linux `read_char`: one read(0, ...) fills the buffer, then bytes are served
@@ -779,6 +821,11 @@ pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &m
     writable.reserve(STDIN_CURSOR_LABEL, 8);
     writable.reserve(STDIN_COUNT_LABEL, 8);
     writable.reserve(ARGV_PTR0_LABEL, 8);
+    if target == crate::target::Target::Linux {
+        // Linux reads argc and argv straight from the initial stack, so it needs
+        // one private slot for it; the Windows layout is left untouched.
+        writable.reserve(INITIAL_STACK_LABEL, 8);
+    }
     writable.reserve(ARGV_LEN0_LABEL, 8);
     writable.reserve(STDIN_HANDLE_LABEL, 8);
     writable.reserve(STDOUT_BUFFER_LABEL, STDOUT_BUFFER_SIZE as usize);
@@ -802,6 +849,8 @@ pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &m
     emit_str_byte(asm);
     if target == crate::target::Target::Linux {
         emit_div_zero_linux(asm);
+        emit_argc_linux(asm);
+        emit_arg_byte_linux(asm);
         emit_linux_stubs(asm);
     } else {
         emit_div_zero(asm);
