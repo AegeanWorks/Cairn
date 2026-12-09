@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796805260.6465,
+    "lease_until": 1796805656.1364,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796798060.6465,
+    "updated_at": 1796798456.1364,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,31 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P3a verified: cargo test 305 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the arena surface; aikit check cairn 6/6. Five arena tests cover allocation lengths, slice_from, two pushes plus a view read-back (2/8/2/72/105), arena exhaustion with exit 3 after the pre-trap print flushes, and buffer overflow with exit 3 after flushing 2.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "305/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P3b",
-        "open": "commit, buf growth",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796795338.50718,
-      "timestamp_str": "2026-12-09 08:48:58",
       "workspaces": [
         {
           "name": "cairn",
@@ -558,6 +533,31 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796798060.6465,
       "timestamp_str": "2026-12-09 09:34:20",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P6b verified: cargo test 328 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the tokenizer entry; aikit check cairn 6/6. Ten core tests now include the exact token stream for a real file (127 bytes, 54 tokens) and a self-read of lib/core.crn (size, first token length 2, more than 100 tokens).",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "328/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P6c",
+        "open": "commit",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796798456.1364,
+      "timestamp_str": "2026-12-09 09:40:56",
       "workspaces": [
         {
           "name": "cairn",
