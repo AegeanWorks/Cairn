@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796803988.39496,
+    "lease_until": 1796804437.61783,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796796788.39496,
+    "updated_at": 1796797237.61783,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,66 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P2 M4b] Constant tables landed (ADR-397): const NAME: [n]T = [...]; folds every element, checks it against the element type, and emits declaration-order bytes in .rodata under cairn.const.NAME with no frame slot. A table name is addressable in exactly three positions - as an [n]T argument (address passed), as NAME[i] (scaled load by element width 1/4/8), and as NAME[..] (address plus literal length). Storing into a table or using it as a scalar is E3040; a size or element-type mismatch at a call is E3018; a non-constant element is E3039. Layout determinism is pinned by a test that builds the same table program twice and compares the linked images byte for byte.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "LLM_SYSTEM.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/generator.rs",
-        "rust/src/parser.rs",
-        "rust/src/sema.rs",
-        "rust/src/syntax.rs",
-        "rust/tests/suite/consts.rs"
-      ],
-      "handoff": {
-        "evidence": "294/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P2 M5 layout/FFI tests then M6 docs",
-        "open": "f64 tables, aggregate element types",
-        "state": "294 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796794119.87968,
-      "timestamp_str": "2026-12-09 08:28:39",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P2 M4b verified: cargo test 294 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the table surface; aikit check cairn 6/6. Six table tests cover i64/u8/u32 values (9/4/3/66/70000), byte-identical rebuilds, a store refusal (E3040), a scalar use refusal (E3040), an argument size mismatch (E3018) and a non-constant element (E3039).",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "294/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P2 M5",
-        "open": "commit, f64/aggregate tables",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796794120.81173,
-      "timestamp_str": "2026-12-09 08:28:40",
       "workspaces": [
         {
           "name": "cairn",
@@ -566,6 +506,70 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796796788.39496,
       "timestamp_str": "2026-12-09 09:13:08",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P5a] FFI landed (ADR-403): extern fn Name(a: i64, ...) -> i64; (return optional) declares a kernel32 import; scalar parameters only, at most four, marshalled into rcx/rdx/r8/r9 with thirty-two bytes of shadow space and rsp sixteen-byte aligned at the call. Declared imports are appended to the image IAT in declaration order, so programs without externs link byte-identically (591 goldens unchanged, no re-freeze beyond capjson). Sema publishes the extern table through the same arity/width maps as functions, and a void result cannot initialize or be assigned (E3042). The first implementation reserved shadow space between the parked arguments and their pops, so every extern received stack padding; the deterministic SetLastError/GetLastError test caught it at once.",
+      "files_affected": [
+        ".aikit/codebase_map.md",
+        ".aikit/decisions.md",
+        "LLM_SYSTEM.md",
+        "README.md",
+        "SPEC.md",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/generator.rs",
+        "rust/src/lexer.rs",
+        "rust/src/parser.rs",
+        "rust/src/sema.rs",
+        "rust/src/syntax.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/tests/suite/externs.rs"
+      ],
+      "handoff": {
+        "evidence": "321/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P5b pointer arguments / more imports / extern return aggregates",
+        "open": "pointers, structs, other DLLs, callbacks",
+        "state": "321 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796797237.04483,
+      "timestamp_str": "2026-12-09 09:20:37",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P5a verified: cargo test 321 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the externs surface; aikit check cairn 6/6. Five extern tests cover SetLastError/GetLastError (1234 and 7), GetCurrentProcessId, arity checking (E3004), a void result in a binding (E3042) and a six-parameter extern (E3042).",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "321/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P5b",
+        "open": "commit, pointers",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796797237.61783,
+      "timestamp_str": "2026-12-09 09:20:37",
       "workspaces": [
         {
           "name": "cairn",
