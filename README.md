@@ -56,6 +56,7 @@ disagree, `rust/target/release/cairn-rs.exe capabilities` wins.
   rust/target/release/cairn-rs.exe build examples/hello.crn -o hello.exe
   rust/target/release/cairn-rs.exe build examples/hello.crn --target linux -o hello
   rust/target/release/cairn-rs.exe build examples/hello.crn --cache target/cache
+  rust/target/release/cairn-rs.exe build examples/hello.crn examples/fib.crn --jobs 2
   rust/target/release/cairn-rs.exe verify hello.exe
   rust/target/release/cairn-rs.exe listing examples/hello.crn
   rust/target/release/cairn-rs.exe capabilities
@@ -791,6 +792,7 @@ cairn/
 │   │   ├── main.rs
 │   │   ├── optimize.rs
 │   │   ├── parser.rs
+│   │   ├── parallel.rs
 │   │   ├── pe.rs
 │   │   ├── pipeline.rs
 │   │   ├── runtime.rs
@@ -825,6 +827,7 @@ cairn/
 │   │       ├── leaf_pad.rs
 │   │       ├── machine.rs
 │   │       ├── optimize.rs
+│   │       ├── parallel.rs
 │   │       ├── runtime.rs
 │   │       ├── sema.rs
 │   │       ├── aggregates.rs

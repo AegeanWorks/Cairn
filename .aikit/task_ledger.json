@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796815343.56903,
+    "lease_until": 1796815610.40329,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796808143.56903,
+    "updated_at": 1796808410.40329,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P6g] The call argument cursor started one token past the parenthesis (ADR-418), so a first argument was never parsed: one-argument calls recovered by accident, two-argument calls stopped on the comma and the block after the condition swallowed the rest of the file. Fixed to after + 1; a two-function program with if h(t, t) == 1 now walks both functions.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/core.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796806318.64308,
-      "timestamp_str": "2026-12-09 11:51:58",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-418 verified: cargo test green, 21 core tests including the new regression, golden 591 unchanged, aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796806319.58148,
-      "timestamp_str": "2026-12-09 11:51:59",
       "workspaces": [
         {
           "name": "cairn",
@@ -449,6 +410,52 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796808143.56903,
       "timestamp_str": "2026-12-09 12:22:23",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P7] Process-parallel builds land (ADR-425): build takes several sources and a --jobs worker count, runs one child of the running executable per source at most N at a time, and reports outcomes in input order. The children meet only in the cache directory, whose entries are keyed and written atomically, so job order cannot change the bytes.",
+      "files_affected": [
+        ".aikit/codebase_map.md",
+        ".aikit/decisions.md",
+        "README.md",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/lib.rs",
+        "rust/src/main.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/src/parallel.rs",
+        "rust/tests/suite/parallel.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796808409.81429,
+      "timestamp_str": "2026-12-09 12:26:49",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-425 verified: full cargo test green including two parallel tests (four sources built serially and with four workers produce identical bytes; rebuilding with two workers is four cache hits with the same bytes); capjson re-frozen once for the published --jobs flag; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796808410.40329,
+      "timestamp_str": "2026-12-09 12:26:50",
       "workspaces": [
         {
           "name": "cairn",

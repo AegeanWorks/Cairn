@@ -470,10 +470,11 @@ fn cli_main() {
         return;
     }
     if arguments.len() >= 3 && arguments[1] == "build" {
-        let mut source: Option<&String> = None;
+        let mut sources: Vec<String> = Vec::new();
         let mut destination: Option<&Path> = None;
         let mut optimise = true;
         let mut json = false;
+        let mut workers: usize = 1;
         let mut target = cairn_rs::target::Target::Windows;
         let mut cache_dir: Option<std::path::PathBuf> = None;
         let mut index = 2;
@@ -490,6 +491,16 @@ fn cli_main() {
                     }
                 }
                 "--no-optimize" => optimise = false,
+                "--jobs" => {
+                    index += 1;
+                    match arguments.get(index).and_then(|value| value.parse::<usize>().ok()) {
+                        Some(value) if value > 0 => workers = value,
+                        _ => {
+                            eprintln!("build: --jobs needs a positive number");
+                            std::process::exit(2);
+                        }
+                    }
+                }
                 "--cache" => {
                     index += 1;
                     match arguments.get(index) {
@@ -511,7 +522,7 @@ fn cli_main() {
                     }
                 }
                 "--json" => json = true,
-                _ if source.is_none() => source = Some(&arguments[index]),
+                _ if !arguments[index].starts_with('-') => sources.push(arguments[index].clone()),
                 other => {
                     eprintln!("build: unexpected argument '{}'", other);
                     std::process::exit(2);
@@ -519,13 +530,42 @@ fn cli_main() {
             }
             index += 1;
         }
-        let Some(source) = source else {
+        if sources.is_empty() {
             eprintln!("build: missing source file");
             std::process::exit(2);
-        };
+        }
+        if sources.len() > 1 {
+            // Several sources: one child per source, at most --jobs at a time.
+            if destination.is_some() {
+                eprintln!("build: -o names one output; omit it to build several sources");
+                std::process::exit(2);
+            }
+            let jobs: Vec<cairn_rs::parallel::Job> = sources.iter().map(|source| cairn_rs::parallel::Job {
+                source: source.clone(),
+                output: cairn_rs::builder::output_path(std::path::Path::new(source), None)
+                    .display().to_string(),
+            }).collect();
+            let executable = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("cairn-rs"));
+            let outcomes = cairn_rs::parallel::run(&executable, &jobs, cache_dir.as_deref(), target.name(), optimise, workers);
+            let mut failures = 0;
+            for outcome in &outcomes {
+                if outcome.ok {
+                    if json {
+                        println!("{{\"output\": {}, \"cached\": {}}}", cairn_rs::diagnostics::json_string(&outcome.output), outcome.cached);
+                    } else {
+                        println!("{}{}", outcome.output, if outcome.cached { " (cached)" } else { "" });
+                    }
+                } else {
+                    failures += 1;
+                    eprintln!("build: {}: {}", outcome.output, outcome.message.trim());
+                }
+            }
+            std::process::exit(if failures == 0 { 0 } else { 1 });
+        }
+        let source = &sources[0];
         let output = cairn_rs::builder::output_path(Path::new(source), destination);
         let text = read_source(source);
-        let mut cached = false;
+        let cached = false;
         let mut cache_key = String::new();
         if let Some(dir) = &cache_dir {
             cache_key = cairn_rs::cache::key(&text, target, optimise);
@@ -534,7 +574,6 @@ fn cli_main() {
                     eprintln!("cannot write {}: {}", output.display(), error);
                     std::process::exit(2);
                 }
-                cached = true;
                 if json {
                     println!("{{\n  \"ok\": true,\n  \"target\": {},\n  \"cached\": true,\n  \"source\": {},\n  \"output\": {},\n  \"image_bytes\": {},\n  \"diagnostics\": []\n}}",
                              cairn_rs::diagnostics::json_string(target.name()),

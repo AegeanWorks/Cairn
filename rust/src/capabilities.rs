@@ -297,6 +297,7 @@ fn capabilities() -> Json {
             ("--no-optimize", Json::string("skip constant folding")),
             ("--timeout", Json::string("run: seconds before the program is stopped")),
             ("--cache", Json::string("build: reuse an image from this directory when the key matches")),
+            ("--jobs", Json::string("build: build this many sources at once")),
             ("--target", Json::string("build: windows (default) or linux")),
             ("--write", Json::string("fmt: rewrite the file in place")),
             ("--check", Json::string("fmt: exit 1 when the file is not canonical")),

@@ -24,6 +24,7 @@ pub mod listing;
 pub mod machine;
 pub mod optimize;
 pub mod pe;
+pub mod parallel;
 pub mod pipeline;
 pub mod parser;
 pub mod runtime;
