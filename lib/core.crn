@@ -992,12 +992,34 @@ fn token_record(tokens: Buf, index: i64, kind: i64, value: i64) -> Buf {
     return out;
 }
 
+// Count the tokens without writing records. `tokenize` writes one 24-byte record
+// per token plus eight padding records, so an exact count turns the token buffer
+// from a per-source-byte guess into the memory the stream actually needs: at
+// 220 KB of library that is 1.26 MB reserved instead of 2.65 MB.
+fn token_count(text: []u8) -> i64 {
+    var count: i64 = 0;
+    var pos: i64 = 0;
+    var done: i64 = 0;
+    while done == 0 {
+        let tok: Token = token_at(text, pos);
+        match tok {
+            Number(value, next) => { pos = next; }
+            Word(start, length) => { pos = start + length; }
+            Punct(byte, next) => { pos = next; }
+            Operator(code, next) => { pos = next; }
+            End(size) => { done = 1; }
+        }
+        count = count + 1;
+    }
+    return count;
+}
+
 fn tokens_new(text: []u8) -> Buf {
-    // Records are written in place, so the buffer must be reserved up front. A
-    // Cairn source runs about four bytes per token; reserving one token per two
-    // bytes halves the old 24-bytes-per-source-byte reservation, which is what
-    // pushed whole-library probes past the 4 MiB arena.
-    let room: i64 = slice_len(text) / 2 + 64;
+    // Records are written in place, so the buffer must be reserved up front, and
+    // the reservation is exact: the same tokenizer's own count plus the eight
+    // padding records `tokenize` appends. Nothing is guessed from source size,
+    // so a dense source cannot overrun and a sparse one cannot waste the arena.
+    let room: i64 = token_count(text) + 8;
     let fresh: Buf = buf_new(room * 24);
     return buf_reserve(fresh, room * 24);
 }

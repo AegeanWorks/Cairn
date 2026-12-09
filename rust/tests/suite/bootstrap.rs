@@ -4647,3 +4647,37 @@ fn the_compiled_node_set_writes_a_record() {
     }
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+const EXACT_PROBE: &str = r#"fn main() -> i64 {
+    let dense: []u8 = b"fn f(a:i64)->i64{return a;}";
+    let dt: Buf = tokens_new(dense);
+    let dc: i64 = tokenize(dense, dt);
+    print(dc);
+    print(slice_len(buf_view(dt)));
+    let sparse: []u8 = b"ab 12";
+    let st: Buf = tokens_new(sparse);
+    let sc: i64 = tokenize(sparse, st);
+    print(sc);
+    print(slice_len(buf_view(st)));
+    return 0;
+}
+"#;
+
+#[test]
+fn tokens_new_reserves_exactly_what_the_tokenizer_writes() {
+    // The token buffer used to be sized from the source length, which over-reserved
+    // sparse sources and could under-reserve dense ones. It is now sized from the
+    // tokenizer's own count, so the capacity equals the records written: 23 for
+    // "fn f(a:i64)->i64{return a;}" and 11 for "ab 12", at 24 bytes each.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the capacity gate is skipped");
+        return;
+    }
+    let report = run_with_core("tokens-exact", EXACT_PROBE);
+    let numbers: Vec<i64> = report
+        .trim()
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .collect();
+    assert_eq!(numbers, vec![23, 552, 11, 264], "exact token capacity");
+}
