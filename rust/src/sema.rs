@@ -158,6 +158,8 @@ pub struct Analyzer {
     param_floats: HashMap<Cow<'static, str>, Vec<bool>>,
     /// Each parameter's width: 0 = i64/usize identity, 1 = u8, 2 = u32.
     param_widths: HashMap<Cow<'static, str>, Vec<u8>>,
+    /// Each function's declared parameter type names, aligned with the list.
+    param_types: HashMap<Cow<'static, str>, Vec<String>>,
     /// Each function's declared return type.
     returns: HashMap<Cow<'static, str>, String>,
     /// Every declared `struct`, by name, with its field layout (ADR-392).
@@ -187,6 +189,7 @@ impl Analyzer {
             param_arrays: HashMap::new(),
             param_floats: HashMap::new(),
             param_widths: HashMap::new(),
+            param_types: HashMap::new(),
             returns: HashMap::new(),
             structs: HashMap::new(),
             struct_names: Vec::new(),
@@ -398,6 +401,10 @@ impl Analyzer {
                 function.name.clone(),
                 function.parameters.iter().map(|p| width_of_type(&p.type_name)).collect(),
             );
+            self.param_types.insert(
+                function.name.clone(),
+                function.parameters.iter().map(|p| p.type_name.clone()).collect(),
+            );
             self.returns.insert(
                 function.name.clone(),
                 function.return_type.clone(),
@@ -441,6 +448,17 @@ impl Analyzer {
         self.slots = 0;
         self.loop_depth = 0;
         self.current_return = function.return_type.clone();
+        if self.struct_id(&function.return_type).is_some()
+            || self.enum_id(&function.return_type).is_some()
+        {
+            self.report(
+                "E3037",
+                &format!("function '{}' returns aggregate '{}'", function.name, function.return_type),
+                "Aggregate returns arrive later; return a scalar or a slice.",
+                function.span,
+                path,
+            );
+        }
         if function.return_type != "i64" && function.return_type != "f64" && function.return_type != "usize" && width_of_type(&function.return_type) == 0 && !function.return_type.starts_with("[]") {
             self.report(
                 "E2002",
@@ -471,21 +489,23 @@ impl Analyzer {
                 );
                 continue;
             }
-            if self.struct_id(&parameter.type_name).is_some()
-                || self.enum_id(&parameter.type_name).is_some()
-            {
-                self.report(
-                    "E3035",
-                    &format!("parameter '{}' has aggregate type '{}'", parameter.name, parameter.type_name),
-                    "Aggregate parameters arrive with the aggregate ABI; take scalars or a slice for now.",
-                    parameter.span,
-                    path,
-                );
-            }
+            let parameter_struct = self.struct_id(&parameter.type_name);
+            let parameter_enum = self.enum_id(&parameter.type_name);
+            // A multi-word parameter (a slice, a struct or an enum) takes one
+            // slot and one argument word per value word (ADR-391, ADR-394).
+            let extra_slots = if parameter.type_name.starts_with("[]") {
+                1
+            } else if let Some(id) = parameter_struct {
+                self.structs.get(&self.struct_names[id as usize])
+                    .map(|layout| (layout.slots - 1).max(0)).unwrap_or(0)
+            } else if let Some(id) = parameter_enum {
+                self.enums.get(&self.enum_names[id as usize])
+                    .map(|layout| (layout.slots - 1).max(0)).unwrap_or(0)
+            } else {
+                0
+            };
             parameter.slot = self.new_slot();
-            if parameter.type_name.starts_with("[]") {
-                // A slice parameter is data plus length: two consecutive slots
-                // and two argument words (ADR-391).
+            for _ in 0..extra_slots {
                 self.new_slot();
             }
             self.forget_binding_cache();
@@ -505,8 +525,8 @@ impl Analyzer {
                     width: width_of_type(&parameter.type_name),
                     slice: parameter.type_name.starts_with("[]"),
                     slice_width: slice_stride(&parameter.type_name),
-                    struct_id: NO_STRUCT,
-                    enum_id: NO_ENUM,
+                    struct_id: parameter_struct.unwrap_or(NO_STRUCT),
+                    enum_id: parameter_enum.unwrap_or(NO_ENUM),
                 },
             );
         }
@@ -1013,10 +1033,7 @@ impl Analyzer {
                 return;
             }
         };
-        if binding.mutable {
-            self.report("E3033", "match takes an immutable 'let' binding", "Bind the value with 'let'; payload aliases must not change under an arm.", *span, path);
-            return;
-        }
+
         let layout = match self.binding_enum(binding).cloned() {
             Some(layout) => layout,
             None => return,
@@ -1040,7 +1057,11 @@ impl Analyzer {
             if arm.bindings.len() != payload.len() {
                 self.report("E3033", &format!("variant '{}' has {} payload field(s), the arm binds {}", arm.variant, payload.len(), arm.bindings.len()), "Bind every payload field, or none.", arm.span, path);
             }
-            arm.offsets = (0..payload.len() as i64).map(|i| 1 + i).collect();
+            let mut binding_slots = Vec::with_capacity(payload.len());
+            for _ in 0..payload.len() {
+                binding_slots.push(self.new_slot());
+            }
+            arm.offsets = binding_slots.clone();
             for (position, name) in arm.bindings.iter().enumerate() {
                 if self.bindings.contains_key(name) {
                     self.report("E3006", &format!("'{}' is already declared in this function", name), "Use a new name; Cairn has no shadowing.", arm.span, path);
@@ -1048,7 +1069,7 @@ impl Analyzer {
                 }
                 let (width, float) = payload.get(position).copied().unwrap_or((0, false));
                 self.bindings.insert(name.clone(), Binding {
-                    slot: binding.slot + 1 + position as i64,
+                    slot: binding_slots[position],
                     mutable: false,
                     array_size: None,
                     float,
@@ -1511,6 +1532,31 @@ impl Analyzer {
         self.literal_max = saved_literal_max;
     }
 
+    /// An aggregate parameter takes a binding of the same struct or enum; a
+    /// literal has no run of its own to pass in this wave (ADR-394).
+    fn check_aggregate_argument(&mut self, argument: &Expr, callee: &str, index: usize, declared: &str, path: &str) {
+        let want_struct = self.struct_id(declared);
+        let want_enum = self.enum_id(declared);
+        if want_struct.is_none() && want_enum.is_none() {
+            return;
+        }
+        let matches = match argument.unwrap_parens() {
+            Expr::Name { name, .. } => self.lookup_binding(name).is_some_and(|binding| {
+                binding.struct_id == want_struct.unwrap_or(NO_STRUCT)
+                    && binding.enum_id == want_enum.unwrap_or(NO_ENUM)
+            }),
+            _ => false,
+        };
+        if !matches {
+            self.report(
+                "E3036",
+                &format!("argument {} of '{}' must be a '{}' binding", index + 1, callee, declared),
+                "Bind the value with 'let' first; an aggregate literal cannot be passed directly in this wave.",
+                argument.span(),
+                path,
+            );
+        }
+    }
     /// Check one index expression; a literal index must land inside the array. A dynamic index
     /// stays unchecked at compile time, matching Cairn's zero-overhead memory contract.
     fn check_element_index(&mut self, index: &mut Expr, size: Option<usize>, path: &str) {
@@ -1917,6 +1963,7 @@ impl Analyzer {
         let kinds = self.param_arrays.get(name).cloned();
         let float_args = self.param_floats.get(name).cloned();
         let width_args = self.param_widths.get(name).cloned();
+        let type_args = self.param_types.get(name).cloned();
         let unsigned_call = width_args.as_ref().map_or(false, |widths| widths.iter().any(|w| *w == 3))
             || matches!(name.as_ref(), "ucmp_lt" | "ucmp_le" | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr");
         let saved_literal_max = self.literal_max;
@@ -1928,6 +1975,9 @@ impl Analyzer {
                 Some(want) => self.check_array_argument(argument, name, index, want, path),
                 None => {
                     self.check_expression(argument, path);
+                    if let Some(declared) = type_args.as_ref().and_then(|types| types.get(index)).cloned() {
+                        self.check_aggregate_argument(argument, name, index, &declared, path);
+                    }
                     let argument_float = self.float_of(argument);
                     let wants_float =
                         float_args.as_ref().and_then(|k| k.get(index)).copied();
@@ -1979,6 +2029,15 @@ impl Analyzer {
             );
         }
         let expected = builtin_arity(name).or_else(|| self.arities.get(name).copied());
+        if expected.is_none() && self.variant_owner(name).is_some() {
+            self.report(
+                "E3036",
+                &format!("'{}' is a variant constructor", name),
+                "Bind it first: 'let v: Enum = Variant(...);' then read its payload with 'match'.",
+                *span,
+                path,
+            );
+        }
         match expected {
             None => self.report(
                 "E3003",

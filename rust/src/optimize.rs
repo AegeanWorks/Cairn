@@ -1100,7 +1100,8 @@ fn substitute_once(reads: &ReadCounts, block: &mut Block) -> bool {
                 // into an expression position would emit nothing, and the
                 // call argument that reads it would receive nothing.
                 let substitutable = !matches!(peel, Expr::Name { .. } | Expr::IntLiteral { .. }
-                    | Expr::ArrayLiteral { .. } | Expr::ArrayFill { .. })
+                    | Expr::ArrayLiteral { .. } | Expr::ArrayFill { .. }
+                    | Expr::StructLiteral { .. } | Expr::EnumLiteral { .. })
                     && !has_call(Some(value), &[])
                     && !may_trap(Some(value))
                     && !contains_index(value)
@@ -2715,7 +2716,19 @@ type InlineBodies = BTreeMap<Cow<'static, str>, (Vec<crate::syntax::Parameter>, 
 
 fn single_return_bodies(program: &Program) -> InlineBodies {
     let mut bodies = InlineBodies::new();
+    // A parameter that carries more than one word (a slice, a struct, an enum)
+    // cannot be substituted into a single expression, so such callees are left
+    // alone (ADR-391, ADR-394).
+    let aggregates: BTreeSet<&str> = program.structs.iter().map(|declared| declared.name.as_ref())
+        .chain(program.enums.iter().map(|declared| declared.name.as_ref()))
+        .collect();
     for function in &program.functions {
+        if function.parameters.iter().any(|p| {
+            p.type_name.starts_with("[]")
+                || aggregates.contains(p.type_name.as_str())
+        }) {
+            continue;
+        }
         if function.body.statements.len() == 1 {
             if let Stmt::Return { value, .. } = &function.body.statements[0] {
                 if node_count(value) <= INLINE_EXPANSION_NODES && !contains_index(value) {

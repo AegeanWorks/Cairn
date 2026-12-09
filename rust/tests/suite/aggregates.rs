@@ -158,11 +158,59 @@ fn enum_variant_of_another_enum_is_refused() {
 }
 
 #[test]
-fn aggregate_parameter_is_refused() {
+fn aggregate_parameter_carries_its_slots() {
+    assert_eq!(
+        run_source("enum-param", "enum Value { Nil, Int(i64), Pair(i64, i64) }\n\
+        fn eval(v: Value) -> i64 {\n\
+            match v {\n\
+                Nil() => { return 0; }\n\
+                Int(n) => { return n; }\n\
+                Pair(a, b) => { return a * b; }\n\
+            }\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let p: Value = Pair(3, 4);\n\
+            print(eval(p));\n\
+            let n: Value = Int(9);\n\
+            print(eval(n));\n\
+            return 0;\n\
+        }"),
+        "12\n9\n"
+    );
+}
+
+#[test]
+fn struct_parameter_after_a_scalar_uses_stack_words() {
+    assert_eq!(
+        run_source("struct-stack-param", "struct Quad { a: i64, b: i64, c: i64, d: i64 }\n\
+        fn weigh(lead: i64, q: Quad) -> i64 {\n\
+            return lead + q.a + q.b * 2 + q.c * 3 + q.d * 4;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let q: Quad = Quad(1, 2, 3, 4);\n\
+            print(weigh(10, q));\n\
+            return 0;\n\
+        }"),
+        "40\n"
+    );
+}
+
+#[test]
+fn aggregate_literal_argument_is_refused() {
     let error = diagnostic_of(
         "enum Value { Nil }\n\
         fn take(v: Value) -> i64 { return 0; }\n\
+        fn main() -> i64 { return take(Nil()); }",
+    );
+    assert_eq!(error.code, "E3036");
+}
+
+#[test]
+fn aggregate_return_is_refused() {
+    let error = diagnostic_of(
+        "struct Point { x: i64 }\n\
+        fn make() -> Point { return 0; }\n\
         fn main() -> i64 { return 0; }",
     );
-    assert_eq!(error.code, "E3035");
+    assert_eq!(error.code, "E3037");
 }

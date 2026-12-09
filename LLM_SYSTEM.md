@@ -50,6 +50,7 @@ return 0;
   `ucmp_lt/le/gt/ge`, `udiv`, `umod` and `ushr` for unsigned comparison, division,
   remainder and logical shift above `i64.max`.
 - `true` is `1`, `false` is `0`. String literals (`"bytes"`) are read-only `i64` handles.
+- A struct or enum parameter takes one argument word per value slot (tag first for an enum) and must be passed as a binding of the same type; aggregate returns are refused.
 - `enum Name { Variant, Variant(T, ...) }` is a tagged value (tag slot plus the widest payload); `Variant(a, b)` constructs it and `match v { ... }` is exhaustive with one arm per variant and immutable payload bindings.
 - `struct Name { field: T, ... }` is a record with integer fields laid out in declaration order; `Name(a, b)` constructs, `p.x` reads, `p.x = v` writes; there is no field pointer and no padding.
 - `[]T` is a checked slice; `a[..]` slices an array, `b"..."` is a byte-literal slice, and `slice_len(s)` is its element count; an out-of-range index exits 3. A slice passes as two argument words (address, count) and returns address in rax, count in rdx.

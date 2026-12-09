@@ -199,12 +199,14 @@ fn capabilities() -> Json {
             ("construction", Json::string("Variant(value, ...); variant names share one namespace")),
             ("match", Json::string("match value { Variant(a, b) => { ... } ... }; exhaustive, one arm per variant")),
             ("payload", Json::string("integer scalars in this wave")),
+            ("parameter", Json::string("one argument word per value slot, tag first; a binding of the same enum")),
         ])),        ("structs", object(vec![
             ("declaration", Json::string("struct Name { field: T, ... }")),
             ("layout", Json::string("declaration order, one 8-byte slot per integer field, no padding")),
             ("construction", Json::string("Name(value, ...) in field order")),
             ("access", Json::string("p.x reads, p.x = value writes")),
             ("fields", Json::string("i64, usize, u8, u32 or u64 in this wave")),
+            ("parameter", Json::string("one argument word per value slot, in order; a binding of the same struct")),
         ])),        ("arrays", object(vec![
             ("declaration", Json::string("[N]i64, [N]f64, [N]usize, [N]u8, [N]u32 or [N]u64")),
             ("element_type", Json::string("i64, f64, usize, u8, u32 or u64")),
