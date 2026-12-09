@@ -333,6 +333,43 @@ fn cli_main() {
         println!("{}", run_report(&display, returncode, timed_out, &out, &err));
         return;
     }
+    if arguments.len() >= 2 && arguments[1] == "certify" {
+        let mut root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let mut output: Option<PathBuf> = None;
+        let mut tests: Option<PathBuf> = None;
+        let mut index = 2;
+        while index < arguments.len() {
+            match arguments[index].as_str() {
+                "--root" | "--output" | "--tests" => {
+                    let flag = arguments[index].clone();
+                    index += 1;
+                    let Some(value) = arguments.get(index) else {
+                        eprintln!("certify: {} needs a path", flag);
+                        std::process::exit(2);
+                    };
+                    let path = PathBuf::from(value);
+                    match flag.as_str() {
+                        "--root" => root = path,
+                        "--output" => output = Some(path),
+                        _ => tests = Some(path),
+                    }
+                }
+                other => {
+                    eprintln!("certify: unexpected argument '{}'", other);
+                    std::process::exit(2);
+                }
+            }
+            index += 1;
+        }
+        match cairn_rs::certify::certificate_json(&root, output.as_deref(), tests.as_deref()) {
+            Ok(json) => print!("{}", json),
+            Err(message) => {
+                eprintln!("certify: {}", message);
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
     if arguments.len() >= 2 && arguments[1] == "capabilities" {
         print!("{}", cairn_rs::capabilities::capabilities_json());
         return;

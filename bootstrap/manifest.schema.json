@@ -96,7 +96,86 @@
         "result": { "enum": ["pass", "fail", "not-run"] }
       }
     },
-    "created_at": { "type": "string", "format": "date-time" },
+    "certificate": {
+      "type": "object",
+      "description": "ADR-390: source, compiler, target, flag, output and test-result digests for this seed build. The certificate extends the manifest instead of living beside it.",
+      "required": ["source", "compiler", "target", "flags", "output"],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "object",
+          "description": "Every .rs file under rust/src plus rust/Cargo.toml, hashed as sorted path and digest lines.",
+          "required": ["files", "bytes", "sha256"],
+          "additionalProperties": false,
+          "properties": {
+            "files": { "type": "integer", "minimum": 1 },
+            "bytes": { "type": "integer", "minimum": 1 },
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          }
+        },
+        "compiler": {
+          "type": "object",
+          "required": ["name", "version", "language_version"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "const": "cairn" },
+            "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+            "language_version": { "type": "string", "pattern": "^cairn/[0-9]+\\.[0-9]+$" }
+          }
+        },
+        "target": {
+          "type": "object",
+          "required": ["os", "arch", "format"],
+          "additionalProperties": false,
+          "properties": {
+            "os": { "const": "windows" },
+            "arch": { "const": "x86-64" },
+            "format": { "const": "PE32+ console" }
+          }
+        },
+        "flags": {
+          "type": "object",
+          "description": "The pinned release profile, cross-checked against rust/Cargo.toml by the suite.",
+          "required": ["profile", "toolchain", "rustflags", "edition", "lto", "codegen_units", "panic"],
+          "additionalProperties": false,
+          "properties": {
+            "profile": { "const": "release" },
+            "toolchain": { "type": "string", "minLength": 1 },
+            "rustflags": { "type": "string" },
+            "edition": { "const": "2021" },
+            "lto": { "const": "thin" },
+            "codegen_units": { "const": 1 },
+            "panic": { "const": "abort" }
+          }
+        },
+        "output": {
+          "type": "object",
+          "description": "The seed executable this certificate describes.",
+          "required": ["path", "bytes", "sha256"],
+          "additionalProperties": false,
+          "properties": {
+            "path": { "type": "string", "minLength": 1 },
+            "bytes": { "type": "integer", "minimum": 1 },
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          }
+        },
+        "tests": {
+          "type": "object",
+          "description": "The captured cargo test log the build was accepted on.",
+          "required": ["suite", "log", "results", "passed", "failed", "ignored", "sha256"],
+          "additionalProperties": false,
+          "properties": {
+            "suite": { "const": "cargo test" },
+            "log": { "type": "string", "minLength": 1 },
+            "results": { "type": "integer", "minimum": 1 },
+            "passed": { "type": "integer", "minimum": 0 },
+            "failed": { "type": "integer", "minimum": 0 },
+            "ignored": { "type": "integer", "minimum": 0 },
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          }
+        }
+      }
+    },    "created_at": { "type": "string", "format": "date-time" },
     "notes": { "type": "string" }
   }
 }

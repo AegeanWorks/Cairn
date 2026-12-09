@@ -9,6 +9,7 @@
 pub mod builder;
 pub mod codegen;
 pub mod capabilities;
+pub mod certify;
 pub mod cli;
 pub mod codes;
 pub mod diagnostics;

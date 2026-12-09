@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796807902.644,
+    "lease_until": 1796808958.70481,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796800702.644,
+    "updated_at": 1796801758.70481,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,126 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P5b] Pointer arguments landed (ADR-404): an extern parameter declared *u8 accepts a []u8 binding (its data word), a string or byte literal (a NUL-terminated .rodata copy) or any integer address; a struct or enum argument is refused with E3043, and a slice is documented as not automatically terminated, with the length passed as a separate parameter. Proven by lstrlenA on literals (5, 5) and on a NUL-terminated buffer view (3), and by GetModuleFileNameA writing a path into an arena slice and reporting the byte count. Found and fixed a pre-existing codegen bug while writing the test: the fused cmp [rbp+off], imm array path also matched slice elements, so comparing a []u8 byte against a literal read a frame address the function never had and crashed at run time.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        ".aikit/task_ledger.json",
-        ".aikit/task_ledger_archive.jsonl",
-        "LLM_SYSTEM.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/generator.rs",
-        "rust/src/sema.rs",
-        "rust/tests/suite/externs.rs",
-        "rust/tests/suite/slices.rs"
-      ],
-      "handoff": {
-        "evidence": "325/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P6 self-hosting (read a source file through the OS) or P5c structs by value",
-        "open": "callbacks, other DLLs, aggregate args",
-        "state": "325 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796797611.53836,
-      "timestamp_str": "2026-12-09 09:26:51",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P5b verified: cargo test 325 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for pointer arguments; aikit check cairn 6/6. Eight extern tests now cover SetLastError/GetLastError, process id, arity, void binding, six parameters, literal/slice pointer arguments (5/5/3), GetModuleFileNameA into arena memory (1/1) and the E3043 aggregate refusal; a slice compare regression test pins the fused-compare fix.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "325/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P6",
-        "open": "commit, callbacks",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796797613.19633,
-      "timestamp_str": "2026-12-09 09:26:53",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P6a] Extern stack arguments and the file-read path landed (ADR-405): extern calls now evaluate arguments left to right, park them, reserve 32 bytes of shadow space plus eight per argument beyond the fourth, load the first four into rcx/rdx/r8/r9 and copy the rest to [rsp+32+] where Win64 expects them, then release the area and the parked words together; the parameter limit rises from four to eight. The pinned proof is a real file: CreateFileA (seven arguments, three on the stack), GetFileSize, ReadFile into an arena slice, CloseHandle, then lib/core.crn's tokenizer over the bytes - a temp file containing '42 ab +' tokenizes to 42, 32, 43, 7. Two defects were caught by a one-argument call: the parked arguments were loaded at the wrong offset, and the parked words were leaked into the epilogue.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "LLM_SYSTEM.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/generator.rs",
-        "rust/src/sema.rs",
-        "rust/tests/suite/core.rs",
-        "rust/tests/suite/externs.rs"
-      ],
-      "handoff": {
-        "evidence": "326/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P6b read a .crn file and drive the front end",
-        "open": "write/close paths, error codes",
-        "state": "326 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796798060.06377,
-      "timestamp_str": "2026-12-09 09:34:20",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P6a verified: cargo test 326 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the eight-argument extern surface; aikit check cairn 6/6. The core suite now reads a temp file and tokenizes it (7 bytes, ReadFile ok, tokens 42/32/43/7), and the nine extern tests still cover round-trip, arity, void results and pointer arguments under the new stack-argument emitter.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "326/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P6b",
-        "open": "commit",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796798060.6465,
-      "timestamp_str": "2026-12-09 09:34:20",
       "workspaces": [
         {
           "name": "cairn",
@@ -559,6 +439,123 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796800702.644,
       "timestamp_str": "2026-12-09 10:18:22",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P6g] The expression grammar gains array literals ([a,b], [value;count]), index expressions (a[i]) and slice-alls (a[..]) as nodes 8-11, and the checker walks them. Body parsing of lib/core.crn now reaches every function instead of stopping at the first array literal inside buf_put_i64: 62 functions, 4,539 nodes, 1,360 diagnostics on 31,482 bytes. The diagnostics are the single-sweep signature pass and the partial builtin return table, both recorded as the next gap.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/core.rs"
+      ],
+      "handoff": {
+        "evidence": "338/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "two-pass signatures and a fuller builtin table, then P7 certificate",
+        "open": "diagnostic noise",
+        "state": "338 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796801090.79302,
+      "timestamp_str": "2026-12-09 10:24:50",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P6g verified: cargo test 338 passed / 0 failed / 1 ignored; golden 591/591 unchanged (grammar and library only, no published surface change); aikit check cairn 6/6. The new test front_end_walks_the_whole_core_library pins lower bounds (more than 50 functions, more than 4000 nodes, at least one diagnostic) so ordinary library edits do not invalidate it.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "338/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P7 certificate",
+        "open": "commit",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796801091.52838,
+      "timestamp_str": "2026-12-09 10:24:51",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P7] The build certificate per ADR-390 lands as cairn-rs certify (ADR-413): rust/src/certify.rs implements SHA-256 from FIPS 180-4 in-tree, digests every rust/src .rs file plus Cargo.toml as sorted path-and-digest lines, and renders source, compiler, target, flags, output and an optional test-log block with totals and digest. scripts/seed-manifest.ps1 calls it and embeds the object under certificate in bootstrap/manifest.json, so the proof travels inside the seed record; -Verified is refused without -TestLog. The schema gains the certificate definition and the README documents the command and the tree entries.",
+      "files_affected": [
+        ".aikit/codebase_map.md",
+        ".aikit/decisions.md",
+        ".aikit/task_ledger.json",
+        ".aikit/task_ledger_archive.jsonl",
+        "README.md",
+        "bootstrap/README.md",
+        "bootstrap/manifest.json",
+        "bootstrap/manifest.schema.json",
+        "rust/src/lib.rs",
+        "rust/src/main.rs",
+        "rust/tests/suite/mod.rs",
+        "scripts/seed-manifest.ps1",
+        "rust/src/certify.rs",
+        "rust/tests/suite/certificate.rs"
+      ],
+      "handoff": {
+        "evidence": "344/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "formatter and test runner (the rest of P7), then two-pass signatures",
+        "open": "P7 formatter, test runner",
+        "state": "344 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796801755.50188,
+      "timestamp_str": "2026-12-09 10:35:55",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P7 certificate verified: cargo test 346 checks green (2 + 344 passed, 1 ignored, 0 failed); golden parity 591/591 unchanged; aikit check cairn 6/6. The new suite pins SHA-256 against four published vectors including the 56-byte padding boundary, test-log totals, deterministic certificates, source digest tracking on edit and rename, the flag constants against Cargo.toml, and the manifest certificate against its own seed block (path, bytes, sha256, version, 0 failed). The manifest was regenerated from a fresh release seed and the captured green log.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "346 checks, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P7 formatter",
+        "open": "commit, formatter, test runner",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796801758.70481,
+      "timestamp_str": "2026-12-09 10:35:58",
       "workspaces": [
         {
           "name": "cairn",

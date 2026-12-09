@@ -11,6 +11,7 @@ param(
     [string]$Seed = "rust/target/release/cairn-rs.exe",
     [string]$Out = "bootstrap/manifest.json",
     [string]$Revision = "",
+    [string]$TestLog = "",
     [switch]$Release,
     [switch]$Verified
 )
@@ -30,6 +31,18 @@ if ($Revision -notmatch '^[0-9a-f]{40}$') {
 }
 
 $capabilities = (& $Seed capabilities) | ConvertFrom-Json
+if ($Verified -and [string]::IsNullOrWhiteSpace($TestLog)) {
+    throw "a verified manifest needs a captured test log: -TestLog target/verified-tests.log"
+}
+if (-not [string]::IsNullOrWhiteSpace($TestLog) -and -not [IO.Path]::IsPathRooted($TestLog)) {
+    $TestLog = Join-Path $root $TestLog
+}
+
+# The certificate (ADR-390) travels inside the manifest, not beside it.
+$certifyArgs = @("certify", "--root", $root, "--output", $Seed)
+if (-not [string]::IsNullOrWhiteSpace($TestLog)) { $certifyArgs += @("--tests", $TestLog) }
+$certificate = (& $Seed @certifyArgs) | ConvertFrom-Json
+
 $file = Get-Item -LiteralPath $Seed
 $hash = (Get-FileHash -LiteralPath $Seed -Algorithm SHA256).Hash.ToLowerInvariant()
 
@@ -61,6 +74,7 @@ $manifest = [ordered]@{
         golden_entries = 591
         result       = $(if ($Verified) { "pass" } else { "not-run" })
     }
+    certificate      = $certificate
     created_at       = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
     notes            = $(if ($Release) { "release seed; conformance recorded at this revision" } elseif ($Verified) { "development seed; conformance passed at this revision; regenerate with -Release for a shipped manifest" } else { "development seed; conformance not recorded; regenerate with -Verified after the gates pass" })
 }

@@ -57,6 +57,7 @@ disagree, `rust/target/release/cairn-rs.exe capabilities` wins.
   rust/target/release/cairn-rs.exe verify hello.exe
   rust/target/release/cairn-rs.exe listing examples/hello.crn
   rust/target/release/cairn-rs.exe capabilities
+  rust/target/release/cairn-rs.exe certify
   python benchmarks/run_benchmarks.py
   ```
 
@@ -770,6 +771,7 @@ cairn/
 │   ├── src/
 │   │   ├── builder.rs
 │   │   ├── capabilities.rs
+│   │   ├── certify.rs
 │   │   ├── cli.rs
 │   │   ├── codegen.rs
 │   │   ├── codes.rs
@@ -802,6 +804,7 @@ cairn/
 │   │       ├── array_store.rs
 │   │       ├── backend.rs
 │   │       ├── builtin_ranges.rs
+│   │       ├── certificate.rs
 │   │       ├── cli_surface.rs
 │   │       ├── differential.rs
 │   │       ├── docs.rs
