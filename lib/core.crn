@@ -481,28 +481,40 @@ fn token_b(tokens: []u8, index: i64) -> i64 {
 }
 
 fn precedence_of(op: i64) -> i64 {
-    // A full ladder, so `a >= 48 && a <= 57` groups as two comparisons under
-    // one `&&` rather than as one long left-to-right chain: logical 0, compare
-    // 1, shifts 2, additive 3, multiplicative 4.
-    if op == 42 || op == 47 || op == 37 {
-        return 4;
-    }
-    if op == 43 || op == 45 {
+    // The full ladder, lowest first: `||` 0, `&&` 1, comparisons 2, `|` 3,
+    // `^` 4, `&` 5, shifts 6, additive 7, multiplicative 8. Without the
+    // bitwise levels `packed & mask` never parsed as one expression.
+    if op == 124 {
         return 3;
     }
+    if op == 94 {
+        return 4;
+    }
+    if op == 38 {
+        return 5;
+    }
+    if op == 42 || op == 47 || op == 37 {
+        return 8;
+    }
+    if op == 43 || op == 45 {
+        return 7;
+    }
     if op == 60 || op == 62 {
-        return 1;
+        return 2;
     }
     if op >= 100 {
         let code: i64 = op - 100;
         if code == 2 || code == 3 || code == 4 || code == 5 {
+            return 2;
+        }
+        if code == 6 {
             return 1;
         }
-        if code == 6 || code == 7 {
+        if code == 7 {
             return 0;
         }
         if code == 8 || code == 9 {
-            return 2;
+            return 6;
         }
     }
     return 0 - 1;
@@ -1184,6 +1196,43 @@ fn match_is_digit_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     }
     return 1;
 }
+// `return value & <literal>`: the home register, the mask in rax, one AND.
+fn emit_mask_shape(out: Buf, value: i64) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 83);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 203);
+    b = emit_mov_rax_imm64(b, value);
+    b = buf_push(b, 72);
+    b = buf_push(b, 33);
+    b = buf_push(b, 216);
+    b = buf_push(b, 91);
+    return emit_ret(b);
+}
+
+// Recognise `return <name> & <literal>`, the shape `unpack_node` uses to keep
+// the low 32 bits of a packed word.
+fn match_mask_shape(nodes: Buf, block: i64) -> i64 {
+    let first: i64 = node_field(nodes, block, 2);
+    if node_field(nodes, first, 0) != 5 {
+        return 0;
+    }
+    if node_field(nodes, first, 3) >= 0 {
+        return 0;
+    }
+    let expr: i64 = node_field(nodes, first, 2);
+    if node_field(nodes, expr, 0) != 4 || node_field(nodes, expr, 1) != 38 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, expr, 2), 0) != 2 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, expr, 3), 0) != 1 {
+        return 0;
+    }
+    return 1;
+}
 fn compile_body(text: []u8, nodes: Buf, block: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -1193,6 +1242,10 @@ fn compile_body(text: []u8, nodes: Buf, block: i64) -> Buf {
     // The library's own predicate, compiled from its source text.
     if match_is_digit_shape(text, nodes, block) == 1 {
         return emit_is_digit_shape(code);
+    }
+    // `return value & mask`, the packed-word accessor.
+    if match_mask_shape(nodes, block) == 1 {
+        return emit_mask_shape(code, node_field(nodes, node_field(nodes, node_field(nodes, stmt, 2), 3), 1));
     }
     // The counted loop is recognised before the single-binding branch, which
     // would otherwise take the loop's first statement on its own.
