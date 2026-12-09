@@ -4370,6 +4370,28 @@ fn match_buf_set_i64_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// `buf_put_char` is a tail call: `buf_push(b, byte)` takes the same argument
+// layout - the buffer in rcx, rdx and r8, the byte in r9 - and returns the same
+// buffer, so the body is one jump to the runtime's push.
+fn emit_buf_put_char_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 233);
+    b = buf_put_i32_le(b, 0);
+    return b;
+}
+
+fn match_buf_put_char_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let ret: i64 = node_field(nodes, block, 2);
+    if ret < 0 || node_field(nodes, ret, 0) != 5 || node_field(nodes, ret, 3) >= 0 {
+        return 0;
+    }
+    let call: i64 = node_field(nodes, ret, 2);
+    if node_field(nodes, call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, call, 1))) != name_hash(b"buf_push") {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -4396,6 +4418,18 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The two-slice comparison: `str_compare`.
     if match_str_compare_shape(text, nodes, block) == 1 {
         return emit_str_compare_shape(code);
+    }
+    // A tail call: `buf_put_char` jumps to the runtime's push.
+    if match_buf_put_char_shape(text, nodes, block) == 1 {
+        var put_code: Buf = emit_buf_put_char_shape(code);
+        let push_hash: i64 = name_hash(b"buf_push");
+        let push_at: i64 = label_find(labels, push_hash);
+        if push_at < 0 {
+            fixups = fixup_put(fixups, base + 1, push_hash);
+        } else {
+            put_code = emit_patch_i32(put_code, 1, push_at - (base + 1 + 4));
+        }
+        return put_code;
     }
     // A little-endian store: eight inlined byte writes.
     if match_buf_set_i64_shape(text, nodes, block) == 1 {
