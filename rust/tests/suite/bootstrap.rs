@@ -887,3 +887,66 @@ fn wsl_stdout(script: &str) -> Option<String> {
     }
     None
 }
+
+const COMPILE_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let src: []u8 = b"__SOURCE__";
+    let tokens: Buf = tokens_new(src);
+    let count: i64 = tokenize(src, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(1024);
+    let linked: Buf = compile_source(src, tv, nodes);
+    let d0: Buf = buf_new(8);
+    let d1: Buf = buf_push(d0, 111);
+    let d2: Buf = buf_push(d1, 107);
+    let payload: Buf = buf_push(d2, 10);
+    let image: Buf = elf_image_rw(linked, payload);
+    let bytes: []u8 = buf_view(image);
+    let name: []u8 = b"__PATH__";
+    let handle: i64 = CreateFileA(name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let ok: i64 = WriteFile(handle, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(handle);
+    print(slice_len(bytes));
+    return 0;
+}
+"#;
+
+/// Compile one source with the Cairn front end and linker; return the reported size.
+fn cairn_compiles(source: &str, path: &str) -> String {
+    let program = COMPILE_PROBE
+        .replace("__SOURCE__", source)
+        .replace("__PATH__", &path.replace('\\', "/"));
+    run_with_core("cairn-compile", &program)
+}
+
+#[test]
+fn the_cairn_compiler_compiles_a_program_from_source() {
+    // C2: the emitters are driven by the parsed source. Two sources that mean the
+    // same program must produce the same bytes, one through the literal path and
+    // one through the fold.
+    let folder = scratch("compile-source");
+    let literal = folder.join("literal.elf");
+    let folded = folder.join("folded.elf");
+    let first = cairn_compiles("fn main() -> i64 { return 42; }", &literal.to_string_lossy());
+    let second = cairn_compiles("fn main() -> i64 { return 40 + 2; }", &folded.to_string_lossy());
+    assert_eq!(first.trim(), "8195", "literal compile wrote {first}");
+    assert_eq!(second.trim(), "8195", "folded compile wrote {second}");
+
+    let image = std::fs::read(&literal).unwrap();
+    assert_eq!(image, std::fs::read(&folded).unwrap(), "literal and folded must agree");
+    let text = &image[0x1000..0x1000 + 34];
+    assert_eq!(&text[0..7], &[0x48, 0x81, 0xec, 0x28, 0, 0, 0], "entry prologue");
+    assert_eq!(&text[7..12], &[0xe8, 11, 0, 0, 0], "entry call resolved from the label");
+    assert_eq!(&text[23..34], &[0x48, 0xb8, 42, 0, 0, 0, 0, 0, 0, 0, 0xc3], "compiled main");
+    let _ = std::fs::remove_dir_all(&folder);
+}

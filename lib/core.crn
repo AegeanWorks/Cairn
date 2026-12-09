@@ -1058,6 +1058,67 @@ fn type_push(types: Buf, name_pack: i64, type_code: i64) -> Buf {
 // The first slice of a Cairn-written backend (C1): the leaf function shape
 // `return <literal>` becomes `mov rax, imm64` followed by `ret`, the same
 // bytes the Rust generator emits for that function.
+// C2: compile a parsed body. The shapes the front end describes today are
+// `return <literal>` and `return <a> + <b>` with literal operands; both fold
+// to one `mov rax, imm64` followed by `ret`.
+fn compile_body(nodes: Buf, block: i64) -> Buf {
+    var code: Buf = buf_new(32);
+    let stmt: i64 = node_field(nodes, block, 2);
+    if stmt < 0 {
+        return emit_ret(code);
+    }
+    let value: i64 = node_field(nodes, stmt, 2);
+    let folded: i64 = fold_literal_sum(nodes, value);
+    if folded >= 0 {
+        code = emit_mov_rax_imm64(code, folded);
+    } else if node_field(nodes, value, 0) == 1 {
+        code = emit_mov_rax_imm64(code, node_field(nodes, value, 1));
+    } else {
+        code = emit_mov_rax_imm64(code, 0);
+    }
+    return emit_ret(code);
+}
+
+// Compile a whole source into linked text: the entry stub, then `main`, with
+// the entry's call resolved against main's offset.
+fn compile_source(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
+    var index: i64 = 0;
+    var running: i64 = 1;
+    var body: i64 = 0;
+    var found: i64 = 0;
+    while running == 1 {
+        if token_kind(tokens, index) == 5 {
+            running = 0;
+        } else if word_is(text, tokens, index, b"fn") == 1 && word_is(text, tokens, index + 1, b"main") == 1 {
+            body = index + 1;
+            found = 1;
+            running = 0;
+        } else {
+            index = index + 1;
+        }
+    }
+    var brace: i64 = body;
+    var seeking: i64 = 1;
+    while seeking == 1 {
+        if token_kind(tokens, brace) == 5 {
+            seeking = 0;
+        } else if token_kind(tokens, brace) == 3 && token_a(tokens, brace) == 123 {
+            seeking = 0;
+        } else {
+            brace = brace + 1;
+        }
+    }
+    let parsed: i64 = parse_block(text, tokens, nodes, brace);
+    let block: i64 = unpack_node(parsed);
+    let fresh: Buf = buf_new(64);
+    let entry: Buf = emit_linux_entry(fresh);
+    let main_at: i64 = slice_len(buf_view(entry));
+    let program: Buf = compile_body(nodes, block);
+    let text_out: Buf = buf_put_str(entry, buf_view(program));
+    let call_disp: i64 = main_at - 12;
+    return emit_patch_i32(text_out, 8, call_disp);
+}
+
 // C2 begins: a Cairn-written linker. Text sits at 0x401000 behind a 64-byte
 // ELF header and one read-execute program header, and the entry stub calls
 // main and exits through syscall 60 with its status.
