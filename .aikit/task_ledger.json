@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796800743.44868,
+    "lease_until": 1796801320.81173,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796793543.44868,
+    "updated_at": 1796794120.81173,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,67 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P1b-a verified: cargo test 262 passed / 0 failed / 1 ignored; golden 591/591 (capjson re-frozen for from_array); aikit check cairn 6/6. New array_to_slice_works test covers [3]u8 -> []u8 with slice_len 3 and s[1] = 6.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "262/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P1b-b",
-        "open": "commit, slice ABI",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796765270.41942,
-      "timestamp_str": "2026-12-09 00:27:50",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[4/7] P1b-b landed: slice parameters and returns in the two-word ABI (ADR-391). A slice argument takes two argument words and shifts later parameters; a slice return uses rax data / rdx count; slice callees never take the leaf-register, pair, copy or foreign-inline shapes; the callee prologue maps parameters by word, not by index; the fast one-register-per-argument path is bypassed for slice signatures; slice element stride is 1 for []u8, 4 for []u32 and 8 otherwise, so []i64, []usize and []u64 read with mov_load; sema allocates two slots per slice parameter, accepts slice-return initializers, and allows slice return types. []f64 indexing stays open. Also fixes a signed saturating_sub that made three-word calls treat stack_count as -1 and corrupt rsp.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        ".aikit/task_ledger.json",
-        ".aikit/task_ledger_archive.jsonl",
-        "LLM_SYSTEM.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/generator.rs",
-        "rust/src/parser.rs",
-        "rust/src/sema.rs",
-        "rust/tests/suite/slices.rs"
-      ],
-      "handoff": {
-        "evidence": "268/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P2 aggregates or []f64",
-        "open": "[]f64 slice, docs for structs",
-        "state": "268 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796769112.01382,
-      "timestamp_str": "2026-12-09 01:31:52",
       "workspaces": [
         {
           "name": "cairn",
@@ -581,6 +520,66 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796793543.44868,
       "timestamp_str": "2026-12-09 08:19:03",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P2 M4b] Constant tables landed (ADR-397): const NAME: [n]T = [...]; folds every element, checks it against the element type, and emits declaration-order bytes in .rodata under cairn.const.NAME with no frame slot. A table name is addressable in exactly three positions - as an [n]T argument (address passed), as NAME[i] (scaled load by element width 1/4/8), and as NAME[..] (address plus literal length). Storing into a table or using it as a scalar is E3040; a size or element-type mismatch at a call is E3018; a non-constant element is E3039. Layout determinism is pinned by a test that builds the same table program twice and compares the linked images byte for byte.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "LLM_SYSTEM.md",
+        "SPEC.md",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/generator.rs",
+        "rust/src/parser.rs",
+        "rust/src/sema.rs",
+        "rust/src/syntax.rs",
+        "rust/tests/suite/consts.rs"
+      ],
+      "handoff": {
+        "evidence": "294/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P2 M5 layout/FFI tests then M6 docs",
+        "open": "f64 tables, aggregate element types",
+        "state": "294 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796794119.87968,
+      "timestamp_str": "2026-12-09 08:28:39",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P2 M4b verified: cargo test 294 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the table surface; aikit check cairn 6/6. Six table tests cover i64/u8/u32 values (9/4/3/66/70000), byte-identical rebuilds, a store refusal (E3040), a scalar use refusal (E3040), an argument size mismatch (E3018) and a non-constant element (E3039).",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "294/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P2 M5",
+        "open": "commit, f64/aggregate tables",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796794120.81173,
+      "timestamp_str": "2026-12-09 08:28:40",
       "workspaces": [
         {
           "name": "cairn",
