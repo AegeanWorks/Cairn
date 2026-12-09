@@ -6,15 +6,15 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `5`
+- **Total Python Modules**: `6`
 - **Total Rust Modules**: `79`
 - **Total Classes**: `1`
-- **Total Top-Level Functions**: `45`
+- **Total Top-Level Functions**: `48`
 - **Total Class Methods**: `0`
-- **Total Source Lines**: `1382`
+- **Total Source Lines**: `1515`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`5` module(s)), rust (`79` module(s))
+- **Indexed**: python (`6` module(s)), rust (`79` module(s))
 - **Not indexed by this map**: cpp (`94` file(s)), rust (`116` file(s))
 
 > Only Python symbols are catalogued. A language above is reported as not indexed, never as verified by this map.
@@ -106,10 +106,22 @@
 ### [`scripts/arena_budget.py`](scripts/arena_budget.py)
 > *Arena budget gate for the Cairn front end.*
 
-**Size**: `143` lines
+**Size**: `144` lines
 
 **Functions:**
 - `def fail(why, fix)`
+- `def main()`
+
+---
+
+### [`scripts/speed_budget.py`](scripts/speed_budget.py)
+> *Speed budget gate for the Cairn front end.*
+
+**Size**: `132` lines
+
+**Functions:**
+- `def fail(why, fix)`
+- `def timed(probe)`
 - `def main()`
 
 ---

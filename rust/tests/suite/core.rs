@@ -703,7 +703,9 @@ fn main() -> i64 {{
     let errors: Buf = errors_new(8192);
     let functions: i64 = type_check(space, tv, nodes, types, sigs, errors, count);
     if functions > 60 {{ print(1); }}
-    if node_count(nodes) > 6000 {{ print(1); }}
+    // The walk rewinds the node buffer per function (ADR-488), so a finished walk
+    // holds one function's tree: 485 nodes today, not the 23,314 it used to keep.
+    if node_count(nodes) < 4000 {{ print(1); }}
     if error_count(errors) == 0 {{ print(1); }}
     return 0;
 }}"#

@@ -7,11 +7,12 @@ measures every buffer the whole-library walk reserves, prints the breakdown,
 and fails while the arena still has room, so growth is a red gate with a number
 instead of a mystery.
 
-The budgets are a ratchet, not a ceiling: they sit a few percent above today's
-measurement, so every few waves the gate fires and the next wave has to reclaim
-memory instead of spending it (ADR-487).
-  total  <= 2,500,000 bytes  (about 5% above the walk as it stands)
-  tokens <= 1,350,000 bytes  (the largest single term, about 6% above)
+The budgets are a ratchet, not a ceiling (ADR-487): they sit just above the
+walk, so every few waves the gate fires and the next wave has to reclaim memory
+instead of spending it. This revision sits below the previous measurement on
+purpose (ADR-488): the gate failed until the walk stopped accumulating nodes.
+  total  <= 1,750,000 bytes
+  tokens <= 1,350,000 bytes
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 LIBRARY = ROOT / "lib" / "core.crn"
 COMPILER = ROOT / "rust" / "target" / "debug" / "cairn-rs.exe"
 ARENA_SIZE = 4 << 20
-TOTAL_BUDGET = 2_500_000
+TOTAL_BUDGET = 1_750_000
 TOKENS_BUDGET = 1_350_000
 
 PROBE = """
@@ -84,7 +85,7 @@ def main() -> int:
         )
 
     library = LIBRARY.read_text()
-    probe = library + "\n" + PROBE.replace("__PATH__", LIBRARY.as_posix()).replace("__NODES__", "24576") + "\n"
+    probe = library + "\n" + PROBE.replace("__PATH__", LIBRARY.as_posix()).replace("__NODES__", "3072") + "\n"
     with tempfile.TemporaryDirectory(prefix="cairn-arena-") as folder:
         script = Path(folder) / "arena_budget.crn"
         script.write_text(probe)

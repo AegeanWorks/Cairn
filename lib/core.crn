@@ -5236,6 +5236,11 @@ fn type_check(text: []u8, tokens: []u8, nodes: Buf, types: Buf, sigs: Buf, error
                     block = block + 1;
                 }
             }
+            // A function's tree is checked and discarded before the next one, so
+            // the node buffer holds the largest function's tree rather than every
+            // tree the walk has ever built. Without the rewind the walk needs a node
+            // for all 188 functions at once: 786 KB of the 4 MiB arena.
+            nodes = buf_set_i64_le(nodes, 0, 0);
             parsed = parse_block(text, tokens, nodes, block);
             ignored = check_expr(text, nodes, types, sigs, errors, unpack_node(parsed), expected);
             types = type_keep(types, base);

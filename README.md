@@ -17,9 +17,9 @@ diagnostics that carry stable codes and a fix.
 
 ## Core values, each with the command that proves it
 
-Six values decide every trade-off in this repository. Each one is a record in `rust/src/values.rs`
-with the command that demonstrates it and the test that fails when it stops being true, published
-by `rust/target/release/cairn-rs.exe capabilities` and asserted by the Rust test suite.
+Six values decide every trade-off here. Each is a record in `rust/src/values.rs` with its proving
+command and the test that fails when it stops being true, published by
+`rust/target/release/cairn-rs.exe capabilities` and asserted by the Rust test suite.
 
 | Value | What it means here | Prove it with |
 |---|---|---|
@@ -49,8 +49,8 @@ disagree, `rust/target/release/cairn-rs.exe capabilities` wins.
   cargo test --quiet --manifest-path rust/Cargo.toml --test golden_parity
   ```
   (run from `projects/cairn`)
-- **Arena Budget Gate**: `python scripts/arena_budget.py` measures every buffer the front-end walk
-  reserves and fails a few percent past today's measurement, naming the row that grew.
+- **Budget Gates**: `scripts/arena_budget.py` fails when the walk's memory passes its budget,
+  `scripts/speed_budget.py` when the walk or whole-library compile passes its time budget.
 - **Compile and run something now** (under 10 seconds):
   ```bash
   rust/target/release/cairn-rs.exe run examples/hello.crn
@@ -372,16 +372,16 @@ an in-test evaluator, and reduces a mismatch to a small failing program;
 
 Cairn emits direct machine code with no interpreter loop, no bounds checks and no GC. The
 generated code is one instruction per operation; the first six slots stay in registers, and only
-the rest are loaded and stored. `benchmarks/run_benchmarks.py` reproduces every number below and
-adds baseline columns when a C, C++ or Rust compiler is on `PATH`;
-with none, the line reports `baseline: unavailable`.
+the rest are loaded and stored. `benchmarks/run_benchmarks.py` reproduces every number below,
+adding baseline columns when a C, C++ or Rust compiler is on `PATH`
+(`baseline: unavailable` otherwise).
 
 Measured on Windows x86-64 with the Rust release build of the compiler, against MinGW
 GCC/G++ 16.2.0 (`-O2`, WinLibs UCRT) and rustc 1.100.0 (pc-windows-gnu). The numbers come from the
 newest clean record in `.aikit/benchmark_history.jsonl`, captured at commit `86b54cd`, pinned to one CPU (nine rounds per case, best kept; runs drain to
-the null device — pipe capture made the C hex_io twin swing 3.4x). Runs drift about 10
-percent, so a smaller gap reads as a tie, not a standing; each case's history lives in its `.aikit/decisions.md` entry. A 10 ms case spends most of its time in process
-spawn, so the short rows carry more noise than the band implies:
+the null device — pipe capture made the C hex_io twin swing 3.4x). Runs drift about 10 percent: a smaller gap is a tie, not a
+standing, and each case's history lives in its `.aikit/decisions.md` entry. A 10 ms case is mostly
+process spawn, so short rows are noisier than the band implies:
 
 | Case | Work | Cairn | C | C++ | Rust | Cairn image |
 |---|---|---|---|---|---|---|
@@ -853,7 +853,8 @@ cairn/
 │   └── core.crn
 ├── scripts/
 │   ├── arena_budget.py
-│   └── seed-manifest.ps1
+│   ├── seed-manifest.ps1
+│   └── speed_budget.py
 ├── .gitignore
 ├── COMMERCIAL.md
 ├── LICENSE
