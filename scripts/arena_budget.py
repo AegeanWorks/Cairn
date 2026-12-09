@@ -11,8 +11,8 @@ The budgets are a ratchet, not a ceiling (ADR-487): they sit just above the
 walk, so every few waves the gate fires and the next wave has to reclaim memory
 instead of spending it. This revision sits below the previous measurement on
 purpose (ADR-488): the gate failed until the walk stopped accumulating nodes.
-  total  <= 1,750,000 bytes
-  tokens <= 1,350,000 bytes
+  total  <= 1,717,000 bytes
+  tokens <= 1,308,000 bytes
 """
 
 from __future__ import annotations
@@ -26,8 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 LIBRARY = ROOT / "lib" / "core.crn"
 COMPILER = ROOT / "rust" / "target" / "debug" / "cairn-rs.exe"
 ARENA_SIZE = 4 << 20
-TOTAL_BUDGET = 1_750_000
-TOKENS_BUDGET = 1_350_000
+TOTAL_BUDGET = 1_717_000
+TOKENS_BUDGET = 1_308_000
 
 PROBE = """
 extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;

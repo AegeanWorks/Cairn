@@ -25,10 +25,10 @@ LIBRARY = ROOT / "lib" / "core.crn"
 COMPILER = ROOT / "rust" / "target" / "debug" / "cairn-rs.exe"
 
 BUDGET = {
-    "walk": 320,       # compile the library and type_check every function
-    "compile": 560,    # compile the library and emit every function
+    "walk": 245,       # compile the library and type_check every function
+    "compile": 422,    # compile the library and emit every function
 }
-ROUNDS = 3
+ROUNDS = 5
 
 COMMON = """
 extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
