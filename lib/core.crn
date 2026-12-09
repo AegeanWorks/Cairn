@@ -2925,6 +2925,307 @@ fn match_word_tail_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// One comparison of a ladder: `cmp <reg>, value` then a conditional jump whose
+// operand is patched later. Slots are reserved up front, so recording a site
+// never resizes the vector.
+fn ladder_jump(op: i64) -> i64 {
+    if op == 102 {
+        return 132;
+    }
+    if op == 105 {
+        return 141;
+    }
+    return 132;
+}
+
+fn count_disjunction(nodes: Buf, expr: i64) -> i64 {
+    var n: i64 = 1;
+    var node: i64 = expr;
+    while node_field(nodes, node, 0) == 4 && node_field(nodes, node, 1) == 107 {
+        n = n + 1;
+        node = node_field(nodes, node, 2);
+    }
+    return n;
+}
+
+// Emit every comparison of one disjunction, recording each jump site against the
+// arm it belongs to. Order inside a disjunction does not matter - all of them jump
+// to the same arm - so the walk is leftmost first, then each right operand.
+fn emit_disjunction_at(out: Buf, nodes: Buf, expr: i64, reg: i64, sites: Buf, arms: Buf, packed: i64, jump: i64) -> Buf {
+    var b: Buf = out;
+    let slot: i64 = ushr(packed, 32);
+    let arm_index: i64 = packed & 4294967295;
+    var slot2: i64 = slot;
+    var node: i64 = expr;
+    while node_field(nodes, node, 0) == 4 && node_field(nodes, node, 1) == 107 {
+        node = node_field(nodes, node, 2);
+    }
+    b = emit_ladder_cmp(b, sites, slot2, reg, jump, node_field(nodes, node_field(nodes, node, 3), 1));
+    arms = buf_set_i64_le(arms, slot2 * 8, arm_index);
+    slot2 = slot2 + 1;
+    var outer: i64 = expr;
+    while node_field(nodes, outer, 0) == 4 && node_field(nodes, outer, 1) == 107 {
+        b = emit_ladder_cmp(b, sites, slot2, reg, jump, node_field(nodes, node_field(nodes, node_field(nodes, outer, 3), 3), 1));
+        arms = buf_set_i64_le(arms, slot2 * 8, arm_index);
+        slot2 = slot2 + 1;
+        outer = node_field(nodes, outer, 2);
+    }
+    return b;
+}
+
+// The jump kind of a single comparison.
+fn disjunction_jump(nodes: Buf, expr: i64) -> i64 {
+    var node: i64 = expr;
+    while node_field(nodes, node, 0) == 4 && node_field(nodes, node, 1) == 107 {
+        node = node_field(nodes, node, 2);
+    }
+    return ladder_jump(node_field(nodes, node, 1));
+}
+
+fn emit_ladder_cmp(out: Buf, sites: Buf, slot: i64, reg: i64, jump: i64, value: i64) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72);
+    b = buf_push(b, 131);
+    b = buf_push(b, reg);
+    b = buf_push(b, value & 255);
+    b = buf_push(b, 15);
+    b = buf_push(b, jump);
+    let site: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    sites = buf_set_i64_le(sites, slot * 8, site);
+    return b;
+}
+
+// A disjunction of comparisons on one register, all jumping to the same arm.
+fn emit_ladder_disjunction(out: Buf, nodes: Buf, expr: i64, reg: i64, jump: i64, sites: Buf, slot: i64) -> Buf {
+    var b: Buf = out;
+    var node: i64 = expr;
+    var slot2: i64 = slot;
+    while node_field(nodes, node, 0) == 4 && node_field(nodes, node, 1) == 107 {
+        node = node_field(nodes, node, 2);
+    }
+    // Left-nested chains: emit the leftmost first, then each right operand.
+    b = emit_ladder_cmp(b, sites, slot2, reg, jump, node_field(nodes, node_field(nodes, node, 3), 1));
+    slot2 = slot2 + 1;
+    var outer: i64 = expr;
+    while node_field(nodes, outer, 0) == 4 && node_field(nodes, outer, 1) == 107 {
+        b = emit_ladder_cmp(b, sites, slot2, reg, jump, node_field(nodes, node_field(nodes, outer, 3), 1));
+        slot2 = slot2 + 1;
+        outer = node_field(nodes, outer, 2);
+    }
+    return b;
+}
+
+// The if-ladder: every arm is a disjunction of comparisons jumping to a body that
+// returns a constant, one arm may open a nested ladder on `value - k`, and the
+// fall-through returns -1. Sites are recorded with fixed-size jumps and patched
+// once every body has an offset.
+fn emit_precedence_ladder(out: Buf, nodes: Buf, block: i64) -> Buf {
+    let p1: Buf = buf_new(4096);
+    var sites: Buf = buf_reserve(p1, 4096);
+    let p2: Buf = buf_new(4096);
+    var arms: Buf = buf_reserve(p2, 4096);
+    let p3: Buf = buf_new(2048);
+    var bodies: Buf = buf_reserve(p3, 2048);
+    let p4: Buf = buf_new(4096);
+    var inner_sites: Buf = buf_reserve(p4, 4096);
+    let p5: Buf = buf_new(4096);
+    var inner_arms: Buf = buf_reserve(p5, 4096);
+    let p6: Buf = buf_new(2048);
+    var inner_bodies: Buf = buf_reserve(p6, 2048);
+    var b: Buf = out;
+
+    var stmt: i64 = node_field(nodes, block, 2);
+    var arm_index: i64 = 0;
+    var slot: i64 = 0;
+    while node_field(nodes, stmt, 0) == 12 {
+        let cond: i64 = node_field(nodes, stmt, 2);
+        let n: i64 = count_disjunction(nodes, cond);
+        b = emit_disjunction_at(b, nodes, cond, 249, sites, arms, (slot << 32) + arm_index, disjunction_jump(nodes, cond));
+        slot = slot + n;
+        stmt = node_field(nodes, stmt, 3);
+        arm_index = arm_index + 1;
+    }
+    let arm_total: i64 = arm_index;
+    b = buf_push(b, 233);
+    let outer_jmp: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+
+    stmt = node_field(nodes, block, 2);
+    arm_index = 0;
+    var inner_total: i64 = 0;
+    var inner_jmp: i64 = 0;
+    while arm_index < arm_total {
+        let body: i64 = node_field(nodes, node_field(nodes, stmt, 1), 2);
+        let at: i64 = slice_len(buf_view(b));
+        bodies = buf_set_i64_le(bodies, arm_index * 8, at);
+        if node_field(nodes, body, 0) == 6 {
+            let code_sum: i64 = node_field(nodes, body, 2);
+            let sub_lit: i64 = node_field(nodes, node_field(nodes, code_sum, 3), 1);
+            b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 202);
+            b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 234); b = buf_push(b, sub_lit & 255);
+            var inner_stmt: i64 = node_field(nodes, body, 3);
+            var inner_index: i64 = 0;
+            var inner_slot: i64 = 0;
+            while node_field(nodes, inner_stmt, 0) == 12 {
+                let inner_cond: i64 = node_field(nodes, inner_stmt, 2);
+                let m: i64 = count_disjunction(nodes, inner_cond);
+                b = emit_disjunction_at(b, nodes, inner_cond, 250, inner_sites, inner_arms, (inner_slot << 32) + inner_index, disjunction_jump(nodes, inner_cond));
+                inner_slot = inner_slot + m;
+                inner_stmt = node_field(nodes, inner_stmt, 3);
+                inner_index = inner_index + 1;
+            }
+            inner_total = inner_slot;
+            b = buf_push(b, 233);
+            inner_jmp = slice_len(buf_view(b));
+            b = buf_put_i32_le(b, 0);
+            inner_stmt = node_field(nodes, body, 3);
+            var inner_i: i64 = 0;
+            while inner_i < inner_index {
+                let inner_body: i64 = node_field(nodes, node_field(nodes, inner_stmt, 1), 2);
+                let inner_at: i64 = slice_len(buf_view(b));
+                inner_bodies = buf_set_i64_le(inner_bodies, inner_i * 8, inner_at);
+                let inner_ret: i64 = node_field(nodes, inner_body, 2);
+                b = buf_push(b, 184);
+                b = buf_put_i32_le(b, node_field(nodes, inner_ret, 1));
+                b = buf_push(b, 195);
+                inner_stmt = node_field(nodes, inner_stmt, 3);
+                inner_i = inner_i + 1;
+            }
+        } else {
+            let ret: i64 = node_field(nodes, body, 2);
+            b = buf_push(b, 184);
+            b = buf_put_i32_le(b, node_field(nodes, ret, 1));
+            b = buf_push(b, 195);
+        }
+        stmt = node_field(nodes, stmt, 3);
+        arm_index = arm_index + 1;
+    }
+
+    let last: i64 = slice_len(buf_view(b));
+    b = buf_push(b, 72); b = buf_push(b, 199); b = buf_push(b, 192);
+    b = buf_put_i32_le(b, 4294967295);
+    b = buf_push(b, 195);
+
+    var i: i64 = 0;
+    while i < slot {
+        let s: i64 = read_i64_le(buf_view(sites), i * 8);
+        let a: i64 = read_i64_le(buf_view(arms), i * 8);
+        let target: i64 = read_i64_le(buf_view(bodies), a * 8);
+        b = emit_patch_i32(b, s, target - (s + 4));
+        i = i + 1;
+    }
+    b = emit_patch_i32(b, outer_jmp, last - (outer_jmp + 4));
+    i = 0;
+    while i < inner_total {
+        let s2: i64 = read_i64_le(buf_view(inner_sites), i * 8);
+        let a2: i64 = read_i64_le(buf_view(inner_arms), i * 8);
+        let target2: i64 = read_i64_le(buf_view(inner_bodies), a2 * 8);
+        b = emit_patch_i32(b, s2, target2 - (s2 + 4));
+        i = i + 1;
+    }
+    if inner_total > 0 {
+        b = emit_patch_i32(b, inner_jmp, last - (inner_jmp + 4));
+    }
+    return b;
+}
+
+// A ladder is a run of `if <disjunction> { ... }` arms ending in `return 0 - 1`.
+// A ladder comparison must be `<name> <op> <literal>`; a guard built from calls
+// (builtin_return_type compares against name_hash of a byte literal) is a
+// different shape and must not be mistaken for this one.
+fn comparisons_are_literals(nodes: Buf, expr: i64) -> i64 {
+    var node: i64 = expr;
+    while node_field(nodes, node, 0) == 4 && node_field(nodes, node, 1) == 107 {
+        if comparison_is_literal(nodes, node_field(nodes, node, 3)) == 0 {
+            return 0;
+        }
+        node = node_field(nodes, node, 2);
+    }
+    return comparison_is_literal(nodes, node);
+}
+
+fn comparison_is_literal(nodes: Buf, expr: i64) -> i64 {
+    if node_field(nodes, expr, 0) != 4 {
+        return 0;
+    }
+    if node_field(nodes, expr, 1) != 102 && node_field(nodes, expr, 1) != 105 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, expr, 2), 0) != 2 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, expr, 3), 0) != 1 {
+        return 0;
+    }
+    return 1;
+}
+
+fn match_precedence_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    var stmt: i64 = node_field(nodes, block, 2);
+    var arms: i64 = 0;
+    var nested: i64 = 0;
+    while node_field(nodes, stmt, 0) == 12 {
+        let cond: i64 = node_field(nodes, stmt, 2);
+        if node_field(nodes, cond, 0) != 4 {
+            return 0;
+        }
+        if node_field(nodes, cond, 1) != 107 && node_field(nodes, cond, 1) != 102 && node_field(nodes, cond, 1) != 105 {
+            return 0;
+        }
+        if comparisons_are_literals(nodes, cond) == 0 {
+            return 0;
+        }
+        let body: i64 = node_field(nodes, node_field(nodes, stmt, 1), 2);
+        if node_field(nodes, node_field(nodes, stmt, 1), 3) >= 0 {
+            return 0;
+        }
+        if node_field(nodes, body, 0) == 6 {
+            nested = nested + 1;
+            let code_sum: i64 = node_field(nodes, body, 2);
+            if node_field(nodes, code_sum, 0) != 4 || node_field(nodes, code_sum, 1) != 45 {
+                return 0;
+            }
+            var inner: i64 = node_field(nodes, body, 3);
+            while node_field(nodes, inner, 0) == 12 {
+                let inner_body: i64 = node_field(nodes, node_field(nodes, inner, 1), 2);
+                if node_field(nodes, inner_body, 0) != 5 {
+                    return 0;
+                }
+                if node_field(nodes, node_field(nodes, inner_body, 2), 0) != 1 {
+                    return 0;
+                }
+                inner = node_field(nodes, inner, 3);
+            }
+            if inner >= 0 {
+                return 0;
+            }
+        } else if node_field(nodes, body, 0) == 5 {
+            if node_field(nodes, node_field(nodes, body, 2), 0) != 1 {
+                return 0;
+            }
+        } else {
+            return 0;
+        }
+        arms = arms + 1;
+        stmt = node_field(nodes, stmt, 3);
+    }
+    if arms < 2 || nested > 1 {
+        return 0;
+    }
+    if stmt < 0 || node_field(nodes, stmt, 0) != 5 || node_field(nodes, stmt, 3) >= 0 {
+        return 0;
+    }
+    let tail: i64 = node_field(nodes, stmt, 2);
+    if node_field(nodes, tail, 0) != 4 || node_field(nodes, tail, 1) != 45 {
+        return 0;
+    }
+    if node_field(nodes, node_field(nodes, tail, 3), 0) != 1 || node_field(nodes, node_field(nodes, tail, 3), 1) != 1 {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -2951,6 +3252,10 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The two-slice comparison: `str_compare`.
     if match_str_compare_shape(text, nodes, block) == 1 {
         return emit_str_compare_shape(code);
+    }
+    // The if-ladder: `precedence_of` and the operator table.
+    if match_precedence_shape(text, nodes, block) == 1 {
+        return emit_precedence_ladder(code, nodes, block);
     }
     // The word-tail test: two calls, the second only when the first says no.
     if match_word_tail_shape(text, nodes, block) == 1 {
