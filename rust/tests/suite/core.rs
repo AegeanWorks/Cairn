@@ -701,7 +701,7 @@ fn main() -> i64 {{
     let functions: i64 = type_check(space, tv, nodes, types, sigs, errors, count);
     if functions > 60 {{ print(1); }}
     if node_count(nodes) > 6000 {{ print(1); }}
-    if error_count(errors) < 10 {{ print(1); }}
+    if error_count(errors) == 0 {{ print(1); }}
     return 0;
 }}"#
     );

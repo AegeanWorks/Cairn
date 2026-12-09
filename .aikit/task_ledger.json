@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796814936.47944,
+    "lease_until": 1796815137.61486,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796807736.47944,
+    "updated_at": 1796807937.61486,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,60 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P6g] Signatures are collected in a first pass over the token list (ADR-416), so a call to a function defined later types correctly, and a binary operator no longer reports a mismatch when one operand is unknown. The library measurement falls from 1,361 to 624 diagnostics over 63 functions, about 4,600 nodes and 66 signatures; the remaining ones are dominated by statement forms the body parser does not model yet (if, while, for, match, assignment), counted by bucket and recorded as the next wave.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "bootstrap/manifest.json",
-        "lib/core.crn",
-        "rust/tests/suite/core.rs"
-      ],
-      "handoff": {
-        "evidence": "357/0/1, 624 diagnostics, 6 of 6 gates",
-        "failed": "none",
-        "next": "statement coverage in parse_stmt (if, while, for, assignment) then match",
-        "open": "statements",
-        "state": "357 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796803929.70348,
-      "timestamp_str": "2026-12-09 11:12:09",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P6g two-pass signatures verified: cargo test 359 checks green (357 passed, 1 ignored, 0 failed); golden 591/591 unchanged (library only); aikit check cairn 6/6. New tests pin a call to a later function as zero diagnostics (2 functions, 2 signatures) and the library walk with a diagnostic ceiling under 700, so neither the ordering fix nor a noise regression can slip through. The manifest certificate was regenerated from a fresh release seed.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "359 checks, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "statement coverage",
-        "open": "commit",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796803930.32285,
-      "timestamp_str": "2026-12-09 11:12:10",
       "workspaces": [
         {
           "name": "cairn",
@@ -471,6 +417,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796807736.47944,
       "timestamp_str": "2026-12-09 12:15:36",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P6g] The checker's library walk is clean (ADR-423): a binary mismatch is reported only for a float/number mix, matching the compiler's acceptance of mixed-width integer arithmetic. lib/core.crn type-checks with zero diagnostics over 65 functions, 6369 nodes and 73 signatures.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/core.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796807937.00772,
+      "timestamp_str": "2026-12-09 12:18:57",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-423 verified: full cargo test green, the walk asserts zero diagnostics, golden 591 unchanged, aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796807937.61486,
+      "timestamp_str": "2026-12-09 12:18:57",
       "workspaces": [
         {
           "name": "cairn",

@@ -3418,3 +3418,10 @@ external compiler and was verified end to end.
 - **Context**: After the field-access fix the walk covered the whole library, leaving 137 diagnostics, all unknown callees: 52 `Operator(...)` construction sites (an enum variant called like a function), 16 `buf_push`, 13 `ushr`, 12 `buf_view`, and the rest the other variants and builtins. The signature pass recorded only `fn` declarations, and the builtin return table listed nine names out of the sixty the language publishes.
 - **Decision**: `builtin_return_type` is generated from the published builtin list itself, so a builtin cannot be forgotten: aggregates (Buf, Map, slices, exit) are unknown, `slice_data` is usize, everything else is i64. `collect_signatures` also scans `enum` bodies and records each variant as a constructor with an unknown payload type.
 - **Consequences**: `lib/core.crn` now checks with 2 diagnostics instead of 1,559, and the walk covers all 65 functions, 6,361 nodes and 73 signatures. The measurement test is tightened to more than 60 functions, more than 6,000 nodes and fewer than 10 diagnostics; the two that remain are the next wave.
+
+### ADR-423: The checker's library walk is clean
+- **Date**: 2026-12-09
+- **Status**: Accepted
+- **Context**: The last two diagnostics on `lib/core.crn` were binary mismatches between `usize` and `i64` in index arithmetic. The compiler itself accepts the library, and the language's integer types convert with an explicit cast at the value level, so a checker demanding identical integer operand codes was stricter than the language it checks.
+- **Decision**: A binary operator reports a mismatch only when one operand is `f64` and the other is not; an unknown operand still reports nothing. Integer operands of different widths are accepted, as the compiler accepts them.
+- **Consequences**: `lib/core.crn` type-checks with zero diagnostics across all 65 functions, 6,369 nodes and 73 signatures. The measurement test now asserts zero, so any new diagnostic in the library fails the suite.

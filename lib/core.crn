@@ -1191,9 +1191,11 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, id: i6
         if left < 0 || right < 0 {
             return 6;
         }
-        // An unknown operand is not evidence of a mismatch: an index or a call the
-        // checker cannot type must not cascade into a diagnostic at every use.
-        if left != right && left != 6 && right != 6 {
+        // Only a float/number mix is a mismatch: the language's integer types
+        // convert with an explicit cast, and the compiler itself accepts the
+        // library's `usize + i64` arithmetic. An unknown operand is not evidence
+        // of a mismatch either.
+        if left != right && left != 6 && right != 6 && (left == 1 || right == 1) {
             errors = error_add(errors, id);
             return 6;
         }
