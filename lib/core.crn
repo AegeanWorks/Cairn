@@ -2157,12 +2157,64 @@ fn compile_function_labelled(text: []u8, tokens: []u8, nodes: Buf, name: []u8, l
     let block: i64 = unpack_node(parsed);
     return compile_body(text, nodes, block, labels, fixups, base);
 }
+// The observable entry: call main, store its result at the data segment's first
+// address, write those eight bytes to stdout, then exit 0. A compiled program's
+// return value is otherwise unreadable on Linux, since the harness cannot see an
+// exit status (ADR-441).
+fn emit_linux_entry_observable(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72);
+    b = buf_push(b, 129);
+    b = buf_push(b, 236);
+    b = buf_push(b, 40);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 0);
+    b = buf_push(b, 232);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72);
+    b = buf_push(b, 163);
+    b = buf_put_i32_le(b, 4202496);
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 191);
+    b = buf_put_i32_le(b, 1);
+    b = buf_push(b, 190);
+    b = buf_put_i32_le(b, 4202496);
+    b = buf_push(b, 186);
+    b = buf_put_i32_le(b, 8);
+    b = buf_push(b, 184);
+    b = buf_put_i32_le(b, 1);
+    b = buf_push(b, 15);
+    b = buf_push(b, 5);
+    b = buf_push(b, 184);
+    b = buf_put_i32_le(b, 60);
+    b = buf_push(b, 49);
+    b = buf_push(b, 255);
+    b = buf_push(b, 15);
+    b = buf_push(b, 5);
+    b = buf_push(b, 244);
+    return b;
+}
+
 // Compile a whole program: the entry stub, then every function body in source
 // order, with the entry's call resolved against main's recorded offset. `extern`
 // declarations have no body and are skipped to their semicolon.
 fn compile_program(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
     let fresh: Buf = buf_new(64);
-    var out: Buf = emit_linux_entry(fresh);
+    let entry: Buf = emit_linux_entry(fresh);
+    return compile_program_into(text, tokens, nodes, entry);
+}
+
+// The same program behind the observable entry, so its result can be read from
+// stdout by a test.
+fn compile_program_observable(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
+    let fresh: Buf = buf_new(128);
+    let entry: Buf = emit_linux_entry_observable(fresh);
+    return compile_program_into(text, tokens, nodes, entry);
+}
+
+fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf {
+    var out: Buf = entry;
     var index: i64 = 0;
     var running: i64 = 1;
     var main_at: i64 = 0 - 1;

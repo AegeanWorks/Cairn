@@ -1586,3 +1586,81 @@ fn the_library_audit_names_exactly_the_gated_functions() {
     gated.sort();
     assert_eq!(recognised, gated, "the audit and the gate disagree");
 }
+
+const OBSERVABLE_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let src: []u8 = b"__SOURCE__";
+    let tokens: Buf = tokens_new(src);
+    let count: i64 = tokenize(src, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(1024);
+    let text: Buf = compile_program_observable(src, tv, nodes);
+    let d0: Buf = buf_new(16);
+    let payload: Buf = buf_reserve(d0, 16);
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(slice_len(buf_view(text)));
+    print(slice_len(bytes));
+    return 0;
+}
+"#;
+
+/// Compile a program behind the observable entry and link it; return (text, image) sizes.
+fn cairn_compiles_observable(case: &str, source: &str, out: &Path) -> (i64, i64) {
+    let program = OBSERVABLE_PROBE
+        .replace("__SOURCE__", source)
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
+    let text = run_with_core(case, &program);
+    let values: Vec<i64> = text.lines().filter_map(|line| line.trim().parse().ok()).collect();
+    (values[0], values[1])
+}
+
+#[test]
+fn the_cairn_compiler_makes_a_compiled_result_observable() {
+    // A compiled program's return value is invisible on Linux: this harness cannot
+    // read an exit status (ADR-441). The observable entry stores the result in the
+    // data segment and writes those eight bytes to stdout, which makes behaviour a
+    // usable oracle for shapes the reference backend cannot be compared with.
+    let folder = scratch("observable");
+    let out = folder.join("observable.elf");
+    let (text, image) = cairn_compiles_observable("observable-run", "fn main() -> i64 { return 42; }", &out);
+    assert_eq!(text, 65, "entry (54) + main (11)");
+    assert_eq!(image, 8208, "text page + 16 bytes of data");
+
+    let bytes = std::fs::read(&out).unwrap();
+    assert_eq!(&bytes[..4], b"\x7fELF");
+    let entry = &bytes[0x1000..0x1000 + text as usize];
+    assert_eq!(&entry[..7], &[0x48, 0x81, 0xec, 0x28, 0, 0, 0], "sub rsp, 40");
+    assert_eq!(&entry[7..12], &[0xe8, 42, 0, 0, 0], "call main at 54");
+    assert_eq!(&entry[12..22], &[0x48, 0xa3, 0x00, 0x20, 0x40, 0, 0, 0, 0, 0], "mov [0x402000], rax");
+    assert_eq!(&entry[22..27], &[0xbf, 1, 0, 0, 0], "mov edi, 1");
+    assert_eq!(&entry[27..32], &[0xbe, 0x00, 0x20, 0x40, 0], "mov esi, 0x402000");
+    assert_eq!(&entry[32..37], &[0xba, 8, 0, 0, 0], "mov edx, 8");
+    assert_eq!(&entry[37..44], &[0xb8, 1, 0, 0, 0, 0x0f, 0x05], "write");
+    assert_eq!(&entry[54..65], &[0x48, 0xb8, 42, 0, 0, 0, 0, 0, 0, 0, 0xc3], "main");
+
+    let script = format!("cp {} /tmp/cairn-observable && chmod +x /tmp/cairn-observable && /tmp/cairn-observable", wsl_path(&out));
+    match wsl_stdout(&script) {
+        Some(stdout) => {
+            let raw: Vec<u8> = stdout.bytes().collect();
+            assert_eq!(raw.len(), 8, "eight bytes of result");
+            assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), 42);
+        }
+        None => eprintln!("wsl did not answer: the execution half of this gate is skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
