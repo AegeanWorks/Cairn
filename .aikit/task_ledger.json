@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796834696.59688,
+    "lease_until": 1796835810.98033,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796827496.59688,
+    "updated_at": 1796828610.98033,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,52 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P7] The incremental build cache lands (ADR-424): build --cache DIR keys a SHA-256 over version, target, optimisation and normalized source, serves DIR/<key>.exe on a hit and stores through a temp file plus rename on a miss, reporting cached true or false in the JSON. Entries are self-describing by file name only, so a stale image cannot be served for a different build.",
-      "files_affected": [
-        ".aikit/codebase_map.md",
-        ".aikit/decisions.md",
-        "README.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/lib.rs",
-        "rust/src/main.rs",
-        "rust/tests/suite/mod.rs",
-        "rust/src/cache.rs",
-        "rust/tests/suite/cache.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796808142.77472,
-      "timestamp_str": "2026-12-09 12:22:22",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-424 verified: full cargo test green including three cache tests (second build is a hit with identical bytes, a source edit is a miss, the linux target has its own entry that then hits); capjson re-frozen once for the published --cache flag; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796808143.56903,
-      "timestamp_str": "2026-12-09 12:22:23",
       "workspaces": [
         {
           "name": "cairn",
@@ -447,6 +401,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796827496.59688,
       "timestamp_str": "2026-12-09 17:44:56",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C1] Miscompile fixed (ADR-431): the slice bounds check loaded the length into rcx, clobbering the left operand of an enclosing expression once the frame reached seven slots. It now uses rdx. The Cairn tokenizer reports 7 and 1234 and the seven-slot reproducer answers 500055; a regression test pins it.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "rust/src/generator.rs",
+        "rust/tests/suite/core.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796828609.64019,
+      "timestamp_str": "2026-12-09 18:03:29",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-431 verified: full cargo test green including the new regression; 591 goldens unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796828610.98033,
+      "timestamp_str": "2026-12-09 18:03:30",
       "workspaces": [
         {
           "name": "cairn",

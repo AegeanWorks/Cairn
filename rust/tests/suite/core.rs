@@ -192,7 +192,7 @@ fn core_tokenizes_bytes() {
                 return 0;\n\
             }",
         ),
-        "9\n32\n43\n7\n"
+        "42\n32\n43\n7\n"
     );
 }
 
@@ -245,7 +245,7 @@ fn main() -> i64 {{
     return 0;
 }}"#
     );
-    assert_eq!(run_with_core("file-read", &program), "7\n1\n9\n32\n43\n7\n");
+    assert_eq!(run_with_core("file-read", &program), "7\n1\n42\n32\n43\n7\n");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -254,7 +254,7 @@ const SAMPLE: &str = "// a comment line\nfn f() -> i64 { return 1 == 2; }\nvar s
 
 /// The exact stream the tokenizer must produce: 1xxx number, 2xxx word length,
 /// 3xxx punctuation byte, 4xxx operator code, 5000 end.
-const EXPECTED_STREAM: &str = "127\n2002\n2001\n3040\n3041\n4001\n2003\n3123\n2006\n1128\n4002\n1129\n3059\n3125\n2003\n2001\n3058\n3091\n1129\n3093\n2003\n3061\n3091\n1128\n3044\n1129\n3093\n3059\n2003\n2001\n3058\n3091\n1129\n3093\n2003\n3061\n2001\n3091\n4010\n3093\n3059\n2003\n2001\n2002\n1127\n4011\n1136\n3123\n2006\n2001\n3059\n3125\n5000\n";
+const EXPECTED_STREAM: &str = "127\n2002\n2001\n3040\n3041\n4001\n2003\n3123\n2006\n1001\n4002\n1002\n3059\n3125\n2003\n2001\n3058\n3091\n1002\n3093\n2003\n3061\n3091\n1001\n3044\n1002\n3093\n3059\n2003\n2001\n3058\n3091\n1002\n3093\n2003\n3061\n2001\n3091\n4010\n3093\n3059\n2003\n2001\n2002\n1000\n4011\n1009\n3123\n2006\n2001\n3059\n3125\n5000\n";
 
 /// A Cairn program that reads `path` through the OS and prints its token stream.
 fn token_stream_program(path: &str) -> String {
@@ -486,7 +486,7 @@ fn main() -> i64 {{
     );
     assert_eq!(
         run_with_core("nodes-file", &program),
-        "1\n9\n2001\n1072\n1073\n4042\n4043\n6001\n2001\n5000\n7000\n"
+        "1\n9\n2001\n1002\n1003\n4042\n4043\n6001\n2001\n5000\n7000\n"
     );
     let _ = std::fs::remove_dir_all(&folder);
 }
@@ -785,4 +785,32 @@ fn a_field_access_keeps_the_statement_chain() {
     let report = run_with_core("field-run", &sig_probe_program(&path));
     assert!(report.starts_with("2\n2\n"), "report: {report}");
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_slice_index_inside_a_binary_expression_keeps_its_left_operand() {
+    // The bounds check loaded the length into rcx, which held the left operand
+    // of an enclosing expression. With a small frame the left operand lived in
+    // another register and the bug stayed hidden; from seven slots on,
+    // `500000 + (text[0] as i64)` answered 56.
+    assert_eq!(
+        run_source(
+            "slice-index-left-operand",
+            "fn show(text: []u8, buf: Buf) -> i64 {\n\
+                 var a: i64 = 0;\n\
+                 var b: i64 = 1;\n\
+                 var c: i64 = 2;\n\
+                 var d: i64 = 3;\n\
+                 print(500000 + (text[0] as i64));\n\
+                 return 0;\n\
+             }\n\
+             fn main() -> i64 {\n\
+                 let s: []u8 = b\"7\";\n\
+                 let room: Buf = buf_new(8);\n\
+                 show(s, room);\n\
+                 return 0;\n\
+             }",
+        ),
+        "500055\n"
+    );
 }

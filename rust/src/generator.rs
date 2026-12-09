@@ -4574,8 +4574,11 @@ Some((*slot, *index_slot))
             }
             Expr::Index { index, slot, width, slice: true, .. } => {
                 self.emit_expression(index, homes);
-                self.load_slot(*slot + 1, "rcx", homes);
-                self.assembler.cmp_reg_reg("rax", "rcx");
+                // The length goes into rdx, not rcx: rcx can hold the left
+                // operand of an enclosing expression, and a bounds check that
+                // overwrote it made `C + x[i]` read the length as C (ADR-431).
+                self.load_slot(*slot + 1, "rdx", homes);
+                self.assembler.cmp_reg_reg("rax", "rdx");
                 let ok = self.fresh("slice.ok");
                 self.assembler.jcc("b", &ok);
                 self.emit_arena_trap();
