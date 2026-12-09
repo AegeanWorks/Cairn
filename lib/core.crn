@@ -1233,6 +1233,60 @@ fn match_mask_shape(nodes: Buf, block: i64) -> i64 {
     }
     return 1;
 }
+// `return ushr(<name>, <literal>)`: the compiler's own `unpack_next`. Rust loads
+// the amount into rcx and shifts by cl, so the shape pushes the operand, builds
+// the amount, then shifts.
+fn emit_ushr_shape(out: Buf, amount: i64) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 83);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 203);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 216);
+    b = buf_push(b, 80);
+    b = emit_mov_rax_imm64(b, amount);
+    b = buf_push(b, 72);
+    b = buf_push(b, 137);
+    b = buf_push(b, 193);
+    b = buf_push(b, 88);
+    b = buf_push(b, 72);
+    b = buf_push(b, 211);
+    b = buf_push(b, 232);
+    b = buf_push(b, 91);
+    return emit_ret(b);
+}
+
+// Recognise `return ushr(<name>, <literal>)`.
+fn match_ushr_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let first: i64 = node_field(nodes, block, 2);
+    if node_field(nodes, first, 0) != 5 {
+        return 0;
+    }
+    if node_field(nodes, first, 3) >= 0 {
+        return 0;
+    }
+    let call: i64 = node_field(nodes, first, 2);
+    if node_field(nodes, call, 0) != 3 {
+        return 0;
+    }
+    if name_hash(word_at_pack(text, node_field(nodes, call, 1))) != name_hash(b"ushr") {
+        return 0;
+    }
+    let a0: i64 = node_field(nodes, call, 2);
+    if node_field(nodes, a0, 0) != 2 {
+        return 0;
+    }
+    let a1: i64 = node_field(nodes, a0, 3);
+    if node_field(nodes, a1, 0) != 1 {
+        return 0;
+    }
+    if node_field(nodes, a1, 3) >= 0 {
+        return 0;
+    }
+    return 1;
+}
 fn compile_body(text: []u8, nodes: Buf, block: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -1246,6 +1300,12 @@ fn compile_body(text: []u8, nodes: Buf, block: i64) -> Buf {
     // `return value & mask`, the packed-word accessor.
     if match_mask_shape(nodes, block) == 1 {
         return emit_mask_shape(code, node_field(nodes, node_field(nodes, node_field(nodes, stmt, 2), 3), 1));
+    }
+    // `return ushr(value, amount)`: the high half of a packed word.
+    if match_ushr_shape(text, nodes, block) == 1 {
+        let call: i64 = node_field(nodes, stmt, 2);
+        let amount: i64 = node_field(nodes, node_field(nodes, call, 2), 3);
+        return emit_ushr_shape(code, node_field(nodes, amount, 1));
     }
     // The counted loop is recognised before the single-binding branch, which
     // would otherwise take the loop's first statement on its own.

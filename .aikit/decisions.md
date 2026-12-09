@@ -3614,3 +3614,10 @@ external compiler and was verified end to end.
 - **Context**: `packed & mask` never parsed: `&`, `|` and `^` had no precedence at all, so the expression ended at `packed` and the mask was left in the statement stream. The library's `unpack_node` is exactly that shape and is used by every parser function.
 - **Decision**: Precedence becomes the full ladder (`||` 0, `&&` 1, comparisons 2, `|` 3, `^` 4, `&` 5, shifts 6, additive 7, multiplicative 8). `match_mask_shape` recognises `return <name> & <literal>` and emits `push rbx; mov rbx, rcx; mov rax, imm64; and rax, rbx; pop rbx; ret`, which is Rust's 19 bytes. The library gate becomes a table - `(name, Rust sections)` - and every entry is compiled from `lib/core.crn` on disk and compared with the linked image; `is_digit` and `unpack_node` are in it now.
 - **Consequences**: The library gate is a ratchet: each new shape moves a name into the table, and the table is the visible measure of C3 progress. Bitwise operators parse for every later shape, not just this one.
+
+### ADR-451: C2 compiles the high-half accessor, the third library function
+- **Date**: 2026-12-09
+- **Status**: Accepted
+- **Context**: `unpack_next` is `return ushr(packed, 32)` - the mirror of `unpack_node` and the second half of the packed-node representation the parser uses everywhere. A shift needs its amount in `cl`, which the reference backend reaches by parking the operand, materialising the amount, moving it to `rcx`, and shifting.
+- **Decision**: `match_ushr_shape` recognises `return ushr(<name>, <literal>)` and `emit_ushr_shape` reproduces the 27 bytes exactly: home the parameter, park it, build the amount, `mov rcx, rax`, restore the operand, `shr rax, cl`. `unpack_next` joins the library table, which now proves `is_digit`, `unpack_node` and `unpack_next` from `lib/core.crn`.
+- **Consequences**: Three of the library's 92 functions compile from its own text and match the reference byte for byte. The byte-level arithmetic that `(next << 32) + node` and the `if` shapes need is the same kind of work, so `pack` and `hex_digit` follow.
