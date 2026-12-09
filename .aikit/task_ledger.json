@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796804437.61783,
+    "lease_until": 1796804813.19633,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796797237.61783,
+    "updated_at": 1796797613.19633,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,91 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P2 M5] Layout contract published and tested (ADR-398): slot = 8 bytes; struct = one slot per field in declaration order with no padding, size = field count; enum = tag slot plus widest payload with the same run length for every variant; aggregate arguments/returns move one word per slot and returns cap at four. tests/suite/layout.rs proves the invariants behaviourally - access order does not change field meaning, a following binding cannot overwrite a trailing field, tag or payload, a mixed u8/i64 struct still takes two slots, and the argument/return word counts equal the field count. capabilities gains a layout section; SPEC states the rules. The FFI half of the layout contract is explicitly deferred to P5. Also improved: a struct constructor used where a value is required now reports E3036 instead of the misleading E3003.",
-      "files_affected": [
-        ".aikit/codebase_map.md",
-        ".aikit/decisions.md",
-        "README.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/sema.rs",
-        "rust/tests/suite/mod.rs",
-        "rust/tests/suite/layout.rs"
-      ],
-      "handoff": {
-        "evidence": "300/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P2 M6 docs sweep, then P3 arena/Buf/Map",
-        "open": "FFI layout, packing",
-        "state": "300 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796794406.75033,
-      "timestamp_str": "2026-12-09 08:33:26",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P2 M5 verified: cargo test 300 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the layout surface; aikit check cairn 6/6. Six layout tests pin the invariants; each would fail under a one-slot, packed or reordered implementation.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "300/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P2 M6",
-        "open": "commit, FFI layout",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796794407.59246,
-      "timestamp_str": "2026-12-09 08:33:27",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[P3 contract] ADR-399 records the arena representation before any P3 code: one static .bss region plus a bump cursor (no syscall, no libc); addresses are usize with no typed *T; a handle is a struct of integer slots (data, len, cap) so it inherits field access, aggregate parameters, four-word returns and copies; a view is a []u8 built from (address, length) by a builtin; exhaustion traps rather than returning null; release is arena-wide at a scope boundary and a view is invalid after it. This closes P2 (M1-M5 landed, M6 satisfied by the per-wave docs/capabilities/golden discipline) and fixes the P3 design before implementation.",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "handoff": {
-        "evidence": "300/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P3 implementation - arena_alloc, slice_from, Buf builtins, tests",
-        "open": "arena code",
-        "state": "300 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796794506.05998,
-      "timestamp_str": "2026-12-09 08:35:06",
       "workspaces": [
         {
           "name": "cairn",
@@ -570,6 +485,86 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796797237.61783,
       "timestamp_str": "2026-12-09 09:20:37",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "x",
+      "files_affected": [
+        "desc-auto"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796797610.19662,
+      "timestamp_str": "2026-12-09 09:26:50",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P5b] Pointer arguments landed (ADR-404): an extern parameter declared *u8 accepts a []u8 binding (its data word), a string or byte literal (a NUL-terminated .rodata copy) or any integer address; a struct or enum argument is refused with E3043, and a slice is documented as not automatically terminated, with the length passed as a separate parameter. Proven by lstrlenA on literals (5, 5) and on a NUL-terminated buffer view (3), and by GetModuleFileNameA writing a path into an arena slice and reporting the byte count. Found and fixed a pre-existing codegen bug while writing the test: the fused cmp [rbp+off], imm array path also matched slice elements, so comparing a []u8 byte against a literal read a frame address the function never had and crashed at run time.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        ".aikit/task_ledger.json",
+        ".aikit/task_ledger_archive.jsonl",
+        "LLM_SYSTEM.md",
+        "SPEC.md",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/generator.rs",
+        "rust/src/sema.rs",
+        "rust/tests/suite/externs.rs",
+        "rust/tests/suite/slices.rs"
+      ],
+      "handoff": {
+        "evidence": "325/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P6 self-hosting (read a source file through the OS) or P5c structs by value",
+        "open": "callbacks, other DLLs, aggregate args",
+        "state": "325 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796797611.53836,
+      "timestamp_str": "2026-12-09 09:26:51",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P5b verified: cargo test 325 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for pointer arguments; aikit check cairn 6/6. Eight extern tests now cover SetLastError/GetLastError, process id, arity, void binding, six parameters, literal/slice pointer arguments (5/5/3), GetModuleFileNameA into arena memory (1/1) and the E3043 aggregate refusal; a slice compare regression test pins the fused-compare fix.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "325/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P6",
+        "open": "commit, callbacks",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796797613.19633,
+      "timestamp_str": "2026-12-09 09:26:53",
       "workspaces": [
         {
           "name": "cairn",
