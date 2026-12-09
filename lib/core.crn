@@ -388,15 +388,19 @@ fn buf_set_i64_le(b: Buf, at: i64, value: i64) -> Buf {
 
 // A flat node arena: bytes 0..8 hold the next id, then 32-byte nodes of
 // (kind, value, first_child, next_sibling) (ADR-408).
-fn nodes_new(limit: i64) -> Buf {
-    let size: i64 = 8 + limit * 32;
-    var b: Buf = buf_new(size);
-    var i: i64 = 0;
-    while i < size {
-        b = buf_push(b, 0);
-        i = i + 1;
+// Grow a buffer to at least `size` bytes, zero-filled; buf_push doubles the
+// capacity as needed, so an arena can be sized after the input is known.
+fn buf_reserve(b: Buf, size: i64) -> Buf {
+    var out: Buf = b;
+    while out.len < size {
+        out = buf_push(out, 0);
     }
-    return b;
+    return out;
+}
+
+fn nodes_new(limit: i64) -> Buf {
+    let fresh: Buf = buf_new(8 + limit * 32);
+    return buf_reserve(fresh, 8 + limit * 32);
 }
 
 fn node_alloc(nodes: Buf) -> i64 {
@@ -710,13 +714,8 @@ fn token_record(tokens: Buf, index: i64, kind: i64, value: i64) -> Buf {
 
 fn tokens_new(text: []u8) -> Buf {
     let room: i64 = slice_len(text) + 64;
-    var tokens: Buf = buf_new(room * 24);
-    var z: i64 = 0;
-    while z < room * 24 {
-        tokens = buf_push(tokens, 0);
-        z = z + 1;
-    }
-    return tokens;
+    let fresh: Buf = buf_new(room * 24);
+    return buf_reserve(fresh, room * 24);
 }
 
 fn tokenize(text: []u8, tokens: Buf) -> i64 {
@@ -742,4 +741,228 @@ fn tokenize(text: []u8, tokens: Buf) -> i64 {
         pad = pad + 1;
     }
     return count;
+}
+
+// Type codes: 0 i64, 1 f64, 2 usize, 3 u8, 4 u32, 5 u64, 6 unknown.
+fn type_of_word(word: []u8) -> i64 {
+    if slice_equal(word, b"i64") == 1 {
+        return 0;
+    }
+    if slice_equal(word, b"f64") == 1 {
+        return 1;
+    }
+    if slice_equal(word, b"usize") == 1 {
+        return 2;
+    }
+    if slice_equal(word, b"u8") == 1 {
+        return 3;
+    }
+    if slice_equal(word, b"u32") == 1 {
+        return 4;
+    }
+    if slice_equal(word, b"u64") == 1 {
+        return 5;
+    }
+    return 6;
+}
+
+fn word_at_pack(text: []u8, packed: i64) -> []u8 {
+    let at: i64 = slice_data(text) + ushr(packed, 32);
+    return slice_from(at, packed & 4294967295);
+}
+
+// A type stack: 8-byte count header, then 16-byte (name pack, type) records.
+fn types_new(limit: i64) -> Buf {
+    let fresh: Buf = buf_new(8 + limit * 16);
+    return buf_reserve(fresh, 8 + limit * 16);
+}
+
+fn type_count(types: Buf) -> i64 {
+    let view: []u8 = buf_view(types);
+    return read_i64_le(view, 0);
+}
+
+fn type_push(types: Buf, name_pack: i64, type_code: i64) -> Buf {
+    let view: []u8 = buf_view(types);
+    let count: i64 = read_i64_le(view, 0);
+    var out: Buf = buf_set_i64_le(types, 8 + count * 16, name_pack);
+    out = buf_set_i64_le(out, 16 + count * 16, type_code);
+    out = buf_set_i64_le(out, 0, count + 1);
+    return out;
+}
+
+fn type_lookup(types: Buf, name_pack: i64) -> i64 {
+    let view: []u8 = buf_view(types);
+    let count: i64 = read_i64_le(view, 0);
+    var i: i64 = count;
+    while i > 0 {
+        i = i - 1;
+        if read_i64_le(view, 8 + i * 16) == name_pack {
+            return read_i64_le(view, 16 + i * 16);
+        }
+    }
+    return 0 - 1;
+}
+
+// Diagnostics: 8-byte count header, then the node id of each finding.
+fn errors_new(limit: i64) -> Buf {
+    let fresh: Buf = buf_new(8 + limit * 8);
+    return buf_reserve(fresh, 8 + limit * 8);
+}
+
+fn error_count(errors: Buf) -> i64 {
+    let view: []u8 = buf_view(errors);
+    return read_i64_le(view, 0);
+}
+
+fn error_add(errors: Buf, node: i64) -> Buf {
+    let view: []u8 = buf_view(errors);
+    let count: i64 = read_i64_le(view, 0);
+    var out: Buf = buf_set_i64_le(errors, 8 + count * 8, node);
+    out = buf_set_i64_le(out, 0, count + 1);
+    return out;
+}
+
+fn error_at(errors: Buf, index: i64) -> i64 {
+    let view: []u8 = buf_view(errors);
+    return read_i64_le(view, 8 + index * 8);
+}
+
+fn seed_params(text: []u8, tokens: []u8, types: Buf, name_index: i64) -> Buf {
+    var out: Buf = types;
+    var i: i64 = name_index + 2;
+    var running: i64 = 1;
+    while running == 1 {
+        if token_kind(tokens, i) == 3 && token_a(tokens, i) == 41 {
+            running = 0;
+        } else {
+            let type_word: []u8 = word_at_pack(text, token_a(tokens, i + 2));
+            let name_word: []u8 = word_at_pack(text, token_a(tokens, i));
+            out = type_push(out, name_hash(name_word), type_of_word(type_word));
+            i = i + 3;
+            if token_kind(tokens, i) == 3 && token_a(tokens, i) == 44 {
+                i = i + 1;
+            }
+        }
+    }
+    return out;
+}
+
+fn fn_return_type(text: []u8, tokens: []u8, name_index: i64) -> i64 {
+    var i: i64 = name_index + 2;
+    var running: i64 = 1;
+    while running == 1 {
+        if token_kind(tokens, i) == 3 && token_a(tokens, i) == 41 {
+            running = 0;
+        } else {
+            i = i + 1;
+        }
+    }
+    if token_kind(tokens, i + 1) == 4 && token_a(tokens, i + 1) == 1 {
+        let return_word: []u8 = word_at_pack(text, token_a(tokens, i + 2));
+        return type_of_word(return_word);
+    }
+    return 6;
+}
+
+fn check_expr(text: []u8, nodes: Buf, types: Buf, errors: Buf, id: i64, expected: i64) -> i64 {
+    let kind: i64 = node_field(nodes, id, 0);
+    var child: i64 = 0;
+    var left: i64 = 0;
+    var right: i64 = 0;
+    var value: i64 = 0;
+    var arg: i64 = 0;
+    var ignored: i64 = 0;
+    if kind == 1 {
+        return 0;
+    }
+    if kind == 2 {
+        let name_word: []u8 = word_at_pack(text, node_field(nodes, id, 1));
+        let found: i64 = type_lookup(types, name_hash(name_word));
+        if found < 0 {
+            errors = error_add(errors, id);
+            return 6;
+        }
+        return found;
+    }
+    if kind == 4 {
+        left = check_expr(text, nodes, types, errors, node_field(nodes, id, 2), expected);
+        right = check_expr(text, nodes, types, errors, node_field(nodes, id, 3), expected);
+        if left < 0 || right < 0 {
+            return 6;
+        }
+        if left != right {
+            errors = error_add(errors, id);
+            return 6;
+        }
+        return left;
+    }
+    if kind == 6 {
+        value = check_expr(text, nodes, types, errors, node_field(nodes, id, 2), expected);
+        if value >= 0 {
+            let bound_word: []u8 = word_at_pack(text, node_field(nodes, id, 1));
+            types = type_push(types, name_hash(bound_word), value);
+        }
+        return value;
+    }
+    if kind == 5 {
+        value = check_expr(text, nodes, types, errors, node_field(nodes, id, 2), expected);
+        if value >= 0 && value != 6 && expected >= 0 && expected != 6 && value != expected {
+            errors = error_add(errors, id);
+        }
+        return value;
+    }
+    if kind == 7 {
+        child = node_field(nodes, id, 2);
+        while child >= 0 {
+            ignored = check_expr(text, nodes, types, errors, child, expected);
+            child = node_field(nodes, child, 3);
+        }
+        return 6;
+    }
+    if kind == 3 {
+        arg = node_field(nodes, id, 2);
+        while arg >= 0 {
+            ignored = check_expr(text, nodes, types, errors, arg, expected);
+            arg = node_field(nodes, arg, 3);
+        }
+        return 6;
+    }
+    return 6;
+}
+
+fn type_check(text: []u8, tokens: []u8, nodes: Buf, types: Buf, errors: Buf, count: i64) -> i64 {
+    var functions: i64 = 0;
+    var index: i64 = 0;
+    var running: i64 = 1;
+    var block: i64 = 0;
+    var seeking: i64 = 1;
+    var parsed: i64 = 0;
+    var ignored: i64 = 0;
+    while running == 1 {
+        if index >= count {
+            running = 0;
+        } else if word_is(text, tokens, index, b"fn") == 1 {
+            types = seed_params(text, tokens, types, index + 1);
+            let expected: i64 = fn_return_type(text, tokens, index + 1);
+            block = index + 1;
+            seeking = 1;
+            while seeking == 1 {
+                if block >= count {
+                    seeking = 0;
+                } else if token_kind(tokens, block) == 3 && token_a(tokens, block) == 123 {
+                    seeking = 0;
+                } else {
+                    block = block + 1;
+                }
+            }
+            parsed = parse_block(text, tokens, nodes, block);
+            ignored = check_expr(text, nodes, types, errors, unpack_node(parsed), expected);
+            index = unpack_next(parsed);
+            functions = functions + 1;
+        } else {
+            index = index + 1;
+        }
+    }
+    return functions;
 }

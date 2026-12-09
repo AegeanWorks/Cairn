@@ -336,7 +336,7 @@ A byte literal's data is also NUL-terminated in `.rodata` (its slice length stay
 
 `extern fn Name(a: i64, ...) -> i64;` (or without a return type) imports a kernel32 function; the image gains its IAT slot and calls marshal scalar arguments into `rcx`, `rdx`, `r8` and `r9` with thirty-two bytes of shadow space (ADR-403).
 
-`buf_set(b, index, byte) -> Buf` is a checked random write inside a buffer, which lets a program build a flat node arena (32-byte nodes of kind, value, first child, next sibling) instead of a recursive tree (ADR-408).
+`buf_reserve(b, n) -> Buf` grows a buffer to at least n zero bytes, so an arena can be sized after the input is known. `buf_set(b, index, byte) -> Buf` is a checked random write inside a buffer, which lets a program build a flat node arena (32-byte nodes of kind, value, first child, next sibling) instead of a recursive tree (ADR-408).
 
 Arena: one static `.bss` region with a byte cursor. `buf_push` grows a full buffer (eight, then doubling) by copying its bytes into a fresh run. `Map` is a built-in `{keys, values, len, cap}` over parallel arena arrays with `map_new(cap)`, `map_set(m, key, value) -> Map` (traps when full), `map_get(m, key) -> i64` (zero on a miss) and `map_has(m, key) -> 1/0` (ADR-401). `arena_alloc(n) -> []u8` bumps it and traps with exit 3 when exhausted; `slice_from(address, len) -> []u8` builds a slice over an address; `Buf` is a built-in `{data, len, cap}` handle with `buf_new(cap)`, `buf_push(b, byte) -> Buf` (traps when full) and `buf_view(b) -> []u8`. Release is arena-wide at a scope boundary (ADR-399).
 

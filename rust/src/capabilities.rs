@@ -198,6 +198,7 @@ fn capabilities() -> Json {
             ("compare", Json::string("str_compare(left, right) -> -1, 0 or 1 over slices")),
             ("tokenizer", Json::string("Token enum with comment skipping and multi-character operators; token_at(text, pos) -> Token")),
             ("expressions", Json::string("tokenize, then a flat node arena (kind, value, first_child, next_sibling) for numbers, names, calls, binary operators, return, let and blocks")),
+            ("type_check", Json::string("hash-keyed type stack and check_expr over the node arena; undeclared names and mismatched returns are diagnostics")),
             ("parser", Json::string("Decl enum and collect_decls: (offset, length) records into the source")),
             ("modules", Json::string("none: the fragment shares the program namespace (ADR-402)")),
         ])),        ("arena", object(vec![

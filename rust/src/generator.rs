@@ -6624,6 +6624,11 @@ Some((*slot, *index_slot))
                 }
             }
             "slice_len" => {
+                if matches!(crate::optimize::peel_parens(Some(&arguments[0])).unwrap(), Expr::Call { .. }) {
+                    // A nested call leaves the slice length in rdx.
+                    self.emit_expression(&arguments[0], homes);
+                    self.assembler.mov_reg_reg("rax", "rdx");
+                } else {
                 match &arguments[0] {
                     Expr::Name { slot, .. } => {
                         if let Some((_, size)) = self.arrays.iter().find(|(base, _)| base == slot) {
@@ -6636,6 +6641,7 @@ Some((*slot, *index_slot))
                         self.assembler.mov_imm64("rax", text.len() as i64);
                     }
                     _ => self.assembler.xor_zero("rax"),
+                }
                 }
                 return;
             }

@@ -490,3 +490,55 @@ fn main() -> i64 {{
     );
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// Read `path`, tokenize, parse and type-check it; prints (functions, types, errors).
+fn type_probe_program(path: &str) -> String {
+    format!(
+        r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {{
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}}
+
+fn main() -> i64 {{
+    let name: []u8 = b"{path}";
+    let handle: i64 = CreateFileA(name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 {{ print(0 - 1); return 0; }}
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let space: []u8 = arena_alloc(size);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, space, size, counter, null_ptr());
+    CloseHandle(handle);
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(128);
+    let types: Buf = types_new(32);
+    let errors: Buf = errors_new(32);
+    let functions: i64 = type_check(space, tv, nodes, types, errors, count);
+    print(functions);
+    print(type_count(types));
+    print(error_count(errors));
+    return 0;
+}}"#
+    )
+}
+
+#[test]
+fn type_checks_a_real_file() {
+    let folder = scratch("types-input");
+    let good = folder.join("good.crn");
+    std::fs::write(&good, "fn gamma(a: i64) -> i64 {\n    return a;\n}\n").unwrap();
+    let path = good.to_string_lossy().replace('\\', "/");
+    assert_eq!(run_with_core("types-good", &type_probe_program(&path)), "1\n1\n0\n");
+
+    let bad = folder.join("bad.crn");
+    std::fs::write(&bad, "fn beta() -> i64 {\n    return missing;\n}\n").unwrap();
+    let bad_path = bad.to_string_lossy().replace('\\', "/");
+    assert_eq!(run_with_core("types-bad", &type_probe_program(&bad_path)), "1\n0\n1\n");
+    let _ = std::fs::remove_dir_all(&folder);
+}
