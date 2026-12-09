@@ -115,3 +115,63 @@ fn extern_with_too_many_parameters_is_refused() {
     ));
     assert_eq!(error.code, "E3042");
 }
+
+#[test]
+fn extern_accepts_literals_and_slices_as_pointers() {
+    assert_eq!(
+        run_source(
+            "pointers",
+            "extern fn lstrlenA(text: *u8) -> i64;\n\
+            fn main() -> i64 {\n\
+                print(lstrlenA(b\"hello\"));\n\
+                print(lstrlenA(\"world\"));\n\
+                var b: Buf = buf_new(8);\n\
+                b = buf_push(b, 97);\n\
+                b = buf_push(b, 98);\n\
+                b = buf_push(b, 99);\n\
+                b = buf_push(b, 0);\n\
+                let v: []u8 = buf_view(b);\n\
+                print(lstrlenA(v));\n\
+                return 0;\n\
+            }",
+        ),
+        "5\n5\n3\n"
+    );
+}
+
+#[test]
+fn extern_writes_into_arena_memory() {
+    // GetModuleFileNameA takes a destination pointer and a length, and returns
+    // the number of bytes it wrote: a pointer argument plus a size argument.
+    assert_eq!(
+        run_source(
+            "module-path",
+            "extern fn GetModuleFileNameA(module: *u8, path: *u8, size: i64) -> i64;\n\
+            fn main() -> i64 {\n\
+                let space: []u8 = arena_alloc(64);\n\
+                let written: i64 = GetModuleFileNameA(slice_from(0, 0), space, 64);\n\
+                if written > 0 {\n\
+                    print(1);\n\
+                }\n\
+                let first: i64 = space[0] as i64;\n\
+                if first >= 65 && first <= 90 {\n\
+                    print(1);\n\
+                }\n\
+                return 0;\n\
+            }",
+        ),
+        "1\n1\n"
+    );
+}
+
+#[test]
+fn aggregate_is_refused_for_a_pointer_parameter() {
+    let error = diagnostic_of(concat!(
+        "extern fn lstrlenA(text: *u8) -> i64;\n",
+        "fn main() -> i64 {\n",
+        "    var b: Buf = buf_new(8);\n",
+        "    return lstrlenA(b);\n",
+        "}",
+    ));
+    assert_eq!(error.code, "E3043");
+}

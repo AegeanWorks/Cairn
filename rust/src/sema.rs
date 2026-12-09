@@ -198,6 +198,8 @@ pub struct Analyzer {
     const_tables: HashMap<Cow<'static, str>, TableInfo>,
     /// Imported functions: name -> whether it returns a value (ADR-403).
     externs: HashMap<Cow<'static, str>, bool>,
+    /// Imported functions: which parameters are `*u8` pointers (ADR-404).
+    extern_pointers: HashMap<Cow<'static, str>, Vec<bool>>,
     /// The return type of the function being checked.
     current_return: String,
     bindings: HashMap<Cow<'static, str>, Binding>,
@@ -226,6 +228,7 @@ impl Analyzer {
             consts: HashMap::new(),
             const_tables: HashMap::new(),
             externs: HashMap::new(),
+            extern_pointers: HashMap::new(),
             current_return: "i64".to_string(),
             bindings: HashMap::new(),
             binding_cache: [None, None],
@@ -653,6 +656,8 @@ impl Analyzer {
             if let Some(return_type) = &declared.return_type {
                 self.returns.insert(declared.name.clone(), return_type.clone());
             }
+            self.extern_pointers.insert(declared.name.clone(),
+                declared.parameters.iter().map(|p| p.type_name == "*u8").collect());
             self.externs.insert(declared.name.clone(), declared.return_type.is_some());
         }
     }
@@ -1846,6 +1851,25 @@ impl Analyzer {
         self.literal_max = saved_literal_max;
     }
 
+    /// A `*u8` parameter takes a slice (its data word), a literal (a
+    /// NUL-terminated copy) or an integer address (ADR-404).
+    fn check_pointer_argument(&mut self, argument: &Expr, callee: &str, index: usize, path: &str) {
+        match argument.unwrap_parens() {
+            Expr::Name { name, .. } => {
+                if let Some(binding) = self.lookup_binding(name) {
+                    if binding.struct_id != NO_STRUCT || binding.enum_id != NO_ENUM {
+                        self.report("E3043", &format!("argument {} of '{}' is an aggregate", index + 1, callee), "Pass a slice, a literal or an address to a '*u8' parameter.", argument.span(), path);
+                    }
+                }
+            }
+            Expr::Call { name, .. } => {
+                if self.struct_id(name.as_ref()).is_some() || self.variant_owner(name).is_some() {
+                    self.report("E3043", &format!("argument {} of '{}' is an aggregate", index + 1, callee), "Bind an aggregate first; a '*u8' parameter takes a slice or an address.", argument.span(), path);
+                }
+            }
+            _ => {}
+        }
+    }
     /// An aggregate parameter takes a binding of the same struct or enum; a
     /// literal has no run of its own to pass in this wave (ADR-394).
     fn check_aggregate_argument(&mut self, argument: &Expr, callee: &str, index: usize, declared: &str, path: &str) {
@@ -2341,6 +2365,9 @@ impl Analyzer {
                     self.check_expression(argument, path);
                     if let Some(declared) = type_args.as_ref().and_then(|types| types.get(index)).cloned() {
                         self.check_aggregate_argument(argument, name, index, &declared, path);
+                    }
+                    if self.extern_pointers.get(name).and_then(|flags| flags.get(index)).copied().unwrap_or(false) {
+                        self.check_pointer_argument(argument, name, index, path);
                     }
                     let argument_float = self.float_of(argument);
                     let wants_float =

@@ -4136,13 +4136,15 @@ Some((*slot, *index_slot))
                 self.load_slot(*slot, "rax", homes);
                 self.assembler.cmp_reg_reg("rcx", "rax");
             }
-            (Expr::Index { slot: array_slot, size, index, .. }, Expr::IntLiteral { value, .. }) => {
+            (Expr::Index { slot: array_slot, size, index, slice: false, width: 0, .. }, Expr::IntLiteral { value, .. })
+                if *array_slot >= 0 => {
                 if !self.emit_index_compare_imm(*array_slot, *size, index, *value, homes) {
                     self.emit_expression(left.as_ref(), homes);
                     self.assembler.cmp_imm("rax", *value as i64);
                 }
             }
-            (Expr::IntLiteral { value, .. }, Expr::Index { slot: array_slot, size, index, .. }) => {
+            (Expr::IntLiteral { value, .. }, Expr::Index { slot: array_slot, size, index, slice: false, width: 0, .. })
+                if *array_slot >= 0 => {
                 condition = mirror(condition);
                 if !self.emit_index_compare_imm(*array_slot, *size, index, *value, homes) {
                     self.emit_expression(right.as_ref(), homes);

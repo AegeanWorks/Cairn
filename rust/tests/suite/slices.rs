@@ -191,3 +191,21 @@ fn i64_slice_uses_the_eight_byte_stride() {
         "12\n"
     );
 }
+
+#[test]
+fn slice_element_compare_does_not_read_a_frame_address() {
+    // The fused `cmp [rbp+off], imm` array path once matched slices and read a
+    // frame address the function never had.
+    assert_eq!(
+        run_source(
+            "compare-slice",
+            "fn main() -> i64 {\n\
+                let v: []u8 = b\"abc\";\n\
+                if v[0] >= 97 { print(1); }\n\
+                if v[1] <= 98 { print(2); }\n\
+                return 0;\n\
+            }",
+        ),
+        "1\n2\n"
+    );
+}

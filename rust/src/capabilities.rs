@@ -188,6 +188,7 @@ fn capabilities() -> Json {
             ("arguments", Json::string("scalars only, at most four, in rcx/rdx/r8/r9")),
             ("call", Json::string("32 bytes of shadow space, rsp 16-byte aligned at the call")),
             ("result", Json::string("scalar, or none; a void result cannot initialize a binding")),
+            ("pointer_arguments", Json::string("*u8 takes a []u8 (its data word), a literal (NUL-terminated copy) or an integer address; length is a separate parameter")),
         ])),        ("core", object(vec![
             ("file", Json::string("lib/core.crn")),
             ("convention", Json::string("prepend the fragment to a program; it has no main")),
