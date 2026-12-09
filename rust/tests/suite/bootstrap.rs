@@ -1164,10 +1164,31 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     let folder = scratch("compile-library-gate");
     let library = root().join("lib").join("core.crn");
     let library_text = std::fs::read_to_string(&library).unwrap();
-    let names = ["is_digit", "unpack_node", "unpack_next", "pack", "hex_digit", "is_space", "is_word_byte"];
+    // (name, unresolved call): a body with a call is compiled without a label
+    // table here, so its placeholder stays zero - which is exactly what the
+    // listing shows before relocation. The call itself is gated separately.
+    let cases: [(&str, bool); 11] = [
+        ("is_digit", false),
+        ("unpack_node", false),
+        ("unpack_next", false),
+        ("pack", false),
+        ("hex_digit", false),
+        ("is_space", false),
+        ("is_word_byte", false),
+        ("node_count", true),
+        ("type_count", true),
+        ("sig_count", true),
+        ("error_count", true),
+    ];
 
     let mut program = String::new();
-    for name in names {
+    // `read_i64_le` supports the counters but is not gated here: its body has a
+    // loop over a slice, which the emitter does not cover yet.
+    let support = library_text.find("fn read_i64_le(").expect("read_i64_le in the library");
+    let support_end = library_text[support..].find("\n}").unwrap() + support + 2;
+    program.push_str(&library_text[support..support_end]);
+    program.push('\n');
+    for (name, _) in cases {
         let start = library_text
             .find(&format!("fn {name}("))
             .unwrap_or_else(|| panic!("fn {name} in the library"));
@@ -1191,13 +1212,22 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert!(status.success());
     let image = std::fs::read(&exe).unwrap();
 
-    for name in names {
+    for (name, unresolved) in cases {
         let (address, end) = listing_extent(&text, name);
         let linked = image[0x200 + address..0x200 + end].to_vec();
         let (read, compiled) = cairn_compiles_library_function(&library, name);
         assert_eq!(read, library_text.len() as i64, "the probe read the whole library");
-        assert_eq!(compiled.len(), linked.len(), "{name}: compiled {:02x?}", compiled);
-        assert_eq!(compiled, linked, "{name}: compiled {:02x?} vs rust {:02x?}", compiled, linked);
+        if unresolved {
+            // The listing keeps call operands at zero, which is what a compile
+            // without a label table produces; the operands must agree byte for byte.
+            let mut listing_bytes = listing_section(&text, &format!("fn.{name}"));
+            listing_bytes.extend(listing_section(&text, &format!("fn.{name}.epilogue")));
+            assert_eq!(compiled.len(), listing_bytes.len(), "{name}: compiled {:02x?}", compiled);
+            assert_eq!(compiled, listing_bytes, "{name}: compiled {:02x?} vs listing {:02x?}", compiled, listing_bytes);
+        } else {
+            assert_eq!(compiled.len(), linked.len(), "{name}: compiled {:02x?}", compiled);
+            assert_eq!(compiled, linked, "{name}: compiled {:02x?} vs rust {:02x?}", compiled, linked);
+        }
     }
     let _ = std::fs::remove_dir_all(&folder);
 }
@@ -1419,4 +1449,22 @@ fn the_cairn_compiler_resolves_a_call_to_a_later_function() {
     let displacement = i32::from_le_bytes(main[18..22].try_into().unwrap()) as i64;
     assert_eq!(displacement, 2, "f at 47, operand at 41: 47 - 45");
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn the_cairn_compiler_resolves_a_counter_call() {
+    // The counters call `read_i64_le`, whose body is a loop shape (37 bytes), so
+    // the whole program has a layout the gate can predict: entry at 0, the helper
+    // at 23, `node_count` at 60, its call operand at 123, the next instruction at
+    // 127. The operand is the only byte that depends on the callee's position.
+    let compiled = cairn_program_bytes(
+        "compile-counter",
+        "fn read_i64_le(view: []u8, at: i64) -> i64 { var value: i64 = 0; while value < at { value = value + 1; } return value; } fn node_count(nodes: Buf) -> i64 { let view: []u8 = buf_view(nodes); return read_i64_le(view, 0); } fn main() -> i64 { var b: Buf = buf_new(8); return node_count(b); }",
+    );
+    assert_eq!(compiled.len(), 148, "entry + read_i64_le + node_count + main stub");
+    assert_eq!(&compiled[23..27], &[0x53, 0x41, 0x54, 0x48], "the helper is the loop shape");
+    assert_eq!(&compiled[60..64], &[0x53, 0x41, 0x54, 0x41], "node_count starts at 60");
+    assert_eq!(compiled[122], 0xe8, "the call opcode");
+    let displacement = i32::from_le_bytes(compiled[123..127].try_into().unwrap()) as i64;
+    assert_eq!(displacement, -104, "read_i64_le at 23, operand at 123: 23 - 127");
 }
