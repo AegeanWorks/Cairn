@@ -6610,6 +6610,18 @@ Some((*slot, *index_slot))
             "map_set" => self.emit_map_set(arguments, homes),
             "map_get" => self.emit_map_get(arguments, homes, false),
             "map_has" => self.emit_map_get(arguments, homes, true),
+            // `slice_data(s)` answers the data word: the address a sub-slice
+            // starts from (ADR-407).
+            "slice_data" => {
+                match &arguments[0] {
+                    Expr::Name { slot, .. } => self.load_slot(*slot, "rax", homes),
+                    Expr::StrLiteral { text, bytes, .. } => {
+                        let label = if *bytes { self.bytes_label(text) } else { self.string_label(text) };
+                        self.assembler.lea_rip("rax", &label);
+                    }
+                    _ => self.emit_expression(&arguments[0], homes),
+                }
+            }
             "slice_len" => {
                 match &arguments[0] {
                     Expr::Name { slot, .. } => {

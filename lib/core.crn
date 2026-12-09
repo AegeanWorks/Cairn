@@ -250,3 +250,118 @@ fn token_at(text: []u8, start: i64) -> Token {
     let punct: Token = Punct(byte, pos + 1);
     return punct;
 }
+
+fn slice_equal(left: []u8, right: []u8) -> i64 {
+    if str_compare(left, right) == 0 {
+        return 1;
+    }
+    return 0;
+}
+
+fn buf_put_i64_le(b: Buf, value: i64) -> Buf {
+    var out: Buf = b;
+    var shift: i64 = 0;
+    while shift < 64 {
+        out = buf_push(out, ushr(value, shift) & 255);
+        shift = shift + 8;
+    }
+    return out;
+}
+
+fn record_field(records: []u8, index: i64, which: i64) -> i64 {
+    var value: i64 = 0;
+    let base: i64 = index * 16 + which * 8;
+    var i: i64 = 0;
+    while i < 8 {
+        value = value + ((records[base + i] as i64) << (i * 8));
+        i = i + 1;
+    }
+    return value;
+}
+
+enum Decl {
+    Fn(i64, i64),
+    Const(i64, i64),
+    Done,
+}
+
+fn decl_at(text: []u8, from: i64) -> Decl {
+    var pos: i64 = from;
+    var found: i64 = 0;
+    while found == 0 {
+        let tok: Token = token_at(text, pos);
+        match tok {
+            Word(start, length) => {
+                let word: []u8 = slice_from(slice_data(text) + start, length);
+                let after: i64 = start + length;
+                if slice_equal(word, b"fn") == 1 {
+                    let next_fn: Token = token_at(text, after);
+                    match next_fn {
+                        Word(name_start, name_length) => {
+                            let decl: Decl = Fn(name_start, name_length);
+                            return decl;
+                        }
+                        Number(value, next_pos) => { pos = next_pos; }
+                        Punct(byte, next_pos) => { pos = next_pos; }
+                        Operator(code, next_pos) => { pos = next_pos; }
+                        End(size) => {
+                            let decl: Decl = Done();
+                            return decl;
+                        }
+                    }
+                } else if slice_equal(word, b"const") == 1 {
+                    let next_const: Token = token_at(text, after);
+                    match next_const {
+                        Word(name_start, name_length) => {
+                            let decl: Decl = Const(name_start, name_length);
+                            return decl;
+                        }
+                        Number(value, next_pos) => { pos = next_pos; }
+                        Punct(byte, next_pos) => { pos = next_pos; }
+                        Operator(code, next_pos) => { pos = next_pos; }
+                        End(size) => {
+                            let decl: Decl = Done();
+                            return decl;
+                        }
+                    }
+                } else {
+                    pos = after;
+                }
+            }
+            Number(value, next_pos) => { pos = next_pos; }
+            Punct(byte, next_pos) => { pos = next_pos; }
+            Operator(code, next_pos) => { pos = next_pos; }
+            End(size) => {
+                let decl: Decl = Done();
+                return decl;
+            }
+        }
+    }
+    let empty: Decl = Done();
+    return empty;
+}
+
+fn collect_decls(text: []u8, out: Buf) -> Buf {
+    var records: Buf = out;
+    var pos: i64 = 0;
+    var done: i64 = 0;
+    while done == 0 {
+        let decl: Decl = decl_at(text, pos);
+        match decl {
+            Fn(name_at, name_length) => {
+                records = buf_put_i64_le(records, name_at);
+                records = buf_put_i64_le(records, name_length);
+                pos = name_at + name_length;
+            }
+            Const(name_at, name_length) => {
+                records = buf_put_i64_le(records, name_at);
+                records = buf_put_i64_le(records, name_length);
+                pos = name_at + name_length;
+            }
+            Done() => {
+                done = 1;
+            }
+        }
+    }
+    return records;
+}

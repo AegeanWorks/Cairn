@@ -62,6 +62,7 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("umod", 2),
     ("ushr", 2),
     ("slice_len", 1),
+    ("slice_data", 1),
     ("arena_alloc", 1),
     ("slice_from", 2),
     ("buf_new", 1),
@@ -97,7 +98,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "saturating_mul" | "abs_diff" | "saturating_div" | "str_chr" | "str_str"
         | "str_rchr" | "str_starts_with" | "str_ends_with" | "ucmp_lt" | "ucmp_le"
         | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr" => Some(2),
-        "slice_len" | "arena_alloc" | "buf_new" | "buf_view" | "map_new" => Some(1),
+        "slice_len" | "slice_data" | "arena_alloc" | "buf_new" | "buf_view" | "map_new" => Some(1),
         "slice_from" | "buf_push" | "map_get" | "map_has" => Some(2),
         "map_set" => Some(3),
         _ => None,

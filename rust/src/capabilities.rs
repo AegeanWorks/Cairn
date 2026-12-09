@@ -197,6 +197,7 @@ fn capabilities() -> Json {
             ("hex", Json::string("buf_put_hex: lowercase hex of the unsigned bit pattern")),
             ("compare", Json::string("str_compare(left, right) -> -1, 0 or 1 over slices")),
             ("tokenizer", Json::string("Token enum with comment skipping and multi-character operators; token_at(text, pos) -> Token")),
+            ("parser", Json::string("Decl enum (Fn/Const/Done) and collect_decls: records of (offset, length) into the source")),
             ("modules", Json::string("none: the fragment shares the program namespace (ADR-402)")),
         ])),        ("arena", object(vec![
             ("storage", Json::string("one static .bss region (1 MiB) plus a byte cursor; no syscall")),
@@ -229,6 +230,7 @@ fn capabilities() -> Json {
             ("representation", Json::string("{data:*u8, len:usize}")),
             ("bounds", Json::string("every index is checked; out of range exits 3")),
             ("length", Json::string("slice_len(s)")),
+            ("data", Json::string("slice_data(s) -> usize: the data word, for sub-slices via slice_from")),
             ("literal", Json::string("b\"...\"")),
             ("from_array", Json::string("a[..]")),
             ("parameters", Json::string("[]T parameter: data then count, two argument words")),

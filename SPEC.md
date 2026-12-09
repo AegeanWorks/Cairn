@@ -330,6 +330,8 @@ one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
 
 An `extern fn` takes at most eight scalar parameters; the first four ride `rcx`, `rdx`, `r8` and `r9`, the rest are placed above a thirty-two-byte shadow space (ADR-405).
 
+`slice_data(s) -> usize` answers a slice's data word, so `slice_from(slice_data(text) + at, len)` names a sub-slice without copying (ADR-407).
+
 A byte literal's data is also NUL-terminated in `.rodata` (its slice length stays the byte count), so a `[]u8` over `b"..."` is safe to pass to a C API (ADR-406).
 
 `extern fn Name(a: i64, ...) -> i64;` (or without a return type) imports a kernel32 function; the image gains its IAT slot and calls marshal scalar arguments into `rcx`, `rdx`, `r8` and `r9` with thirty-two bytes of shadow space (ADR-403).

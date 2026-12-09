@@ -365,3 +365,73 @@ fn main() -> i64 {{
     );
     assert_eq!(run_with_core("tokens-core", &program), "1\n2\n1\n");
 }
+
+/// A file-reading program that parses declarations and runs `body` with `space`
+/// (the source bytes) and `view` (the (offset, length) records) in scope.
+fn decl_probe_program(path: &str, body: &str) -> String {
+    format!(
+        r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {{
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}}
+
+fn main() -> i64 {{
+    let name: []u8 = b"{path}";
+    let handle: i64 = CreateFileA(name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 {{ print(0 - 1); return 0; }}
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let space: []u8 = arena_alloc(size);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, space, size, counter, null_ptr());
+    CloseHandle(handle);
+    let fresh: Buf = buf_new(64);
+    let decls: Buf = collect_decls(space, fresh);
+    let view: []u8 = buf_view(decls);
+{body}
+    return 0;
+}}"#
+    )
+}
+
+const DECL_SAMPLE: &str = "// declarations\nconst LIMIT: i64 = 42;\nfn alpha(x: i64) -> i64 { return x + LIMIT; }\nfn beta() -> i64 { return alpha(1); }\n";
+
+#[test]
+fn parses_declarations_from_a_real_file() {
+    let folder = scratch("decls-input");
+    let input = folder.join("sample.crn");
+    std::fs::write(&input, DECL_SAMPLE).unwrap();
+    let path = input.to_string_lossy().replace('\\', "/");
+    let body = concat!(
+        "    print(slice_len(view) / 16);\n",
+        "    print(record_field(view, 0, 1));\n",
+        "    print(space[record_field(view, 0, 0)] as i64);\n",
+        "    print(record_field(view, 1, 1));\n",
+        "    print(space[record_field(view, 1, 0)] as i64);\n",
+        "    print(record_field(view, 2, 1));\n",
+        "    print(space[record_field(view, 2, 0)] as i64);\n",
+    );
+    assert_eq!(
+        run_with_core("decls-file", &decl_probe_program(&path, body)),
+        "3\n5\n76\n5\n97\n4\n98\n"
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn parses_the_core_library_declarations() {
+    let path = root().join("lib").join("core.crn").to_string_lossy().replace('\\', "/");
+    let body = concat!(
+        "    if slice_len(view) / 16 > 10 { print(1); }\n",
+        "    print(record_field(view, 0, 1));\n",
+        "    print(space[record_field(view, 0, 0)] as i64);\n",
+    );
+    assert_eq!(
+        run_with_core("decls-core", &decl_probe_program(&path, body)),
+        "1\n12\n98\n"
+    );
+}
