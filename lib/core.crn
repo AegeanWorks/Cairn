@@ -1272,6 +1272,48 @@ fn compile_function(text: []u8, tokens: []u8, nodes: Buf, name: []u8) -> Buf {
     let block: i64 = unpack_node(parsed);
     return compile_body(text, nodes, block);
 }
+// Compile a whole program: the entry stub, then every function body in source
+// order, with the entry's call resolved against main's recorded offset. `extern`
+// declarations have no body and are skipped to their semicolon.
+fn compile_program(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
+    let fresh: Buf = buf_new(64);
+    var out: Buf = emit_linux_entry(fresh);
+    var index: i64 = 0;
+    var running: i64 = 1;
+    var main_at: i64 = 0 - 1;
+    while running == 1 {
+        if token_kind(tokens, index) == 5 {
+            running = 0;
+        } else if word_is(text, tokens, index, b"extern") == 1 {
+            var skipping: i64 = 1;
+            while skipping == 1 {
+                if token_kind(tokens, index) == 5 {
+                    skipping = 0;
+                } else if token_kind(tokens, index) == 3 && token_a(tokens, index) == 59 {
+                    skipping = 0;
+                    index = index + 1;
+                } else {
+                    index = index + 1;
+                }
+            }
+        } else if word_is(text, tokens, index, b"fn") == 1 && token_kind(tokens, index + 1) == 2 {
+            let name: []u8 = word_at_pack(text, token_a(tokens, index + 1));
+            if word_is(text, tokens, index + 1, b"main") == 1 {
+                main_at = slice_len(buf_view(out));
+            }
+            let body: Buf = compile_function(text, tokens, nodes, name);
+            out = buf_put_str(out, buf_view(body));
+            index = index + 2;
+        } else {
+            index = index + 1;
+        }
+    }
+    if main_at < 0 {
+        return out;
+    }
+    let call_disp: i64 = main_at - 12;
+    return emit_patch_i32(out, 8, call_disp);
+}
 // Compile a whole source into linked text: the entry stub, then `main`, with
 // the entry's call resolved against main's offset.
 fn compile_source(text: []u8, tokens: []u8, nodes: Buf) -> Buf {

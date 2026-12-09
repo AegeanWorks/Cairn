@@ -1158,3 +1158,55 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert_eq!(compiled, rust, "compiled {:02x?} vs rust {:02x?}", compiled, rust);
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+const PROGRAM_PROBE: &str = r#"fn main() -> i64 {
+    let src: []u8 = b"__SRC__";
+    let tokens: Buf = tokens_new(src);
+    let count: i64 = tokenize(src, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(1024);
+    let text: Buf = compile_program(src, tv, nodes);
+    let view: []u8 = buf_view(text);
+    print(slice_len(view));
+    var i: i64 = 0;
+    while i < slice_len(view) {
+        print(view[i] as i64);
+        i = i + 1;
+    }
+    return 0;
+}
+"#;
+
+/// Compile a whole program (entry stub included) from source; return its text.
+fn cairn_program_bytes(case: &str, source: &str) -> Vec<u8> {
+    let program = PROGRAM_PROBE.replace("__SRC__", source);
+    let text = run_with_core(case, &program);
+    text.lines().filter_map(|line| line.trim().parse::<i64>().ok()).skip(1).map(|value| value as u8).collect()
+}
+
+#[test]
+fn the_cairn_compiler_compiles_a_whole_program_from_source() {
+    // Two functions in source order behind one entry stub: `f` first, `main`
+    // second, and the entry's call resolved with the label table, not a constant.
+    let folder = scratch("compile-program");
+    let source = folder.join("program.crn");
+    std::fs::write(&source, "fn f() -> i64 { return 42; }\nfn main() -> i64 { var x: i64 = 3; return x; }\n").unwrap();
+    let listing = std::process::Command::new(binary())
+        .arg("listing").arg(&source)
+        .output().expect("build the Rust binary before running this test");
+    assert!(listing.status.success(), "listing failed");
+    let text = String::from_utf8_lossy(&listing.stdout).into_owned();
+    let mut rust = listing_section(&text, "fn.f");
+    rust.extend(listing_section(&text, "fn.f.epilogue"));
+    rust.extend(listing_section(&text, "fn.main"));
+    rust.extend(listing_section(&text, "fn.main.epilogue"));
+    assert_eq!(rust.len(), 30, "f (11) then main (19)");
+
+    let compiled = cairn_program_bytes("compile-program", "fn f() -> i64 { return 42; } fn main() -> i64 { var x: i64 = 3; return x; }");
+    assert_eq!(compiled.len(), 53, "entry (23) + f (11) + main (19)");
+    assert_eq!(&compiled[0..7], &[0x48, 0x81, 0xec, 0x28, 0, 0, 0], "entry prologue");
+    assert_eq!(&compiled[7..12], &[0xe8, 22, 0, 0, 0], "entry calls main at 34: 34 - 12 = 22");
+    assert_eq!(&compiled[12..15], &[0x48, 0x89, 0xc7], "mov rdi, rax");
+    assert_eq!(&compiled[23..53], &rust[..], "compiled functions {:02x?} vs rust {:02x?}", &compiled[23..53], rust);
+    let _ = std::fs::remove_dir_all(&folder);
+}
