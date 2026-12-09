@@ -3621,3 +3621,10 @@ external compiler and was verified end to end.
 - **Context**: `unpack_next` is `return ushr(packed, 32)` - the mirror of `unpack_node` and the second half of the packed-node representation the parser uses everywhere. A shift needs its amount in `cl`, which the reference backend reaches by parking the operand, materialising the amount, moving it to `rcx`, and shifting.
 - **Decision**: `match_ushr_shape` recognises `return ushr(<name>, <literal>)` and `emit_ushr_shape` reproduces the 27 bytes exactly: home the parameter, park it, build the amount, `mov rcx, rax`, restore the operand, `shr rax, cl`. `unpack_next` joins the library table, which now proves `is_digit`, `unpack_node` and `unpack_next` from `lib/core.crn`.
 - **Consequences**: Three of the library's 92 functions compile from its own text and match the reference byte for byte. The byte-level arithmetic that `(next << 32) + node` and the `if` shapes need is the same kind of work, so `pack` and `hex_digit` follow.
+
+### ADR-452: C2 compiles the packer, the fourth library function
+- **Date**: 2026-12-09
+- **Status**: Accepted
+- **Context**: `pack(node, next)` is `(next << 32) + node` - the inverse of `unpack_node`/`unpack_next` and the only way the front end builds a packed node+next pair. Two parameters make it the first shape whose operands are both parameters, in reverse role.
+- **Decision**: `match_pack_shape` recognises `return (<name> << <literal>) + <name>`; `emit_pack_shape` emits Rust's 23 bytes exactly - homes in rbx and r12, `mov rax, r12`, `shl rax, imm8`, `add rax, rbx`, restored homes. `pack` joins the library table, which now holds four functions.
+- **Consequences**: Four of 92 library functions compile from the library's own text. The pack/unpack trio is complete on the Cairn side, which matters because every parser and emitter function in the library is expressed in terms of it.

@@ -1128,10 +1128,11 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     let folder = scratch("compile-library-gate");
     let library = root().join("lib").join("core.crn");
     let library_text = std::fs::read_to_string(&library).unwrap();
-    let cases: [(&str, &[&str]); 3] = [
+    let cases: [(&str, &[&str]); 4] = [
         ("is_digit", &["fn.is_digit", "if.else.1", "fn.is_digit.epilogue"]),
         ("unpack_node", &["fn.unpack_node", "fn.unpack_node.epilogue"]),
         ("unpack_next", &["fn.unpack_next", "fn.unpack_next.epilogue"]),
+        ("pack", &["fn.pack", "fn.pack.epilogue"]),
     ];
 
     // One Rust program holding every extracted function, so the listing gives

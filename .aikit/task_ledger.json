@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796842091.22941,
+    "lease_until": 1796842224.55562,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796834891.22941,
+    "updated_at": 1796835024.55562,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] C2 compiles from source (ADR-445): compile_body folds or takes the returned value and emits it, compile_source finds fn main, parses its block and resolves the entry call. The gate compiles return 42 and return 40 + 2 and requires byte-identical 8195-byte images. The earlier failure was the Rust format! template escaping, not the Cairn code.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796832689.60545,
-      "timestamp_str": "2026-12-09 19:11:29",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-445 verified: full cargo test green including the compile-from-source gate; 591 goldens unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796832690.79719,
-      "timestamp_str": "2026-12-09 19:11:30",
       "workspaces": [
         {
           "name": "cairn",
@@ -430,6 +391,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796834891.22941,
       "timestamp_str": "2026-12-09 19:48:11",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] C2 compiles the packer, the fourth library function (ADR-452): match_pack_shape recognises return (<name> << <literal>) + <name> and emit_pack_shape emits Rust's 23 bytes with homes rbx/r12. The library table now proves is_digit, unpack_node, unpack_next and pack.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796835023.3476,
+      "timestamp_str": "2026-12-09 19:50:23",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-452 verified: full cargo test green (391 passed); 591 goldens unchanged; aikit check cairn 6/6.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796835024.55562,
+      "timestamp_str": "2026-12-09 19:50:24",
       "workspaces": [
         {
           "name": "cairn",
