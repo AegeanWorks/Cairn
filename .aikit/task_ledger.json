@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796801706.96483,
+    "lease_until": 1796802538.50718,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796794506.96483,
+    "updated_at": 1796795338.50718,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,65 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "P2 M2 verified: cargo test 275 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the enum and match surface; aikit check cairn 6/6. Seven aggregate tests cover struct construct/read/write/copy, struct fields across a loop, the unknown-field diagnostic, enum payload matching (7/12/42), non-exhaustive match E3033, cross-enum variant E3034 and refused aggregate parameter E3035.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "275/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P2 M4",
-        "open": "commit, aggregate ABI",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796772007.69465,
-      "timestamp_str": "2026-12-09 02:20:07",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[7/7] P2 aggregate ABI landed (ADR-394): a struct or enum parameter takes one argument word per value slot, tag first for an enum, and the callee prologue stores each word into consecutive slots; the caller derives word widths from the declared signature and refuses a literal argument (E3036) so only a same-type binding crosses the boundary; aggregate returns stay refused (E3037). Two optimizer soundness fixes: the single-return inliner skips slice and aggregate callees, and copy propagation no longer substitutes a struct or enum literal into a slot read (that bug silently dropped a Quad initializer and passed repeated garbage words). fn eval(v: Value) -> i64 now works, unblocking the compiler-shaped milestone.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "LLM_SYSTEM.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/generator.rs",
-        "rust/src/optimize.rs",
-        "rust/src/sema.rs",
-        "rust/tests/suite/aggregates.rs"
-      ],
-      "handoff": {
-        "evidence": "278/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "P2 M4 const tables, or M3 compiler-shaped prototype using enum+match+aggregate params",
-        "open": "aggregate returns, f64 payloads",
-        "state": "278 tests"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796792495.98685,
-      "timestamp_str": "2026-12-09 08:01:35",
       "workspaces": [
         {
           "name": "cairn",
@@ -559,6 +500,72 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796794506.96483,
       "timestamp_str": "2026-12-09 08:35:06",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[P3a] The arena and buffers are implemented (ADR-399, ADR-400): arena_alloc(n) bumps a static 1 MiB .bss region and returns a checked []u8, trapping with exit 3 when exhausted; slice_from(address, len) builds a slice over an address; Buf is a built-in {data, len, cap} struct with buf_new(cap), buf_push(b, byte) -> Buf (traps at capacity) and buf_view(b) -> []u8. A new whole-aggregate assignment copies the run, which fixes a silent one-slot miscompile in q = p and makes buf reboundings correct. Traps now flush stdout before exiting so buffered output survives. The arena is reserved only when a program calls an arena builtin, so arena-free images stay byte-identical (all 591 goldens unchanged, no manifest bump).",
+      "files_affected": [
+        ".aikit/codebase_map.md",
+        ".aikit/decisions.md",
+        "LLM_SYSTEM.md",
+        "README.md",
+        "SPEC.md",
+        "parity/golden.sha256",
+        "rust/src/builder.rs",
+        "rust/src/capabilities.rs",
+        "rust/src/generator.rs",
+        "rust/src/optimize.rs",
+        "rust/src/parser.rs",
+        "rust/src/runtime.rs",
+        "rust/src/sema.rs",
+        "rust/src/syntax.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/tests/suite/arena.rs"
+      ],
+      "handoff": {
+        "evidence": "305/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P3b Buf growth/Map, then P4 core library",
+        "open": "buf growth, maps, nested arenas",
+        "state": "305 tests"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796795337.67504,
+      "timestamp_str": "2026-12-09 08:48:57",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "P3a verified: cargo test 305 passed / 0 failed / 1 ignored; golden 591/591 with capjson re-frozen once for the arena surface; aikit check cairn 6/6. Five arena tests cover allocation lengths, slice_from, two pushes plus a view read-back (2/8/2/72/105), arena exhaustion with exit 3 after the pre-trap print flushes, and buffer overflow with exit 3 after flushing 2.",
+      "files_affected": [],
+      "handoff": {
+        "evidence": "305/0/1, 591 golden, 6 of 6 gates",
+        "failed": "none",
+        "next": "P3b",
+        "open": "commit, buf growth",
+        "state": "gates green"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796795338.50718,
+      "timestamp_str": "2026-12-09 08:48:58",
       "workspaces": [
         {
           "name": "cairn",
