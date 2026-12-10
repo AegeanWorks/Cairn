@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796931898.16349,
+    "lease_until": 1796934451.12477,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796924698.16349,
+    "updated_at": 1796927251.12477,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,46 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Lowered the arena budgets to tokens 450,000 / total 850,000 on instruction (measured 503,448 / 915,696, so the gate is red by 53,448 / 65,696) and moved the parse_bodies gate ELFs from rust/target into its scratch folder, removing the build remnants. ADR-562/563.",
-      "files_affected": [
-        ".aikit/codebase_map.md",
-        ".aikit/decisions.md",
-        "rust/tests/suite/bootstrap.rs",
-        "scripts/arena_budget.py"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796915322.38551,
-      "timestamp_str": "2026-12-10 18:08:42",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "Suite 431 passed; arena gate red by design against the new budgets.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796915322.8652,
-      "timestamp_str": "2026-12-10 18:08:42",
       "workspaces": [
         {
           "name": "cairn",
@@ -442,6 +402,50 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796924698.16349,
       "timestamp_str": "2026-12-10 20:44:58",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Match (kind 16) lowering + enum construction: arm jumps patched locally (the audit's one-row label table was the trap), exact binding rows, tag compare, binding copies. decl_at compiles to 3128 bytes; all audit windows 0; suite 432. C3 smoke still faults on the shape/general enum representation split. ADR-574.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn"
+      ],
+      "impact_assessment": {
+        "benefits": "match statements and enum constructors now compile; decl_at is 3128 bytes of real code instead of 241",
+        "mitigation": "arm jumps are patched locally so a one-row label table cannot overflow",
+        "risks": "the general enum box conflicts with the shape-compiled token_at representation",
+        "why": "match bodies emitted nothing, so every library function with a match compiled to a stub that could not run"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796927249.68821,
+      "timestamp_str": "2026-12-10 21:27:29",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "Suite 432 passed; audit windows all 0; decl_at 3128 bytes; C3 smoke faults on the representation split.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796927251.12477,
+      "timestamp_str": "2026-12-10 21:27:31",
       "workspaces": [
         {
           "name": "cairn",

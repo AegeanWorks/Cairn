@@ -4000,6 +4000,82 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
         out = emit_store_wide(out, slot, width);
         return out;
     }
+    if kind == 16 {
+        let scrutinee: i64 = node_field(nodes, stmt, 2);
+        let parked: i64 = slot_add(table, 0 - 1000000 - stmt, 1);
+        out = emit_general_expr(text, nodes, scrutinee, table, fixups, base, 0, out);
+        out = emit_store_slot(out, parked);
+        // Arm jumps are patched locally: a standalone compile (the audit) passes
+        // a one-row label table, so a label per match wrote past it and corrupted
+        // the arena. The arm walk counts the chain first, then the jump sites live
+        // in a buffer sized to it (ADR-572).
+        let known: i64 = node_count(nodes);
+        var arms: i64 = 0;
+        var counted_arm: i64 = node_field(nodes, scrutinee, 3);
+        while counted_arm >= 0 && counted_arm < known {
+            arms = arms + 1;
+            counted_arm = node_field(nodes, counted_arm, 3);
+        }
+        let jump_fresh: Buf = buf_new(8 + (arms + 1) * 8);
+        var jumps: Buf = buf_reserve(jump_fresh, 8 + (arms + 1) * 8);
+        var jump_count: i64 = 0;
+        var arm: i64 = node_field(nodes, scrutinee, 3);
+        while arm >= 0 && arm < known {
+            let pattern: i64 = node_field(nodes, arm, 1);
+            let tag: i64 = name_hash(word_at_pack(text, pattern));
+            out = emit_load_slot(out, parked);
+            out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 0);
+            out = buf_push(out, 72); out = buf_push(out, 185);
+            out = buf_put_i32_le(out, tag & 4294967295);
+            out = buf_put_i32_le(out, (tag >> 32) & 4294967295);
+            out = buf_push(out, 72); out = buf_push(out, 57); out = buf_push(out, 200);
+            out = buf_push(out, 15); out = buf_push(out, 133);
+            let miss: i64 = slice_len(buf_view(out));
+            out = buf_put_i32_le(out, 0);
+            let child: i64 = node_field(nodes, arm, 2);
+            var body: i64 = child;
+            if child >= 0 && node_field(nodes, child, 0) == 18 {
+                var binding: i64 = node_field(nodes, child, 2);
+                var binding_index: i64 = 0;
+                while binding >= 0 && binding < known {
+                    let binding_name: i64 = node_field(nodes, binding, 1);
+                    let binding_slot: i64 = slot_add(table, name_hash(word_at_pack(text, binding_name)), 1);
+                    out = emit_load_slot(out, parked);
+                    out = buf_push(out, 72);
+                    out = buf_push(out, 139);
+                    out = buf_push(out, 64);
+                    out = buf_push(out, 8 + 8 * binding_index);
+                    out = emit_store_slot(out, binding_slot);
+                    binding_index = binding_index + 1;
+                    binding = node_field(nodes, binding, 3);
+                }
+                body = node_field(nodes, child, 3);
+            }
+            if body >= 0 {
+                if node_field(nodes, body, 0) == 7 {
+                    out = emit_general_block(text, nodes, body, table, labels, fixups, base, out);
+                } else {
+                    out = emit_general_expr(text, nodes, body, table, fixups, base, 0, out);
+                }
+            }
+            out = buf_push(out, 233);
+            let onward: i64 = slice_len(buf_view(out));
+            out = buf_put_i32_le(out, 0);
+            jumps = buf_set_i64_le(jumps, 8 + jump_count * 8, onward);
+            jump_count = jump_count + 1;
+            let landed: i64 = slice_len(buf_view(out));
+            out = emit_patch_i32(out, miss, landed - (miss + 4));
+            arm = node_field(nodes, arm, 3);
+        }
+        let finished: i64 = slice_len(buf_view(out));
+        var j: i64 = 0;
+        while j < jump_count {
+            let site: i64 = read_i64_le(buf_view(jumps), 8 + j * 8);
+            out = emit_patch_i32(out, site, finished - (site + 4));
+            j = j + 1;
+        }
+        return out;
+    }
     if kind == 15 {
         let target: i64 = node_field(nodes, stmt, 2);
         let target_view: []u8 = word_at_pack(text, node_field(nodes, target, 1));
@@ -4089,7 +4165,17 @@ fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Bu
     var decls: i64 = 0;
     var nc: i64 = 0;
     while nc < total {
-        if node_field(nodes, nc, 0) == 6 { decls = decls + 1; }
+        if node_field(nodes, nc, 0) == 6 || node_field(nodes, nc, 0) == 16 { decls = decls + 1; }
+        if node_field(nodes, nc, 0) == 17 {
+            let binding_child: i64 = node_field(nodes, nc, 2);
+            if binding_child >= 0 && node_field(nodes, binding_child, 0) == 18 {
+                var binding_walk: i64 = node_field(nodes, binding_child, 2);
+                while binding_walk >= 0 && binding_walk < total {
+                    decls = decls + 1;
+                    binding_walk = node_field(nodes, binding_walk, 3);
+                }
+            }
+        }
         nc = nc + 1;
     }
     let rows: i64 = decls + pcount + 8;
@@ -4219,6 +4305,41 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
     if kind == 3 {
         let call_view: []u8 = word_at_pack(text, node_field(nodes, node, 1));
         let called: i64 = name_hash(call_view);
+        if slice_len(call_view) > 0 && (call_view[0] as i64) >= 65 && (call_view[0] as i64) <= 90 {
+            out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 236);
+            out = buf_put_i32_le(out, 24);
+            var slot_i: i64 = 0;
+            var arg_i: i64 = node_field(nodes, node, 2);
+            while arg_i >= 0 && slot_i < 2 {
+                var arg_expr_i: i64 = arg_i;
+                if node_field(nodes, arg_i, 0) == 21 {
+                    arg_expr_i = node_field(nodes, arg_i, 2);
+                }
+                out = emit_general_expr(text, nodes, arg_expr_i, table, fixups, base, depth + 1, out);
+                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36);
+                out = buf_put_i32_le(out, slot_i * 8);
+                slot_i = slot_i + 1;
+                arg_i = node_field(nodes, arg_i, 3);
+            }
+            out = buf_push(out, 185); out = buf_put_i32_le(out, 24);
+            out = buf_push(out, 72); out = buf_push(out, 161);
+            out = buf_put_i32_le(out, 667664299); out = buf_put_i32_le(out, 12636075);
+            out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 20); out = buf_push(out, 8);
+            out = buf_push(out, 80);
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 208);
+            out = buf_push(out, 72); out = buf_push(out, 163);
+            out = buf_put_i32_le(out, 667664299); out = buf_put_i32_le(out, 12636075);
+            out = buf_push(out, 88);
+            out = buf_push(out, 72); out = buf_push(out, 185);
+            out = buf_put_i32_le(out, called & 4294967295); out = buf_put_i32_le(out, (called >> 32) & 4294967295);
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 8);
+            out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 148); out = buf_push(out, 36); out = buf_put_i32_le(out, 0);
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 80); out = buf_push(out, 8);
+            out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 132); out = buf_push(out, 36); out = buf_put_i32_le(out, 8);
+            out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 64); out = buf_push(out, 16);
+            out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 196); out = buf_put_i32_le(out, 24);
+            return out;
+        }
         var total: i64 = 0;
         var scan: i64 = node_field(nodes, node, 2);
         while scan >= 0 {
