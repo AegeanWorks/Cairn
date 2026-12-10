@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796877468.99115,
+    "lease_until": 1796877620.70105,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796870268.99115,
+    "updated_at": 1796870420.70105,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,42 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passedologies",
-      "description": "x",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796854257.36993,
-      "timestamp_str": "2026-12-10 01:10:57",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-487 verified: the arena gate passes at 2,500,000 bytes with 127,230 bytes of headroom above the 2,372,770-byte walk, and fails with the exact overage when the budget is below the measurement; full cargo test green (420 passed); aikit check cairn 7/7.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796854270.23681,
-      "timestamp_str": "2026-12-10 01:11:10",
       "workspaces": [
         {
           "name": "cairn",
@@ -430,6 +394,44 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796870268.99115,
       "timestamp_str": "2026-12-10 05:37:48",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] Widen the arena budget for the call and branch layers (ADR-496): total 1,900,000 and tokens 1,450,000, walk at 1,783,285 with 116,715 of headroom; the 24-byte token record redesign is scheduled before parse_stmt as the next memory wave.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "scripts/arena_budget.py"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796870420.24741,
+      "timestamp_str": "2026-12-10 05:40:20",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-496 verified: arena gate 1,783,285 of 1,900,000; full cargo test green (425 passed); aikit check cairn 8/8.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796870420.70105,
+      "timestamp_str": "2026-12-10 05:40:20",
       "workspaces": [
         {
           "name": "cairn",
