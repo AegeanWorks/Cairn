@@ -5193,8 +5193,21 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
     if main_at < 0 {
         return out;
     }
-    let call_disp: i64 = main_at - 12;
-    return emit_patch_i32(out, 8, call_disp);
+    // The entry layouts differ, so the call is found as the first `e8`; the
+    // placeholders before it contain no `e8` byte (ADR-560).
+    let ev: []u8 = buf_view(out);
+    var call_site: i64 = 0 - 1;
+    var scan: i64 = 0;
+    while scan + 4 < slice_len(ev) && call_site < 0 {
+        if ev[scan] == 232 {
+            call_site = scan + 1;
+        }
+        scan = scan + 1;
+    }
+    if call_site < 0 {
+        return out;
+    }
+    return emit_patch_i32(out, call_site, main_at - (call_site + 4));
 }
 // Compile a whole source into linked text: the entry stub, then `main`, with
 // the entry's call resolved against main's offset.
@@ -5230,6 +5243,49 @@ fn elf_put64(b: Buf, at: i64, value: i64) -> Buf {
     return out;
 }
 
+// An entry that hands `main` a source slice, a token buffer and a node buffer
+// from the data segment, so a driver needs no wide local to hold them. The
+// pointers are placeholders the ELF writer patches; the lengths are constants
+// (ADR-561).
+fn emit_linux_entry_args(out: Buf, src_len: i64, tok_len: i64, nodes_len: i64) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72); b = buf_push(b, 129); b = buf_push(b, 236); b = buf_put_i32_le(b, 32);
+    // rcx = source pointer
+    b = buf_push(b, 72); b = buf_push(b, 185); b = buf_put_i32_le(b, 667664298); b = buf_put_i32_le(b, 12636075);
+    // rdx = source length
+    b = buf_push(b, 72); b = buf_push(b, 186); b = buf_put_i32_le(b, src_len);
+    // r8 = token pointer
+    b = buf_push(b, 73); b = buf_push(b, 184); b = buf_put_i32_le(b, 667664299); b = buf_put_i32_le(b, 12636075);
+    // r9 = token length
+    b = buf_push(b, 73); b = buf_push(b, 185); b = buf_put_i32_le(b, tok_len);
+    // [rsp] = token capacity
+    b = buf_push(b, 72); b = buf_push(b, 184); b = buf_put_i32_le(b, tok_len);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 4); b = buf_push(b, 36);
+    // [rsp+8] = node pointer
+    b = buf_push(b, 72); b = buf_push(b, 184); b = buf_put_i32_le(b, 667664300); b = buf_put_i32_le(b, 12636075);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 68); b = buf_push(b, 36); b = buf_push(b, 8);
+    // [rsp+16] = node length
+    b = buf_push(b, 72); b = buf_push(b, 184); b = buf_put_i32_le(b, nodes_len);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 68); b = buf_push(b, 36); b = buf_push(b, 16);
+    // [rsp+24] = node capacity
+    b = buf_push(b, 72); b = buf_push(b, 184); b = buf_put_i32_le(b, nodes_len);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 68); b = buf_push(b, 36); b = buf_push(b, 24);
+    // call main
+    b = buf_push(b, 232); b = buf_put_i32_le(b, 0);
+    // store the result at the data segment and write eight bytes
+    b = buf_push(b, 72); b = buf_push(b, 187); b = buf_put_i32_le(b, 667664298); b = buf_put_i32_le(b, 12636075);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 3);
+    b = buf_push(b, 191); b = buf_put_i32_le(b, 1);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 222);
+    b = buf_push(b, 186); b = buf_put_i32_le(b, 8);
+    b = buf_push(b, 184); b = buf_put_i32_le(b, 1);
+    b = buf_push(b, 15); b = buf_push(b, 5);
+    b = buf_push(b, 184); b = buf_put_i32_le(b, 60);
+    b = buf_push(b, 49); b = buf_push(b, 255);
+    b = buf_push(b, 15); b = buf_push(b, 5);
+    b = buf_push(b, 244);
+    return b;
+}
 fn emit_linux_entry(out: Buf) -> Buf {
     var b: Buf = out;
     b = buf_push(b, 72);

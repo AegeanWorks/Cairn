@@ -1562,7 +1562,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(source);
     let count: i64 = tokenize(source, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(4096);
+    let nodes: Buf = nodes_new(3072);
     let text: Buf = compile_program(source, tv, nodes);
     let d0: Buf = buf_new(8);
     let d1: Buf = buf_push(d0, 111);

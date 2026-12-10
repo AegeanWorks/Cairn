@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796922522.8652,
+    "lease_until": 1796923642.42572,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796915322.8652,
+    "updated_at": 1796916442.42572,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Packed 8-byte token record plus the fallback land together: native slice_len/buf_view/ushr/read_i64_le in the general call path, multiply packing, the return-literal stub removed, and frames/slot tables sized from the parsed body. Suite 431 passed, arena 498,472 tokens of 750,000 and 906,971 of 950,000, parse_stmt 21,365 and parse_expr 16,325 through compile_function, the whole library links to 504,711 bytes (ADR-555/556).",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796906342.61322,
-      "timestamp_str": "2026-12-10 15:39:02",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "Tests 431 passed, front-end parity passed, arena budget passed, speed budget red by instruction (173/319 ms vs 122/211 ms, below the debug-build floor).",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796906343.39367,
-      "timestamp_str": "2026-12-10 15:39:03",
       "workspaces": [
         {
           "name": "cairn",
@@ -430,6 +391,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796915322.8652,
       "timestamp_str": "2026-12-10 18:08:42",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Added emit_linux_entry_args (main takes src/tok/nodes from the data segment, so no wide local is needed) and restored the first-e8 call patch; fixed the pointer patch offsets (9/25/51/93). The differential driver compiles and patches, but the probe still traps in elf_image_rw; next is compiling parse_stmt's dependency closure. Link probe nodes 4096->3072. Suite 431 (ADR-565).",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796916440.23759,
+      "timestamp_str": "2026-12-10 18:27:20",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "Suite 431 passed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796916442.42572,
+      "timestamp_str": "2026-12-10 18:27:22",
       "workspaces": [
         {
           "name": "cairn",
