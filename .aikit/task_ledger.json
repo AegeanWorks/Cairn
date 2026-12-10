@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796909338.82454,
+    "lease_until": 1796909513.88426,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796902138.82454,
+    "updated_at": 1796902313.88426,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Built a working 5,197-line reduced compiler (174 functions, 13 tables, string-aware extraction + dependency closure); compile_function works for matchers (41/671) and traps on parse_expr in the fallback (ADR-544).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796900012.44532,
-      "timestamp_str": "2026-12-10 13:53:32",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-544 records the harness and the boundary; library reverted, tree clean.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796900017.24818,
-      "timestamp_str": "2026-12-10 13:53:37",
       "workspaces": [
         {
           "name": "cairn",
@@ -420,6 +383,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796902138.82454,
       "timestamp_str": "2026-12-10 14:28:58",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Measured the whole-library fallback compile: 115-120 functions and 240-260 KB of text before an arena-edge trap that moves between runs; packing the token record frees ~1 MB and unblocks it (ADR-550).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796902312.92489,
+      "timestamp_str": "2026-12-10 14:31:52",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-550 records the measurement and the coupling; tree reverted green at 431 tests.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796902313.88426,
+      "timestamp_str": "2026-12-10 14:31:53",
       "workspaces": [
         {
           "name": "cairn",
