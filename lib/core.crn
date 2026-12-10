@@ -4026,8 +4026,11 @@ fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Bu
     out = buf_push(out, 72); out = buf_push(out, 199); out = buf_push(out, 133);
     out = buf_put_i32_le(out, 4294967040);
     out = buf_put_i32_le(out, 0);
-    let fresh_table: Buf = buf_new(512);
-    let table: Buf = buf_reserve(fresh_table, 512);
+    // One row per parameter or local: 24 bytes each. `parse_stmt` declares 26
+    // locals, so the old 512-byte table (21 rows) was overrun and the emitter
+    // trapped while allocating a slot, which looked like a call-lowering bug.
+    let fresh_table: Buf = buf_new(4096);
+    let table: Buf = buf_reserve(fresh_table, 4096);
     let pv: []u8 = buf_view(params);
     let pcount: i64 = read_i64_le(pv, 0);
     var pi: i64 = 0;
