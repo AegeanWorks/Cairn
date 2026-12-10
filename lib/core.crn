@@ -4141,6 +4141,14 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 175); out = buf_push(out, 193);
         } else if op == 38 {
             out = buf_push(out, 72); out = buf_push(out, 33); out = buf_push(out, 200);
+        } else if op == 107 {
+            out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
+            out = buf_push(out, 15); out = buf_push(out, 149); out = buf_push(out, 192);
+            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
+            out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 201);
+            out = buf_push(out, 15); out = buf_push(out, 149); out = buf_push(out, 201);
+            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 201);
+            out = buf_push(out, 72); out = buf_push(out, 9); out = buf_push(out, 200);
         } else if op == 124 {
             out = buf_push(out, 72); out = buf_push(out, 9); out = buf_push(out, 200);
         } else if op == 102 {
@@ -4153,9 +4161,21 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
         } else if op == 62 {
             out = buf_push(out, 72); out = buf_push(out, 57); out = buf_push(out, 200);
+            out = buf_push(out, 15); out = buf_push(out, 159); out = buf_push(out, 192);
+            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
+        } else if op == 103 {
+            out = buf_push(out, 72); out = buf_push(out, 57); out = buf_push(out, 200);
+            out = buf_push(out, 15); out = buf_push(out, 149); out = buf_push(out, 192);
+            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
+        } else if op == 104 {
+            out = buf_push(out, 72); out = buf_push(out, 57); out = buf_push(out, 200);
+            out = buf_push(out, 15); out = buf_push(out, 158); out = buf_push(out, 192);
+            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
+        } else if op == 105 {
+            out = buf_push(out, 72); out = buf_push(out, 57); out = buf_push(out, 200);
             out = buf_push(out, 15); out = buf_push(out, 157); out = buf_push(out, 192);
             out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
-        } else if op == 107 {
+        } else if op == 106 {
             out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
             out = buf_push(out, 15); out = buf_push(out, 149); out = buf_push(out, 192);
             out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
