@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796897003.31157,
+    "lease_until": 1796897890.57298,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796889803.31157,
+    "updated_at": 1796890690.57298,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] Scalar parameters are bound in the prologue (ADR-502): emit_general_body takes a params table of name hashes, names each in slot order and spills rcx/rdx/r8/r9 into its slot; the gate compiles f(a) = a + 1 with a 41-argument caller returning 42.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796874085.77789,
-      "timestamp_str": "2026-12-10 06:41:25",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-502 verified: full cargo test green; aikit check cairn 8/8.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796874086.25237,
-      "timestamp_str": "2026-12-10 06:41:26",
       "workspaces": [
         {
           "name": "cairn",
@@ -427,6 +388,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796889803.31157,
       "timestamp_str": "2026-12-10 11:03:23",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Bisected the parse_block fault to node_set called from lowered code: the hand-built eight-word call works, the lowered one passes a null buffer data word and faults in buf_set_i64_le at address 9 (ADR-509).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796890689.17942,
+      "timestamp_str": "2026-12-10 11:18:09",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-509 records the measured boundary: 5-word calls marshal, 8-word calls lose the width-3 buffer word; no code change claimed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796890690.57298,
+      "timestamp_str": "2026-12-10 11:18:10",
       "workspaces": [
         {
           "name": "cairn",
