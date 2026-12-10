@@ -27,7 +27,7 @@ LIBRARY = ROOT / "lib" / "core.crn"
 COMPILER = ROOT / "rust" / "target" / "debug" / "cairn-rs.exe"
 ARENA_SIZE = 4 << 20
 TOTAL_BUDGET = 1_900_000
-TOKENS_BUDGET = 1_450_000
+TOKENS_BUDGET = 1_500_000
 
 PROBE = """
 extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;

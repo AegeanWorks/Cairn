@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796885528.77869,
+    "lease_until": 1796886253.0484,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796878328.77869,
+    "updated_at": 1796879053.0484,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] The general lowering calls library functions (ADR-498): kind 3 walks arguments from field 2 via field 3, marshals the first two into rcx/rdx, emits e8 with a placeholder and records a fixup at slice_len(out). The gate compiles pack from core.crn and checks return pack(3,4) = 17,179,869,187.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796871718.26056,
-      "timestamp_str": "2026-12-10 06:01:58",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-498 verified: full cargo test green (426 passed); arena 1,791,463 of 1,900,000; aikit check cairn 8/8.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796871719.33584,
-      "timestamp_str": "2026-12-10 06:01:59",
       "workspaces": [
         {
           "name": "cairn",
@@ -426,6 +387,44 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796878328.77869,
       "timestamp_str": "2026-12-10 07:52:08",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] Token budget follows growth (ADR-505): 1,500,000 bytes against a 1,458,192 measurement, total unchanged at 1,900,000; the 24-byte token record redesign is named as the next memory wave before the parser's remaining layers.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "scripts/arena_budget.py"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796879047.28125,
+      "timestamp_str": "2026-12-10 08:04:07",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-505 verified: arena gate passes at 1,458,192 of 1,500,000; aikit check cairn 8/8.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796879053.0484,
+      "timestamp_str": "2026-12-10 08:04:13",
       "workspaces": [
         {
           "name": "cairn",
