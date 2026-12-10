@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796905133.31901,
+    "lease_until": 1796905215.09209,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796897933.31901,
+    "updated_at": 1796898015.09209,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Bisected the for branch: it lowers alone (3142 bytes) but traps in the five-branch chain; suspicion is the 30-slot frame/scratch collision (ADR-523).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796896691.5222,
-      "timestamp_str": "2026-12-10 12:58:11",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-523 records the boundary; no code change claimed.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796896692.33919,
-      "timestamp_str": "2026-12-10 12:58:12",
       "workspaces": [
         {
           "name": "cairn",
@@ -416,6 +379,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796897933.31901,
       "timestamp_str": "2026-12-10 13:18:53",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Measured buf_push growth (256 KB append works) and the pass-two emits (96/110 with a dedicated tree buffer); the divergence is tied to the labels/base arguments (ADR-530).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796898014.08815,
+      "timestamp_str": "2026-12-10 13:20:14",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-530 records the measurements; no library change claimed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796898015.09209,
+      "timestamp_str": "2026-12-10 13:20:15",
       "workspaces": [
         {
           "name": "cairn",
