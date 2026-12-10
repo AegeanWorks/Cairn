@@ -4197,14 +4197,14 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             // rax = cursor; rdx = cursor + n; [cursor] = rdx; rax = old cursor;
             // rdx = 0 (length); r8 = n (capacity) (ADR-560).
             out = buf_push(out, 72); out = buf_push(out, 161);
-            out = buf_put_i32_le(out, 54271529542467497);
-            out = buf_put_i32_le(out, 0);
+            out = buf_put_i32_le(out, 3721253803);
+            out = buf_put_i32_le(out, 12648430);
             out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 20); out = buf_push(out, 8);
             out = buf_push(out, 80);
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 208);
             out = buf_push(out, 72); out = buf_push(out, 163);
-            out = buf_put_i32_le(out, 54271529542467497);
-            out = buf_put_i32_le(out, 0);
+            out = buf_put_i32_le(out, 3721253803);
+            out = buf_put_i32_le(out, 12648430);
             out = buf_push(out, 88);
             out = buf_push(out, 72); out = buf_push(out, 49); out = buf_push(out, 210);
             out = buf_push(out, 73); out = buf_push(out, 137); out = buf_push(out, 200);

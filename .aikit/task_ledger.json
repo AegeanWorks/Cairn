@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796921339.8787,
+    "lease_until": 1796921799.80207,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796914139.8787,
+    "updated_at": 1796914599.80207,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Re-applied packed tokens + fallback: arena 902,235 of 950,000 and parse_stmt/parse_expr 21,365/16,321 confirmed; suite 14 -> 11 failures, stalled on five probes that build records at 24-byte offsets (ADR-552).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796902884.81262,
-      "timestamp_str": "2026-12-10 14:41:24",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-552 records the checklist and reverts to green.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796902885.75373,
-      "timestamp_str": "2026-12-10 14:41:25",
       "workspaces": [
         {
           "name": "cairn",
@@ -425,6 +388,44 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796914139.8787,
       "timestamp_str": "2026-12-10 17:48:59",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "The native buf_new emitted only the low 32 bits of its cursor placeholder, so self-hosted allocations faulted on a 0xDDCCBBA9 address. Both halves are emitted now; buf_new/buf_reserve/nodes_new return correct values in an ELF. The remaining fault is the baked *_CODE shapes with embedded call displacements (ADR-560 updated).",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796914598.89344,
+      "timestamp_str": "2026-12-10 17:56:38",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "Suite 431 passed, speed 78/82, arena green.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796914599.80207,
+      "timestamp_str": "2026-12-10 17:56:39",
       "workspaces": [
         {
           "name": "cairn",
