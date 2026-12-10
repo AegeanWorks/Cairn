@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796873235.58251,
+    "lease_until": 1796877468.99115,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796866035.58251,
+    "updated_at": 1796870268.99115,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,46 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-486 verified: the gate fails at a 2 MiB budget with the exact overage and passes at 3 MiB; full cargo test green (420 passed); aikit check cairn 7/7.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796853767.06151,
-      "timestamp_str": "2026-12-10 01:02:47",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] The arena budget is a ratchet (ADR-487): 2,500,000 bytes total and 1,350,000 of tokens, about 5% above today's 2,372,770 and 1,266,648, so the gate fires every few shapes and the next wave must reclaim memory rather than spend it; the report now prints headroom to the budget and, separately, distance to the trap.",
-      "files_affected": [
-        ".aikit/codebase_map.md",
-        ".aikit/decisions.md",
-        "README.md",
-        "scripts/arena_budget.py"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796854256.64338,
-      "timestamp_str": "2026-12-10 01:10:56",
       "workspaces": [
         {
           "name": "cairn",
@@ -431,6 +391,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796866035.58251,
       "timestamp_str": "2026-12-10 04:27:15",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] The general lowering keeps locals across statements (ADR-495): slots 1..31 plus a zero scratch at index 32, unconditional loads, and the assignment value read from the target node's field 3 (the statement's field 3 is the next statement - the defect that made stores write stale rax). Gate: var/assign chains parse with the library's parser and run at 7, 14, 17.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796870268.27419,
+      "timestamp_str": "2026-12-10 05:37:48",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-495 verified: full cargo test green (425 passed); arena 1,783,285 of 1,800,000; speed 183/245 and 331/422 ms; aikit check cairn 8/8.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796870268.99115,
+      "timestamp_str": "2026-12-10 05:37:48",
       "workspaces": [
         {
           "name": "cairn",

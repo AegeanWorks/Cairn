@@ -3854,7 +3854,94 @@ fn match_parse_block_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // The general expression lowering: a literal loads its 64-bit value; a binary
 // node evaluates the left into rax, parks it in the frame's scratch slot at
 // [rbp-8], evaluates the right, and combines. Recursion follows the AST.
-fn emit_general_expr(text: []u8, nodes: Buf, node: i64, code: Buf) -> Buf {
+fn slot_find(table: Buf, pack: i64) -> i64 {
+    let view: []u8 = buf_view(table);
+    let count: i64 = read_i64_le(view, 0);
+    var i: i64 = 0;
+    while i < count {
+        if read_i64_le(view, 8 + i * 16) == pack { return read_i64_le(view, 16 + i * 16); }
+        i = i + 1;
+    }
+    return 32;
+}
+
+fn slot_add(table: Buf, pack: i64) -> i64 {
+    var out: Buf = table;
+    let view: []u8 = buf_view(out);
+    let count: i64 = read_i64_le(view, 0);
+    let index: i64 = count + 1;
+    out = buf_set_i64_le(out, 8 + count * 16, pack);
+    out = buf_set_i64_le(out, 16 + count * 16, index);
+    out = buf_set_i64_le(out, 0, index);
+    return index;
+}
+
+fn emit_load_slot(out: Buf, slot: i64) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 133);
+    b = buf_put_i32_le(b, (0 - 8 * slot) & 4294967295);
+    return b;
+}
+
+fn emit_store_slot(out: Buf, slot: i64) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 133);
+    b = buf_put_i32_le(b, (0 - 8 * slot) & 4294967295);
+    return b;
+}
+
+// An assignment stores its value where the target node keeps it: the value
+// expression is the target's field 3, and the statement's field 3 is the next
+// statement. Reading the statement's field would compile the following return.
+fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, code: Buf) -> Buf {
+    var out: Buf = code;
+    let kind: i64 = node_field(nodes, stmt, 0);
+    if kind == 6 {
+        let name_view: []u8 = word_at_pack(text, node_field(nodes, stmt, 1));
+        let key: i64 = name_hash(name_view);
+        let slot: i64 = slot_add(table, key);
+        out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, out);
+        out = emit_store_slot(out, slot);
+        return out;
+    }
+    if kind == 15 {
+        let target: i64 = node_field(nodes, stmt, 2);
+        let target_view: []u8 = word_at_pack(text, node_field(nodes, target, 1));
+        let pack2: i64 = name_hash(target_view);
+        let target_slot: i64 = slot_find(table, pack2);
+        out = emit_general_expr(text, nodes, node_field(nodes, target, 3), table, out);
+        out = emit_store_slot(out, target_slot);
+        return out;
+    }
+    if kind == 5 {
+        out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, out);
+        out = buf_push(out, 201); out = buf_push(out, 195);
+        return out;
+    }
+    return out;
+}
+
+fn emit_general_body(text: []u8, nodes: Buf, block: i64, code: Buf) -> Buf {
+    var out: Buf = code;
+    out = buf_push(out, 85);
+    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 229);
+    out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 236);
+    out = buf_put_i32_le(out, 256);
+    out = buf_push(out, 72); out = buf_push(out, 199); out = buf_push(out, 133);
+    out = buf_put_i32_le(out, 4294967040);
+    out = buf_put_i32_le(out, 0);
+    let fresh_table: Buf = buf_new(512);
+    let table: Buf = buf_reserve(fresh_table, 512);
+    var stmt: i64 = node_field(nodes, block, 2);
+    while stmt >= 0 {
+        out = emit_general_stmt(text, nodes, stmt, table, out);
+        stmt = node_field(nodes, stmt, 3);
+    }
+    out = buf_push(out, 201); out = buf_push(out, 195);
+    return out;
+}
+
+fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, code: Buf) -> Buf {
     var out: Buf = code;
     let kind: i64 = node_field(nodes, node, 0);
     if kind == 1 {
@@ -3865,10 +3952,16 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, code: Buf) -> Buf {
         out = buf_put_i32_le(out, (value >> 32) & 4294967295);
         return out;
     }
+    if kind == 2 {
+        let name_view: []u8 = word_at_pack(text, node_field(nodes, node, 1));
+        let key: i64 = name_hash(name_view);
+        let slot: i64 = slot_find(table, key);
+        return emit_load_slot(out, slot);
+    }
     if kind == 4 {
-        out = emit_general_expr(text, nodes, node_field(nodes, node, 2), out);
+        out = emit_general_expr(text, nodes, node_field(nodes, node, 2), table, out);
         out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 69); out = buf_push(out, 248);
-        out = emit_general_expr(text, nodes, node_field(nodes, node, 3), out);
+        out = emit_general_expr(text, nodes, node_field(nodes, node, 3), table, out);
         out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 193);
         out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 69); out = buf_push(out, 248);
         let op: i64 = node_field(nodes, node, 1);
