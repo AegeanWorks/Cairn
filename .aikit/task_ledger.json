@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796904916.81087,
+    "lease_until": 1796905133.31901,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796897716.81087,
+    "updated_at": 1796897933.31901,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,44 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Fixed the slot-table capacity (512 -> 4096 bytes): parse_stmt's first four branches now lower (return/let/if/while, 1963..9214 bytes); the for and match branches still trap (ADR-522).",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796896565.2634,
-      "timestamp_str": "2026-12-10 12:56:05",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-522 verified: full cargo test 431 passed; slot table 4096; branch sizes measured.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796896567.41743,
-      "timestamp_str": "2026-12-10 12:56:07",
       "workspaces": [
         {
           "name": "cairn",
@@ -417,6 +379,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796897716.81087,
       "timestamp_str": "2026-12-10 13:15:16",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Found the pass-two bodies were 96 bytes because shape compiles reset the shared node buffer; splitting AST nodes from shape nodes restores 21,365/16,321, but the text appends still fall short at 2,547 (ADR-529).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796897931.99315,
+      "timestamp_str": "2026-12-10 13:18:51",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-529 records both findings; no library change claimed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796897933.31901,
+      "timestamp_str": "2026-12-10 13:18:53",
       "workspaces": [
         {
           "name": "cairn",
