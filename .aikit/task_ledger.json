@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796904617.90183,
+    "lease_until": 1796904767.11481,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796897417.90183,
+    "updated_at": 1796897567.11481,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Corrected ADR-519: nested call arguments work (RC=0, buffer 0x402400); the parse_stmt trap is elsewhere and the next step is a branch bisect (ADR-520).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796896143.37008,
-      "timestamp_str": "2026-12-10 12:49:03",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-520 records the corrected measurement; no code change claimed.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796896144.70373,
-      "timestamp_str": "2026-12-10 12:49:04",
       "workspaces": [
         {
           "name": "cairn",
@@ -417,6 +380,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796897417.90183,
       "timestamp_str": "2026-12-10 13:10:17",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Printed the statement image label table and mapped the fault: IP 0x402400 is the nodes buffer, no direct call targets it, so a return address was corrupted by the argument staging (ADR-527).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796897566.09152,
+      "timestamp_str": "2026-12-10 13:12:46",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-527 records the label table and the fault shape; no code change claimed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796897567.11481,
+      "timestamp_str": "2026-12-10 13:12:47",
       "workspaces": [
         {
           "name": "cairn",
