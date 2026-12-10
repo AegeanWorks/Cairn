@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796897890.57298,
+    "lease_until": 1796898288.52929,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796890690.57298,
+    "updated_at": 1796891088.52929,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] Multi-word values pass between functions (ADR-503): 24-byte slot entries carry a width, the prologue spills a parameter's words from rcx/rdx/r8/r9, and calls marshal name runs word by word. Gate: f(t: []u8) = name_hash(t) on abcde returns 210,706,217,108.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796874899.53335,
-      "timestamp_str": "2026-12-10 06:54:59",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-503 verified: full cargo test green; aikit check cairn 8/8.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796874900.49099,
-      "timestamp_str": "2026-12-10 06:55:00",
       "workspaces": [
         {
           "name": "cairn",
@@ -425,6 +386,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796890690.57298,
       "timestamp_str": "2026-12-10 11:18:10",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Isolated the node_set fault to a binary expression in an argument position: the lowered call marshals five stack words instead of four and evaluates 0 - 1 as 0 - (0 - 1) (ADR-510).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796891083.93658,
+      "timestamp_str": "2026-12-10 11:24:43",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-510 evidence: node_set(nodes,0,7,0,7,7) runs, node_set(nodes,0,7,0,0-1,0-1) faults, disassembly shows five spill stores and a duplicated left operand; direct parse_block still faults.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796891088.52929,
+      "timestamp_str": "2026-12-10 11:24:48",
       "workspaces": [
         {
           "name": "cairn",
