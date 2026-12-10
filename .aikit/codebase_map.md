@@ -11,7 +11,7 @@
 - **Total Python Classes**: `1`
 - **Total Python Top-Level Functions**: `51`
 - **Total Python Class Methods**: `0`
-- **Total Python Source Lines**: `1765`
+- **Total Python Source Lines**: `1777`
 - **Total Rust Types**: `41`
 - **Total Rust Public Functions**: `310`
 - **Total Rust Source Lines**: `26231`
@@ -120,7 +120,7 @@
 ### [`scripts/c3_smoke.py`](scripts/c3_smoke.py)
 > *C3 smoke harness: one fixed configuration, printed once.*
 
-**Size**: `187` lines
+**Size**: `199` lines
 
 **Functions:**
 - `def run(source)`

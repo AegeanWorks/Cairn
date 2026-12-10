@@ -29,7 +29,18 @@ COMPILER = ROOT / "rust" / "target" / "debug" / "cairn-rs.exe"
 LIBRARY = ROOT / "lib" / "core.crn"
 ARENA = 262144
 
+# The ladder: each case adds one feature, so the first divergence from the VM
+# reference names the construct that breaks (ADR-578).
 DRIVERS = {
+    # The baseline: if this fails, the ELF itself (or the library around it) is broken.
+    "hello": 'fn main() -> i64 { return 7; }',
+    # Symbolic, not a cast: the tag's numeric value is an implementation detail, the
+    # arm that matches is the behaviour a differential may compare.
+    "atonly": 'fn main() -> i64 { let t: Token = token_at(b"ab", 0); return 1; }',
+    "picklocal": 'fn pick(t: Token) -> i64 { match t { Word(s, l) => { return 10 + l; } End(z) => { return 0 - 1; } Number(v, w) => { return 0 - 2; } Punct(b, n) => { return 0 - 3; } Operator(c, n) => { return 0 - 4; } Bytes(a, e) => { return 0 - 5; } } return 0 - 9; } fn main() -> i64 { let t: Token = Number(42, 0); return pick(t); }',
+    "at": 'fn pick(t: Token) -> i64 { match t { Word(s, l) => { return 10 + l; } End(z) => { return 0 - 1; } Number(v, w) => { return 0 - 2; } Punct(b, n) => { return 0 - 3; } Operator(c, n) => { return 0 - 4; } Bytes(a, e) => { return 0 - 5; } } return 0 - 9; } fn main() -> i64 { let t: Token = token_at(b"ab", 0); return pick(t); }',
+    "count": 'fn main() -> i64 { return token_count(b"abc"); }',
+    "record": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); let q: Buf = token_record(t, 0, 1, 42); return token_a(buf_view(q), 0); }',
     "tokenize": 'fn main() -> i64 { let src: []u8 = b"fn add(a: i64, b: i64) -> i64 { return a + b; }"; let tokens: Buf = tokens_new(src); let n: i64 = tokenize(src, tokens); return n; }',
     "compile": 'fn main() -> i64 { let src: []u8 = b"fn add(a: i64, b: i64) -> i64 { return a + b; }"; let tokens: Buf = tokens_new(src); let n: i64 = tokenize(src, tokens); let tv: []u8 = buf_view(tokens); let nodes: Buf = nodes_new(1024); let text: Buf = compile_program(src, tv, nodes); return slice_len(buf_view(text)); }',
 }
@@ -165,12 +176,13 @@ def main(argv: list[str]) -> int:
     runner = folder / "run.sh"
     runner.write_text(
         "#!/bin/sh\n"
-        + "cp " + wsl_elf + " /tmp/cairn-c3\n"
-        + "chmod +x /tmp/cairn-c3\n"
+        # The ELF is written by the probe a moment before WSL reads it: retry.
+        + "for i in 1 2 3 4 5 6 7 8; do cp " + wsl_elf + " /tmp/cairn-c3 2>/dev/null && chmod +x /tmp/cairn-c3 && break; sleep 0.2; done\n"
         + "timeout 20 /tmp/cairn-c3 > /tmp/cairn-c3.out\n"
         + "printf 'rc=%s\\n' \"$?\"\n"
         + "od -An -td8 /tmp/cairn-c3.out\n",
         encoding="utf-8",
+        newline="\n",
     )
     runner_path = runner.as_posix()
     wsl_runner = "/mnt/" + runner_path[0].lower() + runner_path[2:]
