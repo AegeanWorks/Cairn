@@ -10,6 +10,10 @@ fails and noise does not.
 Targets are fixed here, not derived from the last run (G-005): a wave that
 moves them needs an ADR, and an optimization that only re-measures is a
 failure.
+
+ADR-548 halved both budgets on the user's instruction. They now sit *below* the
+current measurement on purpose: the gate is red until the front end is twice as
+fast, so the next waves optimize instead of spending the headroom.
 """
 
 from __future__ import annotations
@@ -25,8 +29,8 @@ LIBRARY = ROOT / "lib" / "core.crn"
 COMPILER = ROOT / "rust" / "target" / "debug" / "cairn-rs.exe"
 
 BUDGET = {
-    "walk": 245,       # compile the library and type_check every function
-    "compile": 422,    # compile the library and emit every function
+    "walk": 122,       # compile the library and type_check every function
+    "compile": 211,    # compile the library and emit every function
 }
 ROUNDS = 5
 

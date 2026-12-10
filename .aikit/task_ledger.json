@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796908215.56727,
+    "lease_until": 1796908332.92265,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796901015.56727,
+    "updated_at": 1796901132.92265,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Corrected ADR-540: the signature scan works (four rows, widths 2/2/3/1); the empty table was a stale probe. The fallback still traps inside compile_function for parse_stmt (ADR-541).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796899702.19711,
-      "timestamp_str": "2026-12-10 13:48:22",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-541 records the corrected diagnosis; library reverted, tree clean.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796899705.33443,
-      "timestamp_str": "2026-12-10 13:48:25",
       "workspaces": [
         {
           "name": "cairn",
@@ -417,6 +380,46 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796901015.56727,
       "timestamp_str": "2026-12-10 14:10:15",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Halved the speed budgets (245/422 -> 122/211 ms) and the arena budgets (1.9M/1.5M -> 950k/750k bytes) on the user's instruction; both gates now block (ADR-548).",
+      "files_affected": [
+        ".aikit/codebase_map.md",
+        ".aikit/decisions.md",
+        "scripts/arena_budget.py",
+        "scripts/speed_budget.py"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796901132.03659,
+      "timestamp_str": "2026-12-10 14:12:12",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-548 verified: speed 166/289 vs 122/211 fails, arena 1,879,702/1,475,712 vs 950,000/750,000 fails; 431 tests still green.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796901132.92265,
+      "timestamp_str": "2026-12-10 14:12:12",
       "workspaces": [
         {
           "name": "cairn",
