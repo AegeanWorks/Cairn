@@ -1956,21 +1956,21 @@ fn the_cairn_compiler_makes_a_compiled_result_observable() {
     let folder = scratch("observable");
     let out = folder.join("observable.elf");
     let (text, image) = cairn_compiles_observable("observable-run", "fn main() -> i64 { return 42; }", &out);
-    assert_eq!(text, 65, "entry (54) + main (11)");
+    assert_eq!(text, 66, "entry (55) + main (11)");
     assert_eq!(image, 8208, "text page + 16 bytes of data");
 
     let bytes = std::fs::read(&out).unwrap();
     assert_eq!(&bytes[..4], b"\x7fELF");
     let entry = &bytes[0x1000..0x1000 + text as usize];
     assert_eq!(&entry[..7], &[0x48, 0x81, 0xec, 0x28, 0, 0, 0], "sub rsp, 40");
-    assert_eq!(&entry[7..12], &[0xe8, 42, 0, 0, 0], "call main at 54");
-    assert_eq!(&entry[12..22], &[0x48, 0xa3, 0x00, 0x20, 0x40, 0, 0, 0, 0, 0], "mov [0x402000], rax");
-    assert_eq!(&entry[22..27], &[0xbf, 1, 0, 0, 0], "mov edi, 1");
-    assert_eq!(&entry[27..32], &[0xbe, 0x00, 0x20, 0x40, 0], "mov esi, 0x402000");
-    assert_eq!(&entry[32..37], &[0xba, 8, 0, 0, 0], "mov edx, 8");
-    assert_eq!(&entry[37..44], &[0xb8, 1, 0, 0, 0, 0x0f, 0x05], "write");
-    assert_eq!(&entry[54..65], &[0x48, 0xb8, 42, 0, 0, 0, 0, 0, 0, 0, 0xc3], "main");
-
+    assert_eq!(&entry[7..12], &[0xe8, 43, 0, 0, 0], "call main at 55");
+    assert_eq!(&entry[12..22], &[0x48, 0xbb, 0x00, 0x20, 0x40, 0, 0, 0, 0, 0], "mov rbx, 0x402000");
+    assert_eq!(&entry[22..25], &[0x48, 0x89, 0x03], "mov [rbx], rax");
+    assert_eq!(&entry[25..30], &[0xbf, 1, 0, 0, 0], "mov edi, 1");
+    assert_eq!(&entry[30..33], &[0x48, 0x89, 0xde], "mov rsi, rbx");
+    assert_eq!(&entry[33..38], &[0xba, 8, 0, 0, 0], "mov edx, 8");
+    assert_eq!(&entry[38..45], &[0xb8, 1, 0, 0, 0, 0x0f, 0x05], "write");
+    assert_eq!(&entry[55..66], &[0x48, 0xb8, 42, 0, 0, 0, 0, 0, 0, 0, 0xc3], "main");
     let script = format!("cp {} /tmp/cairn-observable && chmod +x /tmp/cairn-observable && /tmp/cairn-observable", wsl_path(&out));
     match wsl_stdout(&script) {
         Some(stdout) => {
@@ -2060,7 +2060,7 @@ fn the_compiled_reader_reads_real_bytes() {
     let program = READ_PROBE.replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
     let report = run_with_core("compiled-reader-run", &program);
     let values: Vec<i64> = report.lines().filter_map(|line| line.trim().parse().ok()).collect();
-    assert_eq!(values, vec![10, 84], "the compiled reader is 10 bytes and the caller ends at 84");
+    assert_eq!(values, vec![10, 85], "the compiled reader is 10 bytes and the caller ends at 85");
 
     let script = format!("cp {} /tmp/cairn-reader && chmod +x /tmp/cairn-reader && /tmp/cairn-reader", wsl_path(&out));
     match wsl_stdout(&script) {

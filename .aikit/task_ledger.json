@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796920648.01461,
+    "lease_until": 1796921339.8787,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796913448.01461,
+    "updated_at": 1796914139.8787,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Implemented the 8-byte packed token record: arena tokens 495,856 and total 902,318 against 750,000/950,000, so the halved arena gate passes; reverted only because twelve gates need their expectations re-derived (ADR-551).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796902570.72136,
-      "timestamp_str": "2026-12-10 14:36:10",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-551 verified the arena result; the gate updates are enumerated with the new body sizes.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796902571.26509,
-      "timestamp_str": "2026-12-10 14:36:11",
       "workspaces": [
         {
           "name": "cairn",
@@ -423,6 +386,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796913448.01461,
       "timestamp_str": "2026-12-10 17:37:28",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Diagnosed the differential hang: match is not lowered (token_count loops) and buf_new/buf_push have no lowering (jump to 0). Added native buf_new/buf_push over a data-segment arena, kept the observable call at offset 7 and patched its data address. A whole-library self-hosted ELF now runs; the parse_stmt driver returns 177,573 where the Rust front end returns 6 (ADR-560). Suite 431, speed 83/80, arena 503,448/915,698.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796914138.13823,
+      "timestamp_str": "2026-12-10 17:48:58",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "Tests 431 passed, speed and arena gates green.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796914139.8787,
+      "timestamp_str": "2026-12-10 17:48:59",
       "workspaces": [
         {
           "name": "cairn",

@@ -4191,6 +4191,31 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         } else if called == name_hash(b"buf_view") {
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
             native = 1;
+        } else if called == name_hash(b"buf_new") {
+            // The arena lives in the data segment: the cursor is one absolute
+            // word that the ELF writer patches in, and the allocation is a bump.
+            // rax = cursor; rdx = cursor + n; [cursor] = rdx; rax = old cursor;
+            // rdx = 0 (length); r8 = n (capacity) (ADR-560).
+            out = buf_push(out, 72); out = buf_push(out, 161);
+            out = buf_put_i32_le(out, 54271529542467497);
+            out = buf_put_i32_le(out, 0);
+            out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 20); out = buf_push(out, 8);
+            out = buf_push(out, 80);
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 208);
+            out = buf_push(out, 72); out = buf_push(out, 163);
+            out = buf_put_i32_le(out, 54271529542467497);
+            out = buf_put_i32_le(out, 0);
+            out = buf_push(out, 88);
+            out = buf_push(out, 72); out = buf_push(out, 49); out = buf_push(out, 210);
+            out = buf_push(out, 73); out = buf_push(out, 137); out = buf_push(out, 200);
+            native = 1;
+        } else if called == name_hash(b"buf_push") {
+            // A byte store at [ptr + len], then len + 1; the buffer was reserved
+            // up front, so this path never has to grow (ADR-560).
+            out = buf_push(out, 68); out = buf_push(out, 136); out = buf_push(out, 12); out = buf_push(out, 17);
+            out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 82); out = buf_push(out, 1);
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
+            native = 1;
         } else if called == name_hash(b"slice_from") {
             // A slice is already (pointer, length): the first argument word is the
             // pointer and the second is already in rdx (ADR-557).
@@ -5061,39 +5086,35 @@ fn compile_function_labelled(text: []u8, tokens: []u8, nodes: Buf, name: []u8, l
 // return value is otherwise unreadable on Linux, since the harness cannot see an
 // exit status (ADR-441).
 fn emit_linux_entry_observable(out: Buf) -> Buf {
+    // sub rsp, 40; call main; mov rbx, 4202496; mov [rbx], rax; ...
+    // The address is the data segment: compile_program_observable patches the
+    // movabs operand at offset 14 once the text size is known. The call stays at
+    // offset 7 so the hand-written probes keep patching its rel32 at offset 8.
     var b: Buf = out;
-    b = buf_push(b, 72);
-    b = buf_push(b, 129);
-    b = buf_push(b, 236);
-    b = buf_push(b, 40);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
+    b = buf_push(b, 72); b = buf_push(b, 129); b = buf_push(b, 236);
+    b = buf_put_i32_le(b, 40);
     b = buf_push(b, 232);
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 163);
+    b = buf_push(b, 72); b = buf_push(b, 187);
     b = buf_put_i32_le(b, 4202496);
     b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 3);
     b = buf_push(b, 191);
     b = buf_put_i32_le(b, 1);
-    b = buf_push(b, 190);
-    b = buf_put_i32_le(b, 4202496);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 222);
     b = buf_push(b, 186);
     b = buf_put_i32_le(b, 8);
     b = buf_push(b, 184);
     b = buf_put_i32_le(b, 1);
-    b = buf_push(b, 15);
-    b = buf_push(b, 5);
+    b = buf_push(b, 15); b = buf_push(b, 5);
     b = buf_push(b, 184);
     b = buf_put_i32_le(b, 60);
-    b = buf_push(b, 49);
-    b = buf_push(b, 255);
-    b = buf_push(b, 15);
-    b = buf_push(b, 5);
+    b = buf_push(b, 49); b = buf_push(b, 255);
+    b = buf_push(b, 15); b = buf_push(b, 5);
     b = buf_push(b, 244);
     return b;
 }
+
 
 // Compile a whole program: the entry stub, then every function body in source
 // order, with the entry's call resolved against main's recorded offset. `extern`
@@ -5109,8 +5130,15 @@ fn compile_program(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
 fn compile_program_observable(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
     let fresh: Buf = buf_new(128);
     let entry: Buf = emit_linux_entry_observable(fresh);
-    return compile_program_into(text, tokens, nodes, entry);
+    var out: Buf = compile_program_into(text, tokens, nodes, entry);
+    // elf_image_rw puts the data segment on the page after the text, so the
+    // entry's absolute store address must move with the text size (ADR-560).
+    let size: i64 = slice_len(buf_view(out));
+    let pages: i64 = (size + 4095) / 4096;
+    let data_at: i64 = 4096 * (pages + 1);
+    return buf_set_i64_le(out, 14, 4194304 + data_at);
 }
+
 
 fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf {
     var out: Buf = entry;
