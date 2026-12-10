@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796880001.10024,
+    "lease_until": 1796881286.25237,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796872801.10024,
+    "updated_at": 1796874086.25237,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] The general lowering keeps locals across statements (ADR-495): slots 1..31 plus a zero scratch at index 32, unconditional loads, and the assignment value read from the target node's field 3 (the statement's field 3 is the next statement - the defect that made stores write stale rax). Gate: var/assign chains parse with the library's parser and run at 7, 14, 17.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796870268.27419,
-      "timestamp_str": "2026-12-10 05:37:48",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-495 verified: full cargo test green (425 passed); arena 1,783,285 of 1,800,000; speed 183/245 and 331/422 ms; aikit check cairn 8/8.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796870268.99115,
-      "timestamp_str": "2026-12-10 05:37:48",
       "workspaces": [
         {
           "name": "cairn",
@@ -425,6 +386,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796872801.10024,
       "timestamp_str": "2026-12-10 06:20:01",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] Scalar parameters are bound in the prologue (ADR-502): emit_general_body takes a params table of name hashes, names each in slot order and spills rcx/rdx/r8/r9 into its slot; the gate compiles f(a) = a + 1 with a 41-argument caller returning 42.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796874085.77789,
+      "timestamp_str": "2026-12-10 06:41:25",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-502 verified: full cargo test green; aikit check cairn 8/8.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796874086.25237,
+      "timestamp_str": "2026-12-10 06:41:26",
       "workspaces": [
         {
           "name": "cairn",

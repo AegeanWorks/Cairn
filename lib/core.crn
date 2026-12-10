@@ -3972,7 +3972,7 @@ fn emit_general_block(text: []u8, nodes: Buf, block: i64, table: Buf, labels: Bu
     return out;
 }
 
-fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64, code: Buf) -> Buf {
+fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64, code: Buf, params: Buf) -> Buf {
     var out: Buf = code;
     out = buf_push(out, 85);
     out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 229);
@@ -3983,6 +3983,24 @@ fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Bu
     out = buf_put_i32_le(out, 0);
     let fresh_table: Buf = buf_new(512);
     let table: Buf = buf_reserve(fresh_table, 512);
+    let pv: []u8 = buf_view(params);
+    let pcount: i64 = read_i64_le(pv, 0);
+    var pi: i64 = 0;
+    while pi < pcount {
+        let phash: i64 = read_i64_le(pv, 8 + pi * 8);
+        let pslot: i64 = slot_add(table, phash);
+        let pdisp: i64 = 0 - 8 * pslot;
+        if pi == 0 {
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 77); out = buf_push(out, pdisp & 255);
+        } else if pi == 1 {
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 85); out = buf_push(out, pdisp & 255);
+        } else if pi == 2 {
+            out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 69); out = buf_push(out, pdisp & 255);
+        } else if pi == 3 {
+            out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 77); out = buf_push(out, pdisp & 255);
+        }
+        pi = pi + 1;
+    }
     var stmt: i64 = node_field(nodes, block, 2);
     while stmt >= 0 {
         out = emit_general_stmt(text, nodes, stmt, table, labels, fixups, base, out);
@@ -3991,7 +4009,6 @@ fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Bu
     out = buf_push(out, 201); out = buf_push(out, 195);
     return out;
 }
-
 fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, labels: Buf, fixups: Buf, base: i64, code: Buf) -> Buf {
     var out: Buf = code;
     let kind: i64 = node_field(nodes, node, 0);
