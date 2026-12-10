@@ -20,9 +20,13 @@ codegen-units = 1
 panic = "abort"
 
 # Fast incremental test builds (PRINCIPLE-010): no debug info, dependencies
-# optimized, one link target under tests/all.rs.
+# optimized, one link target under tests/all.rs. The compiler itself is
+# optimized too: the speed gate measures this binary, and an unoptimized build
+# spends most of the workload inside the backend rather than in the front end
+# it is meant to guard (ADR-559).
 [profile.dev]
 debug = 0
+opt-level = 2
 
 [profile.test]
 debug = 0

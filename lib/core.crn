@@ -5144,7 +5144,8 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
             // Each function is parsed on its own: the node buffer is reused, not
             // accumulated.
             nodes = buf_set_i64_le(nodes, 0, 0);
-            let body: Buf = compile_function_labelled(text, tokens, nodes, name, labels, fixups, at);
+            let brace: i64 = brace_after(tokens, index + 2);
+            let body: Buf = compile_function_at(text, tokens, nodes, name, labels, fixups, at, brace);
             out = buf_put_str(out, buf_view(body));
             index = index + 2;
         } else {
