@@ -5260,18 +5260,18 @@ fn emit_linux_entry_args(out: Buf, src_len: i64, tok_len: i64, nodes_len: i64) -
     // r8 = token pointer
     b = buf_push(b, 73); b = buf_push(b, 184); b = buf_put_i32_le(b, 667664299); b = buf_put_i32_le(b, 12636075);
     // r9 = token length
-    b = buf_push(b, 73); b = buf_push(b, 185); b = buf_put_i32_le(b, tok_len);
+    b = buf_push(b, 73); b = buf_push(b, 185); b = buf_put_i32_le(b, tok_len); b = buf_put_i32_le(b, 0);
     // [rsp] = token capacity
-    b = buf_push(b, 72); b = buf_push(b, 184); b = buf_put_i32_le(b, tok_len);
+    b = buf_push(b, 72); b = buf_push(b, 184); b = buf_put_i32_le(b, tok_len); b = buf_put_i32_le(b, 0);
     b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 4); b = buf_push(b, 36);
     // [rsp+8] = node pointer
     b = buf_push(b, 72); b = buf_push(b, 184); b = buf_put_i32_le(b, 667664300); b = buf_put_i32_le(b, 12636075);
     b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 68); b = buf_push(b, 36); b = buf_push(b, 8);
     // [rsp+16] = node length
-    b = buf_push(b, 72); b = buf_push(b, 184); b = buf_put_i32_le(b, nodes_len);
+    b = buf_push(b, 72); b = buf_push(b, 184); b = buf_put_i32_le(b, nodes_len); b = buf_put_i32_le(b, 0);
     b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 68); b = buf_push(b, 36); b = buf_push(b, 16);
     // [rsp+24] = node capacity
-    b = buf_push(b, 72); b = buf_push(b, 184); b = buf_put_i32_le(b, nodes_len);
+    b = buf_push(b, 72); b = buf_push(b, 184); b = buf_put_i32_le(b, nodes_len); b = buf_put_i32_le(b, 0);
     b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 68); b = buf_push(b, 36); b = buf_push(b, 24);
     // call main
     b = buf_push(b, 232); b = buf_put_i32_le(b, 0);
