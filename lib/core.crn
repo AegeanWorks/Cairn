@@ -3859,21 +3859,39 @@ fn slot_find(table: Buf, pack: i64) -> i64 {
     let count: i64 = read_i64_le(view, 0);
     var i: i64 = 0;
     while i < count {
-        if read_i64_le(view, 8 + i * 16) == pack { return read_i64_le(view, 16 + i * 16); }
+        if read_i64_le(view, 8 + i * 24) == pack { return read_i64_le(view, 16 + i * 24); }
         i = i + 1;
     }
     return 32;
 }
 
-fn slot_add(table: Buf, pack: i64) -> i64 {
+fn slot_add(table: Buf, pack: i64, width: i64) -> i64 {
     var out: Buf = table;
     let view: []u8 = buf_view(out);
     let count: i64 = read_i64_le(view, 0);
-    let index: i64 = count + 1;
-    out = buf_set_i64_le(out, 8 + count * 16, pack);
-    out = buf_set_i64_le(out, 16 + count * 16, index);
-    out = buf_set_i64_le(out, 0, index);
+    var used: i64 = 0;
+    var i: i64 = 0;
+    while i < count {
+        used = used + read_i64_le(view, 24 + i * 24);
+        i = i + 1;
+    }
+    let index: i64 = used + 1;
+    out = buf_set_i64_le(out, 8 + count * 24, pack);
+    out = buf_set_i64_le(out, 16 + count * 24, index);
+    out = buf_set_i64_le(out, 24 + count * 24, width);
+    out = buf_set_i64_le(out, 0, count + 1);
     return index;
+}
+
+fn slot_width(table: Buf, pack: i64) -> i64 {
+    let view: []u8 = buf_view(table);
+    let count: i64 = read_i64_le(view, 0);
+    var i: i64 = 0;
+    while i < count {
+        if read_i64_le(view, 8 + i * 24) == pack { return read_i64_le(view, 24 + i * 24); }
+        i = i + 1;
+    }
+    return 1;
 }
 
 fn emit_load_slot(out: Buf, slot: i64) -> Buf {
@@ -3899,7 +3917,7 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
     if kind == 6 {
         let name_view: []u8 = word_at_pack(text, node_field(nodes, stmt, 1));
         let key: i64 = name_hash(name_view);
-        let slot: i64 = slot_add(table, key);
+        let slot: i64 = slot_add(table, key, 1);
         out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, labels, fixups, base, out);
         out = emit_store_slot(out, slot);
         return out;
@@ -3986,19 +4004,27 @@ fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Bu
     let pv: []u8 = buf_view(params);
     let pcount: i64 = read_i64_le(pv, 0);
     var pi: i64 = 0;
+    var pword: i64 = 0;
     while pi < pcount {
-        let phash: i64 = read_i64_le(pv, 8 + pi * 8);
-        let pslot: i64 = slot_add(table, phash);
-        let pdisp: i64 = 0 - 8 * pslot;
-        if pi == 0 {
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 77); out = buf_push(out, pdisp & 255);
-        } else if pi == 1 {
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 85); out = buf_push(out, pdisp & 255);
-        } else if pi == 2 {
-            out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 69); out = buf_push(out, pdisp & 255);
-        } else if pi == 3 {
-            out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 77); out = buf_push(out, pdisp & 255);
+        let phash: i64 = read_i64_le(pv, 8 + pi * 16);
+        let pwidth: i64 = read_i64_le(pv, 16 + pi * 16);
+        let pslot: i64 = slot_add(table, phash, pwidth);
+        var pk: i64 = 0;
+        while pk < pwidth {
+            let disp: i64 = 0 - 8 * (pslot + pk);
+            let w: i64 = pword + pk;
+            if w == 0 {
+                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 77); out = buf_push(out, disp & 255);
+            } else if w == 1 {
+                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 85); out = buf_push(out, disp & 255);
+            } else if w == 2 {
+                out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 69); out = buf_push(out, disp & 255);
+            } else if w == 3 {
+                out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 77); out = buf_push(out, disp & 255);
+            }
+            pk = pk + 1;
         }
+        pword = pword + pwidth;
         pi = pi + 1;
     }
     var stmt: i64 = node_field(nodes, block, 2);
@@ -4027,17 +4053,45 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, labels: Buf,
         return emit_load_slot(out, slot);
     }
     if kind == 3 {
-        let first: i64 = node_field(nodes, node, 2);
         let call_view: []u8 = word_at_pack(text, node_field(nodes, node, 1));
         let called: i64 = name_hash(call_view);
-        if first >= 0 {
-            out = emit_general_expr(text, nodes, first, table, labels, fixups, base, out);
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 193);
-            let second: i64 = node_field(nodes, first, 3);
-            if second >= 0 {
-                out = emit_general_expr(text, nodes, second, table, labels, fixups, base, out);
-                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 194);
+        var arg: i64 = node_field(nodes, node, 2);
+        var word: i64 = 0;
+        while arg >= 0 {
+            if node_field(nodes, arg, 0) == 2 {
+                let an: []u8 = word_at_pack(text, node_field(nodes, arg, 1));
+                let ah: i64 = name_hash(an);
+                let aslot: i64 = slot_find(table, ah);
+                let awidth: i64 = slot_width(table, ah);
+                var ak: i64 = 0;
+                while ak < awidth {
+                    let adisp: i64 = 0 - 8 * (aslot + ak);
+                    if word == 0 {
+                        out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 77); out = buf_push(out, adisp & 255);
+                    } else if word == 1 {
+                        out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 85); out = buf_push(out, adisp & 255);
+                    } else if word == 2 {
+                        out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 69); out = buf_push(out, adisp & 255);
+                    } else if word == 3 {
+                        out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 77); out = buf_push(out, adisp & 255);
+                    }
+                    word = word + 1;
+                    ak = ak + 1;
+                }
+            } else {
+                out = emit_general_expr(text, nodes, arg, table, labels, fixups, base, out);
+                if word == 0 {
+                    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 193);
+                } else if word == 1 {
+                    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 194);
+                } else if word == 2 {
+                    out = buf_push(out, 73); out = buf_push(out, 137); out = buf_push(out, 192);
+                } else if word == 3 {
+                    out = buf_push(out, 73); out = buf_push(out, 137); out = buf_push(out, 193);
+                }
+                word = word + 1;
             }
+            arg = node_field(nodes, arg, 3);
         }
         out = buf_push(out, 232);
         let site: i64 = slice_len(buf_view(out));

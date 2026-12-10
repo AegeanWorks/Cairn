@@ -5689,6 +5689,7 @@ fn main() -> i64 {
     var params: Buf = buf_reserve(q0, 64);
     params = buf_set_i64_le(params, 0, 1);
     params = buf_set_i64_le(params, 8, name_hash(b"a"));
+    params = buf_set_i64_le(params, 16, 1);
     let fresh: Buf = buf_new(1024);
     var text: Buf = emit_linux_entry_observable(fresh);
     text = buf_push(text, 72); text = buf_push(text, 199); text = buf_push(text, 193); text = buf_put_i32_le(text, 41);
@@ -5728,6 +5729,121 @@ fn main() -> i64 {
             assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), 42, "f(41)");
         }
         None => eprintln!("param: wsl did not answer, execution skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn the_general_lowering_passes_a_slice_to_a_library_function() {
+    // A two-word parameter (`t: []u8`) bound by the prologue and marshalled into
+    // rcx/rdx for a call to the library's own `name_hash`. `slice_len` would not do:
+    // it is a builtin, so compile_function returns a one-byte stub for it.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the slice-argument gate is skipped");
+        return;
+    }
+    let folder = scratch("general-slice-arg");
+    let library = root().join("lib").join("core.crn");
+    let out = folder.join("slice.elf");
+    let program = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let joined: Buf = buf_new(size);
+    let filled: Buf = buf_reserve(joined, size);
+    let space: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let okay: i64 = ReadFile(handle, space, size, counter, null_ptr());
+    CloseHandle(handle);
+    let lib_tokens: Buf = tokens_new(space);
+    let lib_count: i64 = tokenize(space, lib_tokens);
+    let lib_tv: []u8 = buf_view(lib_tokens);
+    let lib_nodes: Buf = nodes_new(8192);
+    let nh_body: Buf = compile_function(space, lib_tv, lib_nodes, b"name_hash");
+    let src: []u8 = b"fn f(t: []u8) -> i64 { return name_hash(t); }";
+    let tokens: Buf = tokens_new(src);
+    let count: i64 = tokenize(src, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(512);
+    let brace: i64 = find_function(src, tv, b"f");
+    let parsed: i64 = parse_block(src, tv, nodes, brace);
+    let l0: Buf = buf_new(256);
+    var labels: Buf = buf_reserve(l0, 256);
+    let f0: Buf = buf_new(256);
+    var fixups: Buf = buf_reserve(f0, 256);
+    let q0: Buf = buf_new(128);
+    var params: Buf = buf_reserve(q0, 128);
+    params = buf_set_i64_le(params, 0, 1);
+    params = buf_set_i64_le(params, 8, name_hash(b"t"));
+    params = buf_set_i64_le(params, 16, 2);
+    let fresh: Buf = buf_new(1024);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    text = buf_push(text, 72); text = buf_push(text, 185); text = buf_put_i32_le(text, 4202496); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 199); text = buf_push(text, 194); text = buf_put_i32_le(text, 5);
+    text = buf_push(text, 232);
+    let call_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 195);
+    let body_base: i64 = slice_len(buf_view(text));
+    let code0: Buf = buf_new(256);
+    let code: Buf = emit_general_body(src, nodes, unpack_node(parsed), labels, fixups, body_base, code0, params);
+    text = buf_put_str(text, buf_view(code));
+    let nh_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(nh_body));
+    labels = buf_set_i64_le(labels, 0, 1);
+    labels = buf_set_i64_le(labels, 8, name_hash(b"name_hash"));
+    labels = buf_set_i64_le(labels, 16, nh_start);
+    let fx: []u8 = buf_view(fixups);
+    let fcount: i64 = read_i64_le(fx, 0);
+    var fi: i64 = 0;
+    while fi < fcount {
+        let fsite: i64 = read_i64_le(fx, 8 + fi * 16);
+        let fhash: i64 = read_i64_le(fx, 16 + fi * 16);
+        let fat: i64 = label_find(labels, fhash);
+        if fat >= 0 { text = emit_patch_i32(text, fsite, fat - (fsite + 4)); }
+        fi = fi + 1;
+    }
+    text = emit_patch_i32(text, call_site, body_base - (call_site + 4));
+    text = emit_patch_i32(text, 8, 54 - 12);
+    let d0: Buf = buf_new(1024);
+    var payload: Buf = buf_reserve(d0, 64);
+    payload = buf_set(payload, 0, 97); payload = buf_set(payload, 1, 98); payload = buf_set(payload, 2, 99);
+    payload = buf_set(payload, 3, 100); payload = buf_set(payload, 4, 101);
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    return 0;
+}
+"#.replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+  .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
+    let _built = cairn_word("slice-build", &program);
+    let script = format!(
+        "cp {} /tmp/cairn-slicearg && chmod +x /tmp/cairn-slicearg && printf BEGIN && /tmp/cairn-slicearg | od -An -tu1 -v && printf END",
+        wsl_path(&out)
+    );
+    match wsl_words(&script) {
+        Some(raw) => {
+            assert_eq!(raw.len(), 8, "slice: one eight-byte result");
+            assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), 210706217108, "name_hash(abcde)");
+        }
+        None => eprintln!("slice: wsl did not answer, execution skipped"),
     }
     let _ = std::fs::remove_dir_all(&folder);
 }

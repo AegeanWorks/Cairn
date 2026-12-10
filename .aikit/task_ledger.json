@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796881286.25237,
+    "lease_until": 1796882100.49099,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796874086.25237,
+    "updated_at": 1796874900.49099,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,44 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] Widen the arena budget for the call and branch layers (ADR-496): total 1,900,000 and tokens 1,450,000, walk at 1,783,285 with 116,715 of headroom; the 24-byte token record redesign is scheduled before parse_stmt as the next memory wave.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "scripts/arena_budget.py"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796870420.24741,
-      "timestamp_str": "2026-12-10 05:40:20",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-496 verified: arena gate 1,783,285 of 1,900,000; full cargo test green (425 passed); aikit check cairn 8/8.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796870420.70105,
-      "timestamp_str": "2026-12-10 05:40:20",
       "workspaces": [
         {
           "name": "cairn",
@@ -425,6 +387,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796874086.25237,
       "timestamp_str": "2026-12-10 06:41:26",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] Multi-word values pass between functions (ADR-503): 24-byte slot entries carry a width, the prologue spills a parameter's words from rcx/rdx/r8/r9, and calls marshal name runs word by word. Gate: f(t: []u8) = name_hash(t) on abcde returns 210,706,217,108.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796874899.53335,
+      "timestamp_str": "2026-12-10 06:54:59",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-503 verified: full cargo test green; aikit check cairn 8/8.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796874900.49099,
+      "timestamp_str": "2026-12-10 06:55:00",
       "workspaces": [
         {
           "name": "cairn",
