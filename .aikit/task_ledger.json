@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796920137.4652,
+    "lease_until": 1796920648.01461,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796912937.4652,
+    "updated_at": 1796913448.01461,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Measured the whole-library fallback compile: 115-120 functions and 240-260 KB of text before an arena-edge trap that moves between runs; packing the token record frees ~1 MB and unblocks it (ADR-550).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796902312.92489,
-      "timestamp_str": "2026-12-10 14:31:52",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-550 records the measurement and the coupling; tree reverted green at 431 tests.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796902313.88426,
-      "timestamp_str": "2026-12-10 14:31:53",
       "workspaces": [
         {
           "name": "cairn",
@@ -421,6 +384,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796912937.4652,
       "timestamp_str": "2026-12-10 17:28:57",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Speed gate green: re-wire compile_program_into to brace_after/compile_function_at (the 6.4x whole-library compile fix that a revert had unhooked), and measure an optimized dev build (opt-level 2). Gate walk 76 ms <= 122, compile 78 ms <= 211; suite 431 passed, arena 500,264/910,142, parity green (ADR-557 corrected, ADR-559).",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/Cargo.toml"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796913444.50644,
+      "timestamp_str": "2026-12-10 17:37:24",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "Tests 431 passed, arena and parity green, speed gate exit 0.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796913448.01461,
+      "timestamp_str": "2026-12-10 17:37:28",
       "workspaces": [
         {
           "name": "cairn",
