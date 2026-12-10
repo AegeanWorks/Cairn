@@ -1,14 +1,14 @@
 {
   "active_task": {
-    "active_phase": 4,
+    "active_phase": 3,
     "continuations": [],
-    "last_phase": "phase 4",
-    "lease_until": 1796899598.36225,
+    "last_phase": "phase 3",
+    "lease_until": 1796900811.00255,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796892398.36225,
+    "updated_at": 1796893611.00255,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,26 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] Nested expressions use depth-indexed scratch slots (ADR-506): every binary node parked its left operand at [rbp-8], so (a==b) && (c==d) clobbered itself; the scratch is now [rbp-8*(31-depth)] and labels was dropped from the expression emitter to stay within eight parameters.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796884534.20551,
-      "timestamp_str": "2026-12-10 09:35:34",
       "workspaces": [
         {
           "name": "cairn",
@@ -421,6 +401,27 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796892398.36225,
       "timestamp_str": "2026-12-10 11:46:38",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Argument staging (rcx clobbering by binary temporaries) and the parse_block imm8 frame subtraction: the compiled parser now returns cursor 2 for an empty block from both hand-built and lowered callers (ADR-513/514).",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796893611.00255,
+      "timestamp_str": "2026-12-10 12:06:51",
       "workspaces": [
         {
           "name": "cairn",
