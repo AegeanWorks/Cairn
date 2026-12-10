@@ -5549,3 +5549,99 @@ fn the_general_lowering_calls_a_library_function() {
     }
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+const BRANCH_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let joined: Buf = buf_new(size);
+    let filled: Buf = buf_reserve(joined, size);
+    let space: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let okay: i64 = ReadFile(handle, space, size, counter, null_ptr());
+    CloseHandle(handle);
+
+    let src: []u8 = b"__SRC__";
+    let tokens: Buf = tokens_new(src);
+    let count: i64 = tokenize(src, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(512);
+    let brace: i64 = find_function(src, tv, b"f");
+    let parsed: i64 = parse_block(src, tv, nodes, brace);
+
+    let l0: Buf = buf_new(256);
+    var labels: Buf = buf_reserve(l0, 256);
+    let f0: Buf = buf_new(256);
+    var fixups: Buf = buf_reserve(f0, 256);
+
+    let fresh: Buf = buf_new(1024);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    let base: i64 = slice_len(buf_view(text));
+    let code0: Buf = buf_new(256);
+    let code: Buf = emit_general_body(src, nodes, unpack_node(parsed), labels, fixups, base, code0);
+    text = buf_put_str(text, buf_view(code));
+    text = emit_patch_i32(text, 8, 54 - 12);
+    let d0: Buf = buf_new(1024);
+    let payload: Buf = buf_reserve(d0, 64);
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(slice_len(buf_view(code)));
+    return 0;
+}
+"#;
+
+#[test]
+fn the_general_lowering_branches_and_loops() {
+    // `while` (kind 13) and `if`/`else` (kind 12, with the else block hanging off
+    // the then-block's field 3) lowered from the parser's own AST and run.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the branch gate is skipped");
+        return;
+    }
+    let folder = scratch("general-branch");
+    let library = root().join("lib").join("core.crn");
+    let cases = [
+        ("loop-three", "fn f() -> i64 { var i: i64 = 0; while i < 3 { i = i + 1; } return i; }", 3i64),
+        ("if-seven", "fn f() -> i64 { var a: i64 = 1; if a == 1 { return 7; } else { return 9; } }", 7),
+        ("if-nine", "fn f() -> i64 { var a: i64 = 2; if a == 1 { return 7; } else { return 9; } }", 9),
+    ];
+    for (case, source, expected) in cases {
+        let out = folder.join(format!("{case}.elf"));
+        let program = BRANCH_PROBE
+            .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+            .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"))
+            .replace("__SRC__", source);
+        let size = cairn_word(&format!("{case}-build"), &program);
+        assert!(size > 0, "{case}: the lowering produced no code");
+        let script = format!(
+            "cp {} /tmp/cairn-branch && chmod +x /tmp/cairn-branch && printf BEGIN && /tmp/cairn-branch | od -An -tu1 -v && printf END",
+            wsl_path(&out)
+        );
+        match wsl_words(&script) {
+            Some(raw) => {
+                assert_eq!(raw.len(), 8, "{case}: one eight-byte result");
+                assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), expected, "{case}");
+            }
+            None => eprintln!("{case}: wsl did not answer, execution skipped"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}

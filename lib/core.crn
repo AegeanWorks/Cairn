@@ -3913,10 +3913,61 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
         out = emit_store_slot(out, target_slot);
         return out;
     }
+    if kind == 12 {
+        out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, labels, fixups, base, out);
+        out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
+        out = buf_push(out, 15); out = buf_push(out, 132);
+        let skip: i64 = slice_len(buf_view(out));
+        out = buf_put_i32_le(out, 0);
+        let then_block: i64 = node_field(nodes, stmt, 1);
+        out = emit_general_block(text, nodes, then_block, table, labels, fixups, base, out);
+        let otherwise: i64 = node_field(nodes, then_block, 3);
+        if otherwise >= 0 {
+            out = buf_push(out, 233);
+            let to_end: i64 = slice_len(buf_view(out));
+            out = buf_put_i32_le(out, 0);
+            let here: i64 = slice_len(buf_view(out));
+            out = emit_patch_i32(out, skip, here - (skip + 4));
+            out = emit_general_block(text, nodes, otherwise, table, labels, fixups, base, out);
+            let join: i64 = slice_len(buf_view(out));
+            out = emit_patch_i32(out, to_end, join - (to_end + 4));
+        } else {
+            let fallthrough: i64 = slice_len(buf_view(out));
+            out = emit_patch_i32(out, skip, fallthrough - (skip + 4));
+        }
+        return out;
+    }
+    if kind == 13 {
+        let start: i64 = slice_len(buf_view(out));
+        out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, labels, fixups, base, out);
+        out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
+        out = buf_push(out, 15); out = buf_push(out, 132);
+        let leave: i64 = slice_len(buf_view(out));
+        out = buf_put_i32_le(out, 0);
+        out = emit_general_block(text, nodes, node_field(nodes, stmt, 1), table, labels, fixups, base, out);
+        out = buf_push(out, 233);
+        let back: i64 = slice_len(buf_view(out));
+        out = buf_put_i32_le(out, 0);
+        let done: i64 = slice_len(buf_view(out));
+        out = emit_patch_i32(out, back, start - (back + 4));
+        out = emit_patch_i32(out, leave, done - (leave + 4));
+        return out;
+    }
     if kind == 5 {
         out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, labels, fixups, base, out);
         out = buf_push(out, 201); out = buf_push(out, 195);
         return out;
+    }
+    return out;
+}
+
+// A block's statements: field 2 onward, chained by each statement's field 3.
+fn emit_general_block(text: []u8, nodes: Buf, block: i64, table: Buf, labels: Buf, fixups: Buf, base: i64, code: Buf) -> Buf {
+    var out: Buf = code;
+    var stmt: i64 = node_field(nodes, block, 2);
+    while stmt >= 0 {
+        out = emit_general_stmt(text, nodes, stmt, table, labels, fixups, base, out);
+        stmt = node_field(nodes, stmt, 3);
     }
     return out;
 }
@@ -3994,6 +4045,26 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, labels: Buf,
             out = buf_push(out, 72); out = buf_push(out, 33); out = buf_push(out, 200);
         } else if op == 124 {
             out = buf_push(out, 72); out = buf_push(out, 9); out = buf_push(out, 200);
+        } else if op == 102 {
+            out = buf_push(out, 72); out = buf_push(out, 57); out = buf_push(out, 200);
+            out = buf_push(out, 15); out = buf_push(out, 148); out = buf_push(out, 192);
+            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
+        } else if op == 60 {
+            out = buf_push(out, 72); out = buf_push(out, 57); out = buf_push(out, 200);
+            out = buf_push(out, 15); out = buf_push(out, 156); out = buf_push(out, 192);
+            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
+        } else if op == 62 {
+            out = buf_push(out, 72); out = buf_push(out, 57); out = buf_push(out, 200);
+            out = buf_push(out, 15); out = buf_push(out, 157); out = buf_push(out, 192);
+            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
+        } else if op == 107 {
+            out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
+            out = buf_push(out, 15); out = buf_push(out, 149); out = buf_push(out, 192);
+            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
+            out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 201);
+            out = buf_push(out, 15); out = buf_push(out, 149); out = buf_push(out, 201);
+            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 201);
+            out = buf_push(out, 72); out = buf_push(out, 33); out = buf_push(out, 200);
         }
         return out;
     }
