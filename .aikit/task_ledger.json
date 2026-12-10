@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796908332.92265,
+    "lease_until": 1796908784.74464,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796901132.92265,
+    "updated_at": 1796901584.74464,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Traced the fallback trap to arena exhaustion inside parse_block when the whole library is resident; the reduced-source probe parses the same function fine, so the fallback is untested rather than broken (ADR-542).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796899803.80437,
-      "timestamp_str": "2026-12-10 13:50:03",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-542 records the arena arithmetic; library reverted, tree clean.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796899804.55894,
-      "timestamp_str": "2026-12-10 13:50:04",
       "workspaces": [
         {
           "name": "cairn",
@@ -420,6 +383,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796901132.92265,
       "timestamp_str": "2026-12-10 14:12:12",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Measured the speed workloads: startup 25 ms, library load+backend compile 164 ms debug/59 ms release, tokenize ~1 ms, type_check 41 ms, compile_program 160 ms; the 122 ms budget is below the debug floor (ADR-548).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796901583.99995,
+      "timestamp_str": "2026-12-10 14:19:43",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-548 records the breakdown and the three measurement options awaiting a user choice; arena and speed gates remain red as instructed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796901584.74464,
+      "timestamp_str": "2026-12-10 14:19:44",
       "workspaces": [
         {
           "name": "cairn",
