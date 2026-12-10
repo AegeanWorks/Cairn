@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796903767.41743,
+    "lease_until": 1796903892.33919,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796896567.41743,
+    "updated_at": 1796896692.33919,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Measured the loop-body corruption: token_kind(tokens,0) returns 768 (3<<8) and the loop slots read 0 inside the lowered loop, while both are correct outside it (ADR-516).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796894375.56814,
-      "timestamp_str": "2026-12-10 12:19:35",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-516 records the one-byte-displacement signature; no code change claimed.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796894377.10279,
-      "timestamp_str": "2026-12-10 12:19:37",
       "workspaces": [
         {
           "name": "cairn",
@@ -419,6 +382,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796896567.41743,
       "timestamp_str": "2026-12-10 12:56:07",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Bisected the for branch: it lowers alone (3142 bytes) but traps in the five-branch chain; suspicion is the 30-slot frame/scratch collision (ADR-523).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796896691.5222,
+      "timestamp_str": "2026-12-10 12:58:11",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-523 records the boundary; no code change claimed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796896692.33919,
+      "timestamp_str": "2026-12-10 12:58:12",
       "workspaces": [
         {
           "name": "cairn",
