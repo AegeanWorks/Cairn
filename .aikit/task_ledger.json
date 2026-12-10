@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796898288.52929,
+    "lease_until": 1796898897.52478,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796891088.52929,
+    "updated_at": 1796891697.52478,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] Stack arguments complete the calling convention (ADR-504): the call emitter counts words, reserves 8*S for those past r9 and stores them at [rsp+8k]; the prologue spills a stack parameter from [rbp+16+8(w-4)]. Gate: a five-parameter function returning its fifth argument, called with (1,2,3,4,9), returns 9.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796878302.88431,
-      "timestamp_str": "2026-12-10 07:51:42",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-504 verified: full cargo test green; aikit check cairn 8/8.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796878328.77869,
-      "timestamp_str": "2026-12-10 07:52:08",
       "workspaces": [
         {
           "name": "cairn",
@@ -423,6 +384,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796891088.52929,
       "timestamp_str": "2026-12-10 11:24:48",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Attempted the binary-argument fix with a kind-21 wrapper: the tree and the marshalling become correct (six arguments, four stack words, -1/-1) but five matcher gates regress, so it is reverted and recorded (ADR-511).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796891696.47785,
+      "timestamp_str": "2026-12-10 11:34:56",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-511: 425 passed/5 failed with the wrapper, reverted to 430 passed; acceptance criteria for the next wave recorded.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796891697.52478,
+      "timestamp_str": "2026-12-10 11:34:57",
       "workspaces": [
         {
           "name": "cairn",
