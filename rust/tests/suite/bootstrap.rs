@@ -5266,7 +5266,9 @@ __BUILD__
     let code0: Buf = buf_new(256);
     let t0: Buf = buf_new(512);
     let table: Buf = buf_reserve(t0, 512);
-    let code: Buf = emit_general_expr(src, nodes, __ROOT__, table, code0);
+    let labels: Buf = buf_new(256);
+    let fixups: Buf = buf_new(256);
+    let code: Buf = emit_general_expr(src, nodes, __ROOT__, table, labels, fixups, 0, code0);
     let fresh: Buf = buf_new(512);
     var text: Buf = emit_linux_entry_observable(fresh);
     text = buf_push(text, 85);
@@ -5374,7 +5376,9 @@ fn main() -> i64 {
     let brace: i64 = find_function(src, tv, b"f");
     let parsed: i64 = parse_block(src, tv, nodes, brace);
     let code0: Buf = buf_new(256);
-    let code: Buf = emit_general_body(src, nodes, unpack_node(parsed), code0);
+    let labels: Buf = buf_new(256);
+    let fixups: Buf = buf_new(256);
+    let code: Buf = emit_general_body(src, nodes, unpack_node(parsed), labels, fixups, 0, code0);
     let fresh: Buf = buf_new(1024);
     var text: Buf = emit_linux_entry_observable(fresh);
     text = buf_put_str(text, buf_view(code));

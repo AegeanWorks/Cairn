@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796877620.70105,
+    "lease_until": 1796877981.8463,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796870420.70105,
+    "updated_at": 1796870781.8463,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,50 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] Reclaim the walk's node buffer and add a speed gate (ADR-488, ADR-489): type_check rewinds the node count per function, so the walk reserves 1,685,284 bytes instead of 2,372,770 (-687,486, 29%) with 184 functions and 0 errors; the arena budget drops to 1,750,000 to force it; scripts/speed_budget.py warms up and times the walk (170 ms) and the whole-library compile (285 ms) against 320/560 ms budgets.",
-      "files_affected": [
-        ".aikit/codebase_map.md",
-        ".aikit/decisions.md",
-        ".aikit/project.json",
-        "README.md",
-        "lib/core.crn",
-        "rust/tests/suite/core.rs",
-        "scripts/arena_budget.py",
-        "scripts/speed_budget.py"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796857753.49732,
-      "timestamp_str": "2026-12-10 02:09:13",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-488/489 verified: full cargo test green (420 passed); 591 goldens unchanged; arena gate 1.61 MiB of 1.67 MiB budget; speed gate 175/320 and 290/560 ms.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796857755.59126,
-      "timestamp_str": "2026-12-10 02:09:15",
       "workspaces": [
         {
           "name": "cairn",
@@ -432,6 +388,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796870420.70105,
       "timestamp_str": "2026-12-10 05:40:20",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] Emitters carry a label table (ADR-497): emit_general_body/_stmt/_expr gain (labels, fixups, base) with no behavioural change; both gate probes pass empty tables and base 0, and the locals gate still proves 7/14/17. kind 3 waits for its own gate.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796870779.12619,
+      "timestamp_str": "2026-12-10 05:46:19",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-497 verified: full cargo test green (425 passed); arena 1,783,285 of 1,900,000; aikit check cairn 8/8.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796870781.8463,
+      "timestamp_str": "2026-12-10 05:46:21",
       "workspaces": [
         {
           "name": "cairn",
