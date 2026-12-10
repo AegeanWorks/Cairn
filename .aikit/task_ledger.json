@@ -1,14 +1,14 @@
 {
   "active_task": {
-    "active_phase": 3,
+    "active_phase": 4,
     "continuations": [],
-    "last_phase": "phase 3",
-    "lease_until": 1796900811.00255,
+    "last_phase": "phase 4",
+    "lease_until": 1796901083.03908,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796893611.00255,
+    "updated_at": 1796893883.03908,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,44 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-506 verified: full cargo test green; aikit check cairn 8/8.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796884536.21571,
-      "timestamp_str": "2026-12-10 09:35:36",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] Operator codes corrected from the library's own tables (ADR-507): 60 <, 62 >, 102 ==, 103 !=, 104 <=, 105 >=, 106 &&, 107 ||; >= had no lowering at all and && would have lowered as or.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796886250.27603,
-      "timestamp_str": "2026-12-10 10:04:10",
       "workspaces": [
         {
           "name": "cairn",
@@ -422,6 +384,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796893611.00255,
       "timestamp_str": "2026-12-10 12:06:51",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Narrowed the parse_bodies hang: the loop alone returns 2, the loop with the parse_block branch hangs, parse_block itself returns cursor 2 (ADR-515).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796893882.32143,
+      "timestamp_str": "2026-12-10 12:11:22",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-515 records the measured boundary; no code change claimed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796893883.03908,
+      "timestamp_str": "2026-12-10 12:11:23",
       "workspaces": [
         {
           "name": "cairn",
