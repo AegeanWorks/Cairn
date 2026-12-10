@@ -585,6 +585,16 @@ fn parse_expr(text: []u8, tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -
                     arg = parse_expr(text, tokens, nodes, cursor, 0);
                     arg_node = unpack_node(arg);
                     cursor = unpack_next(arg);
+                    // A binary argument uses field 3 for its right operand, and the
+                    // argument list uses field 3 for the next argument, so linking a
+                    // binary directly overwrote its right operand with its sibling.
+                    // Each binary argument is wrapped in a kind-21 cell whose field 2
+                    // is the expression and whose field 3 is free for the chain.
+                    if node_field(nodes, arg_node, 0) == 4 {
+                        let wrap: i64 = node_alloc(nodes);
+                        ignored = node_set(nodes, wrap, 21, 0, arg_node, 0 - 1);
+                        arg_node = wrap;
+                    }
                     if args_last < 0 {
                         args_first = arg_node;
                     } else {
@@ -2133,6 +2143,15 @@ fn emit_token_reader_shape(out: Buf, default_value: i64, offset: i64) -> Buf {
     return emit_ret(b);
 }
 
+// A call argument that is a binary expression arrives as a kind-21 cell whose
+// field 2 is the expression (ADR-511). Matchers see through the cell.
+fn arg_at(nodes: Buf, id: i64) -> i64 {
+    if id >= 0 && node_field(nodes, id, 0) == 21 {
+        return node_field(nodes, id, 2);
+    }
+    return id;
+}
+
 fn match_token_reader_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     let stmt: i64 = node_field(nodes, block, 2);
     if node_field(nodes, stmt, 0) != 12 {
@@ -2191,7 +2210,7 @@ fn match_token_reader_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     if name_hash(word_at_pack(text, node_field(nodes, load_slice, 1))) != name_hash(word_at_pack(text, node_field(nodes, slice_arg, 1))) {
         return 0;
     }
-    let index_arg: i64 = node_field(nodes, load_slice, 3);
+    let index_arg: i64 = arg_at(nodes, node_field(nodes, load_slice, 3));
     if node_field(nodes, index_arg, 0) != 4 {
         return 0;
     }
@@ -4080,8 +4099,14 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         var arg: i64 = node_field(nodes, node, 2);
         var word: i64 = 0;
         while arg >= 0 {
-            if node_field(nodes, arg, 0) == 2 {
-                let an: []u8 = word_at_pack(text, node_field(nodes, arg, 1));
+            // A kind-21 cell is a binary argument wrapped by the parser so the
+            // argument chain does not overwrite its right operand (ADR-511).
+            var arg_expr: i64 = arg;
+            if node_field(nodes, arg, 0) == 21 {
+                arg_expr = node_field(nodes, arg, 2);
+            }
+            if node_field(nodes, arg_expr, 0) == 2 {
+                let an: []u8 = word_at_pack(text, node_field(nodes, arg_expr, 1));
                 let ah: i64 = name_hash(an);
                 let aslot: i64 = slot_find(table, ah);
                 let awidth: i64 = slot_width(table, ah);
@@ -4102,7 +4127,7 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
                     ak = ak + 1;
                 }
             } else {
-                out = emit_general_expr(text, nodes, arg, table, fixups, base, depth + 1, out);
+                out = emit_general_expr(text, nodes, arg_expr, table, fixups, base, depth + 1, out);
                 if word < 4 {
                     if word == 0 { out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 193); }
                     else if word == 1 { out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 194); }
@@ -4704,7 +4729,7 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
         let guard_ret: i64 = node_field(nodes, node_field(nodes, stmt, 1), 2);
         let default_value: i64 = node_field(nodes, node_field(nodes, guard_ret, 2), 1);
         let load: i64 = node_field(nodes, node_field(nodes, stmt, 3), 2);
-        let index_arg: i64 = node_field(nodes, node_field(nodes, load, 2), 3);
+        let index_arg: i64 = arg_at(nodes, node_field(nodes, node_field(nodes, load, 2), 3));
         var offset: i64 = 0;
         if node_field(nodes, index_arg, 1) == 43 {
             offset = node_field(nodes, node_field(nodes, index_arg, 3), 1);
@@ -5702,7 +5727,11 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, id: i6
     if kind == 3 {
         arg = node_field(nodes, id, 2);
         while arg >= 0 {
-            ignored = check_expr(text, nodes, types, sigs, errors, arg, expected);
+            var checked: i64 = arg;
+            if node_field(nodes, arg, 0) == 21 {
+                checked = node_field(nodes, arg, 2);
+            }
+            ignored = check_expr(text, nodes, types, sigs, errors, checked, expected);
             arg = node_field(nodes, arg, 3);
         }
         let callee_word: []u8 = word_at_pack(text, node_field(nodes, id, 1));

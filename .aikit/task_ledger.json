@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796898897.52478,
+    "lease_until": 1796899598.36225,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796891697.52478,
+    "updated_at": 1796892398.36225,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,44 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] Token budget follows growth (ADR-505): 1,500,000 bytes against a 1,458,192 measurement, total unchanged at 1,900,000; the 24-byte token record redesign is named as the next memory wave before the parser's remaining layers.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "scripts/arena_budget.py"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796879047.28125,
-      "timestamp_str": "2026-12-10 08:04:07",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-505 verified: arena gate passes at 1,458,192 of 1,500,000; aikit check cairn 8/8.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796879053.0484,
-      "timestamp_str": "2026-12-10 08:04:13",
       "workspaces": [
         {
           "name": "cairn",
@@ -421,6 +383,44 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796891697.52478,
       "timestamp_str": "2026-12-10 11:34:57",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Landed the binary-argument wrapper with two matcher unwraps (arg_at in match_token_reader_shape and compile_body): the tree is six arguments with both binaries intact and the marshalling spills four words with -1/-1 (ADR-512).",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796892397.26203,
+      "timestamp_str": "2026-12-10 11:46:37",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-512 verified: full cargo test 430 passed, including the five gates ADR-511 regressed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796892398.36225,
+      "timestamp_str": "2026-12-10 11:46:38",
       "workspaces": [
         {
           "name": "cairn",
