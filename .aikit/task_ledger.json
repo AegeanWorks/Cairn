@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796905927.83844,
+    "lease_until": 1796906007.19105,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796898727.83844,
+    "updated_at": 1796898807.19105,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Measured buf_push growth (256 KB append works) and the pass-two emits (96/110 with a dedicated tree buffer); the divergence is tied to the labels/base arguments (ADR-530).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796898014.08815,
-      "timestamp_str": "2026-12-10 13:20:14",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-530 records the measurements; no library change claimed.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796898015.09209,
-      "timestamp_str": "2026-12-10 13:20:15",
       "workspaces": [
         {
           "name": "cairn",
@@ -416,6 +379,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796898727.83844,
       "timestamp_str": "2026-12-10 13:32:07",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Measured: both pass-two bodies are full (21,365/16,321), text 49,483, fixups 13 vs 499 e8 bytes; the probe route cannot name the offending site, so the strategy moves to wiring compile_function to the general lowering (ADR-537).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796898806.48416,
+      "timestamp_str": "2026-12-10 13:33:26",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-537 records the measurements and the strategy change; no library change claimed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796898807.19105,
+      "timestamp_str": "2026-12-10 13:33:27",
       "workspaces": [
         {
           "name": "cairn",
