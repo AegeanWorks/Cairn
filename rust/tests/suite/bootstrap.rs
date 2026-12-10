@@ -1254,6 +1254,11 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert_eq!(read, library_text.len() as i64);
     assert_eq!(ret, vec![0xe9, 0, 0, 0, 0], "emit_ret is a five-byte tail jump");
 
+    // `parse_block`: a block body is 670 bytes; an empty block is gated below.
+    let (read, parse_block) = cairn_compiles_library_function(&library, "parse_block");
+    assert_eq!(read, library_text.len() as i64);
+    assert_eq!(parse_block.len(), 670, "parse_block is 670 bytes");
+
     // `node_alloc` and `node_field`: the count and one field, through the compiled store.
     let (read, node_alloc) = cairn_compiles_library_function(&library, "node_alloc");
     assert_eq!(read, library_text.len() as i64);
@@ -1841,6 +1846,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         "node_set",
         "node_alloc",
         "node_field",
+        "parse_block",
         "emit_ret",
     ];
     gated.sort();
@@ -4851,5 +4857,330 @@ fn the_compiled_node_writer_and_reader_agree() {
             out,
         )
     });
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Run a whole-program probe and return its last integer, if it printed one.
+fn cairn_word(case: &str, program: &str) -> i64 {
+    let report = run_with_core(case, program);
+    report.trim().lines().filter_map(|line| line.trim().parse().ok()).next().unwrap_or(-1)
+}
+
+const PARSE_BLOCK_CALLER: &[i64] = &[85, 72, 137, 229, 72, 131, 236, 64, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 199, 194, 2, 0, 0, 0, 73, 184, 0, 33, 64, 0, 0, 0, 0, 0, 73, 199, 193, 0, 2, 0, 0, 72, 131, 236, 8, 72, 199, 4, 36, 0, 2, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 8, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 199, 194, 2, 0, 0, 0, 73, 184, 0, 33, 64, 0, 0, 0, 0, 0, 73, 199, 193, 0, 2, 0, 0, 72, 131, 236, 32, 72, 199, 68, 36, 0, 0, 41, 64, 0, 72, 199, 68, 36, 8, 0, 4, 0, 0, 72, 199, 68, 36, 16, 0, 4, 0, 0, 72, 199, 68, 36, 24, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 32, 201, 195];
+const PARSE_BLOCK_EMIT: &str = r#"    text = buf_push(text, 85);
+    text = buf_push(text, 72);
+    text = buf_push(text, 137);
+    text = buf_push(text, 229);
+    text = buf_push(text, 72);
+    text = buf_push(text, 131);
+    text = buf_push(text, 236);
+    text = buf_push(text, 64);
+    text = buf_push(text, 72);
+    text = buf_push(text, 185);
+    text = buf_push(text, 0);
+    text = buf_push(text, 32);
+    text = buf_push(text, 64);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 72);
+    text = buf_push(text, 199);
+    text = buf_push(text, 194);
+    text = buf_push(text, 2);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 73);
+    text = buf_push(text, 184);
+    text = buf_push(text, 0);
+    text = buf_push(text, 33);
+    text = buf_push(text, 64);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 73);
+    text = buf_push(text, 199);
+    text = buf_push(text, 193);
+    text = buf_push(text, 0);
+    text = buf_push(text, 2);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 72);
+    text = buf_push(text, 131);
+    text = buf_push(text, 236);
+    text = buf_push(text, 8);
+    text = buf_push(text, 72);
+    text = buf_push(text, 199);
+    text = buf_push(text, 4);
+    text = buf_push(text, 36);
+    text = buf_push(text, 0);
+    text = buf_push(text, 2);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 232);
+    let tz_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72);
+    text = buf_push(text, 131);
+    text = buf_push(text, 196);
+    text = buf_push(text, 8);
+    text = buf_push(text, 72);
+    text = buf_push(text, 185);
+    text = buf_push(text, 0);
+    text = buf_push(text, 32);
+    text = buf_push(text, 64);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 72);
+    text = buf_push(text, 199);
+    text = buf_push(text, 194);
+    text = buf_push(text, 2);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 73);
+    text = buf_push(text, 184);
+    text = buf_push(text, 0);
+    text = buf_push(text, 33);
+    text = buf_push(text, 64);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 73);
+    text = buf_push(text, 199);
+    text = buf_push(text, 193);
+    text = buf_push(text, 0);
+    text = buf_push(text, 2);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 72);
+    text = buf_push(text, 131);
+    text = buf_push(text, 236);
+    text = buf_push(text, 32);
+    text = buf_push(text, 72);
+    text = buf_push(text, 199);
+    text = buf_push(text, 68);
+    text = buf_push(text, 36);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 41);
+    text = buf_push(text, 64);
+    text = buf_push(text, 0);
+    text = buf_push(text, 72);
+    text = buf_push(text, 199);
+    text = buf_push(text, 68);
+    text = buf_push(text, 36);
+    text = buf_push(text, 8);
+    text = buf_push(text, 0);
+    text = buf_push(text, 4);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 72);
+    text = buf_push(text, 199);
+    text = buf_push(text, 68);
+    text = buf_push(text, 36);
+    text = buf_push(text, 16);
+    text = buf_push(text, 0);
+    text = buf_push(text, 4);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 72);
+    text = buf_push(text, 199);
+    text = buf_push(text, 68);
+    text = buf_push(text, 36);
+    text = buf_push(text, 24);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 0);
+    text = buf_push(text, 232);
+    let pb_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72);
+    text = buf_push(text, 131);
+    text = buf_push(text, 196);
+    text = buf_push(text, 32);
+    text = buf_push(text, 201);
+    text = buf_push(text, 195);"#;
+const PARSE_BLOCK_PATCHES: &str = r#"    text = emit_patch_i32(text, tz_site, tz_start - (tz_site + 4));
+    text = emit_patch_i32(text, pb_site, pb_start - (pb_site + 4));
+    text = emit_patch_i32(text, tz_start + 80, ta_start - (tz_start + 80 + 4));
+    text = emit_patch_i32(text, tz_start + 148, tr_start - (tz_start + 148 + 4));
+    text = emit_patch_i32(text, tz_start + 241, tr_start - (tz_start + 241 + 4));
+    text = emit_patch_i32(text, tz_start + 322, tr_start - (tz_start + 322 + 4));
+    text = emit_patch_i32(text, tz_start + 403, tr_start - (tz_start + 403 + 4));
+    text = emit_patch_i32(text, tz_start + 474, tr_start - (tz_start + 474 + 4));
+    text = emit_patch_i32(text, tz_start + 561, tr_start - (tz_start + 561 + 4));
+    text = emit_patch_i32(text, tr_start + 65, bs_start - (tr_start + 65 + 4));
+    text = emit_patch_i32(text, tr_start + 118, bs_start - (tr_start + 118 + 4));
+    text = emit_patch_i32(text, tr_start + 175, bs_start - (tr_start + 175 + 4));
+    text = emit_patch_i32(text, ta_start + 73, sp_start - (ta_start + 73 + 4));
+    text = emit_patch_i32(text, ta_start + 252, di_start - (ta_start + 252 + 4));
+    text = emit_patch_i32(text, ta_start + 300, di_start - (ta_start + 300 + 4));
+    text = emit_patch_i32(text, ta_start + 684, wb_start - (ta_start + 684 + 4));
+    text = emit_patch_i32(text, ta_start + 732, wt_start - (ta_start + 732 + 4));
+    text = emit_patch_i32(text, wt_start + 9, wb_start - (wt_start + 9 + 4));
+    text = emit_patch_i32(text, wt_start + 34, di_start - (wt_start + 34 + 4));
+    text = emit_patch_i32(text, pb_start + 99, tk_start - (pb_start + 99 + 4));
+    text = emit_patch_i32(text, pb_start + 143, tva_start - (pb_start + 143 + 4));
+    text = emit_patch_i32(text, pb_start + 250, stub_start - (pb_start + 250 + 4));
+    text = emit_patch_i32(text, pb_start + 267, un_start - (pb_start + 267 + 4));
+    text = emit_patch_i32(text, pb_start + 280, ux_start - (pb_start + 280 + 4));
+    text = emit_patch_i32(text, pb_start + 351, nf_start - (pb_start + 351 + 4));
+    text = emit_patch_i32(text, pb_start + 405, nf_start - (pb_start + 405 + 4));
+    text = emit_patch_i32(text, pb_start + 459, nf_start - (pb_start + 459 + 4));
+    text = emit_patch_i32(text, pb_start + 540, ns_start - (pb_start + 540 + 4));
+    text = emit_patch_i32(text, pb_start + 578, na_start - (pb_start + 578 + 4));
+    text = emit_patch_i32(text, pb_start + 643, ns_start - (pb_start + 643 + 4));
+    text = emit_patch_i32(text, pb_start + 664, pk_start - (pb_start + 664 + 4));"#;
+
+const PARSE_BLOCK_PROBE: &str = r#"const CALLER_CODE: [__LEN__]i64 = [__CALLER__];
+extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let joined: Buf = buf_new(size);
+    let filled: Buf = buf_reserve(joined, size);
+    let view: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let okay: i64 = ReadFile(handle, view, size, counter, null_ptr());
+    CloseHandle(handle);
+    let space: []u8 = view;
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(8192);
+    let pb_body: Buf = compile_function(space, tv, nodes, b"parse_block");
+    let tz_body: Buf = compile_function(space, tv, nodes, b"tokenize");
+    let ta_body: Buf = compile_function(space, tv, nodes, b"token_at");
+    let tr_body: Buf = compile_function(space, tv, nodes, b"token_record");
+    let tk_body: Buf = compile_function(space, tv, nodes, b"token_kind");
+    let tva_body: Buf = compile_function(space, tv, nodes, b"token_a");
+    let bs_body: Buf = compile_function(space, tv, nodes, b"buf_set_i64_le");
+    let read_body: Buf = compile_function(space, tv, nodes, b"read_i64_le");
+    let sp_body: Buf = compile_function(space, tv, nodes, b"is_space");
+    let di_body: Buf = compile_function(space, tv, nodes, b"is_digit");
+    let wb_body: Buf = compile_function(space, tv, nodes, b"is_word_byte");
+    let wt_body: Buf = compile_function(space, tv, nodes, b"is_word_tail");
+    let na_body: Buf = compile_function(space, tv, nodes, b"node_alloc");
+    let ns_body: Buf = compile_function(space, tv, nodes, b"node_set");
+    let nf_body: Buf = compile_function(space, tv, nodes, b"node_field");
+    let pk_body: Buf = compile_function(space, tv, nodes, b"pack");
+    let un_body: Buf = compile_function(space, tv, nodes, b"unpack_node");
+    let ux_body: Buf = compile_function(space, tv, nodes, b"unpack_next");
+    let fresh: Buf = buf_new(8192);
+    var text: Buf = emit_linux_entry_observable(fresh);
+__EMIT__
+    let caller_end: i64 = slice_len(buf_view(text));
+    let pb_start: i64 = caller_end;
+    text = buf_put_str(text, buf_view(pb_body));
+    let tz_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(tz_body));
+    let ta_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(ta_body));
+    let tr_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(tr_body));
+    let tk_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(tk_body));
+    let tva_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(tva_body));
+    let bs_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(bs_body));
+    let read_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(read_body));
+    let sp_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(sp_body));
+    let di_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(di_body));
+    let wb_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(wb_body));
+    let wt_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(wt_body));
+    let na_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(na_body));
+    let ns_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(ns_body));
+    let nf_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(nf_body));
+    let pk_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(pk_body));
+    let un_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(un_body));
+    let ux_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(ux_body));
+    let stub_start: i64 = slice_len(buf_view(text));
+    text = buf_push(text, 49);
+    text = buf_push(text, 192);
+    text = buf_push(text, 195);
+    text = emit_patch_i32(text, 8, 54 - 12);
+__PATCHES__
+    let d0: Buf = buf_new(8192);
+    var payload: Buf = buf_reserve(d0, 1024);
+    payload = buf_set(payload, 0, 123);
+    payload = buf_set(payload, 1, 125);
+    let image: Buf = elf_image_rw(text, payload);
+    let out_bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, out_bytes, slice_len(out_bytes), done, null_ptr());
+    CloseHandle(out);
+    return 0;
+}
+"#;
+
+#[test]
+fn the_compiled_parse_block_closes_an_empty_block() {
+    // The empty-block path needs no statement: "{}" must allocate block node 0 with
+    // first = -1 and return pack(0, cursor + 1) = 8589934592. The parse_stmt call
+    // site is patched to a three-byte zero stub so an unexpected entry is loud.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the parse_block gate is skipped");
+        return;
+    }
+    let folder = scratch("parse-block");
+    let library = root().join("lib").join("core.crn");
+    let out = folder.join("block.elf");
+    let program = PARSE_BLOCK_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"))
+        .replace("__LEN__", &PARSE_BLOCK_CALLER.len().to_string())
+        .replace("__CALLER__", &PARSE_BLOCK_CALLER.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(", "))
+        .replace("__EMIT__", PARSE_BLOCK_EMIT)
+        .replace("__PATCHES__", PARSE_BLOCK_PATCHES);
+    let _built = cairn_word("block-build", &program);
+    let script = format!(
+        "cp {} /tmp/cairn-block && chmod +x /tmp/cairn-block && printf BEGIN && /tmp/cairn-block | od -An -tu1 -v && printf END",
+        wsl_path(&out)
+    );
+    match wsl_words(&script) {
+        Some(raw) => {
+            assert_eq!(raw.len(), 8, "block: one eight-byte result");
+            assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), 8589934592, "block");
+        }
+        None => eprintln!("block: wsl did not answer, execution skipped"),
+    }
     let _ = std::fs::remove_dir_all(&folder);
 }

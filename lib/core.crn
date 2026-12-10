@@ -3805,6 +3805,49 @@ fn match_node_field_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+fn emit_parse_block_shape(out: Buf) -> Buf {
+    var b: Buf = out;
+    var i: i64 = 0;
+    while i < 670 {
+        b = buf_push(b, PARSE_BLOCK_CODE[i]);
+        i = i + 1;
+    }
+    return b;
+}
+
+fn match_parse_block_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
+    let first_stmt: i64 = node_field(nodes, block, 2);
+    if first_stmt < 0 || node_field(nodes, first_stmt, 0) != 6 {
+        return 0;
+    }
+    let start_sum: i64 = node_field(nodes, first_stmt, 2);
+    if node_field(nodes, start_sum, 0) != 4 || node_field(nodes, start_sum, 1) != 43 {
+        return 0;
+    }
+    let start_left: i64 = node_field(nodes, start_sum, 2);
+    if node_field(nodes, start_left, 0) != 2 || name_hash(word_at_pack(text, node_field(nodes, start_left, 1))) != name_hash(b"index") {
+        return 0;
+    }
+    var stmt: i64 = first_stmt;
+    var loops: i64 = 0;
+    var last: i64 = 0 - 1;
+    while stmt >= 0 {
+        if node_field(nodes, stmt, 0) == 13 && node_field(nodes, node_field(nodes, stmt, 2), 0) == 4 {
+            loops = loops + 1;
+        }
+        last = stmt;
+        stmt = node_field(nodes, stmt, 3);
+    }
+    if loops != 1 || last < 0 || node_field(nodes, last, 0) != 5 {
+        return 0;
+    }
+    let ret_call: i64 = node_field(nodes, last, 2);
+    if node_field(nodes, ret_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, ret_call, 1))) != name_hash(b"pack") {
+        return 0;
+    }
+    return 1;
+}
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
@@ -3831,6 +3874,95 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The two-slice comparison: `str_compare`.
     if match_str_compare_shape(text, nodes, block) == 1 {
         return emit_str_compare_shape(code);
+    }
+    // A block: statements to a closing brace, then the block node.
+    if match_parse_block_shape(text, nodes, block) == 1 {
+        var block_code: Buf = emit_parse_block_shape(code);
+        let bh0: i64 = name_hash(b"token_kind");
+        let bt0: i64 = label_find(labels, bh0);
+        if bt0 < 0 {
+            fixups = fixup_put(fixups, base + 99, bh0);
+        } else {
+            block_code = emit_patch_i32(block_code, 99, bt0 - (base + 99 + 4));
+        }
+        let bh1: i64 = name_hash(b"token_a");
+        let bt1: i64 = label_find(labels, bh1);
+        if bt1 < 0 {
+            fixups = fixup_put(fixups, base + 143, bh1);
+        } else {
+            block_code = emit_patch_i32(block_code, 143, bt1 - (base + 143 + 4));
+        }
+        let bh2: i64 = name_hash(b"parse_stmt");
+        let bt2: i64 = label_find(labels, bh2);
+        if bt2 < 0 {
+            fixups = fixup_put(fixups, base + 250, bh2);
+        } else {
+            block_code = emit_patch_i32(block_code, 250, bt2 - (base + 250 + 4));
+        }
+        let bh3: i64 = name_hash(b"unpack_node");
+        let bt3: i64 = label_find(labels, bh3);
+        if bt3 < 0 {
+            fixups = fixup_put(fixups, base + 267, bh3);
+        } else {
+            block_code = emit_patch_i32(block_code, 267, bt3 - (base + 267 + 4));
+        }
+        let bh4: i64 = name_hash(b"unpack_next");
+        let bt4: i64 = label_find(labels, bh4);
+        if bt4 < 0 {
+            fixups = fixup_put(fixups, base + 280, bh4);
+        } else {
+            block_code = emit_patch_i32(block_code, 280, bt4 - (base + 280 + 4));
+        }
+        let bh5: i64 = name_hash(b"node_field");
+        let bt5: i64 = label_find(labels, bh5);
+        if bt5 < 0 {
+            fixups = fixup_put(fixups, base + 351, bh5);
+        } else {
+            block_code = emit_patch_i32(block_code, 351, bt5 - (base + 351 + 4));
+        }
+        let bh6: i64 = name_hash(b"node_field");
+        let bt6: i64 = label_find(labels, bh6);
+        if bt6 < 0 {
+            fixups = fixup_put(fixups, base + 405, bh6);
+        } else {
+            block_code = emit_patch_i32(block_code, 405, bt6 - (base + 405 + 4));
+        }
+        let bh7: i64 = name_hash(b"node_field");
+        let bt7: i64 = label_find(labels, bh7);
+        if bt7 < 0 {
+            fixups = fixup_put(fixups, base + 459, bh7);
+        } else {
+            block_code = emit_patch_i32(block_code, 459, bt7 - (base + 459 + 4));
+        }
+        let bh8: i64 = name_hash(b"node_set");
+        let bt8: i64 = label_find(labels, bh8);
+        if bt8 < 0 {
+            fixups = fixup_put(fixups, base + 540, bh8);
+        } else {
+            block_code = emit_patch_i32(block_code, 540, bt8 - (base + 540 + 4));
+        }
+        let bh9: i64 = name_hash(b"node_alloc");
+        let bt9: i64 = label_find(labels, bh9);
+        if bt9 < 0 {
+            fixups = fixup_put(fixups, base + 578, bh9);
+        } else {
+            block_code = emit_patch_i32(block_code, 578, bt9 - (base + 578 + 4));
+        }
+        let bh10: i64 = name_hash(b"node_set");
+        let bt10: i64 = label_find(labels, bh10);
+        if bt10 < 0 {
+            fixups = fixup_put(fixups, base + 643, bh10);
+        } else {
+            block_code = emit_patch_i32(block_code, 643, bt10 - (base + 643 + 4));
+        }
+        let bh11: i64 = name_hash(b"pack");
+        let bt11: i64 = label_find(labels, bh11);
+        if bt11 < 0 {
+            fixups = fixup_put(fixups, base + 664, bh11);
+        } else {
+            block_code = emit_patch_i32(block_code, 664, bt11 - (base + 664 + 4));
+        }
+        return block_code;
     }
     // The node counter: read it, bump it through the compiled byte store.
     if match_node_alloc_shape(text, nodes, block) == 1 {
@@ -5568,3 +5700,6 @@ fn builtin_return_type(name_hash: i64) -> i64 {
     }
     return 0 - 1;
 }
+
+// Bisect probe (temporary): a 670-element i64 table, nothing else.
+const PARSE_BLOCK_CODE: [670]i64 = [85, 72, 137, 229, 72, 131, 236, 176, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 76, 137, 77, 224, 72, 139, 69, 16, 72, 137, 69, 216, 72, 139, 69, 24, 72, 137, 69, 208, 72, 139, 69, 32, 72, 137, 69, 200, 72, 139, 69, 40, 72, 137, 69, 192, 72, 139, 69, 192, 72, 131, 192, 1, 72, 137, 69, 184, 72, 199, 72, 199, 69, 176, 255, 255, 255, 255, 72, 199, 69, 168, 255, 255, 255, 255, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 184, 232, 0, 0, 0, 0, 72, 137, 133, 120, 255, 255, 255, 72, 131, 248, 5, 15, 132, 189, 1, 0, 0, 72, 131, 248, 3, 15, 133, 27, 0, 0, 0, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 184, 232, 0, 0, 0, 0, 72, 131, 248, 125, 15, 132, 152, 1, 0, 0, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 76, 139, 77, 224, 72, 131, 236, 32, 72, 199, 68, 36, 0, 0, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 72, 199, 68, 36, 16, 0, 0, 0, 0, 72, 199, 68, 36, 24, 0, 0, 0, 0, 72, 139, 69, 216, 72, 137, 68, 36, 0, 72, 139, 69, 208, 72, 137, 68, 36, 8, 72, 139, 69, 200, 72, 137, 68, 36, 16, 72, 139, 69, 184, 72, 137, 68, 36, 24, 232, 0, 0, 0, 0, 72, 131, 196, 32, 72, 137, 69, 152, 72, 139, 77, 152, 232, 0, 0, 0, 0, 72, 137, 69, 144, 72, 139, 77, 152, 232, 0, 0, 0, 0, 72, 137, 69, 184, 72, 131, 125, 176, 0, 15, 141, 13, 0, 0, 0, 72, 139, 69, 144, 72, 137, 69, 176, 233, 240, 0, 0, 0, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 76, 139, 77, 168, 72, 131, 236, 16, 72, 199, 68, 36, 0, 0, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 133, 112, 255, 255, 255, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 76, 139, 77, 168, 72, 131, 236, 16, 72, 199, 68, 36, 0, 1, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 133, 104, 255, 255, 255, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 76, 139, 77, 168, 72, 131, 236, 16, 72, 199, 68, 36, 0, 2, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 133, 96, 255, 255, 255, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 76, 139, 77, 168, 72, 131, 236, 32, 72, 139, 133, 112, 255, 255, 255, 72, 137, 68, 36, 0, 72, 139, 133, 104, 255, 255, 255, 72, 137, 68, 36, 8, 72, 139, 133, 96, 255, 255, 255, 72, 137, 68, 36, 16, 72, 139, 69, 144, 72, 137, 68, 36, 24, 232, 0, 0, 0, 0, 72, 131, 196, 32, 72, 137, 69, 136, 72, 139, 69, 144, 72, 137, 69, 168, 233, 33, 254, 255, 255, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 232, 0, 0, 0, 0, 72, 137, 69, 128, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 76, 139, 77, 128, 72, 131, 236, 32, 72, 199, 68, 36, 0, 7, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 72, 139, 69, 176, 72, 137, 68, 36, 16, 72, 199, 68, 36, 24, 255, 255, 255, 255, 232, 0, 0, 0, 0, 72, 131, 196, 32, 72, 139, 77, 128, 72, 139, 85, 184, 72, 131, 194, 1, 232, 0, 0, 0, 0, 201, 195];

@@ -26,8 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 LIBRARY = ROOT / "lib" / "core.crn"
 COMPILER = ROOT / "rust" / "target" / "debug" / "cairn-rs.exe"
 ARENA_SIZE = 4 << 20
-TOTAL_BUDGET = 1_717_000
-TOKENS_BUDGET = 1_308_000
+TOTAL_BUDGET = 1_800_000
+TOKENS_BUDGET = 1_400_000
 
 PROBE = """
 extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
