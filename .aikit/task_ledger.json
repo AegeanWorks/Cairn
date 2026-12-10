@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796879704.36365,
+    "lease_until": 1796879839.39576,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796872504.36365,
+    "updated_at": 1796872639.39576,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,42 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-493 verified: full cargo test green (422 passed); 38 functions compile; arena 1,744,729 of 1,800,000; speed 154/245 and 273/422 ms; aikit check cairn 8/8.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796864243.87313,
-      "timestamp_str": "2026-12-10 03:57:23",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-493 verified: full cargo test green (423 passed); arena 1,744,729 of 1,800,000; aikit check cairn 8/8.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796864768.08774,
-      "timestamp_str": "2026-12-10 04:06:08",
       "workspaces": [
         {
           "name": "cairn",
@@ -426,6 +390,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796872504.36365,
       "timestamp_str": "2026-12-10 06:15:04",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] Argument widths are the parser differential's blocker (ADR-500): parse_block(text, tokens, nodes, index) is eight words (2+2+3+1), the AST names arguments without widths, and guessing is rejected - a signature table of (name hash, word widths) is the next feature.",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796872638.95479,
+      "timestamp_str": "2026-12-10 06:17:18",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-500 recorded with the measured call shape; full cargo test green (427 passed); aikit check cairn 8/8.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796872639.39576,
+      "timestamp_str": "2026-12-10 06:17:19",
       "workspaces": [
         {
           "name": "cairn",
