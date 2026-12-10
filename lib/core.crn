@@ -4021,6 +4021,11 @@ fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Bu
                 out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 69); out = buf_push(out, disp & 255);
             } else if w == 3 {
                 out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 77); out = buf_push(out, disp & 255);
+            } else {
+                out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 133);
+                out = buf_put_i32_le(out, (16 + 8 * (w - 4)) & 4294967295);
+                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 133);
+                out = buf_put_i32_le(out, disp & 4294967295);
             }
             pk = pk + 1;
         }
@@ -4055,6 +4060,23 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, labels: Buf,
     if kind == 3 {
         let call_view: []u8 = word_at_pack(text, node_field(nodes, node, 1));
         let called: i64 = name_hash(call_view);
+        var total: i64 = 0;
+        var scan: i64 = node_field(nodes, node, 2);
+        while scan >= 0 {
+            if node_field(nodes, scan, 0) == 2 {
+                let sv: []u8 = word_at_pack(text, node_field(nodes, scan, 1));
+                total = total + slot_width(table, name_hash(sv));
+            } else {
+                total = total + 1;
+            }
+            scan = node_field(nodes, scan, 3);
+        }
+        var spill: i64 = total - 4;
+        if spill < 0 { spill = 0; }
+        if spill > 0 {
+            out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 236);
+            out = buf_put_i32_le(out, spill * 8);
+        }
         var arg: i64 = node_field(nodes, node, 2);
         var word: i64 = 0;
         while arg >= 0 {
@@ -4065,29 +4087,30 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, labels: Buf,
                 let awidth: i64 = slot_width(table, ah);
                 var ak: i64 = 0;
                 while ak < awidth {
-                    let adisp: i64 = 0 - 8 * (aslot + ak);
-                    if word == 0 {
-                        out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 77); out = buf_push(out, adisp & 255);
-                    } else if word == 1 {
-                        out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 85); out = buf_push(out, adisp & 255);
-                    } else if word == 2 {
-                        out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 69); out = buf_push(out, adisp & 255);
-                    } else if word == 3 {
-                        out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 77); out = buf_push(out, adisp & 255);
+                    out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 133);
+                    out = buf_put_i32_le(out, (0 - 8 * (aslot + ak)) & 4294967295);
+                    if word < 4 {
+                        if word == 0 { out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 193); }
+                        else if word == 1 { out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 194); }
+                        else if word == 2 { out = buf_push(out, 73); out = buf_push(out, 137); out = buf_push(out, 192); }
+                        else { out = buf_push(out, 73); out = buf_push(out, 137); out = buf_push(out, 193); }
+                    } else {
+                        out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36);
+                        out = buf_put_i32_le(out, (word - 4) * 8);
                     }
                     word = word + 1;
                     ak = ak + 1;
                 }
             } else {
                 out = emit_general_expr(text, nodes, arg, table, labels, fixups, base, out);
-                if word == 0 {
-                    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 193);
-                } else if word == 1 {
-                    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 194);
-                } else if word == 2 {
-                    out = buf_push(out, 73); out = buf_push(out, 137); out = buf_push(out, 192);
-                } else if word == 3 {
-                    out = buf_push(out, 73); out = buf_push(out, 137); out = buf_push(out, 193);
+                if word < 4 {
+                    if word == 0 { out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 193); }
+                    else if word == 1 { out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 194); }
+                    else if word == 2 { out = buf_push(out, 73); out = buf_push(out, 137); out = buf_push(out, 192); }
+                    else { out = buf_push(out, 73); out = buf_push(out, 137); out = buf_push(out, 193); }
+                } else {
+                    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36);
+                    out = buf_put_i32_le(out, (word - 4) * 8);
                 }
                 word = word + 1;
             }
@@ -4097,6 +4120,10 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, labels: Buf,
         let site: i64 = slice_len(buf_view(out));
         out = buf_put_i32_le(out, 0);
         fixups = fixup_put(fixups, base + site, called);
+        if spill > 0 {
+            out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 196);
+            out = buf_put_i32_le(out, spill * 8);
+        }
         return out;
     }
     if kind == 4 {

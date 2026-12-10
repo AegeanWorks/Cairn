@@ -5847,3 +5847,92 @@ fn main() -> i64 {
     }
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn the_general_lowering_passes_stack_arguments() {
+    // Five scalar parameters: the first four arrive in rcx/rdx/r8/r9 and the fifth
+    // on the stack, so the prologue must spill [rbp+16] as well as the registers.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the stack-argument gate is skipped");
+        return;
+    }
+    let folder = scratch("general-stack");
+    let out = folder.join("five.elf");
+    let program = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let src: []u8 = b"fn f(a: i64, b: i64, c: i64, d: i64, e: i64) -> i64 { return e; }";
+    let tokens: Buf = tokens_new(src);
+    let count: i64 = tokenize(src, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(512);
+    let brace: i64 = find_function(src, tv, b"f");
+    let parsed: i64 = parse_block(src, tv, nodes, brace);
+    let l0: Buf = buf_new(256);
+    let labels: Buf = buf_reserve(l0, 256);
+    let f0: Buf = buf_new(256);
+    let fixups: Buf = buf_reserve(f0, 256);
+    let q0: Buf = buf_new(128);
+    var params: Buf = buf_reserve(q0, 128);
+    params = buf_set_i64_le(params, 0, 5);
+    params = buf_set_i64_le(params, 8, name_hash(b"a")); params = buf_set_i64_le(params, 16, 1);
+    params = buf_set_i64_le(params, 24, name_hash(b"b")); params = buf_set_i64_le(params, 32, 1);
+    params = buf_set_i64_le(params, 40, name_hash(b"c")); params = buf_set_i64_le(params, 48, 1);
+    params = buf_set_i64_le(params, 56, name_hash(b"d")); params = buf_set_i64_le(params, 64, 1);
+    params = buf_set_i64_le(params, 72, name_hash(b"e")); params = buf_set_i64_le(params, 80, 1);
+    let fresh: Buf = buf_new(1024);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    text = buf_push(text, 72); text = buf_push(text, 185); text = buf_put_i32_le(text, 1); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 185); text = buf_put_i32_le(text, 2); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 185); text = buf_put_i32_le(text, 3); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 185); text = buf_put_i32_le(text, 4); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 129); text = buf_push(text, 236); text = buf_put_i32_le(text, 8);
+    text = buf_push(text, 72); text = buf_push(text, 184); text = buf_put_i32_le(text, 9); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 4); text = buf_push(text, 36);
+    text = buf_push(text, 232);
+    let call_site: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 129); text = buf_push(text, 196); text = buf_put_i32_le(text, 8);
+    text = buf_push(text, 195);
+    let body_base: i64 = slice_len(buf_view(text));
+    let code0: Buf = buf_new(256);
+    let code: Buf = emit_general_body(src, nodes, unpack_node(parsed), labels, fixups, body_base, code0, params);
+    text = buf_put_str(text, buf_view(code));
+    text = emit_patch_i32(text, call_site, body_base - (call_site + 4));
+    text = emit_patch_i32(text, 8, 54 - 12);
+    let d0: Buf = buf_new(1024);
+    let payload: Buf = buf_reserve(d0, 64);
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(slice_len(buf_view(code)));
+    return 0;
+}
+"#.replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
+    let size = cairn_word("five-build", &program);
+    assert!(size > 0, "the lowering produced no code");
+    let script = format!(
+        "cp {} /tmp/cairn-five && chmod +x /tmp/cairn-five && printf BEGIN && /tmp/cairn-five | od -An -tu1 -v && printf END",
+        wsl_path(&out)
+    );
+    match wsl_words(&script) {
+        Some(raw) => {
+            assert_eq!(raw.len(), 8, "five: one eight-byte result");
+            assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), 9, "f(1,2,3,4,9)");
+        }
+        None => eprintln!("five: wsl did not answer, execution skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}

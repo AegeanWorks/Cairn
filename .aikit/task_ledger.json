@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796882100.49099,
+    "lease_until": 1796885528.77869,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796874900.49099,
+    "updated_at": 1796878328.77869,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] Emitters carry a label table (ADR-497): emit_general_body/_stmt/_expr gain (labels, fixups, base) with no behavioural change; both gate probes pass empty tables and base 0, and the locals gate still proves 7/14/17. kind 3 waits for its own gate.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796870779.12619,
-      "timestamp_str": "2026-12-10 05:46:19",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-497 verified: full cargo test green (425 passed); arena 1,783,285 of 1,900,000; aikit check cairn 8/8.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796870781.8463,
-      "timestamp_str": "2026-12-10 05:46:21",
       "workspaces": [
         {
           "name": "cairn",
@@ -426,6 +387,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796874900.49099,
       "timestamp_str": "2026-12-10 06:55:00",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] Stack arguments complete the calling convention (ADR-504): the call emitter counts words, reserves 8*S for those past r9 and stores them at [rsp+8k]; the prologue spills a stack parameter from [rbp+16+8(w-4)]. Gate: a five-parameter function returning its fifth argument, called with (1,2,3,4,9), returns 9.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796878302.88431,
+      "timestamp_str": "2026-12-10 07:51:42",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-504 verified: full cargo test green; aikit check cairn 8/8.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796878328.77869,
+      "timestamp_str": "2026-12-10 07:52:08",
       "workspaces": [
         {
           "name": "cairn",
