@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796910085.75373,
+    "lease_until": 1796910588.69674,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796902885.75373,
+    "updated_at": 1796903388.69674,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Isolated the remaining trap: parse_stmt is the failing definition, and its syntax tree needs more than 196 KB of nodes which cannot fit beside 1.53 MB of library text and tokens (ADR-547).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796901014.47406,
-      "timestamp_str": "2026-12-10 14:10:14",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-547 records the wall and three ways past it; library reverted, 431 tests green.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796901015.56727,
-      "timestamp_str": "2026-12-10 14:10:15",
       "workspaces": [
         {
           "name": "cairn",
@@ -419,6 +382,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796902885.75373,
       "timestamp_str": "2026-12-10 14:41:25",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Packed tokens + fallback reach the objective numbers (arena 902,235/950,000, parse_stmt 21,365, parse_expr 16,321) and 11 failures dropped to 8; the compiled token readers return wrong kinds, exposing a general-lowering bug with 64-bit literals in comparisons and masks (ADR-553).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796903387.03695,
+      "timestamp_str": "2026-12-10 14:49:47",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-553 records the emitter bug and reverts to green.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796903388.69674,
+      "timestamp_str": "2026-12-10 14:49:48",
       "workspaces": [
         {
           "name": "cairn",
