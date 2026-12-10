@@ -5135,7 +5135,10 @@ fn compile_program_observable(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
     // entry's absolute store address must move with the text size (ADR-560).
     let size: i64 = slice_len(buf_view(out));
     let pages: i64 = (size + 4095) / 4096;
-    let data_at: i64 = 4096 * (pages + 1);
+    var data_at: i64 = 4096 * (pages + 1);
+    if pages > 1 {
+        data_at = data_at + 4096;
+    }
     return buf_set_i64_le(out, 14, 4194304 + data_at);
 }
 
@@ -5393,7 +5396,13 @@ fn elf_image_rw(text: Buf, data: Buf) -> Buf {
     if pages < 1 {
         pages = 1;
     }
-    let data_at: i64 = 4096 * (pages + 1);
+    // A data segment on the page right after the text's rounded end shares that
+    // page with the text's tail and the loader faults; leave one guard page for
+    // any text that needs more than its first page (ADR-566).
+    var data_at: i64 = 4096 * (pages + 1);
+    if pages > 1 {
+        data_at = data_at + 4096;
+    }
     let total: i64 = data_at + data_size;
     let empty: Buf = buf_new(total);
     var b: Buf = buf_reserve(empty, total);

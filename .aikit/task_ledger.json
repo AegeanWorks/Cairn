@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796923642.42572,
+    "lease_until": 1796924641.30838,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796916442.42572,
+    "updated_at": 1796917441.30838,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,46 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Speed wave: the program linker now passes each definition's brace to compile_function_at instead of find_function scanning from token zero (the quadratic walk), and the backend looks callees up by index and borrows them instead of scanning and cloning per call. Speed gate compile 674 -> 325 ms, walk 317 -> 169 ms; suite 431 passed, arena 500,136 / 909,951 (ADR-557/558).",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/src/generator.rs",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796912936.01675,
-      "timestamp_str": "2026-12-10 17:28:56",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "Tests 431 passed, arena and parity gates green, speed gate improved 2.1x/1.9x but still red against the halved 122/211 budgets.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796912937.4652,
-      "timestamp_str": "2026-12-10 17:28:57",
       "workspaces": [
         {
           "name": "cairn",
@@ -430,6 +390,44 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796916442.42572,
       "timestamp_str": "2026-12-10 18:27:22",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "elf_image_rw placed the data segment on the rounded last page of the text segment, which faulted for any text over one page; a guard page fixes it (4166-byte observable text returns 42, small texts unchanged). The argument-entry ELF still faults even for a three-parameter driver that returns 7 (ADR-566). Suite 431.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796917429.56815,
+      "timestamp_str": "2026-12-10 18:43:49",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "Suite 431 passed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796917441.30838,
+      "timestamp_str": "2026-12-10 18:44:01",
       "workspaces": [
         {
           "name": "cairn",
