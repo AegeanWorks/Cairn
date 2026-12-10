@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796902911.49536,
+    "lease_until": 1796903266.56785,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796895711.49536,
+    "updated_at": 1796896066.56785,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-510 evidence: node_set(nodes,0,7,0,7,7) runs, node_set(nodes,0,7,0,0-1,0-1) faults, disassembly shows five spill stores and a duplicated left operand; direct parse_block still faults.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796891088.52929,
-      "timestamp_str": "2026-12-10 11:24:48",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Attempted the binary-argument fix with a kind-21 wrapper: the tree and the marshalling become correct (six arguments, four stack words, -1/-1) but five matcher gates regress, so it is reverted and recorded (ADR-511).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796891696.47785,
-      "timestamp_str": "2026-12-10 11:34:56",
       "workspaces": [
         {
           "name": "cairn",
@@ -421,6 +384,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796895711.49536,
       "timestamp_str": "2026-12-10 12:41:51",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Measured the parse_stmt blocker: lowering it traps silently, and a minimal call-with-a-call-argument fails while a let inside an if succeeds (ADR-519).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796896062.8248,
+      "timestamp_str": "2026-12-10 12:47:42",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-519 records the measurement; no code change claimed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796896066.56785,
+      "timestamp_str": "2026-12-10 12:47:46",
       "workspaces": [
         {
           "name": "cairn",
