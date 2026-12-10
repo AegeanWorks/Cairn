@@ -466,24 +466,24 @@ fn unpack_next(packed: i64) -> i64 {
 }
 
 fn token_kind(tokens: []u8, index: i64) -> i64 {
-    if index < 0 || (index + 1) * 24 > slice_len(tokens) {
+    if index < 0 || (index + 1) * 8 > slice_len(tokens) {
         return 5;
     }
-    return read_i64_le(tokens, index * 24);
+    return ushr(read_i64_le(tokens, index * 8), 60);
 }
 
 fn token_a(tokens: []u8, index: i64) -> i64 {
-    if index < 0 || (index + 1) * 24 > slice_len(tokens) {
+    if index < 0 || (index + 1) * 8 > slice_len(tokens) {
         return 0;
     }
-    return read_i64_le(tokens, index * 24 + 8);
+    return read_i64_le(tokens, index * 8) & 1152921504606846975;
 }
 
 fn token_b(tokens: []u8, index: i64) -> i64 {
-    if index < 0 || (index + 1) * 24 > slice_len(tokens) {
+    if index < 0 || (index + 1) * 8 > slice_len(tokens) {
         return 0;
     }
-    return read_i64_le(tokens, index * 24 + 16);
+    return index + 1;
 }
 
 fn precedence_of(op: i64) -> i64 {
@@ -994,12 +994,15 @@ fn parse_bodies(text: []u8, tokens: []u8, nodes: Buf, limit: i64) -> i64 {
 }
 
 // Token records are 24 bytes: kind, a packed payload, and the next token index.
+// One 8-byte word per token: kind in the top four bits, value in the low sixty,
+// next implied as index + 1 (ADR-551).
 fn token_record(tokens: Buf, index: i64, kind: i64, value: i64) -> Buf {
-    let at: i64 = index * 24;
-    var out: Buf = buf_set_i64_le(tokens, at, kind);
-    out = buf_set_i64_le(out, at + 8, value);
-    out = buf_set_i64_le(out, at + 16, index + 1);
-    return out;
+    // `<<` is not lowered by the general emitter, so the kind is scaled instead
+    // of shifted: kind * (2^60 - 1) + kind is kind * 2^60. The constant and the
+    // add are both needed because a token payload is only sixty bits wide, so the
+    // literal 2^60 itself would parse as zero (ADR-555).
+    let packed: i64 = kind * 1152921504606846975 + kind + (value & 1152921504606846975);
+    return buf_set_i64_le(tokens, index * 8, packed);
 }
 
 // Count the tokens without writing records. `tokenize` writes one 24-byte record
@@ -1030,8 +1033,8 @@ fn tokens_new(text: []u8) -> Buf {
     // padding records `tokenize` appends. Nothing is guessed from source size,
     // so a dense source cannot overrun and a sparse one cannot waste the arena.
     let room: i64 = token_count(text) + 8;
-    let fresh: Buf = buf_new(room * 24);
-    return buf_reserve(fresh, room * 24);
+    let fresh: Buf = buf_new(room * 8);
+    return buf_reserve(fresh, room * 8);
 }
 
 fn tokenize(text: []u8, tokens: Buf) -> i64 {
@@ -4019,20 +4022,31 @@ fn emit_general_block(text: []u8, nodes: Buf, block: i64, table: Buf, labels: Bu
 
 fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64, code: Buf, params: Buf) -> Buf {
     var out: Buf = code;
+    let pv: []u8 = buf_view(params);
+    let pcount: i64 = read_i64_le(pv, 0);
+    // One row per parameter or local: 24 bytes each. The exact count comes from
+    // the parsed body (each `let`/`var` is a kind-6 node), so a 167-name body
+    // like `compile_body` gets its rows while a small function does not pay for
+    // them. The frame gives every row three words, which covers `Buf` locals too.
+    var total: i64 = node_count(nodes);
+    var decls: i64 = 0;
+    var nc: i64 = 0;
+    while nc < total {
+        if node_field(nodes, nc, 0) == 6 { decls = decls + 1; }
+        nc = nc + 1;
+    }
+    let rows: i64 = decls + pcount + 8;
+    let frame: i64 = rows * 24 + 64;
+    let bytes: i64 = 8 + rows * 24;
     out = buf_push(out, 85);
     out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 229);
     out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 236);
-    out = buf_put_i32_le(out, 256);
+    out = buf_put_i32_le(out, frame);
     out = buf_push(out, 72); out = buf_push(out, 199); out = buf_push(out, 133);
-    out = buf_put_i32_le(out, 4294967040);
+    out = buf_put_i32_le(out, (0 - frame) & 4294967295);
     out = buf_put_i32_le(out, 0);
-    // One row per parameter or local: 24 bytes each. `parse_stmt` declares 26
-    // locals, so the old 512-byte table (21 rows) was overrun and the emitter
-    // trapped while allocating a slot, which looked like a call-lowering bug.
-    let fresh_table: Buf = buf_new(4096);
-    let table: Buf = buf_reserve(fresh_table, 4096);
-    let pv: []u8 = buf_view(params);
-    let pcount: i64 = read_i64_le(pv, 0);
+    let fresh_table: Buf = buf_new(bytes);
+    let table: Buf = buf_reserve(fresh_table, bytes);
     var pi: i64 = 0;
     var pword: i64 = 0;
     while pi < pcount {
@@ -4168,10 +4182,32 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 140); out = buf_push(out, 36);
             out = buf_put_i32_le(out, spill * 8 + 24);
         }
-        out = buf_push(out, 232);
-        let site: i64 = slice_len(buf_view(out));
-        out = buf_put_i32_le(out, 0);
-        fixups = fixup_put(fixups, base + site, called);
+        // A few builtins have no body to call: they are one instruction each
+        // (ADR-554). Without these the call became an unresolved fixup.
+        var native: i64 = 0;
+        if called == name_hash(b"slice_len") {
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 208);
+            native = 1;
+        } else if called == name_hash(b"buf_view") {
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
+            native = 1;
+        } else if called == name_hash(b"read_i64_le") {
+            // The library's body is a byte loop with a shift; the machine has the
+            // load (little-endian): mov rax, [rcx + r8] (ADR-555).
+            out = buf_push(out, 74); out = buf_push(out, 139); out = buf_push(out, 4); out = buf_push(out, 1);
+            native = 1;
+        } else if called == name_hash(b"ushr") {
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 209);
+            out = buf_push(out, 72); out = buf_push(out, 211); out = buf_push(out, 232);
+            native = 1;
+        }
+        if native == 0 {
+            out = buf_push(out, 232);
+            let site: i64 = slice_len(buf_view(out));
+            out = buf_put_i32_le(out, 0);
+            fixups = fixup_put(fixups, base + site, called);
+        }
         if total > 0 {
             out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 196);
             out = buf_put_i32_le(out, frame);
@@ -4246,7 +4282,7 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);
     if stmt < 0 {
-        return emit_ret(code);
+        return code;
     }
     // The library's own predicate, compiled from its source text.
     if match_is_digit_shape(text, nodes, block) == 1 {
@@ -4851,9 +4887,7 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
         }
     }
     if node_field(nodes, stmt, 3) >= 0 || node_field(nodes, stmt, 0) != 5 {
-        // Not a body this stage can emit: a defined stub, never a partial match.
-        code = emit_mov_rax_imm64(code, 0);
-        return emit_ret(code);
+        return code;
     }
     let value: i64 = node_field(nodes, stmt, 2);
     let folded: i64 = fold_literal_sum(nodes, value);
@@ -4862,7 +4896,10 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     } else if node_field(nodes, value, 0) == 1 {
         code = emit_mov_rax_imm64(code, node_field(nodes, value, 1));
     } else {
-        code = emit_mov_rax_imm64(code, 0);
+        // A lone `return <expr>` whose expression is not a literal is not this
+        // shape: leave the body empty so compile_function falls through to the
+        // general lowering instead of emitting `mov rax, 0` (ADR-556).
+        return code;
     }
     return emit_ret(code);
 }
@@ -4913,6 +4950,66 @@ fn compile_function(text: []u8, tokens: []u8, nodes: Buf, name: []u8) -> Buf {
     return compile_function_labelled(text, tokens, nodes, name, empty, unused, 0);
 }
 
+fn signature_params(text: []u8, tokens: []u8, brace: i64) -> Buf {
+    let fresh: Buf = buf_new(256);
+    var table: Buf = buf_reserve(fresh, 256);
+    table = buf_set_i64_le(table, 0, 0);
+    var cursor: i64 = brace - 1;
+    var depth: i64 = 0;
+    var open: i64 = 0 - 1;
+    var scanning: i64 = 1;
+    while cursor >= 0 && scanning == 1 {
+        if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 41 {
+            depth = depth + 1;
+        } else if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 40 {
+            depth = depth - 1;
+            if depth == 0 {
+                open = cursor;
+                scanning = 0;
+            }
+        }
+        if scanning == 1 { cursor = cursor - 1; }
+    }
+    if open < 0 {
+        return table;
+    }
+    var i: i64 = open + 1;
+    var count: i64 = 0;
+    var running: i64 = 1;
+    while running == 1 {
+        if token_kind(tokens, i) == 5 {
+            running = 0;
+        } else if token_kind(tokens, i) == 3 && token_a(tokens, i) == 41 {
+            running = 0;
+        } else if token_kind(tokens, i) != 2 {
+            i = i + 1;
+        } else {
+            let nm: []u8 = word_at_pack(text, token_a(tokens, i));
+            var width: i64 = 1;
+            let t: i64 = i + 2;
+            if token_kind(tokens, t) == 2 {
+                if name_hash(word_at_pack(text, token_a(tokens, t))) == name_hash(b"Buf") {
+                    width = 3;
+                }
+                i = t + 1;
+            } else if token_kind(tokens, t) == 3 && token_a(tokens, t) == 91 {
+                width = 2;
+                i = t + 3;
+            } else {
+                i = t + 1;
+            }
+            table = buf_set_i64_le(table, 8 + count * 16, name_hash(nm));
+            table = buf_set_i64_le(table, 16 + count * 16, width);
+            count = count + 1;
+            table = buf_set_i64_le(table, 0, count);
+            if token_kind(tokens, i) == 3 && token_a(tokens, i) == 44 {
+                i = i + 1;
+            }
+        }
+    }
+    return table;
+}
+
 fn compile_function_labelled(text: []u8, tokens: []u8, nodes: Buf, name: []u8, labels: Buf, fixups: Buf, base: i64) -> Buf {
     let brace: i64 = find_function(text, tokens, name);
     if brace < 0 {
@@ -4921,7 +5018,13 @@ fn compile_function_labelled(text: []u8, tokens: []u8, nodes: Buf, name: []u8, l
     }
     let parsed: i64 = parse_block(text, tokens, nodes, brace);
     let block: i64 = unpack_node(parsed);
-    return compile_body(text, nodes, block, labels, fixups, base);
+    let body: Buf = compile_body(text, nodes, block, labels, fixups, base);
+    if slice_len(buf_view(body)) > 0 {
+        return body;
+    }
+    let general: Buf = buf_new(256);
+    var params: Buf = signature_params(text, tokens, brace);
+    return emit_general_body(text, nodes, block, labels, fixups, base, general, params);
 }
 // The observable entry: call main, store its result at the data segment's first
 // address, write those eight bytes to stdout, then exit 0. A compiled program's
@@ -4984,8 +5087,8 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
     var index: i64 = 0;
     var running: i64 = 1;
     var main_at: i64 = 0 - 1;
-    var labels: Buf = labels_new(256);
-    var fixups: Buf = fixups_new(256);
+    var labels: Buf = labels_new(1024);
+    var fixups: Buf = fixups_new(8192);
     while running == 1 {
         if token_kind(tokens, index) == 5 {
             running = 0;
