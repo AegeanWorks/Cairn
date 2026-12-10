@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796926630.53297,
+    "lease_until": 1796931353.32076,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796919430.53297,
+    "updated_at": 1796924153.32076,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,44 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "The native buf_new emitted only the low 32 bits of its cursor placeholder, so self-hosted allocations faulted on a 0xDDCCBBA9 address. Both halves are emitted now; buf_new/buf_reserve/nodes_new return correct values in an ELF. The remaining fault is the baked *_CODE shapes with embedded call displacements (ADR-560 updated).",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796914598.89344,
-      "timestamp_str": "2026-12-10 17:56:38",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "Suite 431 passed, speed 78/82, arena green.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796914599.80207,
-      "timestamp_str": "2026-12-10 17:56:39",
       "workspaces": [
         {
           "name": "cairn",
@@ -425,6 +387,52 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796919430.53297,
       "timestamp_str": "2026-12-10 19:17:10",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Differential runs: byte-literal AST nodes + inline emission, index/cast lowering, buf_set/slice_data natives, wide local stores, argument widths from expression shape, direct append with fixup base 0, source-sized text reservation. Compiled parse_stmt returns node kind 6 like the VM; whole library links at 636,108 bytes inside 4 MiB; suite 431. ADR-569.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs",
+        "rust/tests/suite/core.rs"
+      ],
+      "impact_assessment": {
+        "benefits": "same source, two front ends, one answer: compiled parse_stmt now returns node kind 6",
+        "mitigation": "direct-append emission with a zero fixup base and a source-sized text reservation keep the whole-library compile inside the arena",
+        "risks": "the emitted library grows 21% and the audit pins and tokenizer tests move with the new token kind",
+        "why": "the compiled parse_stmt faulted on every byte literal, index expression and wide local, so no differential was possible"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796924151.12437,
+      "timestamp_str": "2026-12-10 20:35:51",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "Suite 431 passed, 1 ignored; whole-library link 636,108 bytes text / 647,171 image.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796924153.32076,
+      "timestamp_str": "2026-12-10 20:35:53",
       "workspaces": [
         {
           "name": "cairn",

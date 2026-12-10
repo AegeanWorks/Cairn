@@ -1901,8 +1901,8 @@ fn the_library_audit_names_exactly_the_gated_functions() {
     let size = |name: &str| {
         audited.iter().find(|(candidate, _)| candidate == name).map(|(_, length)| *length)
     };
-    assert_eq!(size("parse_expr"), Some(16_325), "parse_expr through the general body");
-    assert_eq!(size("parse_stmt"), Some(21_365), "parse_stmt through the general body");
+    assert_eq!(size("parse_expr"), Some(17_021), "parse_expr through the general body");
+    assert_eq!(size("parse_stmt"), Some(21_506), "parse_stmt through the general body");
 }
 
 const OBSERVABLE_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;

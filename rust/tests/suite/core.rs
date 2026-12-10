@@ -186,6 +186,7 @@ fn core_tokenizes_bytes() {
                         Word(start, length) => { print(start * 10 + length); pos = start + length; }\n\
                         Punct(byte, next) => { print(byte); pos = next; }\n\
                         Operator(code, next) => { print(code); pos = next; }\n\
+                        Bytes(start, end) => { print(0 - 9); pos = end + 1; }\n\
                         End(size) => { print(size); done = 1; }\n\
                     }\n\
                 }\n\
@@ -239,6 +240,7 @@ fn main() -> i64 {{
             Word(start, length) => {{ print(start * 10 + length); pos = start + length; }}
             Punct(byte, next) => {{ print(byte); pos = next; }}
             Operator(code, next) => {{ print(code); pos = next; }}
+            Bytes(start, end) => {{ print(0 - 9); pos = end + 1; }}
             End(size2) => {{ print(size2); done = 1; }}
         }}
     }}
@@ -291,6 +293,7 @@ fn main() -> i64 {{
             Word(start, length) => {{ print(2000 + length); pos = start + length; }}
             Punct(byte, next) => {{ print(3000 + byte); pos = next; }}
             Operator(code, next) => {{ print(4000 + code); pos = next; }}
+            Bytes(start, end) => {{ print(1000); pos = end + 1; }}
             End(size2) => {{ print(5000); done = 1; }}
         }}
     }}
@@ -343,6 +346,7 @@ fn main() -> i64 {{
         Number(value, next) => {{ print(0 - 1); }}
         Punct(byte, next) => {{ print(0 - 2); }}
         Operator(code, next) => {{ print(0 - 3); }}
+        Bytes(start, end) => {{ print(0 - 5); }}
         End(size2) => {{ print(0 - 4); }}
     }}
     var pos: i64 = 0;
@@ -356,6 +360,7 @@ fn main() -> i64 {{
             Word(start, length) => {{ pos = start + length; }}
             Punct(byte, next) => {{ pos = next; }}
             Operator(code, next) => {{ pos = next; }}
+            Bytes(start, end) => {{ pos = end + 1; }}
             End(size2) => {{ done = 1; }}
         }}
     }}
