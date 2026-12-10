@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796905455.3993,
+    "lease_until": 1796905667.00609,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796898255.3993,
+    "updated_at": 1796898467.00609,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Built the statement image linking lowered parse_stmt/parse_expr with 19 dependencies (2,547 bytes); reference pack(1,10) recorded; the image faults at run time (ADR-526).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796897415.97075,
-      "timestamp_str": "2026-12-10 13:10:15",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-526 records the image, the reference value and the dependency sizes; no code change claimed.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796897417.90183,
-      "timestamp_str": "2026-12-10 13:10:17",
       "workspaces": [
         {
           "name": "cairn",
@@ -416,6 +379,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796898255.3993,
       "timestamp_str": "2026-12-10 13:24:15",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Built the reduced-source fully general-lowered statement image (1,541 lines, everything lowered from source, 49,471 bytes/13 pages); the run faults at 0x40E400 in the gap below the data base (ADR-533).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796898466.00517,
+      "timestamp_str": "2026-12-10 13:27:46",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-533 records the construction and the new fault address; no library change claimed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796898467.00609,
+      "timestamp_str": "2026-12-10 13:27:47",
       "workspaces": [
         {
           "name": "cairn",
