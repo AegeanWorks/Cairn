@@ -4445,7 +4445,9 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         } else if called == name_hash(b"buf_set") {
             // A byte store at [pointer + at]; the buffer itself is returned
             // unchanged in rax/rdx/r8 (ADR-569).
-            out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 92); out = buf_push(out, 36); out = buf_push(out, 16);
+            // The byte argument is the call's fourth word; the staging area puts it at
+            // [rsp+0], not at the [rsp+16] the abandoned padded layout used (ADR-581).
+            out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 92); out = buf_push(out, 36); out = buf_push(out, 0);
             out = buf_push(out, 76); out = buf_push(out, 136); out = buf_push(out, 28); out = buf_push(out, 9);
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
             native = 1;
