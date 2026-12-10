@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796904174.02947,
+    "lease_until": 1796904331.21108,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796896974.02947,
+    "updated_at": 1796897131.21108,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Fixed the else-if lowering (it was emitted as a block): parse_bodies now returns 1 for an empty block and 2 for two, gated by the_compiled_parse_bodies_counts_empty_blocks (ADR-518).",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796895710.25147,
-      "timestamp_str": "2026-12-10 12:41:50",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-518 verified: 431 tests passed, parse_bodies 1011 bytes, block counts 1 and 2 measured against the reference token records.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796895711.49536,
-      "timestamp_str": "2026-12-10 12:41:51",
       "workspaces": [
         {
           "name": "cairn",
@@ -419,6 +380,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796896974.02947,
       "timestamp_str": "2026-12-10 13:02:54",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Found the fifth-branch trap was the probe fixup table at 64; with it at 1024 parse_stmt lowers whole (21,365 bytes) and parse_expr (16,307 bytes) (ADR-525).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796897130.15304,
+      "timestamp_str": "2026-12-10 13:05:30",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-525 verified: instrumented statement ids reached the final return; with fixups 1024 both functions lower.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796897131.21108,
+      "timestamp_str": "2026-12-10 13:05:31",
       "workspaces": [
         {
           "name": "cairn",
