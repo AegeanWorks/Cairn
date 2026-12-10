@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796903344.70373,
+    "lease_until": 1796903477.16662,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796896144.70373,
+    "updated_at": 1796896277.16662,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-512 verified: full cargo test 430 passed, including the five gates ADR-511 regressed.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796892398.36225,
-      "timestamp_str": "2026-12-10 11:46:38",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Argument staging (rcx clobbering by binary temporaries) and the parse_block imm8 frame subtraction: the compiled parser now returns cursor 2 for an empty block from both hand-built and lowered callers (ADR-513/514).",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796893611.00255,
-      "timestamp_str": "2026-12-10 12:06:51",
       "workspaces": [
         {
           "name": "cairn",
@@ -420,6 +381,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796896144.70373,
       "timestamp_str": "2026-12-10 12:49:04",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Bisected the parse_stmt trap: every construct lowers alone; the trap appears when two call-result assignments precede a wide call in one body (ADR-521).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796896276.1456,
+      "timestamp_str": "2026-12-10 12:51:16",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-521 records the bisect table; no code change claimed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796896277.16662,
+      "timestamp_str": "2026-12-10 12:51:17",
       "workspaces": [
         {
           "name": "cairn",
