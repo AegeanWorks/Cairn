@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796909513.88426,
+    "lease_until": 1796909771.26509,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796902313.88426,
+    "updated_at": 1796902571.26509,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,44 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Found the fallback trap: compile_function reserves 16 fixup rows and parse_expr records dozens; with 512 rows the reduced compiler gives token_kind 41, parse_block 671, parse_expr 16,321, parse_stmt 21,365 (ADR-545).",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796900485.73868,
-      "timestamp_str": "2026-12-10 14:01:25",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-545 verified: full cargo test 431 passed with the capacity fix; the fallback itself waits on six stub-contract gates.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796900486.72113,
-      "timestamp_str": "2026-12-10 14:01:26",
       "workspaces": [
         {
           "name": "cairn",
@@ -420,6 +382,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796902313.88426,
       "timestamp_str": "2026-12-10 14:31:53",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Implemented the 8-byte packed token record: arena tokens 495,856 and total 902,318 against 750,000/950,000, so the halved arena gate passes; reverted only because twelve gates need their expectations re-derived (ADR-551).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796902570.72136,
+      "timestamp_str": "2026-12-10 14:36:10",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-551 verified the arena result; the gate updates are enumerated with the new body sizes.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796902571.26509,
+      "timestamp_str": "2026-12-10 14:36:11",
       "workspaces": [
         {
           "name": "cairn",
