@@ -3918,7 +3918,7 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
         let name_view: []u8 = word_at_pack(text, node_field(nodes, stmt, 1));
         let key: i64 = name_hash(name_view);
         let slot: i64 = slot_add(table, key, 1);
-        out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, labels, fixups, base, out);
+        out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, fixups, base, 0, out);
         out = emit_store_slot(out, slot);
         return out;
     }
@@ -3927,12 +3927,12 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
         let target_view: []u8 = word_at_pack(text, node_field(nodes, target, 1));
         let pack2: i64 = name_hash(target_view);
         let target_slot: i64 = slot_find(table, pack2);
-        out = emit_general_expr(text, nodes, node_field(nodes, target, 3), table, labels, fixups, base, out);
+        out = emit_general_expr(text, nodes, node_field(nodes, target, 3), table, fixups, base, 0, out);
         out = emit_store_slot(out, target_slot);
         return out;
     }
     if kind == 12 {
-        out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, labels, fixups, base, out);
+        out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, fixups, base, 0, out);
         out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
         out = buf_push(out, 15); out = buf_push(out, 132);
         let skip: i64 = slice_len(buf_view(out));
@@ -3957,7 +3957,7 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
     }
     if kind == 13 {
         let start: i64 = slice_len(buf_view(out));
-        out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, labels, fixups, base, out);
+        out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, fixups, base, 0, out);
         out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
         out = buf_push(out, 15); out = buf_push(out, 132);
         let leave: i64 = slice_len(buf_view(out));
@@ -3972,7 +3972,7 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
         return out;
     }
     if kind == 5 {
-        out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, labels, fixups, base, out);
+        out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, fixups, base, 0, out);
         out = buf_push(out, 201); out = buf_push(out, 195);
         return out;
     }
@@ -4040,7 +4040,7 @@ fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Bu
     out = buf_push(out, 201); out = buf_push(out, 195);
     return out;
 }
-fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, labels: Buf, fixups: Buf, base: i64, code: Buf) -> Buf {
+fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf, base: i64, depth: i64, code: Buf) -> Buf {
     var out: Buf = code;
     let kind: i64 = node_field(nodes, node, 0);
     if kind == 1 {
@@ -4102,7 +4102,7 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, labels: Buf,
                     ak = ak + 1;
                 }
             } else {
-                out = emit_general_expr(text, nodes, arg, table, labels, fixups, base, out);
+                out = emit_general_expr(text, nodes, arg, table, fixups, base, depth + 1, out);
                 if word < 4 {
                     if word == 0 { out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 193); }
                     else if word == 1 { out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 194); }
@@ -4127,11 +4127,11 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, labels: Buf,
         return out;
     }
     if kind == 4 {
-        out = emit_general_expr(text, nodes, node_field(nodes, node, 2), table, labels, fixups, base, out);
-        out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 69); out = buf_push(out, 248);
-        out = emit_general_expr(text, nodes, node_field(nodes, node, 3), table, labels, fixups, base, out);
+        out = emit_general_expr(text, nodes, node_field(nodes, node, 2), table, fixups, base, depth + 1, out);
+        out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 133); out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
+        out = emit_general_expr(text, nodes, node_field(nodes, node, 3), table, fixups, base, depth + 1, out);
         out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 193);
-        out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 69); out = buf_push(out, 248);
+        out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 133); out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
         let op: i64 = node_field(nodes, node, 1);
         if op == 43 {
             out = buf_push(out, 72); out = buf_push(out, 1); out = buf_push(out, 200);

@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796886253.0484,
+    "lease_until": 1796891736.21571,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796879053.0484,
+    "updated_at": 1796884536.21571,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] The general lowering branches and loops (ADR-499): comparisons ==/< />= and && produce 0/1; if (kind 12) lowers the then-block from field 1 and the else block from its field 3; while (kind 13) patches its back-edge locally. Gate: a counting loop returns 3 and an if/else returns 7 or 9.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796872503.64576,
-      "timestamp_str": "2026-12-10 06:15:03",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-499 verified: full cargo test green (427 passed); arena 1,822,993 of 1,900,000; aikit check cairn 8/8.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796872504.36365,
-      "timestamp_str": "2026-12-10 06:15:04",
       "workspaces": [
         {
           "name": "cairn",
@@ -425,6 +386,44 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796879053.0484,
       "timestamp_str": "2026-12-10 08:04:13",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] Nested expressions use depth-indexed scratch slots (ADR-506): every binary node parked its left operand at [rbp-8], so (a==b) && (c==d) clobbered itself; the scratch is now [rbp-8*(31-depth)] and labels was dropped from the expression emitter to stay within eight parameters.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796884534.20551,
+      "timestamp_str": "2026-12-10 09:35:34",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-506 verified: full cargo test green; aikit check cairn 8/8.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796884536.21571,
+      "timestamp_str": "2026-12-10 09:35:36",
       "workspaces": [
         {
           "name": "cairn",
