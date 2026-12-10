@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796904331.21108,
+    "lease_until": 1796904617.90183,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796897131.21108,
+    "updated_at": 1796897417.90183,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Measured the parse_stmt blocker: lowering it traps silently, and a minimal call-with-a-call-argument fails while a let inside an if succeeds (ADR-519).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796896062.8248,
-      "timestamp_str": "2026-12-10 12:47:42",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-519 records the measurement; no code change claimed.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796896066.56785,
-      "timestamp_str": "2026-12-10 12:47:46",
       "workspaces": [
         {
           "name": "cairn",
@@ -417,6 +380,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796897131.21108,
       "timestamp_str": "2026-12-10 13:05:31",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Built the statement image linking lowered parse_stmt/parse_expr with 19 dependencies (2,547 bytes); reference pack(1,10) recorded; the image faults at run time (ADR-526).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796897415.97075,
+      "timestamp_str": "2026-12-10 13:10:15",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-526 records the image, the reference value and the dependency sizes; no code change claimed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796897417.90183,
+      "timestamp_str": "2026-12-10 13:10:17",
       "workspaces": [
         {
           "name": "cairn",
