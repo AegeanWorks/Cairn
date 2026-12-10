@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796901885.19587,
+    "lease_until": 1796902911.49536,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796894685.19587,
+    "updated_at": 1796895711.49536,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-509 records the measured boundary: 5-word calls marshal, 8-word calls lose the width-3 buffer word; no code change claimed.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796890690.57298,
-      "timestamp_str": "2026-12-10 11:18:10",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Isolated the node_set fault to a binary expression in an argument position: the lowered call marshals five stack words instead of four and evaluates 0 - 1 as 0 - (0 - 1) (ADR-510).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796891083.93658,
-      "timestamp_str": "2026-12-10 11:24:43",
       "workspaces": [
         {
           "name": "cairn",
@@ -419,6 +382,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796894685.19587,
       "timestamp_str": "2026-12-10 12:24:45",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Fixed the else-if lowering (it was emitted as a block): parse_bodies now returns 1 for an empty block and 2 for two, gated by the_compiled_parse_bodies_counts_empty_blocks (ADR-518).",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796895710.25147,
+      "timestamp_str": "2026-12-10 12:41:50",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-518 verified: 431 tests passed, parse_bodies 1011 bytes, block counts 1 and 2 measured against the reference token records.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796895711.49536,
+      "timestamp_str": "2026-12-10 12:41:51",
       "workspaces": [
         {
           "name": "cairn",

@@ -3965,7 +3965,15 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
             out = buf_put_i32_le(out, 0);
             let here: i64 = slice_len(buf_view(out));
             out = emit_patch_i32(out, skip, here - (skip + 4));
-            out = emit_general_block(text, nodes, otherwise, table, labels, fixups, base, out);
+            // The parser attaches an `else if` as the then-block's next node, and
+            // that node is another if statement, not a block: emitting it as a block
+            // walked its condition as a statement and dropped the whole chain, so the
+            // `else` arm never existed and a loop that relied on it never exited.
+            if node_field(nodes, otherwise, 0) == 12 {
+                out = emit_general_stmt(text, nodes, otherwise, table, labels, fixups, base, out);
+            } else {
+                out = emit_general_block(text, nodes, otherwise, table, labels, fixups, base, out);
+            }
             let join: i64 = slice_len(buf_view(out));
             out = emit_patch_i32(out, to_end, join - (to_end + 4));
         } else {

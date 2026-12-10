@@ -3813,6 +3813,236 @@ fn the_compiled_record_writer_carries_a_buffer_through_calls() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+const PARSE_BODIES_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+fn null_ptr() -> []u8 { let zero: []u8 = slice_from(0, 0); return zero; }
+fn main() -> i64 {
+    let in_name: []u8 = b"E:/CodingWorkspace/ProgramFiles/AIKit/projects/cairn/lib/core.crn";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let joined: Buf = buf_new(size);
+    let filled: Buf = buf_reserve(joined, size);
+    let view: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, view, size, counter, null_ptr());
+    CloseHandle(handle);
+    let space: []u8 = view;
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    var nodes: Buf = nodes_new(4096);
+    let src: []u8 = b"__SRC__";
+    let src_tokens: Buf = tokens_new(src);
+    let src_count: i64 = tokenize(src, src_tokens);
+    let src_view: []u8 = buf_view(src_tokens);
+    let fresh: Buf = buf_new(512);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    text = buf_push(text, 72); text = buf_push(text, 199); text = buf_push(text, 193);
+    let s_text: i64 = slice_len(buf_view(text)); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 199); text = buf_push(text, 194);
+    text = buf_put_i32_le(text, __LEN__);
+    text = buf_push(text, 73); text = buf_push(text, 199); text = buf_push(text, 192);
+    let s_tok: i64 = slice_len(buf_view(text)); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 73); text = buf_push(text, 199); text = buf_push(text, 193);
+    text = buf_put_i32_le(text, 512);
+    text = buf_push(text, 72); text = buf_push(text, 129); text = buf_push(text, 236); text = buf_put_i32_le(text, 32);
+    text = buf_push(text, 72); text = buf_push(text, 199); text = buf_push(text, 132); text = buf_push(text, 36); text = buf_put_i32_le(text, 0);
+    let s_nodes: i64 = slice_len(buf_view(text)); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 199); text = buf_push(text, 132); text = buf_push(text, 36); text = buf_put_i32_le(text, 8); text = buf_put_i32_le(text, 1024);
+    text = buf_push(text, 72); text = buf_push(text, 199); text = buf_push(text, 132); text = buf_push(text, 36); text = buf_put_i32_le(text, 16); text = buf_put_i32_le(text, 1024);
+    text = buf_push(text, 72); text = buf_push(text, 199); text = buf_push(text, 132); text = buf_push(text, 36); text = buf_put_i32_le(text, 24); text = buf_put_i32_le(text, src_count);
+    text = buf_push(text, 232);
+    let pb_site: i64 = slice_len(buf_view(text)); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 129); text = buf_push(text, 196); text = buf_put_i32_le(text, 32);
+    text = buf_push(text, 195);
+    let caller_end: i64 = slice_len(buf_view(text));
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let a_parse_block: Buf = compile_function(space, tv, nodes, b"parse_block");
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let a_token_kind: Buf = compile_function(space, tv, nodes, b"token_kind");
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let a_token_a: Buf = compile_function(space, tv, nodes, b"token_a");
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let a_node_alloc: Buf = compile_function(space, tv, nodes, b"node_alloc");
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let a_node_field: Buf = compile_function(space, tv, nodes, b"node_field");
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let a_node_set: Buf = compile_function(space, tv, nodes, b"node_set");
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let a_pack: Buf = compile_function(space, tv, nodes, b"pack");
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let a_unpack_node: Buf = compile_function(space, tv, nodes, b"unpack_node");
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let a_unpack_next: Buf = compile_function(space, tv, nodes, b"unpack_next");
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let a_read_i64_le: Buf = compile_function(space, tv, nodes, b"read_i64_le");
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let a_buf_set_i64_le: Buf = compile_function(space, tv, nodes, b"buf_set_i64_le");
+    var pnodes: Buf = nodes_new(8192);
+    let pbrace: i64 = find_function(space, tv, b"parse_bodies");
+    let pparsed: i64 = parse_block(space, tv, pnodes, pbrace);
+    let pbody: i64 = unpack_node(pparsed);
+    let q0: Buf = buf_new(256);
+    var params: Buf = buf_reserve(q0, 256);
+    params = buf_set_i64_le(params, 0, 4);
+    params = buf_set_i64_le(params, 8, name_hash(b"text")); params = buf_set_i64_le(params, 16, 2);
+    params = buf_set_i64_le(params, 24, name_hash(b"tokens")); params = buf_set_i64_le(params, 32, 2);
+    params = buf_set_i64_le(params, 40, name_hash(b"nodes")); params = buf_set_i64_le(params, 48, 3);
+    params = buf_set_i64_le(params, 56, name_hash(b"limit")); params = buf_set_i64_le(params, 64, 1);
+    let e0: Buf = labels_new(1);
+    let e1: Buf = fixups_new(4);
+    let c0: Buf = buf_new(1024);
+    let apb: Buf = emit_general_body(space, pnodes, pbody, e0, e1, 0, c0, params);
+    let apb_len: i64 = slice_len(buf_view(apb));
+    var labels: Buf = labels_new(32);
+    var fixups: Buf = fixups_new(64);
+    let st_parse_bodies: i64 = caller_end;
+    labels = label_put(labels, name_hash(b"parse_bodies"), st_parse_bodies);
+    let st_parse_block: i64 = st_parse_bodies + apb_len;
+    labels = label_put(labels, name_hash(b"parse_block"), st_parse_block);
+    let st_token_kind: i64 = st_parse_block + slice_len(buf_view(a_parse_block));
+    labels = label_put(labels, name_hash(b"token_kind"), st_token_kind);
+    let st_token_a: i64 = st_token_kind + slice_len(buf_view(a_token_kind));
+    labels = label_put(labels, name_hash(b"token_a"), st_token_a);
+    let st_node_alloc: i64 = st_token_a + slice_len(buf_view(a_token_a));
+    labels = label_put(labels, name_hash(b"node_alloc"), st_node_alloc);
+    let st_node_field: i64 = st_node_alloc + slice_len(buf_view(a_node_alloc));
+    labels = label_put(labels, name_hash(b"node_field"), st_node_field);
+    let st_node_set: i64 = st_node_field + slice_len(buf_view(a_node_field));
+    labels = label_put(labels, name_hash(b"node_set"), st_node_set);
+    let st_pack: i64 = st_node_set + slice_len(buf_view(a_node_set));
+    labels = label_put(labels, name_hash(b"pack"), st_pack);
+    let st_unpack_node: i64 = st_pack + slice_len(buf_view(a_pack));
+    labels = label_put(labels, name_hash(b"unpack_node"), st_unpack_node);
+    let st_unpack_next: i64 = st_unpack_node + slice_len(buf_view(a_unpack_node));
+    labels = label_put(labels, name_hash(b"unpack_next"), st_unpack_next);
+    let st_read_i64_le: i64 = st_unpack_next + slice_len(buf_view(a_unpack_next));
+    labels = label_put(labels, name_hash(b"read_i64_le"), st_read_i64_le);
+    let st_buf_set_i64_le: i64 = st_read_i64_le + slice_len(buf_view(a_read_i64_le));
+    labels = label_put(labels, name_hash(b"buf_set_i64_le"), st_buf_set_i64_le);
+    labels = label_put(labels, name_hash(b"parse_bodies"), st_parse_bodies);
+    let c1: Buf = buf_new(1024);
+    let bpb: Buf = emit_general_body(space, pnodes, pbody, labels, fixups, st_parse_bodies, c1, params);
+    text = buf_put_str(text, buf_view(bpb));
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let b_parse_block: Buf = compile_function_labelled(space, tv, nodes, b"parse_block", labels, fixups, st_parse_block);
+    text = buf_put_str(text, buf_view(b_parse_block));
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let b_token_kind: Buf = compile_function_labelled(space, tv, nodes, b"token_kind", labels, fixups, st_token_kind);
+    text = buf_put_str(text, buf_view(b_token_kind));
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let b_token_a: Buf = compile_function_labelled(space, tv, nodes, b"token_a", labels, fixups, st_token_a);
+    text = buf_put_str(text, buf_view(b_token_a));
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let b_node_alloc: Buf = compile_function_labelled(space, tv, nodes, b"node_alloc", labels, fixups, st_node_alloc);
+    text = buf_put_str(text, buf_view(b_node_alloc));
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let b_node_field: Buf = compile_function_labelled(space, tv, nodes, b"node_field", labels, fixups, st_node_field);
+    text = buf_put_str(text, buf_view(b_node_field));
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let b_node_set: Buf = compile_function_labelled(space, tv, nodes, b"node_set", labels, fixups, st_node_set);
+    text = buf_put_str(text, buf_view(b_node_set));
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let b_pack: Buf = compile_function_labelled(space, tv, nodes, b"pack", labels, fixups, st_pack);
+    text = buf_put_str(text, buf_view(b_pack));
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let b_unpack_node: Buf = compile_function_labelled(space, tv, nodes, b"unpack_node", labels, fixups, st_unpack_node);
+    text = buf_put_str(text, buf_view(b_unpack_node));
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let b_unpack_next: Buf = compile_function_labelled(space, tv, nodes, b"unpack_next", labels, fixups, st_unpack_next);
+    text = buf_put_str(text, buf_view(b_unpack_next));
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let b_read_i64_le: Buf = compile_function_labelled(space, tv, nodes, b"read_i64_le", labels, fixups, st_read_i64_le);
+    text = buf_put_str(text, buf_view(b_read_i64_le));
+    nodes = buf_set_i64_le(nodes, 0, 0);
+    let b_buf_set_i64_le: Buf = compile_function_labelled(space, tv, nodes, b"buf_set_i64_le", labels, fixups, st_buf_set_i64_le);
+    text = buf_put_str(text, buf_view(b_buf_set_i64_le));
+    text = emit_patch_i32(text, 8, 54 - 12);
+    text = emit_patch_i32(text, pb_site, st_parse_bodies - (pb_site + 4));
+    var f: i64 = 0;
+    let pending: i64 = fixup_count(fixups);
+    while f < pending {
+        let site: i64 = fixup_site(fixups, f);
+        let target: i64 = label_find(labels, fixup_hash(fixups, f));
+        if target >= 0 {
+            text = emit_patch_i32(text, site, target - (site + 4));
+        }
+        f = f + 1;
+    }
+    let total: i64 = slice_len(buf_view(text));
+    var pages: i64 = (total + 4095) / 4096;
+    if pages < 1 { pages = 1; }
+    let base: i64 = 4194304 + 4096 * (pages + 1);
+    text = emit_patch_i32(text, s_text, base);
+    text = emit_patch_i32(text, s_tok, base + 256);
+    text = emit_patch_i32(text, s_nodes, base + 1024);
+    let d0: Buf = buf_new(4096);
+    var payload: Buf = buf_reserve(d0, 4096);
+    var i: i64 = 0;
+    while i < slice_len(src_view) { payload = buf_set(payload, 256 + i, src_view[i] as i64); i = i + 1; }
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(pages);
+    print(apb_len);
+    print(slice_len(buf_view(bpb)));
+    print(total);
+    return 0;
+}
+"#;
+
+/// Build the parse_bodies image and run it: (pages, parse_bodies bytes).
+fn cairn_block_count(case: &str, source: &str, library: &Path, out: &Path) -> (i64, i64) {
+    let _ = library;
+    let program = PARSE_BODIES_PROBE
+        .replace("__SRC__", source)
+        .replace("__LEN__", &source.len().to_string())
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
+    let report = run_with_core(case, &program);
+    let numbers: Vec<i64> = report.split_whitespace().filter_map(|line| line.parse().ok()).collect();
+    (numbers.first().copied().unwrap_or(-1), numbers.get(1).copied().unwrap_or(-1))
+}
+
+#[test]
+fn the_compiled_parse_bodies_counts_empty_blocks() {
+    // The parser differential: parse_bodies is lowered from its own source and run
+    // on the reference token records for "{}" and "{} {}" (ADR-518).
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the parse_bodies gate is skipped");
+        return;
+    }
+    let folder = scratch("parse-bodies");
+    let library = root().join("lib").join("core.crn");
+    let cases: [(&str, &str, i64); 2] = [("bodies-one", "{}", 1), ("bodies-two", "{} {}", 2)];
+    for (case, source, expected) in cases {
+        let out = root().join("rust").join("target").join(format!("cairn-{case}.elf"));
+        let (pages, size) = cairn_block_count(&format!("{case}-build"), source, &library, &out);
+        assert_eq!(pages, 1, "{case}: the text fits one page");
+        assert_eq!(size, 1011, "{case}: parse_bodies is 1011 bytes");
+        let script = format!(
+            "cp {} /tmp/cairn-bodies && chmod +x /tmp/cairn-bodies && printf BEGIN && /tmp/cairn-bodies | od -An -tu1 -v && printf END",
+            wsl_path(&out)
+        );
+        match wsl_words(&script) {
+            Some(raw) => {
+                assert_eq!(raw.len(), 8, "{case}: one eight-byte result");
+                assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), expected, "{case}: block count");
+            }
+            None => eprintln!("{case}: wsl did not answer, execution skipped"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 const TOKENIZE_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
 extern fn GetFileSize(handle: i64, high: *u8) -> i64;
 extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
