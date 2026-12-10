@@ -4866,6 +4866,8 @@ fn cairn_word(case: &str, program: &str) -> i64 {
     report.trim().lines().filter_map(|line| line.trim().parse().ok()).next().unwrap_or(-1)
 }
 
+const PARSE_BLOCK_CALLER4: &[i64] = &[85, 72, 137, 229, 72, 131, 236, 64, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 199, 194, 4, 0, 0, 0, 73, 184, 0, 33, 64, 0, 0, 0, 0, 0, 73, 199, 193, 0, 2, 0, 0, 72, 131, 236, 8, 72, 199, 4, 36, 0, 2, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 8, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 199, 194, 2, 0, 0, 0, 73, 184, 0, 33, 64, 0, 0, 0, 0, 0, 73, 199, 193, 0, 2, 0, 0, 72, 131, 236, 32, 72, 199, 68, 36, 0, 0, 41, 64, 0, 72, 199, 68, 36, 8, 0, 4, 0, 0, 72, 199, 68, 36, 16, 0, 4, 0, 0, 72, 199, 68, 36, 24, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 32, 201, 195];
+
 const PARSE_BLOCK_CALLER: &[i64] = &[85, 72, 137, 229, 72, 131, 236, 64, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 199, 194, 2, 0, 0, 0, 73, 184, 0, 33, 64, 0, 0, 0, 0, 0, 73, 199, 193, 0, 2, 0, 0, 72, 131, 236, 8, 72, 199, 4, 36, 0, 2, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 8, 72, 185, 0, 32, 64, 0, 0, 0, 0, 0, 72, 199, 194, 2, 0, 0, 0, 73, 184, 0, 33, 64, 0, 0, 0, 0, 0, 73, 199, 193, 0, 2, 0, 0, 72, 131, 236, 32, 72, 199, 68, 36, 0, 0, 41, 64, 0, 72, 199, 68, 36, 8, 0, 4, 0, 0, 72, 199, 68, 36, 16, 0, 4, 0, 0, 72, 199, 68, 36, 24, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 32, 201, 195];
 const PARSE_BLOCK_EMIT: &str = r#"    text = buf_push(text, 85);
     text = buf_push(text, 72);
@@ -5041,7 +5043,9 @@ const PARSE_BLOCK_PATCHES: &str = r#"    text = emit_patch_i32(text, tz_site, tz
     text = emit_patch_i32(text, pb_start + 540, ns_start - (pb_start + 540 + 4));
     text = emit_patch_i32(text, pb_start + 578, na_start - (pb_start + 578 + 4));
     text = emit_patch_i32(text, pb_start + 643, ns_start - (pb_start + 643 + 4));
-    text = emit_patch_i32(text, pb_start + 664, pk_start - (pb_start + 664 + 4));"#;
+    text = emit_patch_i32(text, pb_start + 664, pk_start - (pb_start + 664 + 4));
+    text = emit_patch_i32(text, stub_alloc, na_start - (stub_alloc + 4));
+    text = emit_patch_i32(text, stub_pack, pk_start - (stub_pack + 4));"#;
 
 const PARSE_BLOCK_PROBE: &str = r#"const CALLER_CODE: [__LEN__]i64 = [__CALLER__];
 extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
@@ -5130,15 +5134,23 @@ __EMIT__
     let ux_start: i64 = slice_len(buf_view(text));
     text = buf_put_str(text, buf_view(ux_body));
     let stub_start: i64 = slice_len(buf_view(text));
-    text = buf_push(text, 49);
-    text = buf_push(text, 192);
+    text = buf_push(text, 72); text = buf_push(text, 185); text = buf_put_i32_le(text, 4204800); text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 199); text = buf_push(text, 194); text = buf_put_i32_le(text, 1024);
+    text = buf_push(text, 73); text = buf_push(text, 184); text = buf_put_i32_le(text, 1024); text = buf_push(text, 232);
+    let stub_alloc: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 193);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 194);
+    text = buf_push(text, 72); text = buf_push(text, 131); text = buf_push(text, 194); text = buf_push(text, 2);
+    text = buf_push(text, 232);
+    let stub_pack: i64 = slice_len(buf_view(text));
+    text = buf_put_i32_le(text, 0);
     text = buf_push(text, 195);
     text = emit_patch_i32(text, 8, 54 - 12);
 __PATCHES__
     let d0: Buf = buf_new(8192);
     var payload: Buf = buf_reserve(d0, 1024);
-    payload = buf_set(payload, 0, 123);
-    payload = buf_set(payload, 1, 125);
+__PAYLOAD__
     let image: Buf = elf_image_rw(text, payload);
     let out_bytes: []u8 = buf_view(image);
     let out_name: []u8 = b"__PATH__";
@@ -5169,7 +5181,8 @@ fn the_compiled_parse_block_closes_an_empty_block() {
         .replace("__LEN__", &PARSE_BLOCK_CALLER.len().to_string())
         .replace("__CALLER__", &PARSE_BLOCK_CALLER.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(", "))
         .replace("__EMIT__", PARSE_BLOCK_EMIT)
-        .replace("__PATCHES__", PARSE_BLOCK_PATCHES);
+        .replace("__PATCHES__", PARSE_BLOCK_PATCHES)
+        .replace("__PAYLOAD__", "    payload = buf_set(payload, 0, 123);\n    payload = buf_set(payload, 1, 125);");
     let _built = cairn_word("block-build", &program);
     let script = format!(
         "cp {} /tmp/cairn-block && chmod +x /tmp/cairn-block && printf BEGIN && /tmp/cairn-block | od -An -tu1 -v && printf END",
@@ -5181,6 +5194,42 @@ fn the_compiled_parse_block_closes_an_empty_block() {
             assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), 8589934592, "block");
         }
         None => eprintln!("block: wsl did not answer, execution skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn the_compiled_parse_block_chains_two_statements() {
+    // A non-empty block with two statements: the statement stub allocates a node and
+    // returns pack(id, id + 2), so "{" ";" ";" "}" walks cursor 1 -> 2 -> 3 and takes
+    // the chaining branch once. The block is node 2 and the return is pack(2, 4).
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the statement chain gate is skipped");
+        return;
+    }
+    let folder = scratch("parse-chain");
+    let library = root().join("lib").join("core.crn");
+    let out = folder.join("chain.elf");
+    let program = PARSE_BLOCK_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"))
+        .replace("__LEN__", &PARSE_BLOCK_CALLER4.len().to_string())
+        .replace("__CALLER__", &PARSE_BLOCK_CALLER4.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(", "))
+        .replace("__EMIT__", PARSE_BLOCK_EMIT)
+        .replace("__PATCHES__", PARSE_BLOCK_PATCHES)
+        .replace("__PAYLOAD__", "    payload = buf_set(payload, 0, 123);\n    payload = buf_set(payload, 1, 59);\n    payload = buf_set(payload, 2, 59);\n    payload = buf_set(payload, 3, 125);")
+        .replace("__SOURCE_LEN__", "4");
+    let _built = cairn_word("chain-build", &program);
+    let script = format!(
+        "cp {} /tmp/cairn-chain && chmod +x /tmp/cairn-chain && printf BEGIN && /tmp/cairn-chain | od -An -tu1 -v && printf END",
+        wsl_path(&out)
+    );
+    match wsl_words(&script) {
+        Some(raw) => {
+            assert_eq!(raw.len(), 8, "chain: one eight-byte result");
+            assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), 17179869186, "chain");
+        }
+        None => eprintln!("chain: wsl did not answer, execution skipped"),
     }
     let _ = std::fs::remove_dir_all(&folder);
 }

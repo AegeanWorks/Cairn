@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796871443.87313,
+    "lease_until": 1796871968.08774,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796864243.87313,
+    "updated_at": 1796864768.08774,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,27 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] Exact token capacity (ADR-485): token_count walks the same token_at the compiled shape uses and tokens_new reserves (count + 8) * 24 exactly - the library's buffer drops 2,647,464 -> 1,266,648 bytes, 1.38 MB of the 4 MiB arena returned, and a dense source can no longer overrun its reservation.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796852959.69252,
-      "timestamp_str": "2026-12-10 00:49:19",
       "workspaces": [
         {
           "name": "cairn",
@@ -436,6 +415,24 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796864243.87313,
       "timestamp_str": "2026-12-10 03:57:23",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-493 verified: full cargo test green (423 passed); arena 1,744,729 of 1,800,000; aikit check cairn 8/8.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796864768.08774,
+      "timestamp_str": "2026-12-10 04:06:08",
       "workspaces": [
         {
           "name": "cairn",
