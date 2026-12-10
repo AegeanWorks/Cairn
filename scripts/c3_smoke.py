@@ -100,7 +100,22 @@ fn main() -> i64 {
     i = 0;
     while i < __ARENA__ { payload = buf_set(payload, i, 0); i = i + 1; }
     payload = buf_set_i64_le(payload, 0, data_va + 64);
-    let image: Buf = elf_image_rw(text0, payload);
+    // The allocator's absolute cursor address travels as a marker constant that
+    // the ELF writer does not rewrite: patch every occurrence to the cursor word.
+    var text: Buf = text0;
+    let tv2: []u8 = buf_view(text);
+    var scan: i64 = 0;
+    var hits: i64 = 0;
+    while scan + 8 < slice_len(tv2) {
+        let word: i64 = read_i64_le(tv2, scan);
+        if word == 54271529542467499 {
+            text = buf_set_i64_le(text, scan, data_va);
+            hits = hits + 1;
+        }
+        scan = scan + 1;
+    }
+    print(hits);
+    let image: Buf = elf_image_rw(text, payload);
     let bytes: []u8 = buf_view(image);
     let out_name: []u8 = b"__OUT__";
     let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
