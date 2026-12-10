@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796903892.33919,
+    "lease_until": 1796904174.02947,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796896692.33919,
+    "updated_at": 1796896974.02947,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Corrected ADR-516: the eight-bit shift was a truncated-probe artifact; loop scalars and token_kind are correct in isolation, and only the full parse_bodies shape hangs (ADR-517).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796894684.50607,
-      "timestamp_str": "2026-12-10 12:24:44",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-517 records the corrected measurements and the remaining boundary; no code change claimed.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796894685.19587,
-      "timestamp_str": "2026-12-10 12:24:45",
       "workspaces": [
         {
           "name": "cairn",
@@ -419,6 +382,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796896692.33919,
       "timestamp_str": "2026-12-10 12:58:12",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Disproved the scratch/slot collision (reverted); narrowed the through-for trap to a call assignment inside a fifth top-level branch (ADR-524).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796896973.32901,
+      "timestamp_str": "2026-12-10 13:02:53",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-524 records the bisect and the reverted experiment; no code change claimed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796896974.02947,
+      "timestamp_str": "2026-12-10 13:02:54",
       "workspaces": [
         {
           "name": "cairn",
