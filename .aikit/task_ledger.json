@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796906610.83993,
+    "lease_until": 1796906738.11312,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796899410.83993,
+    "updated_at": 1796899538.11312,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Markers show both parses and pass-one emits succeed; the pass-two emits fall short for arena reasons (tokens 1.27 MB + library 256 KB + ~300 KB of image vs 1.717 MB). The next step is a reduced source for the probe (ADR-532).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796898254.60799,
-      "timestamp_str": "2026-12-10 13:24:14",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-532 records the marker trace and the arena arithmetic; no library change claimed.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796898255.3993,
-      "timestamp_str": "2026-12-10 13:24:15",
       "workspaces": [
         {
           "name": "cairn",
@@ -416,6 +379,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796899410.83993,
       "timestamp_str": "2026-12-10 13:43:30",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Diagnosed: signature_params is never entered when called from a compiled program (entry print does not run) even though its table is returned empty; the fallback is reverted and recorded (ADR-540).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796899537.38286,
+      "timestamp_str": "2026-12-10 13:45:37",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-540 records the diagnosis; library reverted, tree clean.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796899538.11312,
+      "timestamp_str": "2026-12-10 13:45:38",
       "workspaces": [
         {
           "name": "cairn",
