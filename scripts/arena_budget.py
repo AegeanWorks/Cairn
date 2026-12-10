@@ -11,11 +11,13 @@ The budgets are a ratchet, not a ceiling (ADR-487): they sit just above the
 walk, so every few waves the gate fires and the next wave has to reclaim memory
 instead of spending it. This revision sits below the previous measurement on
 purpose (ADR-488): the gate failed until the walk stopped accumulating nodes.
-ADR-548 halved both again on the user's instruction, so the gate is red today
-(the token buffer alone is 1,475,712 bytes) and blocks work until the memory
-is reclaimed.
-  total  <= 950,000 bytes
-  tokens <= 750,000 bytes
+ADR-548 halved both again on the user's instruction; the packed token record
+reclaimed the token buffer (503,448 bytes), so ADR-562 lowered the budgets a
+third time (the user's instruction) to 450,000 / 850,000 against a measured
+503,448 / 915,696. The gate is red today and blocks work until the token buffer
+and the walk's reservations shrink further.
+  total  <= 850,000 bytes
+  tokens <= 450,000 bytes
 """
 
 from __future__ import annotations
@@ -29,8 +31,8 @@ ROOT = Path(__file__).resolve().parent.parent
 LIBRARY = ROOT / "lib" / "core.crn"
 COMPILER = ROOT / "rust" / "target" / "debug" / "cairn-rs.exe"
 ARENA_SIZE = 4 << 20
-TOTAL_BUDGET = 950_000
-TOKENS_BUDGET = 750_000
+TOTAL_BUDGET = 850_000
+TOKENS_BUDGET = 450_000
 
 PROBE = """
 extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
@@ -132,7 +134,7 @@ def main() -> int:
     if tokens > TOKENS_BUDGET:
         return fail(
             "the token buffer is " + str(tokens) + " bytes, over its " + str(TOKENS_BUDGET) + "-byte budget",
-            "tokens_new reserves (count + 8) * 24; reduce the padding or the library",
+            "tokens_new reserves (count + 8) * 8; reduce the padding or the library",
         )
     if total > TOTAL_BUDGET:
         over = total - TOTAL_BUDGET

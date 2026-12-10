@@ -4069,7 +4069,7 @@ fn the_compiled_parse_bodies_counts_empty_blocks() {
     let library = root().join("lib").join("core.crn");
     let cases: [(&str, &str, i64); 2] = [("bodies-one", "{}", 1), ("bodies-two", "{} {}", 2)];
     for (case, source, expected) in cases {
-        let out = root().join("rust").join("target").join(format!("cairn-{case}.elf"));
+        let out = folder.join(format!("cairn-{case}.elf"));
         let (pages, size) = cairn_block_count(&format!("{case}-build"), source, &library, &out);
         assert_eq!(pages, 1, "{case}: the text fits one page");
         assert_eq!(size, 1011, "{case}: parse_bodies is 1011 bytes");
