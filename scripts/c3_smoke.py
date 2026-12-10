@@ -44,6 +44,16 @@ DRIVERS = {
     "write64": 'fn main() -> i64 { let t: Buf = buf_new(16); let q: Buf = buf_set_i64_le(t, 0, 42); return read_i64_le(buf_view(q), 0); }',
     "recordraw": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); let q: Buf = token_record(t, 0, 1, 42); return read_i64_le(buf_view(q), 0); }',
     "recordkind": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); let q: Buf = token_record(t, 0, 1, 42); return token_kind(buf_view(q), 0); }',
+    "bnew": 'fn main() -> i64 { let t: Buf = buf_new(32); return slice_len(buf_view(t)); }',
+    "breserve": 'fn main() -> i64 { let t: Buf = buf_new(32); let q: Buf = buf_reserve(t, 16); return slice_len(buf_view(q)); }',
+    "reserve80": 'fn main() -> i64 { let t: Buf = buf_new(80); let q: Buf = buf_reserve(t, 80); return slice_len(buf_view(q)); }',
+    "tcnt": 'fn main() -> i64 { return token_count(b"x"); }',
+    "tnew1": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); return 1; }',
+    "bpush": 'fn main() -> i64 { let t: Buf = buf_new(32); var q: Buf = t; q = buf_push(q, 1); q = buf_push(q, 2); q = buf_push(q, 3); return slice_len(buf_view(q)); }',
+    "tnew": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); return slice_len(buf_view(t)); }',
+    "trec": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); let q: Buf = token_record(t, 0, 1, 42); return slice_len(buf_view(q)); }',
+    "ta": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); let q: Buf = token_record(t, 0, 1, 42); return token_a(buf_view(q), 0); }',
+    "taset": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); let q: Buf = buf_set_i64_le(t, 0, 42); return token_a(buf_view(q), 0); }',
     "record": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); let q: Buf = token_record(t, 0, 1, 42); return token_a(buf_view(q), 0); }',
     "tokenize": 'fn main() -> i64 { let src: []u8 = b"fn add(a: i64, b: i64) -> i64 { return a + b; }"; let tokens: Buf = tokens_new(src); let n: i64 = tokenize(src, tokens); return n; }',
     "compile": 'fn main() -> i64 { let src: []u8 = b"fn add(a: i64, b: i64) -> i64 { return a + b; }"; let tokens: Buf = tokens_new(src); let n: i64 = tokenize(src, tokens); let tv: []u8 = buf_view(tokens); let nodes: Buf = nodes_new(1024); let text: Buf = compile_program(src, tv, nodes); return slice_len(buf_view(text)); }',
@@ -196,7 +206,11 @@ def main(argv: list[str]) -> int:
     runner.write_text(
         "#!/bin/sh\n"
         # The ELF is written by the probe a moment before WSL reads it: retry.
-        + "for i in 1 2 3 4 5 6 7 8; do cp " + wsl_elf + " /tmp/cairn-c3 2>/dev/null && chmod +x /tmp/cairn-c3 && break; sleep 0.2; done\n"
+        # Never trust a stale binary: a failed copy must not run the previous case.
+        + "rm -f /tmp/cairn-c3" + "\n"
+        + "ok=0; for i in 1 2 3 4 5 6 7 8; do if cp " + wsl_elf + " /tmp/cairn-c3; then ok=1; break; fi; sleep 0.2; done" + "\n"
+        + "if [ " + chr(34) + "$ok" + chr(34) + " = 0 ]; then echo copy-failed; exit 9; fi" + "\n"
+        + "chmod +x /tmp/cairn-c3" + "\n"
         + "timeout 20 /tmp/cairn-c3 > /tmp/cairn-c3.out\n"
         + "printf 'rc=%s\\n' \"$?\"\n"
         + "od -An -td8 /tmp/cairn-c3.out\n",

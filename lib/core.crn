@@ -4296,6 +4296,34 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         return out;
     }
 
+    if kind == 20 {
+        // `value.len` and `value.cap` on a buffer: the length and capacity are the
+        // second and third words of the value, so the base must arrive with all
+        // three - a variable loads its slots, an expression leaves them in
+        // rax/rdx/r8 (ADR-583).
+        let base_node: i64 = node_field(nodes, node, 2);
+        if node_field(nodes, base_node, 0) == 2 {
+            let base_name: []u8 = word_at_pack(text, node_field(nodes, base_node, 1));
+            let base_slot: i64 = slot_find(table, name_hash(base_name));
+            out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 133);
+            out = buf_put_i32_le(out, (0 - 8 * base_slot) & 4294967295);
+            out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 149);
+            out = buf_put_i32_le(out, (0 - 8 * (base_slot + 1)) & 4294967295);
+            out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 133);
+            out = buf_put_i32_le(out, (0 - 8 * (base_slot + 2)) & 4294967295);
+        } else {
+            out = emit_general_expr(text, nodes, base_node, table, fixups, base, depth + 1, out);
+        }
+        let field_name: []u8 = word_at_pack(text, node_field(nodes, node, 1));
+        let field_hash: i64 = name_hash(field_name);
+        if field_hash == name_hash(b"len") {
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 208);
+        } else if field_hash == name_hash(b"cap") {
+            out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 192);
+        }
+        return out;
+    }
+
     if kind == 2 {
         let name_view: []u8 = word_at_pack(text, node_field(nodes, node, 1));
         let key: i64 = name_hash(name_view);
