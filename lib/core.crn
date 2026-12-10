@@ -4191,6 +4191,11 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         } else if called == name_hash(b"buf_view") {
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
             native = 1;
+        } else if called == name_hash(b"slice_from") {
+            // A slice is already (pointer, length): the first argument word is the
+            // pointer and the second is already in rdx (ADR-557).
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
+            native = 1;
         } else if called == name_hash(b"read_i64_le") {
             // The library's body is a byte loop with a shift; the machine has the
             // load (little-endian): mov rax, [rcx + r8] (ADR-555).
@@ -5010,8 +5015,28 @@ fn signature_params(text: []u8, tokens: []u8, brace: i64) -> Buf {
     return table;
 }
 
-fn compile_function_labelled(text: []u8, tokens: []u8, nodes: Buf, name: []u8, labels: Buf, fixups: Buf, base: i64) -> Buf {
-    let brace: i64 = find_function(text, tokens, name);
+// The brace that opens a function body, scanning forward from its name. The
+// program linker already knows where the definition starts, so it does not need
+// `find_function` to scan the whole token stream once per function - the
+// quadratic walk that made a whole-library compile slow (ADR-558).
+fn brace_after(tokens: []u8, from: i64) -> i64 {
+    var brace: i64 = from;
+    var seeking: i64 = 1;
+    var found: i64 = 0 - 1;
+    while seeking == 1 {
+        if token_kind(tokens, brace) == 5 {
+            seeking = 0;
+        } else if token_kind(tokens, brace) == 3 && token_a(tokens, brace) == 123 {
+            found = brace;
+            seeking = 0;
+        } else {
+            brace = brace + 1;
+        }
+    }
+    return found;
+}
+
+fn compile_function_at(text: []u8, tokens: []u8, nodes: Buf, name: []u8, labels: Buf, fixups: Buf, base: i64, brace: i64) -> Buf {
     if brace < 0 {
         let empty: Buf = buf_new(8);
         return emit_ret(empty);
@@ -5025,6 +5050,11 @@ fn compile_function_labelled(text: []u8, tokens: []u8, nodes: Buf, name: []u8, l
     let general: Buf = buf_new(256);
     var params: Buf = signature_params(text, tokens, brace);
     return emit_general_body(text, nodes, block, labels, fixups, base, general, params);
+}
+
+fn compile_function_labelled(text: []u8, tokens: []u8, nodes: Buf, name: []u8, labels: Buf, fixups: Buf, base: i64) -> Buf {
+    let brace: i64 = find_function(text, tokens, name);
+    return compile_function_at(text, tokens, nodes, name, labels, fixups, base, brace);
 }
 // The observable entry: call main, store its result at the data segment's first
 // address, write those eight bytes to stdout, then exit 0. A compiled program's

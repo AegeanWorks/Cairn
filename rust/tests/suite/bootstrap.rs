@@ -1103,7 +1103,7 @@ fn main() -> i64 {
         print(0 - 1);
         return 0;
     }
-    let room: i64 = 262144;
+    let room: i64 = 524288;
     let buffer: []u8 = arena_alloc(room);
     let done: []u8 = arena_alloc(8);
     let ok: i64 = ReadFile(handle, buffer, room, done, null_ptr());

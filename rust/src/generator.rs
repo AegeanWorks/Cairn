@@ -925,6 +925,8 @@ pub struct CodeGenerator<'a> {
     continue_targets: Vec<String>,
     /// All functions in the program, for code-generation-time foreign inlining.
     functions: &'a [crate::syntax::Function],
+    /// Name -> index into `functions`, so a call does not scan the program.
+    function_index: std::collections::HashMap<&'a str, usize>,
     /// Frame slots of every declared struct, by name (ADR-392).
     struct_slots: std::collections::BTreeMap<String, usize>,
     /// Whole-value slots of every declared enum, by name (ADR-393).
@@ -1153,6 +1155,7 @@ impl<'a> CodeGenerator<'a> {
             break_targets: Vec::new(),
             continue_targets: Vec::new(),
             functions: &[],
+            function_index: std::collections::HashMap::new(),
             struct_slots: std::collections::BTreeMap::new(),
             enum_slots: std::collections::BTreeMap::new(),
             const_tables: std::collections::BTreeMap::new(),
@@ -5892,7 +5895,7 @@ Some((*slot, *index_slot))
         if self.inline_depth >= 7 || name == self.current_name {
             return false;
         }
-        let Some(callee) = self.functions.iter().find(|function| function.name == name)
+        let Some(callee) = self.function_index.get(name).map(|index| &self.functions[*index])
             else { return false };
         let parameters = callee.parameters.len();
         if parameters == 0 || parameters > 4
@@ -5964,8 +5967,13 @@ Some((*slot, *index_slot))
         if self.inline_depth >= 7 || name == self.current_name {
             return false;
         }
-        let Some(callee) = self.functions.iter().find(|function| function.name == name).cloned()
+        // The program slice outlives the generator borrow, so the callee is used
+        // by reference: cloning every candidate function's AST on every call site
+        // was the hot spot the profile found (ADR-558).
+        let functions = self.functions;
+        let Some(index) = self.function_index.get(name).copied()
             else { return false };
+        let callee = &functions[index];
         // An `[N]i64` parameter receives an address, not a value: the copy
         // machinery moves argument values only, so such callees are not inlined.
         if callee.parameters.iter().any(|p| p.array_size.is_some()) {
@@ -6184,7 +6192,7 @@ Some((*slot, *index_slot))
     fn shift_through_skips(&self, name: &str, arguments: &[Expr],
                            homes: &[(i64, &str)]) -> std::collections::BTreeSet<usize> {
         let mut skips = std::collections::BTreeSet::new();
-        let Some(callee) = self.functions.iter().find(|function| function.name == name)
+        let Some(callee) = self.function_index.get(name).map(|index| &self.functions[*index])
             else { return skips };
         if rebinds_parameters(&callee.body, callee.parameters.len())
             || !body_is_copy_free(&callee.body)
@@ -8670,6 +8678,9 @@ Some((*slot, *index_slot))
     pub fn generate(mut self, program: &'a Program) -> Artifact {
         self.assembler.size_only = self.size_only;
         self.functions = &program.functions;
+        self.function_index = program.functions.iter().enumerate()
+            .map(|(index, function)| (function.name.as_ref(), index))
+            .collect();
         for declared in &program.consts {
             if let Some(size) = declared.array_size {
                 let width = match declared.type_name.as_str() { "u8" => 1, "u32" => 4, _ => 8 };
