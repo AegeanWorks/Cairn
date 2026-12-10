@@ -4906,8 +4906,10 @@ fn find_function(text: []u8, tokens: []u8, name: []u8) -> i64 {
 fn compile_function(text: []u8, tokens: []u8, nodes: Buf, name: []u8) -> Buf {
     let empty: Buf = labels_new(1);
     // Room for every call a single function can carry: a standalone compile has
-    // no label table, so each call becomes a fixup that is never applied.
-    let unused: Buf = fixups_new(16);
+    // no label table, so each call becomes a fixup that is never applied. Sixteen
+    // rows overflowed for any function with more than sixteen calls and corrupted
+    // the arena, which is what made the general-lowered bodies trap (ADR-545).
+    let unused: Buf = fixups_new(512);
     return compile_function_labelled(text, tokens, nodes, name, empty, unused, 0);
 }
 
