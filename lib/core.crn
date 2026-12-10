@@ -3848,6 +3848,47 @@ fn match_parse_block_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
+// The general expression lowering: a literal loads its value, a binary node
+// evaluates the left into rax, parks it in the frame's scratch slot, evaluates
+// the right, and combines. Recursion follows the AST, so nesting is free.
+// The general expression lowering: a literal loads its 64-bit value; a binary
+// node evaluates the left into rax, parks it in the frame's scratch slot at
+// [rbp-8], evaluates the right, and combines. Recursion follows the AST.
+fn emit_general_expr(text: []u8, nodes: Buf, node: i64, code: Buf) -> Buf {
+    var out: Buf = code;
+    let kind: i64 = node_field(nodes, node, 0);
+    if kind == 1 {
+        let value: i64 = node_field(nodes, node, 1);
+        out = buf_push(out, 72);
+        out = buf_push(out, 184);
+        out = buf_put_i32_le(out, value & 4294967295);
+        out = buf_put_i32_le(out, (value >> 32) & 4294967295);
+        return out;
+    }
+    if kind == 4 {
+        out = emit_general_expr(text, nodes, node_field(nodes, node, 2), out);
+        out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 69); out = buf_push(out, 248);
+        out = emit_general_expr(text, nodes, node_field(nodes, node, 3), out);
+        out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 193);
+        out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 69); out = buf_push(out, 248);
+        let op: i64 = node_field(nodes, node, 1);
+        if op == 43 {
+            out = buf_push(out, 72); out = buf_push(out, 1); out = buf_push(out, 200);
+        } else if op == 45 {
+            out = buf_push(out, 72); out = buf_push(out, 41); out = buf_push(out, 200);
+        } else if op == 42 {
+            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 175); out = buf_push(out, 193);
+        } else if op == 38 {
+            out = buf_push(out, 72); out = buf_push(out, 33); out = buf_push(out, 200);
+        } else if op == 124 {
+            out = buf_push(out, 72); out = buf_push(out, 9); out = buf_push(out, 200);
+        }
+        return out;
+    }
+    return out;
+}
+
+
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
     var code: Buf = buf_new(32);
     let stmt: i64 = node_field(nodes, block, 2);

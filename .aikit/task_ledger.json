@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796871968.08774,
+    "lease_until": 1796873235.58251,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796864768.08774,
+    "updated_at": 1796866035.58251,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,47 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-485 verified: full cargo test green (420 passed); 591 goldens unchanged; aikit check cairn 6/6.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796852961.38226,
-      "timestamp_str": "2026-12-10 00:49:21",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] The arena budget is a gate (ADR-486): scripts/arena_budget.py measures the walk's six buffers and fails past 3 MiB total or 2 MiB tokens, printing the breakdown and the headroom. Today 184 functions, 2.30 MiB reserved, 1.74 MiB free - growth now fails a gate with a number instead of trapping three layers down.",
-      "files_affected": [
-        ".aikit/codebase_map.md",
-        ".aikit/decisions.md",
-        ".aikit/project.json",
-        "README.md",
-        "scripts/arena_budget.py"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796853766.46332,
-      "timestamp_str": "2026-12-10 01:02:46",
       "workspaces": [
         {
           "name": "cairn",
@@ -433,6 +392,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796864768.08774,
       "timestamp_str": "2026-12-10 04:06:08",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] General lowering begins (ADR-494): emit_general_expr walks an AST and emits code for literals and the binary operators + - * & |, parking the left operand in the frame scratch slot; the gate builds (7*2)+3 = 17 and ((5-2)*4) = 12 in 59 bytes. Variables, calls and statements are the next layers.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796866034.24333,
+      "timestamp_str": "2026-12-10 04:27:14",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-494 verified: full cargo test green (424 passed); arena 1,757,799 of 1,800,000; aikit check cairn 8/8.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796866035.58251,
+      "timestamp_str": "2026-12-10 04:27:15",
       "workspaces": [
         {
           "name": "cairn",

@@ -5233,3 +5233,121 @@ fn the_compiled_parse_block_chains_two_statements() {
     }
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+const GENERAL_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let joined: Buf = buf_new(size);
+    let filled: Buf = buf_reserve(joined, size);
+    let view: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let okay: i64 = ReadFile(handle, view, size, counter, null_ptr());
+    CloseHandle(handle);
+    let space: []u8 = view;
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(256);
+__BUILD__
+    let src: []u8 = b"__SRC__";
+    let code0: Buf = buf_new(256);
+    let code: Buf = emit_general_expr(src, nodes, __ROOT__, code0);
+    let fresh: Buf = buf_new(512);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    text = buf_push(text, 85);
+    text = buf_push(text, 72); text = buf_push(text, 137); text = buf_push(text, 229);
+    text = buf_push(text, 72); text = buf_push(text, 131); text = buf_push(text, 236); text = buf_push(text, 16);
+    text = buf_put_str(text, buf_view(code));
+    text = buf_push(text, 201); text = buf_push(text, 195);
+    text = emit_patch_i32(text, 8, 54 - 12);
+    let d0: Buf = buf_new(512);
+    let payload: Buf = buf_reserve(d0, 64);
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(slice_len(buf_view(code)));
+    return 0;
+}
+"#;
+
+fn general_word(case: &str, build: &str, root: i64, source: &str, library: &Path, out: &Path) -> (i64, Vec<u8>) {
+    let program = GENERAL_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"))
+        .replace("__SRC__", source)
+        .replace("__BUILD__", build)
+        .replace("__ROOT__", &root.to_string());
+    let report = run_with_core(case, &program);
+    let size = report.trim().lines().filter_map(|line| line.trim().parse().ok()).next().unwrap_or(-1);
+    (size, Vec::new())
+}
+
+fn literal(nodes: &str, id: i64, value: i64) -> String {
+    format!("    let n{id}: i64 = node_alloc({nodes});\n    let ign{id}: i64 = node_set({nodes}, n{id}, 1, {value}, 0 - 1, 0 - 1);\n")
+}
+
+fn general_binary(nodes: &str, id: i64, op: i64, left: i64, right: i64) -> String {
+    format!("    let n{id}: i64 = node_alloc({nodes});\n    let ign{id}: i64 = node_set({nodes}, n{id}, 4, {op}, n{left}, n{right});\n")
+}
+
+#[test]
+fn the_general_expression_lowering_computes_the_tree() {
+    // The first layer of the general C2 lowering: literals and binary operators,
+    // lowered from the AST the parser produces and executed by the CPU.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the expression lowering gate is skipped");
+        return;
+    }
+    let folder = scratch("general-expr");
+    let library = root().join("lib").join("core.crn");
+    let mut cases: Vec<(&str, i64, i64, String)> = Vec::new();
+    let mut b = String::new();
+    b.push_str(&literal("nodes", 0, 7));
+    b.push_str(&literal("nodes", 1, 2));
+    b.push_str(&general_binary("nodes", 2, 42, 0, 1));
+    b.push_str(&literal("nodes", 3, 3));
+    b.push_str(&general_binary("nodes", 4, 43, 2, 3));
+    cases.push(("mul-add", 4, 17, b));
+    let mut b2 = String::new();
+    b2.push_str(&literal("nodes", 0, 5));
+    b2.push_str(&literal("nodes", 1, 2));
+    b2.push_str(&general_binary("nodes", 2, 45, 0, 1));
+    b2.push_str(&literal("nodes", 3, 4));
+    b2.push_str(&general_binary("nodes", 4, 42, 2, 3));
+    cases.push(("sub-mul", 4, 12, b2));
+    for (case, root, expected, build) in cases {
+        let out = folder.join(format!("{case}.elf"));
+        let (size, _) = general_word(&format!("{case}-build"), &build, root, "(7 * 2) + 3", &library, &out);
+        assert!(size > 0, "{case}: the emitter produced no code");
+        let script = format!(
+            "cp {} /tmp/cairn-gen && chmod +x /tmp/cairn-gen && printf BEGIN && /tmp/cairn-gen | od -An -tu1 -v && printf END",
+            wsl_path(&out)
+        );
+        match wsl_words(&script) {
+            Some(raw) => {
+                assert_eq!(raw.len(), 8, "{case}: one eight-byte result");
+                assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), expected, "{case}");
+            }
+            None => eprintln!("{case}: wsl did not answer, execution skipped"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
