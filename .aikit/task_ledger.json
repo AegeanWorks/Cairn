@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796901083.03908,
+    "lease_until": 1796901577.10279,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796893883.03908,
+    "updated_at": 1796894377.10279,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-507 verified: full cargo test green; aikit check cairn 8/8.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796886255.85769,
-      "timestamp_str": "2026-12-10 10:04:15",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] PARSE_BLOCK_CODE carried two bytes that are not an instruction (48 c7 with no operand): the body trapped on entry, so every earlier parse_block result was an unpatched call. Constant is 668 bytes and the twelve relocation offsets move by two (ADR-508).",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796889801.26501,
-      "timestamp_str": "2026-12-10 11:03:21",
       "workspaces": [
         {
           "name": "cairn",
@@ -421,6 +382,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796893883.03908,
       "timestamp_str": "2026-12-10 12:11:23",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Measured the loop-body corruption: token_kind(tokens,0) returns 768 (3<<8) and the loop slots read 0 inside the lowered loop, while both are correct outside it (ADR-516).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796894375.56814,
+      "timestamp_str": "2026-12-10 12:19:35",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-516 records the one-byte-displacement signature; no code change claimed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796894377.10279,
+      "timestamp_str": "2026-12-10 12:19:37",
       "workspaces": [
         {
           "name": "cairn",
