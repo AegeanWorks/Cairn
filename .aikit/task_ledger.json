@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796905215.09209,
+    "lease_until": 1796905356.59384,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796898015.09209,
+    "updated_at": 1796898156.59384,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Disproved the scratch/slot collision (reverted); narrowed the through-for trap to a call assignment inside a fifth top-level branch (ADR-524).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796896973.32901,
-      "timestamp_str": "2026-12-10 13:02:53",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-524 records the bisect and the reverted experiment; no code change claimed.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796896974.02947,
-      "timestamp_str": "2026-12-10 13:02:54",
       "workspaces": [
         {
           "name": "cairn",
@@ -416,6 +379,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796898015.09209,
       "timestamp_str": "2026-12-10 13:20:15",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Found the short pass-two body is an arena exhaustion: nodes_new(16384) reserves 524,296 bytes each, two of them plus the 1.27 MB token buffer exceed the arena; the emitter is not stateful (four controlled emits give 21,365) (ADR-531).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796898155.57535,
+      "timestamp_str": "2026-12-10 13:22:35",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-531 records the arithmetic and the four controlled emits; no library change claimed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796898156.59384,
+      "timestamp_str": "2026-12-10 13:22:36",
       "workspaces": [
         {
           "name": "cairn",
