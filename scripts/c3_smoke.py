@@ -1,0 +1,187 @@
+"""C3 smoke harness: one fixed configuration, printed once.
+
+The C3 experiment that compiles the library plus a driver, writes an ELF and runs
+it has been rebuilt by hand many times with different arena sizes and driver
+texts, and the same pair of cases flipped between builds (ADR-577). This script
+pins the configuration so a measurement means something:
+
+  * one driver per ELF, embedded as a byte literal (no escapes),
+  * a fixed 256 KiB arena in the data segment, cursor word first,
+  * the payload layout (arena only), no markers to patch,
+  * the library read from the working tree, the probe rebuilt from it,
+  * the reference computed by the same driver under the VM.
+
+It reports the reference and the compiled answer; it is a diagnostic, not a gate
+(exit 0 unless the toolchain or WSL is missing).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+COMPILER = ROOT / "rust" / "target" / "debug" / "cairn-rs.exe"
+LIBRARY = ROOT / "lib" / "core.crn"
+ARENA = 262144
+
+DRIVERS = {
+    "tokenize": 'fn main() -> i64 { let src: []u8 = b"fn add(a: i64, b: i64) -> i64 { return a + b; }"; let tokens: Buf = tokens_new(src); let n: i64 = tokenize(src, tokens); return n; }',
+    "compile": 'fn main() -> i64 { let src: []u8 = b"fn add(a: i64, b: i64) -> i64 { return a + b; }"; let tokens: Buf = tokens_new(src); let n: i64 = tokenize(src, tokens); let tv: []u8 = buf_view(tokens); let nodes: Buf = nodes_new(1024); let text: Buf = compile_program(src, tv, nodes); return slice_len(buf_view(text)); }',
+}
+
+PROBE = """extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+fn null_ptr() -> []u8 { let zero: []u8 = slice_from(0, 0); return zero; }
+fn file_len(name_view: []u8) -> i64 {
+    let handle: i64 = CreateFileA(name_view, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    let size: i64 = GetFileSize(handle, null_ptr());
+    CloseHandle(handle);
+    return size;
+}
+fn file_load(name_view: []u8, target: Buf, size: i64) -> i64 {
+    let handle: i64 = CreateFileA(name_view, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    let counter: []u8 = arena_alloc(8);
+    let read: i64 = ReadFile(handle, buf_view(target), size, counter, null_ptr());
+    CloseHandle(handle);
+    return read;
+}
+fn main() -> i64 {
+    let clen: i64 = file_len(b"__LIB__");
+    let dlen: i64 = file_len(b"__DRIVER__");
+    let library: Buf = buf_new(clen + 64);
+    var c0: Buf = buf_reserve(library, clen);
+    let cload: i64 = file_load(b"__LIB__", c0, clen);
+    let driver: Buf = buf_new(dlen + 64);
+    var d0: Buf = buf_reserve(driver, dlen);
+    let dload: i64 = file_load(b"__DRIVER__", d0, dlen);
+    let cv: []u8 = buf_view(c0);
+    let dv: []u8 = buf_view(d0);
+    let together: i64 = clen + dlen + 2;
+    let joined0: Buf = buf_new(together + 64);
+    var joined: Buf = buf_reserve(joined0, together);
+    var i: i64 = 0;
+    while i < clen { joined = buf_set(joined, i, cv[i] as i64); i = i + 1; }
+    joined = buf_set(joined, clen, 10);
+    i = 0;
+    while i < dlen { joined = buf_set(joined, clen + 1 + i, dv[i] as i64); i = i + 1; }
+    joined = buf_set(joined, clen + 1 + dlen, 10);
+    let source: []u8 = buf_view(joined);
+    let tokens: Buf = tokens_new(source);
+    let count: i64 = tokenize(source, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(3072);
+    let text0: Buf = compile_program_observable(source, tv, nodes);
+    let size2: i64 = slice_len(buf_view(text0));
+    let pages: i64 = (size2 + 4095) / 4096;
+    var data_at: i64 = 4096 * (pages + 1);
+    if pages > 1 { data_at = data_at + 4096; }
+    let data_va: i64 = 4194304 + data_at;
+    let p0: Buf = buf_new(__ARENA__ + 64);
+    var payload: Buf = buf_reserve(p0, __ARENA__);
+    i = 0;
+    while i < __ARENA__ { payload = buf_set(payload, i, 0); i = i + 1; }
+    payload = buf_set_i64_le(payload, 0, data_va + 64);
+    let image: Buf = elf_image_rw(text0, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__OUT__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(count);
+    print(slice_len(buf_view(text0)));
+    print(slice_len(bytes));
+    return 0;
+}
+"""
+
+
+def run(source: Path) -> tuple[int, str]:
+    proc = subprocess.run(
+        [str(COMPILER), "runjson", str(source)],
+        cwd=str(ROOT), capture_output=True, text=True, timeout=1800,
+    )
+    try:
+        report = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return -1, proc.stdout[:200]
+    return int(report.get("returncode", 0)), str(report.get("stdout", ""))
+
+
+def main(argv: list[str]) -> int:
+    if not COMPILER.is_file():
+        print("c3 smoke: the compiler is not built")
+        print("Why: rust/target/debug/cairn-rs.exe is missing")
+        print("Fix: cargo build --quiet --manifest-path rust/Cargo.toml")
+        return 1
+    case = argv[1] if len(argv) > 1 else "tokenize"
+    if case not in DRIVERS:
+        print("c3 smoke: unknown case " + case + " (have " + ", ".join(DRIVERS) + ")")
+        return 1
+    library = LIBRARY.read_text()
+    # A workspace-local scratch folder, not the system temp: this host's temp path
+    # comes back in its 8.3 short form and WSL cannot open it.
+    # The scratch folder lives under LOCALAPPDATA: the project is on E: and WSL
+    # mounts only the C: drive on this host, while the system temp path comes
+    # back in its 8.3 short form.
+    base = Path(os.environ.get("LOCALAPPDATA", str(ROOT)))
+    folder = base / "cairn-c3-smoke"
+    if folder.exists():
+        for stale in folder.iterdir():
+            stale.unlink()
+    folder.mkdir(parents=True, exist_ok=True)
+    driver = folder / "driver.crn"
+    driver.write_text(DRIVERS[case] + "\n", encoding="utf-8")
+    probe = (
+        PROBE.replace("__LIB__", LIBRARY.as_posix())
+        .replace("__DRIVER__", driver.as_posix())
+        .replace("__OUT__", (folder / "c3.elf").as_posix())
+        .replace("__ARENA__", str(ARENA))
+    )
+    probe_path = folder / "probe.crn"
+    probe_path.write_text(library + "\n" + probe, encoding="utf-8")
+    code, stdout = run(probe_path)
+    if code != 0:
+        print("c3 smoke: the probe failed (returncode " + str(code) + ")")
+        print(stdout)
+        return 0
+    values = [int(v) for v in stdout.split() if v.lstrip("-").isdigit()]
+    print("c3 smoke (" + case + "): tokens " + str(values[0]) + ", text " + str(values[1])
+          + ", image " + str(values[2]))
+    reference = folder / "reference.crn"
+    reference.write_text(library + "\n" + DRIVERS[case] + "\n", encoding="utf-8")
+    ref_code, _ = run(reference)
+    print("  reference under the VM: returncode " + str(ref_code))
+    elf = (folder / "c3.elf").as_posix()
+    wsl_elf = "/mnt/" + elf[0].lower() + elf[2:]
+    runner = folder / "run.sh"
+    runner.write_text(
+        "#!/bin/sh\n"
+        + "cp " + wsl_elf + " /tmp/cairn-c3\n"
+        + "chmod +x /tmp/cairn-c3\n"
+        + "timeout 20 /tmp/cairn-c3 > /tmp/cairn-c3.out\n"
+        + "printf 'rc=%s\\n' \"$?\"\n"
+        + "od -An -td8 /tmp/cairn-c3.out\n",
+        encoding="utf-8",
+    )
+    runner_path = runner.as_posix()
+    wsl_runner = "/mnt/" + runner_path[0].lower() + runner_path[2:]
+    wsl = subprocess.run(
+        ["wsl", "sh", wsl_runner],
+        capture_output=True, text=True, timeout=120,
+    )
+    answer = (wsl.stdout or wsl.stderr or "").strip()
+    print("  compiled ELF under WSL: " + (answer or "(no answer)"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

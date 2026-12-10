@@ -6,18 +6,18 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `7`
+- **Total Python Modules**: `8`
 - **Total Rust Modules**: `79`
 - **Total Python Classes**: `1`
-- **Total Python Top-Level Functions**: `49`
+- **Total Python Top-Level Functions**: `51`
 - **Total Python Class Methods**: `0`
-- **Total Python Source Lines**: `1578`
+- **Total Python Source Lines**: `1765`
 - **Total Rust Types**: `41`
 - **Total Rust Public Functions**: `310`
 - **Total Rust Source Lines**: `26231`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`7` module(s)), rust (`79` module(s))
+- **Indexed**: python (`8` module(s)), rust (`79` module(s))
 - **Not indexed by this map**: cpp (`94` file(s))
 
 > Only the languages listed under Indexed are catalogued. A language above is reported as not indexed, never as verified by this map.
@@ -114,6 +114,17 @@
 **Functions:**
 - `def fail(why, fix)`
 - `def main()`
+
+---
+
+### [`scripts/c3_smoke.py`](scripts/c3_smoke.py)
+> *C3 smoke harness: one fixed configuration, printed once.*
+
+**Size**: `187` lines
+
+**Functions:**
+- `def run(source)`
+- `def main(argv)`
 
 ---
 
