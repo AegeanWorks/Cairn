@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796893455.85769,
+    "lease_until": 1796897003.31157,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796886255.85769,
+    "updated_at": 1796889803.31157,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] Parameters and multi-word values are the parser differential's real prerequisites (ADR-501): fn f(a: i64) { return a + 1; } compiles to 1 because a is unbound, and parse_block's 2+2+3+1 words need runs of words, not single rax values. Next wave: a value model.",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796872799.91165,
-      "timestamp_str": "2026-12-10 06:19:59",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-501 recorded with the parameter-binding measurement; full cargo test green (427 passed); aikit check cairn 8/8.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796872801.10024,
-      "timestamp_str": "2026-12-10 06:20:01",
       "workspaces": [
         {
           "name": "cairn",
@@ -425,6 +388,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796886255.85769,
       "timestamp_str": "2026-12-10 10:04:15",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] PARSE_BLOCK_CODE carried two bytes that are not an instruction (48 c7 with no operand): the body trapped on entry, so every earlier parse_block result was an unpatched call. Constant is 668 bytes and the twelve relocation offsets move by two (ADR-508).",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796889801.26501,
+      "timestamp_str": "2026-12-10 11:03:21",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-508 verified: full cargo test 430 passed; objdump decodes the body with no bad byte; the relocation sites match the scanned call opcodes.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796889803.31157,
+      "timestamp_str": "2026-12-10 11:03:23",
       "workspaces": [
         {
           "name": "cairn",

@@ -1254,10 +1254,12 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert_eq!(read, library_text.len() as i64);
     assert_eq!(ret, vec![0xe9, 0, 0, 0, 0], "emit_ret is a five-byte tail jump");
 
-    // `parse_block`: a block body is 670 bytes; an empty block is gated below.
+    // `parse_block`: a block body is 668 bytes; an empty block is gated below.
+    // The transcription carried two stray bytes at offset 68 until ADR-508; the
+    // length is the ratchet, so it moves with the constant.
     let (read, parse_block) = cairn_compiles_library_function(&library, "parse_block");
     assert_eq!(read, library_text.len() as i64);
-    assert_eq!(parse_block.len(), 670, "parse_block is 670 bytes");
+    assert_eq!(parse_block.len(), 668, "parse_block is 668 bytes");
 
     // `node_alloc` and `node_field`: the count and one field, through the compiled store.
     let (read, node_alloc) = cairn_compiles_library_function(&library, "node_alloc");

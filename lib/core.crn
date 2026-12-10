@@ -3808,7 +3808,7 @@ fn match_node_field_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 fn emit_parse_block_shape(out: Buf) -> Buf {
     var b: Buf = out;
     var i: i64 = 0;
-    while i < 670 {
+    while i < 668 {
         b = buf_push(b, PARSE_BLOCK_CODE[i]);
         i = i + 1;
     }
@@ -4223,86 +4223,86 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
         let bh0: i64 = name_hash(b"token_kind");
         let bt0: i64 = label_find(labels, bh0);
         if bt0 < 0 {
-            fixups = fixup_put(fixups, base + 99, bh0);
+            fixups = fixup_put(fixups, base + 97, bh0);
         } else {
-            block_code = emit_patch_i32(block_code, 99, bt0 - (base + 99 + 4));
+            block_code = emit_patch_i32(block_code, 97, bt0 - (base + 97 + 4));
         }
         let bh1: i64 = name_hash(b"token_a");
         let bt1: i64 = label_find(labels, bh1);
         if bt1 < 0 {
-            fixups = fixup_put(fixups, base + 143, bh1);
+            fixups = fixup_put(fixups, base + 141, bh1);
         } else {
-            block_code = emit_patch_i32(block_code, 143, bt1 - (base + 143 + 4));
+            block_code = emit_patch_i32(block_code, 141, bt1 - (base + 141 + 4));
         }
         let bh2: i64 = name_hash(b"parse_stmt");
         let bt2: i64 = label_find(labels, bh2);
         if bt2 < 0 {
-            fixups = fixup_put(fixups, base + 250, bh2);
+            fixups = fixup_put(fixups, base + 248, bh2);
         } else {
-            block_code = emit_patch_i32(block_code, 250, bt2 - (base + 250 + 4));
+            block_code = emit_patch_i32(block_code, 248, bt2 - (base + 248 + 4));
         }
         let bh3: i64 = name_hash(b"unpack_node");
         let bt3: i64 = label_find(labels, bh3);
         if bt3 < 0 {
-            fixups = fixup_put(fixups, base + 267, bh3);
+            fixups = fixup_put(fixups, base + 265, bh3);
         } else {
-            block_code = emit_patch_i32(block_code, 267, bt3 - (base + 267 + 4));
+            block_code = emit_patch_i32(block_code, 265, bt3 - (base + 265 + 4));
         }
         let bh4: i64 = name_hash(b"unpack_next");
         let bt4: i64 = label_find(labels, bh4);
         if bt4 < 0 {
-            fixups = fixup_put(fixups, base + 280, bh4);
+            fixups = fixup_put(fixups, base + 278, bh4);
         } else {
-            block_code = emit_patch_i32(block_code, 280, bt4 - (base + 280 + 4));
+            block_code = emit_patch_i32(block_code, 278, bt4 - (base + 278 + 4));
         }
         let bh5: i64 = name_hash(b"node_field");
         let bt5: i64 = label_find(labels, bh5);
         if bt5 < 0 {
-            fixups = fixup_put(fixups, base + 351, bh5);
+            fixups = fixup_put(fixups, base + 349, bh5);
         } else {
-            block_code = emit_patch_i32(block_code, 351, bt5 - (base + 351 + 4));
+            block_code = emit_patch_i32(block_code, 349, bt5 - (base + 349 + 4));
         }
         let bh6: i64 = name_hash(b"node_field");
         let bt6: i64 = label_find(labels, bh6);
         if bt6 < 0 {
-            fixups = fixup_put(fixups, base + 405, bh6);
+            fixups = fixup_put(fixups, base + 403, bh6);
         } else {
-            block_code = emit_patch_i32(block_code, 405, bt6 - (base + 405 + 4));
+            block_code = emit_patch_i32(block_code, 403, bt6 - (base + 403 + 4));
         }
         let bh7: i64 = name_hash(b"node_field");
         let bt7: i64 = label_find(labels, bh7);
         if bt7 < 0 {
-            fixups = fixup_put(fixups, base + 459, bh7);
+            fixups = fixup_put(fixups, base + 457, bh7);
         } else {
-            block_code = emit_patch_i32(block_code, 459, bt7 - (base + 459 + 4));
+            block_code = emit_patch_i32(block_code, 457, bt7 - (base + 457 + 4));
         }
         let bh8: i64 = name_hash(b"node_set");
         let bt8: i64 = label_find(labels, bh8);
         if bt8 < 0 {
-            fixups = fixup_put(fixups, base + 540, bh8);
+            fixups = fixup_put(fixups, base + 538, bh8);
         } else {
-            block_code = emit_patch_i32(block_code, 540, bt8 - (base + 540 + 4));
+            block_code = emit_patch_i32(block_code, 538, bt8 - (base + 538 + 4));
         }
         let bh9: i64 = name_hash(b"node_alloc");
         let bt9: i64 = label_find(labels, bh9);
         if bt9 < 0 {
-            fixups = fixup_put(fixups, base + 578, bh9);
+            fixups = fixup_put(fixups, base + 576, bh9);
         } else {
-            block_code = emit_patch_i32(block_code, 578, bt9 - (base + 578 + 4));
+            block_code = emit_patch_i32(block_code, 576, bt9 - (base + 576 + 4));
         }
         let bh10: i64 = name_hash(b"node_set");
         let bt10: i64 = label_find(labels, bh10);
         if bt10 < 0 {
-            fixups = fixup_put(fixups, base + 643, bh10);
+            fixups = fixup_put(fixups, base + 641, bh10);
         } else {
-            block_code = emit_patch_i32(block_code, 643, bt10 - (base + 643 + 4));
+            block_code = emit_patch_i32(block_code, 641, bt10 - (base + 641 + 4));
         }
         let bh11: i64 = name_hash(b"pack");
         let bt11: i64 = label_find(labels, bh11);
         if bt11 < 0 {
-            fixups = fixup_put(fixups, base + 664, bh11);
+            fixups = fixup_put(fixups, base + 662, bh11);
         } else {
-            block_code = emit_patch_i32(block_code, 664, bt11 - (base + 664 + 4));
+            block_code = emit_patch_i32(block_code, 662, bt11 - (base + 662 + 4));
         }
         return block_code;
     }
@@ -6043,5 +6043,8 @@ fn builtin_return_type(name_hash: i64) -> i64 {
     return 0 - 1;
 }
 
-// Bisect probe (temporary): a 670-element i64 table, nothing else.
-const PARSE_BLOCK_CODE: [670]i64 = [85, 72, 137, 229, 72, 131, 236, 176, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 76, 137, 77, 224, 72, 139, 69, 16, 72, 137, 69, 216, 72, 139, 69, 24, 72, 137, 69, 208, 72, 139, 69, 32, 72, 137, 69, 200, 72, 139, 69, 40, 72, 137, 69, 192, 72, 139, 69, 192, 72, 131, 192, 1, 72, 137, 69, 184, 72, 199, 72, 199, 69, 176, 255, 255, 255, 255, 72, 199, 69, 168, 255, 255, 255, 255, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 184, 232, 0, 0, 0, 0, 72, 137, 133, 120, 255, 255, 255, 72, 131, 248, 5, 15, 132, 189, 1, 0, 0, 72, 131, 248, 3, 15, 133, 27, 0, 0, 0, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 184, 232, 0, 0, 0, 0, 72, 131, 248, 125, 15, 132, 152, 1, 0, 0, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 76, 139, 77, 224, 72, 131, 236, 32, 72, 199, 68, 36, 0, 0, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 72, 199, 68, 36, 16, 0, 0, 0, 0, 72, 199, 68, 36, 24, 0, 0, 0, 0, 72, 139, 69, 216, 72, 137, 68, 36, 0, 72, 139, 69, 208, 72, 137, 68, 36, 8, 72, 139, 69, 200, 72, 137, 68, 36, 16, 72, 139, 69, 184, 72, 137, 68, 36, 24, 232, 0, 0, 0, 0, 72, 131, 196, 32, 72, 137, 69, 152, 72, 139, 77, 152, 232, 0, 0, 0, 0, 72, 137, 69, 144, 72, 139, 77, 152, 232, 0, 0, 0, 0, 72, 137, 69, 184, 72, 131, 125, 176, 0, 15, 141, 13, 0, 0, 0, 72, 139, 69, 144, 72, 137, 69, 176, 233, 240, 0, 0, 0, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 76, 139, 77, 168, 72, 131, 236, 16, 72, 199, 68, 36, 0, 0, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 133, 112, 255, 255, 255, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 76, 139, 77, 168, 72, 131, 236, 16, 72, 199, 68, 36, 0, 1, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 133, 104, 255, 255, 255, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 76, 139, 77, 168, 72, 131, 236, 16, 72, 199, 68, 36, 0, 2, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 133, 96, 255, 255, 255, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 76, 139, 77, 168, 72, 131, 236, 32, 72, 139, 133, 112, 255, 255, 255, 72, 137, 68, 36, 0, 72, 139, 133, 104, 255, 255, 255, 72, 137, 68, 36, 8, 72, 139, 133, 96, 255, 255, 255, 72, 137, 68, 36, 16, 72, 139, 69, 144, 72, 137, 68, 36, 24, 232, 0, 0, 0, 0, 72, 131, 196, 32, 72, 137, 69, 136, 72, 139, 69, 144, 72, 137, 69, 168, 233, 33, 254, 255, 255, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 232, 0, 0, 0, 0, 72, 137, 69, 128, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 76, 139, 77, 128, 72, 131, 236, 32, 72, 199, 68, 36, 0, 7, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 72, 139, 69, 176, 72, 137, 68, 36, 16, 72, 199, 68, 36, 24, 255, 255, 255, 255, 232, 0, 0, 0, 0, 72, 131, 196, 32, 72, 139, 77, 128, 72, 139, 85, 184, 72, 131, 194, 1, 232, 0, 0, 0, 0, 201, 195];
+// `parse_block` as the Rust backend emits it: a 668-byte body whose twelve call
+// operands are zero until the linker fills them. Two stray bytes at offset 68
+// made the stream undecodable (`48 c7` alone is not an instruction), so the
+// constant is two bytes shorter than it was transcribed (ADR-508).
+const PARSE_BLOCK_CODE: [668]i64 = [85, 72, 137, 229, 72, 131, 236, 176, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 76, 137, 77, 224, 72, 139, 69, 16, 72, 137, 69, 216, 72, 139, 69, 24, 72, 137, 69, 208, 72, 139, 69, 32, 72, 137, 69, 200, 72, 139, 69, 40, 72, 137, 69, 192, 72, 139, 69, 192, 72, 131, 192, 1, 72, 137, 69, 184, 72, 199, 69, 176, 255, 255, 255, 255, 72, 199, 69, 168, 255, 255, 255, 255, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 184, 232, 0, 0, 0, 0, 72, 137, 133, 120, 255, 255, 255, 72, 131, 248, 5, 15, 132, 189, 1, 0, 0, 72, 131, 248, 3, 15, 133, 27, 0, 0, 0, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 184, 232, 0, 0, 0, 0, 72, 131, 248, 125, 15, 132, 152, 1, 0, 0, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 76, 139, 77, 224, 72, 131, 236, 32, 72, 199, 68, 36, 0, 0, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 72, 199, 68, 36, 16, 0, 0, 0, 0, 72, 199, 68, 36, 24, 0, 0, 0, 0, 72, 139, 69, 216, 72, 137, 68, 36, 0, 72, 139, 69, 208, 72, 137, 68, 36, 8, 72, 139, 69, 200, 72, 137, 68, 36, 16, 72, 139, 69, 184, 72, 137, 68, 36, 24, 232, 0, 0, 0, 0, 72, 131, 196, 32, 72, 137, 69, 152, 72, 139, 77, 152, 232, 0, 0, 0, 0, 72, 137, 69, 144, 72, 139, 77, 152, 232, 0, 0, 0, 0, 72, 137, 69, 184, 72, 131, 125, 176, 0, 15, 141, 13, 0, 0, 0, 72, 139, 69, 144, 72, 137, 69, 176, 233, 240, 0, 0, 0, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 76, 139, 77, 168, 72, 131, 236, 16, 72, 199, 68, 36, 0, 0, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 133, 112, 255, 255, 255, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 76, 139, 77, 168, 72, 131, 236, 16, 72, 199, 68, 36, 0, 1, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 133, 104, 255, 255, 255, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 76, 139, 77, 168, 72, 131, 236, 16, 72, 199, 68, 36, 0, 2, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 133, 96, 255, 255, 255, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 76, 139, 77, 168, 72, 131, 236, 32, 72, 139, 133, 112, 255, 255, 255, 72, 137, 68, 36, 0, 72, 139, 133, 104, 255, 255, 255, 72, 137, 68, 36, 8, 72, 139, 133, 96, 255, 255, 255, 72, 137, 68, 36, 16, 72, 139, 69, 144, 72, 137, 68, 36, 24, 232, 0, 0, 0, 0, 72, 131, 196, 32, 72, 137, 69, 136, 72, 139, 69, 144, 72, 137, 69, 168, 233, 33, 254, 255, 255, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 232, 0, 0, 0, 0, 72, 137, 69, 128, 72, 139, 77, 216, 72, 139, 85, 208, 76, 139, 69, 200, 76, 139, 77, 128, 72, 131, 236, 32, 72, 199, 68, 36, 0, 7, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 72, 139, 69, 176, 72, 137, 68, 36, 16, 72, 199, 68, 36, 24, 255, 255, 255, 255, 232, 0, 0, 0, 0, 72, 131, 196, 32, 72, 139, 77, 128, 72, 139, 85, 184, 72, 131, 194, 1, 232, 0, 0, 0, 0, 201, 195];
