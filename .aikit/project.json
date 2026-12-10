@@ -18,7 +18,8 @@
     "test": "cargo test --quiet --manifest-path rust/Cargo.toml",
     "front-end-parity": "cargo build --quiet --manifest-path rust/Cargo.toml && cargo test --quiet --manifest-path rust/Cargo.toml --test all rust_output_matches_frozen_reference_hashes",
     "arena-budget": "cargo build --quiet --manifest-path rust/Cargo.toml && python scripts/arena_budget.py",
-    "speed-budget": "cargo build --quiet --manifest-path rust/Cargo.toml && python scripts/speed_budget.py"
+    "speed-budget": "cargo build --quiet --manifest-path rust/Cargo.toml && python scripts/speed_budget.py",
+    "parse-stmt-differential": "cargo build --quiet --manifest-path rust/Cargo.toml && python scripts/parse_stmt_differential.py"
   },
   "ui_required": false,
   "created": "2026-10-29",

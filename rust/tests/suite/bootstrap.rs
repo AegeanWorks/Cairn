@@ -6202,3 +6202,187 @@ fn main() -> i64 {
     }
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// The driver of the parse_stmt differential: it holds its buffers from the data
+/// segment (the probe patches the three marker words) and returns the kind of
+/// the statement the compiled parser built.
+const PARSE_STMT_DRIVER: &str = r#"fn main() -> i64 {
+    let src: []u8 = slice_from(1147797409030816545, 15);
+    let tok: Buf = buf_at(1147797409030816546, 136);
+    let nodes: Buf = buf_at(1147797409030816547, 2056);
+    let parsed: i64 = parse_stmt(src, buf_view(tok), nodes, 0);
+    return node_field(nodes, unpack_node(parsed), 0);
+}
+"#;
+
+/// The differential probe: run the case through the VM's parser, then compile
+/// the library plus the driver with the Cairn-written backend and write the ELF.
+const PARSE_STMT_DIFFERENTIAL_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn file_len(name_view: []u8) -> i64 {
+    let handle: i64 = CreateFileA(name_view, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    let size: i64 = GetFileSize(handle, null_ptr());
+    CloseHandle(handle);
+    return size;
+}
+
+fn file_load(name_view: []u8, target: Buf, size: i64) -> i64 {
+    let handle: i64 = CreateFileA(name_view, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    let counter: []u8 = arena_alloc(8);
+    let read: i64 = ReadFile(handle, buf_view(target), size, counter, null_ptr());
+    CloseHandle(handle);
+    return read;
+}
+
+fn main() -> i64 {
+    // 1. The reference: the case through the VM's own parse_stmt.
+    let case_src: []u8 = b"let x: i64 = 1;";
+    let ctok: Buf = tokens_new(case_src);
+    let ccount: i64 = tokenize(case_src, ctok);
+    let ctv: []u8 = buf_view(ctok);
+    let ref_nodes: Buf = nodes_new(1024);
+    let ref_parsed: i64 = parse_stmt(case_src, ctv, ref_nodes, 0);
+    print(ccount);
+    print(node_field(ref_nodes, unpack_node(ref_parsed), 0));
+
+    // 2. The compiled side: the library and the driver behind the observable
+    // entry, so the ELF writes its return value where the harness can read it.
+    let clen: i64 = file_len(b"__LIB__");
+    let dlen: i64 = file_len(b"__DRIVER__");
+    let library: Buf = buf_new(clen + 64);
+    var c0: Buf = buf_reserve(library, clen);
+    let cload: i64 = file_load(b"__LIB__", c0, clen);
+    let driver: Buf = buf_new(dlen + 64);
+    var d0: Buf = buf_reserve(driver, dlen);
+    let dload: i64 = file_load(b"__DRIVER__", d0, dlen);
+    let cv: []u8 = buf_view(c0);
+    let dv: []u8 = buf_view(d0);
+    let together: i64 = clen + dlen + 2;
+    let joined0: Buf = buf_new(together + 64);
+    var joined: Buf = buf_reserve(joined0, together);
+    var i: i64 = 0;
+    while i < clen { joined = buf_set(joined, i, cv[i] as i64); i = i + 1; }
+    joined = buf_set(joined, clen, 10);
+    i = 0;
+    while i < dlen { joined = buf_set(joined, clen + 1 + i, dv[i] as i64); i = i + 1; }
+    joined = buf_set(joined, clen + 1 + dlen, 10);
+    let source: []u8 = buf_view(joined);
+    let tokens: Buf = tokens_new(source);
+    let count: i64 = tokenize(source, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(3072);
+    let text0: Buf = compile_program_observable(source, tv, nodes);
+    let size2: i64 = slice_len(buf_view(text0));
+    let pages: i64 = (size2 + 4095) / 4096;
+    var data_at: i64 = 4096 * (pages + 1);
+    if pages > 1 { data_at = data_at + 4096; }
+    let data_va: i64 = 4194304 + data_at;
+    var text: Buf = text0;
+    let tv2: []u8 = buf_view(text);
+    var scan: i64 = 0;
+    var hits: i64 = 0;
+    while scan + 8 < slice_len(tv2) {
+        let word: i64 = read_i64_le(tv2, scan);
+        if word == 1147797409030816545 {
+            text = buf_set_i64_le(text, scan, data_va);
+            hits = hits + 1;
+        } else if word == 1147797409030816546 {
+            text = buf_set_i64_le(text, scan, data_va + 64);
+            hits = hits + 1;
+        } else if word == 1147797409030816547 {
+            text = buf_set_i64_le(text, scan, data_va + 200);
+            hits = hits + 1;
+        }
+        scan = scan + 1;
+    }
+
+    // 3. The data segment: the case bytes, its token records, and a zeroed node
+    // area, so the driver's buffers exist before its code runs.
+    let total: i64 = 200 + 2056;
+    let p0: Buf = buf_new(total + 64);
+    var payload: Buf = buf_reserve(p0, total);
+    payload = buf_set(payload, 0, 108);
+    payload = buf_set(payload, 1, 101);
+    payload = buf_set(payload, 2, 116);
+    payload = buf_set(payload, 3, 32);
+    payload = buf_set(payload, 4, 120);
+    payload = buf_set(payload, 5, 58);
+    payload = buf_set(payload, 6, 32);
+    payload = buf_set(payload, 7, 105);
+    payload = buf_set(payload, 8, 54);
+    payload = buf_set(payload, 9, 52);
+    payload = buf_set(payload, 10, 32);
+    payload = buf_set(payload, 11, 61);
+    payload = buf_set(payload, 12, 32);
+    payload = buf_set(payload, 13, 49);
+    payload = buf_set(payload, 14, 59);
+    i = 0;
+    while i < 136 {
+        if i < slice_len(ctv) { payload = buf_set(payload, 64 + i, ctv[i] as i64); }
+        i = i + 1;
+    }
+    i = 0;
+    while i < 2056 { payload = buf_set(payload, 200 + i, 0); i = i + 1; }
+
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__OUT__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(hits);
+    print(slice_len(buf_view(text)));
+    print(slice_len(bytes));
+    return 0;
+}
+"#;
+
+#[test]
+fn the_compiled_parse_stmt_matches_the_vm_reference() {
+    // ADR-570: the same source, two front ends. The probe first answers with the
+    // VM's own parse_stmt, then compiles the library and a four-line driver
+    // through compile_program_observable; the ELF must print that same answer.
+    let folder = scratch("parse-stmt-differential");
+    let driver = folder.join("driver.crn");
+    std::fs::write(&driver, PARSE_STMT_DRIVER).unwrap();
+    let library = root().join("lib").join("core.crn");
+    let elf = folder.join("parse-stmt.elf");
+    let program = PARSE_STMT_DIFFERENTIAL_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__DRIVER__", &driver.to_string_lossy().replace('\\', "/"))
+        .replace("__OUT__", &elf.to_string_lossy().replace('\\', "/"));
+    let report = run_with_core("parse-stmt-differential-compile", &program);
+    let values: Vec<i64> = report.lines().filter_map(|line| line.trim().parse().ok()).collect();
+    assert_eq!(values.len(), 5, "the probe reports five numbers: {values:?}");
+    assert_eq!(values[0], 16, "the case tokenizes to sixteen records");
+    assert_eq!(values[1], 6, "the VM reference sees a let statement");
+    assert_eq!(values[2], 3, "the compiled text carries all three marker words");
+    assert!(values[3] > 0 && values[4] > values[3], "text {} image {}", values[3], values[4]);
+    let image = std::fs::read(&elf).expect("the probe writes the ELF");
+    assert!(image.starts_with(b"\x7fELF"), "the image is an ELF");
+    let script = format!(
+        "cp {path} /tmp/cairn-parse-stmt && chmod +x /tmp/cairn-parse-stmt && /tmp/cairn-parse-stmt > /tmp/cairn-parse-stmt.out; printf 'rc=%s\\n' \"$?\"; od -An -td8 /tmp/cairn-parse-stmt.out",
+        path = wsl_path(&elf),
+    );
+    match wsl_stdout(&script) {
+        Some(stdout) => {
+            let mut lines = stdout.lines();
+            let code = lines.next().unwrap_or("").trim().to_string();
+            let answer: i64 = lines.next().unwrap_or("").trim().parse().unwrap_or(i64::MIN);
+            assert_eq!(code, "rc=0", "the ELF ran cleanly: {stdout}");
+            assert_eq!(answer, values[1], "the compiled parse_stmt answers what the VM did");
+        }
+        None => eprintln!("wsl did not answer: the differential's execution half is skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}

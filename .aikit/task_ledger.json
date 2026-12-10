@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796931353.32076,
+    "lease_until": 1796931898.16349,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796924153.32076,
+    "updated_at": 1796924698.16349,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,44 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Corrected the native buf_new marker halves (high half was zeroed, then miscounted): allocations work in a self-hosted ELF (buf_reserve 16, nodes_new 2056, one push 1). The next blocker is the general emitter sizing every local as one word, so Buf locals collide (two pushes yield 1) - documented in ADR-560.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796915033.71418,
-      "timestamp_str": "2026-12-10 18:03:53",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "Suite green.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796915034.76711,
-      "timestamp_str": "2026-12-10 18:03:54",
       "workspaces": [
         {
           "name": "cairn",
@@ -433,6 +395,53 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796924153.32076,
       "timestamp_str": "2026-12-10 20:35:53",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "The parse_stmt differential is a gate: one probe runs the case through the VM's parse_stmt, compiles lib+driver with the Cairn backend behind the observable entry, patches three markers and writes the ELF; the test asserts the ELF's kind equals the VM's (6). scripts/parse_stmt_differential.py + a project gate; emit reservations unified; markers documented (< 2^60, not the arena placeholder). Suite 432. ADR-570.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        ".aikit/project.json",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs",
+        "scripts/parse_stmt_differential.py"
+      ],
+      "impact_assessment": {
+        "benefits": "the compiled parser and the VM are compared by the build itself, on the same source and the same token records",
+        "mitigation": "one probe does both halves and the ELF half is skipped when WSL does not answer",
+        "risks": "the gate compiles the whole library, so it costs about ten seconds",
+        "why": "the differential existed only as a temp-folder probe, so no regression would be caught"
+      },
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796924696.91069,
+      "timestamp_str": "2026-12-10 20:44:56",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "Suite 432 passed, 1 ignored; gate script green; speed walk 126/122 (red by ADR-548), compile 131/211.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796924698.16349,
+      "timestamp_str": "2026-12-10 20:44:58",
       "workspaces": [
         {
           "name": "cairn",

@@ -6,18 +6,18 @@
 ---
 
 ## 📊 Codebase Metrics
-- **Total Python Modules**: `6`
+- **Total Python Modules**: `7`
 - **Total Rust Modules**: `79`
 - **Total Python Classes**: `1`
-- **Total Python Top-Level Functions**: `48`
+- **Total Python Top-Level Functions**: `49`
 - **Total Python Class Methods**: `0`
-- **Total Python Source Lines**: `1524`
+- **Total Python Source Lines**: `1578`
 - **Total Rust Types**: `41`
 - **Total Rust Public Functions**: `310`
 - **Total Rust Source Lines**: `26231`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`6` module(s)), rust (`79` module(s))
+- **Indexed**: python (`7` module(s)), rust (`79` module(s))
 - **Not indexed by this map**: cpp (`94` file(s))
 
 > Only the languages listed under Indexed are catalogued. A language above is reported as not indexed, never as verified by this map.
@@ -113,6 +113,16 @@
 
 **Functions:**
 - `def fail(why, fix)`
+- `def main()`
+
+---
+
+### [`scripts/parse_stmt_differential.py`](scripts/parse_stmt_differential.py)
+> *Differential gate: the compiled parse_stmt must answer what the VM does.*
+
+**Size**: `54` lines
+
+**Functions:**
 - `def main()`
 
 ---

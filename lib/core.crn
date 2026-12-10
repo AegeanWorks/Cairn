@@ -5282,7 +5282,10 @@ fn compile_program(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
 // The same program behind the observable entry, so its result can be read from
 // stdout by a test.
 fn compile_program_observable(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
-    let fresh: Buf = buf_new(2097152);
+    // One reservation sized from the source, not a 64-byte buffer that doubles:
+    // the arena never frees, so the doubling chain leaves about twice the final
+    // text behind, and the observable path adds the ELF image on top (ADR-569).
+    let fresh: Buf = buf_new(slice_len(text) * 4 + 4096);
     let entry: Buf = emit_linux_entry_observable(fresh);
     var out: Buf = compile_program_into(text, tokens, nodes, entry);
     // elf_image_rw puts the data segment on the page after the text, so the
@@ -5382,7 +5385,10 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
 // Compile a whole source into linked text: the entry stub, then `main`, with
 // the entry's call resolved against main's offset.
 fn compile_source(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
-    let fresh: Buf = buf_new(2097152);
+    // One reservation sized from the source, not a 64-byte buffer that doubles:
+    // the arena never frees, so the doubling chain leaves about twice the final
+    // text behind, and the observable path adds the ELF image on top (ADR-569).
+    let fresh: Buf = buf_new(slice_len(text) * 4 + 4096);
     let entry: Buf = emit_linux_entry(fresh);
     let main_at: i64 = slice_len(buf_view(entry));
     let program: Buf = compile_function(text, tokens, nodes, b"main");
