@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796910843.75018,
+    "lease_until": 1796913543.39367,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796903643.75018,
+    "updated_at": 1796906343.39367,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Measured the speed workloads: startup 25 ms, library load+backend compile 164 ms debug/59 ms release, tokenize ~1 ms, type_check 41 ms, compile_program 160 ms; the 122 ms budget is below the debug floor (ADR-548).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796901583.99995,
-      "timestamp_str": "2026-12-10 14:19:43",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-548 records the breakdown and the three measurement options awaiting a user choice; arena and speed gates remain red as instructed.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796901584.74464,
-      "timestamp_str": "2026-12-10 14:19:44",
       "workspaces": [
         {
           "name": "cairn",
@@ -416,6 +379,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796903643.75018,
       "timestamp_str": "2026-12-10 14:54:03",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Packed 8-byte token record plus the fallback land together: native slice_len/buf_view/ushr/read_i64_le in the general call path, multiply packing, the return-literal stub removed, and frames/slot tables sized from the parsed body. Suite 431 passed, arena 498,472 tokens of 750,000 and 906,971 of 950,000, parse_stmt 21,365 and parse_expr 16,325 through compile_function, the whole library links to 504,711 bytes (ADR-555/556).",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796906342.61322,
+      "timestamp_str": "2026-12-10 15:39:02",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "Tests 431 passed, front-end parity passed, arena budget passed, speed budget red by instruction (173/319 ms vs 122/211 ms, below the debug-build floor).",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796906343.39367,
+      "timestamp_str": "2026-12-10 15:39:03",
       "workspaces": [
         {
           "name": "cairn",
