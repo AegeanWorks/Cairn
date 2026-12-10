@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796901577.10279,
+    "lease_until": 1796901885.19587,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796894377.10279,
+    "updated_at": 1796894685.19587,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,43 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-508 verified: full cargo test 430 passed; objdump decodes the body with no bad byte; the relocation sites match the scanned call opcodes.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796889803.31157,
-      "timestamp_str": "2026-12-10 11:03:23",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Bisected the parse_block fault to node_set called from lowered code: the hand-built eight-word call works, the lowered one passes a null buffer data word and faults in buf_set_i64_le at address 9 (ADR-509).",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796890689.17942,
-      "timestamp_str": "2026-12-10 11:18:09",
       "workspaces": [
         {
           "name": "cairn",
@@ -419,6 +382,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796894377.10279,
       "timestamp_str": "2026-12-10 12:19:37",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Corrected ADR-516: the eight-bit shift was a truncated-probe artifact; loop scalars and token_kind are correct in isolation, and only the full parse_bodies shape hangs (ADR-517).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796894684.50607,
+      "timestamp_str": "2026-12-10 12:24:44",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-517 records the corrected measurements and the remaining boundary; no code change claimed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796894685.19587,
+      "timestamp_str": "2026-12-10 12:24:45",
       "workspaces": [
         {
           "name": "cairn",
