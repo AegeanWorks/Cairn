@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796903266.56785,
+    "lease_until": 1796903344.70373,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796896066.56785,
+    "updated_at": 1796896144.70373,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,44 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-511: 425 passed/5 failed with the wrapper, reverted to 430 passed; acceptance criteria for the next wave recorded.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796891697.52478,
-      "timestamp_str": "2026-12-10 11:34:57",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Landed the binary-argument wrapper with two matcher unwraps (arg_at in match_token_reader_shape and compile_body): the tree is six arguments with both binaries intact and the marshalling spills four words with -1/-1 (ADR-512).",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796892397.26203,
-      "timestamp_str": "2026-12-10 11:46:37",
       "workspaces": [
         {
           "name": "cairn",
@@ -421,6 +383,43 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796896066.56785,
       "timestamp_str": "2026-12-10 12:47:46",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "Corrected ADR-519: nested call arguments work (RC=0, buffer 0x402400); the parse_stmt trap is elsewhere and the next step is a branch bisect (ADR-520).",
+      "files_affected": [
+        ".aikit/decisions.md"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796896143.37008,
+      "timestamp_str": "2026-12-10 12:49:03",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-520 records the corrected measurement; no code change claimed.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796896144.70373,
+      "timestamp_str": "2026-12-10 12:49:04",
       "workspaces": [
         {
           "name": "cairn",
