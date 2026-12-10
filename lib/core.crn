@@ -3958,6 +3958,25 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, labels: Buf,
         let slot: i64 = slot_find(table, key);
         return emit_load_slot(out, slot);
     }
+    if kind == 3 {
+        let first: i64 = node_field(nodes, node, 2);
+        let call_view: []u8 = word_at_pack(text, node_field(nodes, node, 1));
+        let called: i64 = name_hash(call_view);
+        if first >= 0 {
+            out = emit_general_expr(text, nodes, first, table, labels, fixups, base, out);
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 193);
+            let second: i64 = node_field(nodes, first, 3);
+            if second >= 0 {
+                out = emit_general_expr(text, nodes, second, table, labels, fixups, base, out);
+                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 194);
+            }
+        }
+        out = buf_push(out, 232);
+        let site: i64 = slice_len(buf_view(out));
+        out = buf_put_i32_le(out, 0);
+        fixups = fixup_put(fixups, base + site, called);
+        return out;
+    }
     if kind == 4 {
         out = emit_general_expr(text, nodes, node_field(nodes, node, 2), table, labels, fixups, base, out);
         out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 69); out = buf_push(out, 248);

@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796877981.8463,
+    "lease_until": 1796878919.33584,
     "owner": "opencode:roadmap",
     "started_by": "opencode:roadmap",
     "status": "in_progress",
     "task_id": "cairn-adoption",
-    "updated_at": 1796870781.8463,
+    "updated_at": 1796871719.33584,
     "workspaces": [
       {
         "name": "cairn",
@@ -157,45 +157,6 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796761965.20246,
       "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "[C2] Halve the gate headroom (ADR-490): arena 1,717,000 total / 1,308,000 tokens and speed 245 ms walk / 422 ms compile, each with half the previous headroom; speed runs five rounds because one three-round sample measured 613 ms against a 268-328 ms workload. Absolute halving sits below the token buffer and the compiler's fixed cost, and the record documents that floor.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "scripts/arena_budget.py",
-        "scripts/speed_budget.py"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796859142.1291,
-      "timestamp_str": "2026-12-10 02:32:22",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "ADR-490 verified: arena 1,685,284 of 1,717,000 (31,716 headroom); speed 174-182 of 245 ms and 271-328 of 422 ms across four runs; aikit check cairn 8/8.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796859146.7731,
-      "timestamp_str": "2026-12-10 02:32:26",
       "workspaces": [
         {
           "name": "cairn",
@@ -427,6 +388,45 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796870781.8463,
       "timestamp_str": "2026-12-10 05:46:21",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "description": "[C2] The general lowering calls library functions (ADR-498): kind 3 walks arguments from field 2 via field 3, marshals the first two into rcx/rdx, emits e8 with a placeholder and records a fixup at slice_len(out). The gate compiles pack from core.crn and checks return pack(3,4) = 17,179,869,187.",
+      "files_affected": [
+        ".aikit/decisions.md",
+        "lib/core.crn",
+        "rust/tests/suite/bootstrap.rs"
+      ],
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796871718.26056,
+      "timestamp_str": "2026-12-10 06:01:58",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:roadmap",
+      "checklists": "passed",
+      "description": "ADR-498 verified: full cargo test green (426 passed); arena 1,791,463 of 1,900,000; aikit check cairn 8/8.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-adoption",
+      "timestamp": 1796871719.33584,
+      "timestamp_str": "2026-12-10 06:01:59",
       "workspaces": [
         {
           "name": "cairn",

@@ -5436,3 +5436,116 @@ fn the_general_lowering_keeps_locals_across_statements() {
     }
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+const CALL_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+
+fn null_ptr() -> []u8 {
+    let zero: []u8 = slice_from(0, 0);
+    return zero;
+}
+
+fn main() -> i64 {
+    let in_name: []u8 = b"__LIB__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let joined: Buf = buf_new(size);
+    let filled: Buf = buf_reserve(joined, size);
+    let space: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let okay: i64 = ReadFile(handle, space, size, counter, null_ptr());
+    CloseHandle(handle);
+    let lib_tokens: Buf = tokens_new(space);
+    let lib_count: i64 = tokenize(space, lib_tokens);
+    let lib_tv: []u8 = buf_view(lib_tokens);
+    let lib_nodes: Buf = nodes_new(8192);
+    let pack_body: Buf = compile_function(space, lib_tv, lib_nodes, b"pack");
+
+    let src: []u8 = b"fn f() -> i64 { return pack(3, 4); }";
+    let tokens: Buf = tokens_new(src);
+    let count: i64 = tokenize(src, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(512);
+    let brace: i64 = find_function(src, tv, b"f");
+    let parsed: i64 = parse_block(src, tv, nodes, brace);
+
+    let l0: Buf = buf_new(256);
+    var labels: Buf = buf_reserve(l0, 256);
+    let f0: Buf = buf_new(256);
+    var fixups: Buf = buf_reserve(f0, 256);
+
+    let fresh: Buf = buf_new(1024);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    let base: i64 = slice_len(buf_view(text));
+    let code0: Buf = buf_new(256);
+    let code: Buf = emit_general_body(src, nodes, unpack_node(parsed), labels, fixups, base, code0);
+    text = buf_put_str(text, buf_view(code));
+    let pack_start: i64 = slice_len(buf_view(text));
+    text = buf_put_str(text, buf_view(pack_body));
+
+    labels = buf_set_i64_le(labels, 0, 1);
+    labels = buf_set_i64_le(labels, 8, name_hash(b"pack"));
+    labels = buf_set_i64_le(labels, 16, pack_start);
+
+    let fx: []u8 = buf_view(fixups);
+    let n: i64 = read_i64_le(fx, 0);
+    var i: i64 = 0;
+    while i < n {
+        let site: i64 = read_i64_le(fx, 8 + i * 16);
+        let hash: i64 = read_i64_le(fx, 16 + i * 16);
+        let at: i64 = label_find(labels, hash);
+        text = emit_patch_i32(text, site, at - (site + 4));
+        i = i + 1;
+    }
+    text = emit_patch_i32(text, 8, 54 - 12);
+    let d0: Buf = buf_new(1024);
+    let payload: Buf = buf_reserve(d0, 64);
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__PATH__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(n);
+    print(slice_len(buf_view(pack_body)));
+    return 0;
+}
+"#;
+
+#[test]
+fn the_general_lowering_calls_a_library_function() {
+    // `return pack(3, 4)`: the lowering marshals the two arguments into rcx/rdx,
+    // emits `e8` with a placeholder and records a fixup, which the gate resolves
+    // against a label table pointing at the library's own compiled `pack`.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the call gate is skipped");
+        return;
+    }
+    let folder = scratch("general-call");
+    let library = root().join("lib").join("core.crn");
+    let out = folder.join("call.elf");
+    let program = CALL_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
+    let report = run_with_core("call-build", &program);
+    let numbers: Vec<i64> = report.trim().lines().filter_map(|line| line.trim().parse().ok()).collect();
+    assert_eq!(numbers, vec![1, 23], "one fixup and pack's 23-byte body");
+    let script = format!(
+        "cp {} /tmp/cairn-callgate && chmod +x /tmp/cairn-callgate && printf BEGIN && /tmp/cairn-callgate | od -An -tu1 -v && printf END",
+        wsl_path(&out)
+    );
+    match wsl_words(&script) {
+        Some(raw) => {
+            assert_eq!(raw.len(), 8, "call: one eight-byte result");
+            assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), 17179869187, "pack(3,4)");
+        }
+        None => eprintln!("call: wsl did not answer, execution skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
