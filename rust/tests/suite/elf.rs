@@ -176,3 +176,32 @@ fn the_arena_is_bss_not_file_bytes() {
     }
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn the_syscall_builtin_writes_and_exits_on_linux() {
+    // ADR-607: syscall(nr, a, b, c) is the Linux ABI (rax = number,
+    // rdi/rsi/rdx = args). On Windows the same call traps with exit 3 at run
+    // time; Windows programs use extern kernel32 calls instead.
+    let source = "fn main() -> i64 {\n    let msg: []u8 = b\"hi\\n\";\n    let n: i64 = syscall(1, 1, slice_data(msg), slice_len(msg));\n    let e: i64 = syscall(60, 7, 0, 0);\n    print(e);\n    return 0;\n}\n";
+    let folder = scratch("syscall-run");
+    let file = folder.join("sys.crn");
+    std::fs::write(&file, source).unwrap();
+    let windows = cairn_rs::builder::compile_source_for(source, "<syscall>", true, cairn_rs::target::Target::Windows).unwrap();
+    let exe = folder.join("sys.exe");
+    std::fs::write(&exe, &windows.image).unwrap();
+    let run = std::process::Command::new(&exe).output().unwrap();
+    assert_eq!(run.status.code(), Some(3), "syscall must trap on the Windows target");
+    if !wsl_ready() {
+        eprintln!("no WSL on this host: the syscall execution check is skipped");
+        return;
+    }
+    let out = folder.join("sys.elf");
+    build_linux(&file, &out);
+    // A script file, not `sh -c`: wsl.exe does not preserve `$?` through its
+    // argument joining, so the exit code would read back as 0.
+    let probe = folder.join("probe.sh");
+    std::fs::write(&probe, format!("cp {} /tmp/cairn-sys\nchmod +x /tmp/cairn-sys\n/tmp/cairn-sys\necho \"rc=$?\"\n", wsl_path(&out))).unwrap();
+    let elf_run = std::process::Command::new("wsl").arg("sh").arg(&wsl_path(&probe)).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&elf_run.stdout), "hi\nrc=7\n", "write syscall output and exit code");
+    let _ = std::fs::remove_dir_all(&folder);
+}

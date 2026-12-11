@@ -4185,6 +4185,34 @@ fn the_cairn_compiled_compiler_links_module_qualified_struct_types() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 #[test]
+fn the_cairn_compiled_compiler_reads_and_writes_files_over_syscalls() {
+    // ADR-607: file_write/file_read in the library ride the syscall intrinsic,
+    // so a Cairn-compiled ELF round-trips a file by itself. The helpers are
+    // ELF-only by construction (syscall traps on the Windows target), so this
+    // gate runs the ELF side only, like the other WSL gates.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the file syscall gate is skipped");
+        return;
+    }
+    let folder = scratch("file-syscall");
+    let library = root().join("lib").join("core.crn");
+    let out = folder.join("filegate.elf");
+    let driver = "fn main() -> i64 { let w: i64 = file_write(b\"/tmp/cairn-file-gate.txt\", b\"hello\"); let data: Buf = file_read(b\"/tmp/cairn-file-gate.txt\"); let v: []u8 = buf_view(data); if slice_len(v) != 5 { return 0 - 1; } if v[0] != 104 { return 0 - 2; } return w * 10 + v[4]; }";
+    cairn_driver_elf("filegate-build", driver, &library, &out);
+    let script = format!(
+        "cp {} /tmp/cairn-filegate && chmod +x /tmp/cairn-filegate && printf BEGIN && /tmp/cairn-filegate | od -An -tu1 -v && printf END",
+        wsl_path(&out)
+    );
+    match wsl_words(&script) {
+        Some(raw) => {
+            assert!(raw.len() >= 8, "one eight-byte result before the entry return");
+            assert_eq!(i64::from_le_bytes(raw[..8].try_into().unwrap()), 161, "written length * 10 + last byte read back");
+        }
+        None => eprintln!("filegate: wsl did not answer, execution skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+#[test]
 fn the_compiled_tokenizer_reads_cairn_source_into_tokens() {
     // The compiled `token_at` reads one token out of a driver-built buffer.
     // Each result packs (tag << 16) | (payload0 << 8) | payload1 with the
