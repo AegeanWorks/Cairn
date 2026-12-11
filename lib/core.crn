@@ -4265,7 +4265,10 @@ fn emit_general_block(text: []u8, nodes: Buf, block: i64, table: Buf, labels: Bu
 
 fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64, code: Buf, params: Buf) -> Buf {
     var out: Buf = code;
-    let pv: []u8 = buf_view(params);
+    // `params` is the caller's tables buffer: parameter rows at its base
+    // (256 bytes), the slot table after them - one allocation serves both,
+    // reset per function instead of a fresh arena block each (ADR-600).
+    let pv: []u8 = slice_from(slice_data(buf_view(params)), 256);
     let pcount: i64 = read_i64_le(pv, 0);
     // One row per parameter or local: 24 bytes each. The exact count comes from
     // the parsed body (each `let`/`var` is a kind-6 node), so a 167-name body
@@ -4298,6 +4301,7 @@ fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Bu
     out = buf_push(out, 72); out = buf_push(out, 199); out = buf_push(out, 133);
     out = buf_put_i32_le(out, (0 - frame) & 4294967295);
     out = buf_put_i32_le(out, 0);
+
     let fresh_table: Buf = buf_new(bytes);
     let table: Buf = buf_reserve(fresh_table, bytes);
     var pi: i64 = 0;
@@ -5607,9 +5611,8 @@ fn compile_function(text: []u8, tokens: []u8, nodes: Buf, name: []u8) -> Buf {
     return compile_function_labelled(text, tokens, nodes, name, empty, unused, 0);
 }
 
-fn signature_params(text: []u8, tokens: []u8, brace: i64) -> Buf {
-    let fresh: Buf = buf_new(256);
-    var table: Buf = buf_reserve(fresh, 256);
+fn signature_params(text: []u8, tokens: []u8, brace: i64, scratch: Buf) -> Buf {
+    var table: Buf = scratch;
     table = buf_set_i64_le(table, 0, 0);
     var cursor: i64 = brace - 1;
     var depth: i64 = 0;
@@ -5702,7 +5705,9 @@ fn compile_function_at(text: []u8, tokens: []u8, nodes: Buf, name: []u8, labels:
         return body;
     }
     let general: Buf = buf_new(256);
-    var params: Buf = signature_params(text, tokens, brace);
+    let tables: Buf = buf_new(12552);
+    let tables_r: Buf = buf_reserve(tables, 12552);
+    var params: Buf = signature_params(text, tokens, brace, tables_r);
     return emit_general_body(text, nodes, block, labels, fixups, base, general, params);
 }
 
@@ -5788,6 +5793,8 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
     var fixups: Buf = fixups_new(4096);
     // Constant arrays: (hash, pool offset) rows plus the pooled words, appended
     // to the text at the end and labelled by hash (ADR-597).
+    var tables: Buf = buf_new(12552);
+    tables = buf_reserve(tables, 12552);
     var consts: Buf = buf_new(8200);
     consts = buf_reserve(consts, 8200);
     consts = buf_set_i64_le(consts, 0, 0);
@@ -5864,7 +5871,7 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
             if slice_len(buf_view(shape)) > 0 {
                 out = buf_put_str(out, buf_view(shape));
             } else {
-                let params: Buf = signature_params(text, tokens, brace);
+                let params: Buf = signature_params(text, tokens, brace, tables);
                 // The body is emitted straight into the program text, so a call
                 // site is already absolute and the fixup base must be zero; adding
                 // the function's start again patched past the buffer (ADR-569).
