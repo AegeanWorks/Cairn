@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1796934451.12477,
-    "owner": "opencode:roadmap",
-    "started_by": "opencode:roadmap",
+    "lease_until": 1797008808.10364,
+    "owner": "opencode:limits-a",
+    "started_by": "opencode:limits-a",
     "status": "in_progress",
-    "task_id": "cairn-adoption",
-    "updated_at": 1796927251.12477,
+    "task_id": "cairn-limits-a",
+    "updated_at": 1797001608.10364,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,87 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode:roadmap-phase0",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-phase1-u64' completed successfully.",
-      "head": "0a61dcd6c1ff6a53c31a28f62a9149c4e7450551",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-phase1-u64",
-      "timestamp": 1796760038.21417,
-      "timestamp_str": "2026-12-08 23:00:38"
-    },
-    {
-      "agent": "opencode:roadmap-phase0",
-      "description": "[1/5] Compact array layout for u8 and u32: element size 1/4/8; span slots ceil(N*elem/8); byte-addressed element i; narrow loads and stores; compact initializers, fills and parameters; optimized and no-optimize tests. Eight-byte arrays keep their existing path and golden output.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "16 u8 elements take two slots and 4 u32 take two; byte/dword access is exact; existing i64/f64 output is unchanged.",
-        "mitigation": "Keep the eight-byte paths untouched, add width and elem_size to Index and stores, test slot counts plus both run modes, and record ADR-385.",
-        "risks": "contract: layout and frame slots change for u8/u32 only; dependency: new narrow memory opcodes; concurrency: none; state: clean at e34c48d; optimizer paths still see eight-byte arrays.",
-        "why": "u8/u32 arrays reserved eight bytes per element; a byte buffer cost eight times its size. The compiler needs compact source buffers before the Cairn-written front end."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "0a9cb47c511d10cd388381e9790fc62ae4c8f40d49662703de2d0ad70e65079a",
-      "status": "in_progress",
-      "task_id": "cairn-phase1-compact",
-      "timestamp": 1796760779.19807,
-      "timestamp_str": "2026-12-08 23:12:59",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap-phase0",
-      "description": "[2/5] Compact arrays landed: sema reserves ceil(N*elem/8) slots, Index carries width, array stores carry elem_size, the generator has byte/dword load-store paths with SIB scale 1 or 4, compact fill/aggregate/parameter addressing, and new narrow memory opcodes. Six compact tests cover slot counts, static/dynamic reads, stores, u32 above i64.max, array parameters and both optimized and no-optimize modes.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        ".aikit/task_ledger.json",
-        ".aikit/task_ledger_archive.jsonl",
-        "LLM_SYSTEM.md",
-        "README.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/generator.rs",
-        "rust/src/machine.rs",
-        "rust/src/optimize.rs",
-        "rust/src/parser.rs",
-        "rust/src/sema.rs",
-        "rust/src/syntax.rs",
-        "rust/tests/suite/widths.rs"
-      ],
-      "handoff": {
-        "evidence": "257/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "commit compact layout, then slices",
-        "open": "slices, arena, FFI",
-        "state": "257 tests green"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-phase1-compact",
-      "timestamp": 1796760790.57473,
-      "timestamp_str": "2026-12-08 23:13:10",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:roadmap-phase0",
       "checklists": "passed",
@@ -446,6 +365,58 @@
       "task_id": "cairn-adoption",
       "timestamp": 1796927251.12477,
       "timestamp_str": "2026-12-10 21:27:31",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:limits-a",
+      "description": "[1/5] Task A milestone 1: BSS-backed writable segment (ELF filesz<memsz, PE VirtualSize>SizeOfRawData) then ARENA_SIZE 4MiB to 16MiB. Failing-first gates: arena-using PE/ELF file size excludes the arena, verify accepts the image, PE runs natively and ELF runs under WSL, a >4MiB arena_alloc driver completes.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Programs get 16MiB of arena with smaller files than today; whole-library probes regain headroom; no source language change.",
+        "mitigation": "Writers compute file length as trailing-nonzero extent of writable data; both link paths (PE link + linked_size, ELF link) and verify share the rule; empirical gates run PE natively and ELF under WSL before the size raise is kept.",
+        "risks": "contract: PE/ELF section geometry changes (raw size shrinks, virtual size grows); dependency: verify.rs and linked_size must mirror the writers; concurrency: none; state: clean tree at 0b81ecd",
+        "why": "The 4MiB file-backed arena caps arena_alloc in every shipped binary and forces probes into chunked writers; raising the constant alone would add 12MiB of zeros to every arena-using binary because reserve() materialises zeros into writable data."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "e3e59b5ef00e9e59ecc82fb8679a879c2793db0218a01af280220fce1f6e6e53",
+      "status": "in_progress",
+      "task_id": "cairn-limits-a",
+      "timestamp": 1797000259.07626,
+      "timestamp_str": "2026-12-11 17:44:19",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:limits-a",
+      "continued_from": "opencode:roadmap",
+      "description": "Superseded by 'cairn-limits-a' without --complete or --reset",
+      "phase": "superseded",
+      "phase_num": 4,
+      "status": "superseded",
+      "task_id": "cairn-adoption",
+      "timestamp": 1797000259.07626,
+      "timestamp_str": "2026-12-11 17:44:19"
+    },
+    {
+      "agent": "opencode:limits-a",
+      "description": "Milestone 1/5 complete: BSS writable segment in both writers (trailing-zero rule in Artifact::writable_file_len), ARENA_SIZE 16MiB, golden manifest regenerated (132 intended size entries), arena-budget script nodes 6144 so it measures instead of trapping. Evidence: bigarena probe PE 4331520->4096 bytes, ELF 4335696->8192, 6000000-byte buf_new prints 0 on PE run and ELF under WSL; cargo test 441 passed 1 ignored (one transient host alloc failure in a bootstrap gate, green on rerun). checklists: failed (arena-budget ratchet only, pre-existing red-by-design per ADR-562: tokens 609512 over 450000 budget; unchanged by this milestone). Commits 4d062e0 822a7f2 b0b95d7.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-limits-a",
+      "timestamp": 1797001608.10364,
+      "timestamp_str": "2026-12-11 18:06:48",
       "workspaces": [
         {
           "name": "cairn",
