@@ -129,7 +129,8 @@ fn main() -> i64 {
   `print_char(c)` writes the low byte of `c` (no newline), `print_hex(x)` writes `x` in
   lowercase hex with no leading zeros (no newline); both return their argument.
   `print_float(f)` writes the `f64` `f` as six decimal places and a newline
-  (`2.500000`); values beyond six decimals truncate rather than round.
+  (`2.500000`); the sixth decimal rounds half away from zero. `sqrt(f)`, `floor(f)` and
+  `ceil(f)` are SSE2 intrinsics; `f64_bits` / `f64_from_bits` reinterpret raw bits.
   `popcount(x)` returns the number of set bits in `x`'s unsigned 64-bit reading.
   `clz(x)` returns the number of leading zeros in that reading (64 for zero).
   `ctz(x)` returns the number of trailing zeros in that reading (64 for zero).
@@ -528,6 +529,7 @@ cairn/
 │   ├── codebase_map.md
 │   ├── decisions.md
 │   ├── guidelines.md
+│   ├── limits-plan.md
 │   ├── media.json
 │   ├── project.json
 │   ├── reforge.json
@@ -853,6 +855,8 @@ cairn/
 │   └── core.crn
 ├── scripts/
 │   ├── arena_budget.py
+│   ├── c3_smoke.py
+│   ├── parse_stmt_differential.py
 │   ├── seed-manifest.ps1
 │   └── speed_budget.py
 ├── .gitignore
@@ -862,10 +866,7 @@ cairn/
 ├── README.md
 ├── REUSE.toml
 ├── SPEC.md
-├── char_stream.old.exe
-├── hex_io.old.exe
-├── rust-toolchain.toml
-└── xorshift.old.exe
+└── rust-toolchain.toml
 ```
 
 <!-- aegean:brand-assets:start -->

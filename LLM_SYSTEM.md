@@ -88,7 +88,7 @@ return 0;
 ## Builtins (the whole standard library)
 Printers (return their argument): `print(x)` decimal + newline; `print_char(c)` one byte,
 no newline; `print_hex(x)` lowercase hex, no newline; `print_float(f)` six decimal places
-+ newline, truncating beyond six; `print_str(s)` raw literal bytes.
++ newline, sixth decimal rounds half away from zero; `print_str(s)` raw literal bytes.
 Input: `argc()` token count (program path included); `arg_byte(i, j)` byte `j` of token
 `i` (`-1` past any bound); `read_char()` next stdin byte or `-1` at end.
 Strings (NUL-terminated handles): `str_len(s)` length; `str_byte(s, j)` byte or `-1`
@@ -101,6 +101,8 @@ Math: `abs(x)` (wraps at `i64.min`), `sign(x)`, `min(a, b)`, `max(a, b)`,
 `clamp(x, lo, hi)`, `pow(b, e)` (negative e is 0), `gcd(a, b)`, `lcm(a, b)`,
 `isqrt(x)` (negative x is 0), `saturating_add/sub/mul/div` (zero divisor 0,
 `i64.min / -1` = `i64.max`), `saturating_abs(x)`, `abs_diff(a, b)`, `mulhi(a, b)`.
+Floats: `sqrt(f)`, `floor(f)`, `ceil(f)` (f64 -> f64); `f64_bits(f)` (f64 -> i64 raw
+pattern), `f64_from_bits(i)` (i64 -> f64).
 Slices: `[]T` is data plus element count; every index is checked and an out-of-range access exits 3; `a[..]` slices an array, `b"..."` is a byte-literal slice; `slice_len(s)` answers the count; stride is 1/4/8 by element type. Slice arguments and returns are two words: address then count, returned in rax/rdx.
 Unsigned: `ucmp_lt/le/gt/ge(a, b)` return 1/0 for unsigned order; `udiv(a, b)` and
 `umod(a, b)` are unsigned division and remainder; `ushr(a, n)` is a logical right shift.

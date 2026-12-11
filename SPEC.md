@@ -243,7 +243,9 @@ a[i] = expr;   store into element i
 | Float comparison | Ordered: NaN makes `== < <= > >=` false and `!=` true; the result is `0` or `1` |
 | Cast `i64` to `f64` | Rounds to the nearest representable double (CVTSI2SD) |
 | Cast `f64` to `i64` | Truncates toward zero (CVTTSD2SI); NaN or an out-of-range magnitude answers `i64.min` |
-| `print_float(f)` | Writes `f` as six decimal places plus a newline (`2.500000`); digits beyond six truncate, and magnitudes at or above about 9.2e12 are outside the printer's range |
+| `print_float(f)` | Writes `f` as six decimal places plus a newline (`2.500000`); the sixth decimal rounds half away from zero (`0.0000005` -> `0.000001`), and magnitudes at or above about 9.2e12 are outside the printer's range |
+| `sqrt(f)` / `floor(f)` / `ceil(f)` | IEEE-754 square root (SQRTSD) and round-to--infinity/+infinity (ROUNDSD); each takes and answers `f64` (`E3020` on an `i64` argument) |
+| `f64_bits(f)` / `f64_from_bits(i)` | The raw IEEE-754 bit pattern of `f` as `i64` (MOVQ), and the inverse reinterpretation; the only bridge between the types besides `as` casts (`E3020` on a wrong-typed argument) |
 | Float array element | 8 bytes, like an `i64` element; element `i` sits at the span's lowest displacement plus `8i` |
 | Int/float mix | Rejected (`E3019`) unless the cast is explicit; assigning across the types is `E3020` |
 | `usize` | A 64-bit non-negative index backed by `i64` in 0.2.0; values are `0..9223372036854775807`, and a negative literal is `E3022` |
@@ -358,7 +360,12 @@ A checked slice is `[]T`; `a[..]` makes one over an array, `b"..."` makes one ov
   - `print(x: i64) -> i64` — decimal plus newline.
   - `print_char(c: i64) -> i64` — single byte, no newline.
   - `print_hex(x: i64) -> i64` — lowercase hex, no newline.
-  - `print_float(f: f64) -> f64` — six decimal places plus a newline; digits beyond six truncate.
+  - `print_float(f: f64) -> f64` — six decimal places plus a newline; the sixth decimal rounds half away from zero.
+  - `sqrt(f: f64) -> f64` — the IEEE-754 square root.
+  - `floor(f: f64) -> f64` — `f` rounded toward -infinity.
+  - `ceil(f: f64) -> f64` — `f` rounded toward +infinity.
+  - `f64_bits(f: f64) -> i64` — the raw 64-bit pattern of `f`.
+  - `f64_from_bits(i: i64) -> f64` — the double whose raw pattern is `i`.
   - `print_str(s: i64) -> i64` — the literal's raw bytes, no newline.
   - `argc() -> i64` — command-line token count, program path included.
   - `arg_byte(i: i64, j: i64) -> i64` — byte `j` of token `i`, `-1` past any bound.
