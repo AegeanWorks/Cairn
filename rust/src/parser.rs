@@ -254,6 +254,7 @@ impl Parser {
                 last_span = Some(declared.span);
                 functions.extend(declared.functions);
                 structs.extend(declared.structs);
+                enums.extend(declared.enums);
                 consts.extend(declared.consts);
                 externs.extend(declared.externs);
             } else if self.peek().is_keyword("fn") {
@@ -408,8 +409,20 @@ impl Parser {
         let mut arms = Vec::new();
         while !self.peek().is_symbol("}") && !self.at_end() {
             let variant = self.expect_ident("a variant name")?;
-            let mut bindings = Vec::new();
+            let mut variant_text = variant.text.clone();
             let mut arm_span = variant.span;
+            // A qualified `mod::Variant` pattern (ADR-610).
+            if self.peek().is_symbol(":")
+                && self.nth(1).map(|token| token.is_symbol(":")) == Some(true)
+                && self.nth(2).map(|token| token.kind == "ident") == Some(true)
+            {
+                self.advance();
+                self.advance();
+                let member = self.expect_ident("a variant name")?;
+                variant_text = std::borrow::Cow::Owned(format!("{}::{}", variant_text, member.text));
+                arm_span = Span::join(arm_span, member.span);
+            }
+            let mut bindings = Vec::new();
             if self.peek().is_symbol("(") {
                 self.advance();
                 while !self.peek().is_symbol(")") && !self.at_end() {
@@ -425,7 +438,7 @@ impl Parser {
             let span = Span::join(arm_span, body.span);
             arms.push(MatchArm {
                 span,
-                variant: variant.text,
+                variant: variant_text,
                 bindings,
                 body,
                 tag: 0,
@@ -482,6 +495,7 @@ impl Parser {
         let prefix = format!("{}::", module.text);
         let mut functions = Vec::new();
         let mut structs = Vec::new();
+        let mut enums = Vec::new();
         let mut consts = Vec::new();
         let mut externs = Vec::new();
         let mut first_span: Option<Span> = None;
@@ -508,6 +522,15 @@ impl Parser {
                 last_span = Some(declared.span);
                 declared.name = std::borrow::Cow::Owned(format!("{}{}", prefix, declared.name));
                 structs.push(declared);
+            } else if self.peek().is_keyword("enum") {
+                let mut declared = self.parse_enum()?;
+                if first_span.is_none() { first_span = Some(declared.span); }
+                last_span = Some(declared.span);
+                declared.name = std::borrow::Cow::Owned(format!("{}{}", prefix, declared.name));
+                for variant in &mut declared.variants {
+                    variant.name = std::borrow::Cow::Owned(format!("{}{}", prefix, variant.name));
+                }
+                enums.push(declared);
             } else if self.peek().is_keyword("extern") {
                 let mut declared = self.parse_extern()?;
                 if first_span.is_none() { first_span = Some(declared.span); }
@@ -523,7 +546,7 @@ impl Parser {
             (Some(first), Some(last)) => Span::join(Span::join(start.span, close.span), Span::join(first, last)),
             _ => Span::join(start.span, close.span),
         };
-        Ok(Program { span, functions, structs, enums: Vec::new(), consts, externs })
+        Ok(Program { span, functions, structs, enums, consts, externs })
     }
 
     /// `fn name(a: i64, ...) -> i64 { ... }`.
