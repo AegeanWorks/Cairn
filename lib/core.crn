@@ -178,6 +178,26 @@ fn outcome_is_ok(o: Outcome) -> i64 {
     }
 }
 
+// Struct-of-arrays over buffer columns (ADR-604): one Buf per field, rows
+// addressed by index - the same layout the node arena uses, exposed as a
+// reusable pattern instead of a language struct-of-arrays feature.
+fn soa_column_new() -> Buf {
+    return buf_new(32768);
+}
+
+fn soa_push(col: Buf, value: i64) -> Buf {
+    return buf_put_i64_le(col, value);
+}
+
+fn soa_get(col: Buf, index: i64) -> i64 {
+    return read_i64_le(buf_view(col), index * 8);
+}
+
+fn soa_len(col: Buf) -> i64 {
+    return slice_len(buf_view(col)) / 8;
+}
+
+
 fn is_digit(byte: i64) -> i64 {
     if byte >= 48 && byte <= 57 {
         return 1;

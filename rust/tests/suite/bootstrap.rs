@@ -4063,6 +4063,17 @@ fn the_outcome_enum_carries_values_and_errors() {
     assert_eq!(values, vec![41, -3, 1, 0], "outcome values and codes");
 }
 #[test]
+fn the_soa_columns_sum_each_field() {
+    // Struct-of-arrays over buffer columns (ADR-604): three points pushed
+    // field by field, summed back column by column.
+    let report = run_with_core(
+        "soa-columns",
+        "fn main() -> i64 { var xs: Buf = soa_column_new(); var ys: Buf = soa_column_new(); xs = soa_push(xs, 1); ys = soa_push(ys, 2); xs = soa_push(xs, 10); ys = soa_push(ys, 20); xs = soa_push(xs, 100); ys = soa_push(ys, 200); print(soa_len(xs)); var sum: i64 = 0; var i: i64 = 0; while i < soa_len(xs) { sum = sum + soa_get(xs, i) + soa_get(ys, i); i = i + 1; } print(sum); return 0; }",
+    );
+    let values: Vec<i64> = report.lines().filter_map(|line| line.trim().parse().ok()).collect();
+    assert_eq!(values, vec![3, 333], "column length and field sums");
+}
+#[test]
 fn the_compiler_links_module_qualified_calls_and_constants() {
     // Wave-1 modules (ADR-602): a `mod` block registers its functions and
     // constants under `mod::name`; qualified calls and constant reads resolve
