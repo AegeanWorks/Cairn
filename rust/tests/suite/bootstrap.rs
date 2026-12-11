@@ -4404,6 +4404,39 @@ fn the_cairn_compiled_compiler_passes_more_than_eight_parameters() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 #[test]
+fn the_cairn_compiled_compiler_links_module_qualified_enums() {
+    // ADR-610: enums declared inside a mod are types under qualified names,
+    // variants construct and match qualified, a value crosses the module
+    // boundary as a return, and two modules may reuse the same variant
+    // names (geo::Dot vs aux::Dot) without colliding.
+    let reference = run_with_core(
+        "mod-enum-ref",
+        "mod geo { enum Shape { Dot(i64), Seg(i64, i64) } fn origin() -> geo::Shape { let s: geo::Shape = geo::Dot(41); return s; } fn len2(s: geo::Shape) -> i64 { match s { geo::Dot(v) => { return v; } geo::Seg(a, b) => { return a + b; } } } } mod aux { enum Shape { Dot(i64), Seg(i64, i64) } fn val(s: aux::Shape) -> i64 { match s { aux::Dot(v) => { return v; } aux::Seg(a, b) => { return a + b; } } } } fn main() -> i64 { let s: geo::Shape = geo::Seg(20, 22); print(geo::len2(s)); let o: geo::Shape = geo::origin(); print(geo::len2(o)); let a1: aux::Shape = aux::Seg(0, 1); print(aux::val(a1)); return 0; }",
+    );
+    assert_eq!(reference, "42\n41\n1\n", "reference qualified enums");
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the qualified-enum gate is skipped");
+        return;
+    }
+    let folder = scratch("mod-enum");
+    let library = root().join("lib").join("core.crn");
+    let out = folder.join("modenum.elf");
+    let driver = "mod geo { enum Shape { Dot(i64), Seg(i64, i64) } fn origin() -> geo::Shape { let s: geo::Shape = geo::Dot(41); return s; } fn len2(s: geo::Shape) -> i64 { match s { geo::Dot(v) => { return v; } geo::Seg(a, b) => { return a + b; } } } } mod aux { enum Shape { Dot(i64), Seg(i64, i64) } fn val(s: aux::Shape) -> i64 { match s { aux::Dot(v) => { return v; } aux::Seg(a, b) => { return a + b; } } } } fn main() -> i64 { let o: geo::Shape = geo::origin(); let a1: aux::Shape = aux::Seg(0, 1); return geo::len2(o) + aux::val(a1); }";
+    cairn_driver_elf("mod-enum-build", driver, &library, &out);
+    let script = format!(
+        "cp {} /tmp/cairn-modenum && chmod +x /tmp/cairn-modenum && printf BEGIN && /tmp/cairn-modenum | od -An -tu1 -v && printf END",
+        wsl_path(&out)
+    );
+    match wsl_words(&script) {
+        Some(raw) => {
+            assert!(raw.len() >= 8, "one eight-byte result before the entry return");
+            assert_eq!(i64::from_le_bytes(raw[..8].try_into().unwrap()), 42, "geo::len2(origin) + aux::val(Seg(0,1)) through the Cairn-compiled compiler");
+        }
+        None => eprintln!("mod-enum: wsl did not answer, execution skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+#[test]
 fn the_compiled_tokenizer_reads_cairn_source_into_tokens() {
     // The compiled `token_at` reads one token out of a driver-built buffer.
     // Each result packs (tag << 16) | (payload0 << 8) | payload1 with the
