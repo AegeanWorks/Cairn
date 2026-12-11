@@ -1967,10 +1967,9 @@ fn the_cairn_compiler_makes_a_compiled_result_observable() {
     assert_eq!(&entry[33..38], &[0xba, 8, 0, 0, 0], "mov edx, 8");
     assert_eq!(&entry[38..45], &[0xb8, 1, 0, 0, 0, 0x0f, 0x05], "write");
     assert_eq!(&entry[55..66], &[0x48, 0xb8, 42, 0, 0, 0, 0, 0, 0, 0, 0xc3], "main");
-    let script = format!("cp {} /tmp/cairn-observable && chmod +x /tmp/cairn-observable && /tmp/cairn-observable", wsl_path(&out));
-    match wsl_stdout(&script) {
-        Some(stdout) => {
-            let raw: Vec<u8> = stdout.bytes().collect();
+    let script = format!("cp {} /tmp/cairn-observable && chmod +x /tmp/cairn-observable && printf BEGIN && /tmp/cairn-observable | od -An -tu1 -v && printf END", wsl_path(&out));
+    match wsl_words(&script) {
+        Some(raw) => {
             assert_eq!(raw.len(), 8, "eight bytes of result");
             assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), 42);
         }
@@ -3860,6 +3859,196 @@ fn the_cairn_compiled_compilers_output_runs() {
     let ref_answer = wsl_words(&ref_script).unwrap_or_else(|| panic!("wsl did not answer for the reference ELF"));
     assert_eq!(ref_answer.len(), 8, "the reference entry writes one word");
     assert_eq!(i64::from_le_bytes(ref_answer.try_into().unwrap()), 55, "fib(10) from the reference compiler");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+const SELF_COMPILE_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+fn null_ptr() -> []u8 { let zero: []u8 = slice_from(0, 0); return zero; }
+fn file_len(name_view: []u8) -> i64 {
+    let handle: i64 = CreateFileA(name_view, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    let size: i64 = GetFileSize(handle, null_ptr());
+    CloseHandle(handle);
+    return size;
+}
+fn load_at(target: Buf, offset: i64, name_view: []u8, size: i64, counter: []u8) -> i64 {
+    let handle: i64 = CreateFileA(name_view, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    let view: []u8 = slice_from(slice_data(buf_view(target)) + offset, size);
+    let ok: i64 = ReadFile(handle, view, size, counter, null_ptr());
+    CloseHandle(handle);
+    return ok;
+}
+fn write_at(handle: i64, ptr: i64, len: i64, counter: []u8) -> i64 {
+    let view: []u8 = slice_from(ptr, len);
+    return WriteFile(handle, view, len, counter, null_ptr());
+}
+fn main() -> i64 {
+    let clen: i64 = file_len(b"__LIB__");
+    let dlen: i64 = file_len(b"__DRIVER__");
+    let counter: []u8 = arena_alloc(8);
+    let joined0: Buf = buf_new(clen + dlen + 64);
+    var joined: Buf = buf_reserve(joined0, clen + dlen + 2);
+    let l1: i64 = load_at(joined, 0, b"__LIB__", clen, counter);
+    let l2: i64 = load_at(joined, clen + 1, b"__DRIVER__", dlen, counter);
+    joined = buf_set(joined, clen, 10);
+    joined = buf_set(joined, clen + 1 + dlen, 10);
+    let source: []u8 = buf_view(joined);
+    let tokens: Buf = tokens_new(source);
+    let count: i64 = tokenize(source, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(4096);
+    let text0: Buf = compile_program_observable(source, tv, nodes);
+    let textv0: []u8 = buf_view(text0);
+    let textlen: i64 = slice_len(textv0);
+    var pages: i64 = (textlen + 4095) / 4096;
+    if pages < 1 { pages = 1; }
+    var data_at: i64 = 4096 * (pages + 1);
+    if pages > 1 { data_at = data_at + 4096; }
+    let data_va: i64 = 4194304 + data_at;
+    let joined_len: i64 = slice_len(source);
+    let free_bytes: i64 = 6500000;
+    let data_size: i64 = 64 + joined_len + free_bytes;
+    var text: Buf = text0;
+    let tv2: []u8 = buf_view(text);
+    var scan: i64 = 0;
+    var hits: i64 = 0;
+    while scan + 8 < slice_len(tv2) {
+        let word: i64 = read_i64_le(tv2, scan);
+        if word == 54271529542467499 { text = buf_set_i64_le(text, scan, data_va); hits = hits + 1; }
+        else if word == 1147797409030816545 { text = buf_set_i64_le(text, scan, data_va + 64); hits = hits + 1; }
+        scan = scan + 1;
+    }
+    let textv: []u8 = buf_view(text);
+    let hb0: Buf = buf_new(4096);
+    var header: Buf = buf_reserve(hb0, 4096);
+    header = buf_set(header, 0, 127); header = buf_set(header, 1, 69); header = buf_set(header, 2, 76); header = buf_set(header, 3, 70);
+    header = buf_set(header, 4, 2); header = buf_set(header, 5, 1); header = buf_set(header, 6, 1);
+    header = elf_put64(header, 24, 4198400);
+    header = elf_put64(header, 32, 64);
+    header = elf_put16(header, 16, 2);
+    header = elf_put16(header, 18, 62);
+    header = elf_put16(header, 52, 64);
+    header = elf_put16(header, 54, 56);
+    header = elf_put16(header, 56, 2);
+    header = elf_put16(header, 58, 64);
+    header = elf_put32(header, 64, 1);
+    header = elf_put32(header, 68, 5);
+    header = elf_put64(header, 72, 0);
+    header = elf_put64(header, 80, 4194304);
+    header = elf_put64(header, 88, 4194304);
+    header = elf_put64(header, 96, 4096 + textlen);
+    header = elf_put64(header, 104, 4096 + textlen);
+    header = elf_put64(header, 112, 4096);
+    header = elf_put32(header, 120, 1);
+    header = elf_put32(header, 124, 6);
+    header = elf_put64(header, 128, data_at);
+    header = elf_put64(header, 136, 4194304 + data_at);
+    header = elf_put64(header, 144, 4194304 + data_at);
+    header = elf_put64(header, 152, data_size);
+    header = elf_put64(header, 160, data_size);
+    header = elf_put64(header, 168, 4096);
+    let out: i64 = CreateFileA(b"__OUT__", 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    let w1: i64 = write_at(out, slice_data(buf_view(header)), 4096, counter);
+    var off: i64 = 0;
+    while off < textlen {
+        var chunk: i64 = 65536;
+        if off + chunk > textlen { chunk = textlen - off; }
+        let w2: i64 = write_at(out, slice_data(textv) + off, chunk, counter);
+        off = off + chunk;
+    }
+    let z0: Buf = buf_new(65536);
+    let zeros: Buf = buf_reserve(z0, 65536);
+    var pos: i64 = 4096 + textlen;
+    while pos < data_at {
+        var chunk2: i64 = 65536;
+        if pos + chunk2 > data_at { chunk2 = data_at - pos; }
+        let w3: i64 = write_at(out, slice_data(buf_view(zeros)), chunk2, counter);
+        pos = pos + chunk2;
+    }
+    let c0: Buf = buf_new(16);
+    var cursor_buf: Buf = buf_put_i64_le(c0, data_va + 64 + joined_len);
+    let w4: i64 = write_at(out, slice_data(buf_view(cursor_buf)), 8, counter);
+    let w5: i64 = write_at(out, slice_data(buf_view(zeros)), 56, counter);
+    off = 0;
+    while off < joined_len {
+        var chunk3: i64 = 65536;
+        if off + chunk3 > joined_len { chunk3 = joined_len - off; }
+        let w6: i64 = write_at(out, slice_data(source) + off, chunk3, counter);
+        off = off + chunk3;
+    }
+    var left: i64 = free_bytes;
+    while left > 0 {
+        var chunk4: i64 = 65536;
+        if chunk4 > left { chunk4 = left; }
+        let w7: i64 = write_at(out, slice_data(buf_view(zeros)), chunk4, counter);
+        left = left - chunk4;
+    }
+    CloseHandle(out);
+    print(hits);
+    print(count);
+    print(textlen);
+    print(data_size);
+    return 0;
+}"#;
+
+const SELF_DRIVER: &str = r#"fn main() -> i64 { let src: []u8 = slice_from(1147797409030816545, __JOINEDLEN__); let tokens: Buf = tokens_new(src); let n: i64 = tokenize(src, tokens); let tv: []u8 = buf_view(tokens); let nodes: Buf = nodes_new(4096); let text: Buf = compile_program(src, tv, nodes); let v: []u8 = buf_view(text); print(slice_len(v)); var off: i64 = 0; while off < slice_len(v) { var chunk: i64 = 8192; if off + chunk > slice_len(v) { chunk = slice_len(v) - off; } var h: i64 = 987654321; var i: i64 = 0; while i < chunk { h = (h ^ (v[off + i] as i64)) * 1099511628211; i = i + 1; } print(off); print(h); off = off + chunk; } return 0; }"#;
+
+#[test]
+fn the_cairn_compiled_compiler_compiles_the_library_to_the_reference_bytes() {
+    // The self-compile fixed point (ADR-601): the Cairn-compiled compiler
+    // compiles the whole library + driver; its text must equal the reference
+    // compiler's text chunk for chunk. The probe embeds the joined source in
+    // the ELF payload after the arena cursor word and writes the image in
+    // chunks, so neither arena pays for a second copy of it. The hash seed
+    // stays under 2^60: token payloads are sixty bits wide (ADR-555).
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the self-compile gate is skipped");
+        return;
+    }
+    let folder = scratch("self-compile");
+    let library = root().join("lib").join("core.crn");
+    let liblen = std::fs::metadata(&library).unwrap().len() as i64;
+    let mut joined = liblen + SELF_DRIVER.len() as i64 + 2;
+    let mut driver = SELF_DRIVER.replace("__JOINEDLEN__", &joined.to_string());
+    while joined != liblen + driver.len() as i64 + 2 {
+        joined = liblen + driver.len() as i64 + 2;
+        driver = SELF_DRIVER.replace("__JOINEDLEN__", &joined.to_string());
+    }
+    let driver_path = folder.join("driver.crn");
+    std::fs::write(&driver_path, &driver).unwrap();
+    // Reference side: the same driver through the Rust-compiled library,
+    // reading the joined source from files and printing decimal chunks.
+    let lib_text = std::fs::read_to_string(&library).unwrap();
+    let vm_driver = driver.replace(
+        &format!("let src: []u8 = slice_from(1147797409030816545, {joined});"),
+        &format!("let loaded: Buf = load_file(b\"{}\"); let dloaded: Buf = load_file(b\"{}\"); let src0: []u8 = buf_view(loaded); let dv0: []u8 = buf_view(dloaded); var joined0: Buf = buf_new(slice_len(src0) + slice_len(dv0) + 64); var joined: Buf = buf_reserve(joined0, slice_len(src0) + slice_len(dv0) + 2); var i0: i64 = 0; while i0 < slice_len(src0) {{ joined = buf_set(joined, i0, src0[i0] as i64); i0 = i0 + 1; }} joined = buf_set(joined, slice_len(src0), 10); var j0: i64 = 0; while j0 < slice_len(dv0) {{ joined = buf_set(joined, slice_len(src0) + 1 + j0, dv0[j0] as i64); j0 = j0 + 1; }} joined = buf_set(joined, slice_len(src0) + 1 + slice_len(dv0), 10); let src: []u8 = buf_view(joined);", library.to_string_lossy().replace('\\', "/"), driver_path.to_string_lossy().replace('\\', "/")),
+    );
+    let vm_head = "extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;\nextern fn GetFileSize(handle: i64, high: *u8) -> i64;\nextern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;\nextern fn CloseHandle(handle: i64) -> i64;\nfn null_ptr() -> []u8 { let zero: []u8 = slice_from(0, 0); return zero; }\nfn load_file(name_view: []u8) -> Buf { let handle: i64 = CreateFileA(name_view, 2147483648, 1, null_ptr(), 3, 0, null_ptr()); let size: i64 = GetFileSize(handle, null_ptr()); let b0: Buf = buf_new(size + 64); var b: Buf = buf_reserve(b0, size); let counter: []u8 = arena_alloc(8); let ok: i64 = ReadFile(handle, buf_view(b), size, counter, null_ptr()); CloseHandle(handle); return b; }\n";
+    let reference = run_with_core("self-compile-ref", &format!("{vm_head}{vm_driver}"));
+    let vm_values: Vec<i64> = reference.lines().filter_map(|line| line.trim().parse().ok()).collect();
+    assert!(vm_values.len() >= 3, "reference printed its chunks: {vm_values:?}");
+    // Cairn-compiled side: the probe embeds the joined source and writes the
+    // outer ELF in chunks.
+    let outer = folder.join("outer.elf");
+    let program = SELF_COMPILE_PROBE
+        .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
+        .replace("__DRIVER__", &driver_path.to_string_lossy().replace('\\', "/"))
+        .replace("__OUT__", &outer.to_string_lossy().replace('\\', "/"));
+    let report = run_with_core("self-compile-build", &program);
+    let values: Vec<i64> = report.lines().filter_map(|line| line.trim().parse().ok()).collect();
+    assert_eq!(values.len(), 4, "probe reports hits/count/text/data: {values:?}");
+    let script = format!(
+        "cp {} /tmp/cairn-self && chmod +x /tmp/cairn-self && printf BEGIN && /tmp/cairn-self | od -An -tu1 -v && printf END",
+        wsl_path(&outer)
+    );
+    let raw = wsl_words(&script).unwrap_or_else(|| panic!("wsl did not answer for the self-compiled ELF"));
+    assert!(raw.len() >= 16 && raw.len() % 8 == 0, "eight-byte prints");
+    let elf_values: Vec<i64> = raw.chunks(8).map(|chunk| i64::from_le_bytes(chunk.try_into().unwrap())).collect();
+    assert_eq!(elf_values.last(), Some(&0), "entry return after the chunks");
+    assert_eq!(&elf_values[..elf_values.len() - 1], &vm_values[..], "self-compiled text differs from the reference");
+    let _ = lib_text;
     let _ = std::fs::remove_dir_all(&folder);
 }
 #[test]

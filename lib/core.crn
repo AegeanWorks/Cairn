@@ -4940,7 +4940,10 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
 
 
 fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, base: i64) -> Buf {
-    var code: Buf = buf_new(32);
+    // Sized for the largest shape body: the compiled `buf_push` does not grow
+    // a buffer, so an undersized code buffer corrupts the next allocation (the
+    // precedence ladder's sites table) when a shape emits past it (ADR-601).
+    var code: Buf = buf_new(1024);
     let stmt: i64 = node_field(nodes, block, 2);
     if stmt < 0 {
         return code;
@@ -5704,7 +5707,7 @@ fn compile_function_at(text: []u8, tokens: []u8, nodes: Buf, name: []u8, labels:
     if slice_len(buf_view(body)) > 0 {
         return body;
     }
-    let general: Buf = buf_new(256);
+    let general: Buf = buf_new(65536);
     let tables: Buf = buf_new(12552);
     let tables_r: Buf = buf_reserve(tables, 12552);
     var params: Buf = signature_params(text, tokens, brace, tables_r);
