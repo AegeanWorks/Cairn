@@ -56,7 +56,7 @@ return 0;
 - `slice_data(s) -> usize` answers a slice's data word; sub-slice with `slice_from(slice_data(text) + at, n)`.
 - A byte literal's data is NUL-terminated in .rodata while its slice length is the byte count, so it can be passed to a C API.
 - A `*u8` extern parameter takes a []u8 binding (data word), a literal (NUL-terminated copy) or an integer address; length is separate and slices are not auto-terminated.
-- An `extern fn` takes at most eight scalar parameters: four in registers, the rest above a 32-byte shadow space.
+- An `extern fn` takes at most sixteen scalar parameters: four in registers, the rest above a 32-byte shadow space.
 - `extern fn Name(a: i64, ...) -> i64;` imports a kernel32 function; scalar arguments in rcx/rdx/r8/r9 with 32 bytes of shadow space; a void result cannot be bound.
 - `arena_alloc(n) -> []u8` bumps a static arena and traps with exit 3 when exhausted; `slice_from(address, len) -> []u8`; `Buf` is a built-in `{data, len, cap}` with `buf_new`, `buf_push(b, byte) -> Buf` and `buf_view(b) -> []u8`.
 - `const NAME: [n]T = [...];` is a constant table in .rodata, usable only as an [n]T argument, `NAME[i]`, or `NAME[..]`.

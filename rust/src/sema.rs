@@ -81,7 +81,7 @@ pub const BUILTINS: &[(&str, usize)] = &[
 pub const STOPS_PROGRAM: &[&str] = &["exit"];
 
 /// Four parameters travel in registers; the rest use the caller's outgoing stack area.
-pub const MAX_PARAMETERS: usize = 8;
+pub const MAX_PARAMETERS: usize = 16;
 
 /// Largest array a local may declare.
 pub const MAX_ARRAY_ELEMENTS: usize = 65536;
@@ -636,7 +636,7 @@ impl Analyzer {
                 continue;
             }
             if declared.parameters.len() > MAX_PARAMETERS {
-                self.report("E3042", &format!("'{}' takes {} parameters", declared.name, declared.parameters.len()), "An imported function carries at most eight parameters.", declared.span, path);
+                self.report("E3042", &format!("'{}' takes {} parameters", declared.name, declared.parameters.len()), "An imported function carries at most sixteen parameters.", declared.span, path);
             }
             let mut widths = Vec::with_capacity(declared.parameters.len());
             let mut floats = Vec::with_capacity(declared.parameters.len());

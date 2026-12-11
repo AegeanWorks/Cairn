@@ -39,7 +39,7 @@ pub const REGISTRY: &[Code] = &[
     Code::new("E3007", "semantics", "Undeclared name"),
     Code::new("E3008", "semantics", "break or continue outside a loop"),
     Code::new("E3009", "semantics", "Function can finish without returning"),
-    Code::new("E3010", "semantics", "More than eight parameters"),
+    Code::new("E3010", "semantics", "More than sixteen parameters"),
     Code::new("E3011", "semantics", "Missing or ill-formed main"),
     Code::new("E3012", "semantics", "Builtin redefined or used as a value"),
     Code::new("E3013", "semantics", "exit used inside an expression instead of as a statement"),

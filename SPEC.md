@@ -33,7 +33,7 @@ task re-verifies every claim below against those sources.
 2. One binding form per intent: `let` is immutable, `var` is assignable. No shadowing.
 3. One scope: flat and function-wide. A name declared in any block is visible after it.
 4. One function form: `fn name(a: T, ...) -> T`, where every `T` is `i64`, `f64`,
-   `usize`, `u8`, `u32` or `u64`. At most eight parameters.
+   `usize`, `u8`, `u32` or `u64`. At most sixteen parameters.
 5. One effect family: the §10 builtins. Decimal, float, byte and hex printers write to
    stdout; `read_char` reads stdin, `argc`/`arg_byte` read the command line, the `str_*`
    reads inspect string literals, `print_str` writes a literal, `exit` stops the process.
@@ -101,7 +101,7 @@ fn name(a: i64, b: f64) -> f64 { block }   // or usize in any position
 - Every function declares `-> i64`, `-> f64`, `-> usize`, `-> u8`, `-> u32` or `-> u64`, and
   every path through its body ends in `return expr;` of that declared type, else
   `E3009`, `E3020`, `E3022` or `E3023`.
-- At most eight parameters (`E3010`); the first four ride their positional register
+- At most sixteen parameters (`E3010`); the first four ride their positional register
   (`rcx`, `rdx`, `r8`, `r9` for integers; `xmm0`..`xmm3` for floats at the same position)
   and the rest in the caller's 8-byte outgoing stack slots. Parameters are mutable slots.
   An `[N]i64`, `[N]f64`, `[N]usize`, `[N]u8`, `[N]u32` or `[N]u64` parameter passes the
@@ -328,7 +328,7 @@ one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
   `true`/`false`; read-only string literals (`"bytes"`, double-quoted, NUL-terminated,
   strengthened to an `i64` handle). Casts: `expr as i64|f64|usize|u8|u32|u64`. A `*u8` extern parameter takes a `[]u8` (its data word), a literal (a NUL-terminated copy) or an integer address; the length is a separate parameter and a slice is not automatically terminated (ADR-404).
 
-An `extern fn` takes at most eight scalar parameters; the first four ride `rcx`, `rdx`, `r8` and `r9`, the rest are placed above a thirty-two-byte shadow space (ADR-405).
+An `extern fn` takes at most sixteen scalar parameters; the first four ride `rcx`, `rdx`, `r8` and `r9`, the rest are placed above a thirty-two-byte shadow space (ADR-405).
 
 `slice_data(s) -> usize` answers a slice's data word, so `slice_from(slice_data(text) + at, len)` names a sub-slice without copying (ADR-407).
 

@@ -185,7 +185,7 @@ fn capabilities() -> Json {
         ("externs", object(vec![
             ("syntax", Json::string("extern fn Name(a: i64, ...) -> i64;  or  extern fn Name(...);")),
             ("library", Json::string("kernel32.dll; the declared import joins the image IAT")),
-            ("arguments", Json::string("scalars only, at most eight; first four in rcx/rdx/r8/r9, the rest on the stack above 32 bytes of shadow space")),
+            ("arguments", Json::string("scalars only, at most sixteen; first four in rcx/rdx/r8/r9, the rest on the stack above 32 bytes of shadow space")),
             ("call", Json::string("32 bytes of shadow space, rsp 16-byte aligned at the call")),
             ("result", Json::string("scalar, or none; a void result cannot initialize a binding")),
             ("pointer_arguments", Json::string("*u8 takes a []u8 (its data word), a literal (NUL-terminated copy) or an integer address; length is a separate parameter")),
