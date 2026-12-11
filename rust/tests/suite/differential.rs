@@ -356,10 +356,9 @@ fn generate(seed: u64) -> Program {
     // Half the helpers over an existing array take it as their first
     // parameter, exercising the reference paths in both build modes.
     let helper_array = has_helper && array && rng.chance(50);
-    // One to eight parameters: five and up use the stack-argument contract.
-    // The array parameter is one more, so it caps the scalars at seven
-    // (eight parameters plus one would exceed the eight-parameter limit).
-    let params = 1 + rng.below(if helper_array { 7 } else { 8 }) as usize;
+    // One to sixteen parameters: five and up use the stack-argument contract.
+    // The array parameter is one more, so it caps the scalars at fifteen.
+    let params = 1 + rng.below(if helper_array { 15 } else { 16 }) as usize;
     let helper = if has_helper {
         // Parameters, then locals: more than six slots forces frame homes.
         let locals = 1 + rng.below(6) as usize;

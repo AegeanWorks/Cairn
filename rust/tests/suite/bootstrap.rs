@@ -65,7 +65,7 @@ fn run_with_core_status(name: &str, program: &str) -> Option<String> {
     let file = folder.join("program.crn");
     std::fs::write(&file, format!("{core}\n{program}")).unwrap();
     let output = std::process::Command::new(binary())
-        .arg("run").arg(&file)
+        .arg("run").arg("--timeout").arg("120").arg(&file)
         .output().expect("build the Rust binary before running this test");
     let _ = std::fs::remove_dir_all(&folder);
     if output.status.success() {
@@ -81,7 +81,7 @@ fn run_with_core(name: &str, program: &str) -> String {
     let file = folder.join("program.crn");
     std::fs::write(&file, format!("{core}\n{program}")).unwrap();
     let output = std::process::Command::new(binary())
-        .arg("run").arg(&file)
+        .arg("run").arg("--timeout").arg("120").arg(&file)
         .output().expect("build the Rust binary before running this test");
     assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -4366,6 +4366,40 @@ fn the_cairn_compiled_compiler_stages_wide_structs() {
             assert_eq!(i64::from_le_bytes(raw[..8].try_into().unwrap()), 2127, "sum(p) * 100 + sum(q) + p.f over six fields");
         }
         None => eprintln!("wide-struct: wsl did not answer, execution skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+#[test]
+fn the_cairn_compiled_compiler_passes_more_than_eight_parameters() {
+    // ADR-609: the parameter cap rose from eight to sixteen. Twelve scalar
+    // parameters cross the register/stack boundary in both compilers and
+    // sum to 78; a seventeenth parameter still diagnoses (E3010).
+    let params = "a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64, i: i64, j: i64, k: i64, l: i64";
+    let sum = "a + b + c + d + e + f + g + h + i + j + k + l";
+    let reference = run_with_core(
+        "wide-params-ref",
+        &format!("fn f({params}) -> i64 {{ return {sum}; }} fn main() -> i64 {{ print(f(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)); return 0; }}"),
+    );
+    assert_eq!(reference.trim(), "78", "reference twelve-parameter sum");
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the wide-params gate is skipped");
+        return;
+    }
+    let folder = scratch("wide-params");
+    let library = root().join("lib").join("core.crn");
+    let out = folder.join("wideparams.elf");
+    let driver = format!("fn f({params}) -> i64 {{ return {sum}; }} fn main() -> i64 {{ return f(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12); }}");
+    cairn_driver_elf("wide-params-build", &driver, &library, &out);
+    let script = format!(
+        "cp {} /tmp/cairn-wideparams && chmod +x /tmp/cairn-wideparams && printf BEGIN && /tmp/cairn-wideparams | od -An -tu1 -v && printf END",
+        wsl_path(&out)
+    );
+    match wsl_words(&script) {
+        Some(raw) => {
+            assert!(raw.len() >= 8, "one eight-byte result before the entry return");
+            assert_eq!(i64::from_le_bytes(raw[..8].try_into().unwrap()), 78, "twelve-parameter sum through the Cairn-compiled compiler");
+        }
+        None => eprintln!("wide-params: wsl did not answer, execution skipped"),
     }
     let _ = std::fs::remove_dir_all(&folder);
 }

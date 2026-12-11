@@ -66,7 +66,7 @@ fn parameter_limit_and_basic_names() {
     )
     .is_ok());
     assert_eq!(
-        codes("fn f(a: i64, b: i64, c: i64, d: i64, e: i64, f2: i64, g: i64, h: i64, i2: i64) \
+        codes("fn f(a: i64, b: i64, c: i64, d: i64, e: i64, f2: i64, g: i64, h: i64, i2: i64, j: i64, k: i64, l: i64, m: i64, n: i64, o: i64, p: i64, q: i64) \
                -> i64 { return a; }fn main() -> i64 { return 0; }"),
         vec!["E3010"]
     );
