@@ -3844,6 +3844,22 @@ fn the_cairn_compiled_compilers_output_runs() {
     let answer = wsl_words(&run_script).unwrap_or_else(|| panic!("wsl did not answer for the inner ELF"));
     assert_eq!(answer.len(), 8, "the inner entry writes one word");
     assert_eq!(i64::from_le_bytes(answer.try_into().unwrap()), 55, "fib(10)");
+    // The fixed point (ADR-599): the reference compiler's image for the same
+    // program also runs and answers 55 - C2 and C3 agree semantically even
+    // where their codegen differs byte for byte.
+    let reference = run_with_core("c3-exec-ref", &driver);
+    let ref_bytes: Vec<i64> = reference.lines().filter_map(|line| line.trim().parse().ok()).collect();
+    let ref_image: Vec<u8> = ref_bytes.iter().map(|value| *value as u8).collect();
+    assert!(ref_image.starts_with(b"\x7fELF"), "the reference image is an ELF");
+    let ref_out = folder.join("inner-ref.elf");
+    std::fs::write(&ref_out, &ref_image).unwrap();
+    let ref_script = format!(
+        "cp {} /tmp/cairn-inner-ref && chmod +x /tmp/cairn-inner-ref && printf BEGIN && /tmp/cairn-inner-ref | od -An -tu1 -v && printf END",
+        wsl_path(&ref_out)
+    );
+    let ref_answer = wsl_words(&ref_script).unwrap_or_else(|| panic!("wsl did not answer for the reference ELF"));
+    assert_eq!(ref_answer.len(), 8, "the reference entry writes one word");
+    assert_eq!(i64::from_le_bytes(ref_answer.try_into().unwrap()), 55, "fib(10) from the reference compiler");
     let _ = std::fs::remove_dir_all(&folder);
 }
 #[test]
