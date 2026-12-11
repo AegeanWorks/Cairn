@@ -96,7 +96,7 @@ fn assigned_slots(block: &crate::syntax::Block) -> std::collections::BTreeSet<i6
 /// touches them keeps the old image, so the arena costs nothing (ADR-399).
 fn uses_arena(program: &Program) -> bool {
     fn called(name: &str) -> bool {
-        matches!(name, "arena_alloc" | "slice_from" | "buf_new" | "buf_push" | "buf_view"
+        matches!(name, "arena_alloc" | "slice_from" | "buf_new" | "buf_push" | "buf_view" | "buf_at"
             | "map_new" | "map_set" | "map_get" | "map_has")
     }
     fn scan_expression(expression: &Expr) -> bool {
@@ -6642,6 +6642,7 @@ Some((*slot, *index_slot))
             "arena_alloc" => self.emit_arena_alloc(arguments, homes),
             "slice_from" => self.emit_slice_from(arguments, homes),
             "buf_new" => self.emit_buf_new(arguments, homes),
+            "buf_at" => self.emit_buf_at(arguments, homes),
             "buf_push" => self.emit_buf_push(arguments, homes),
             "buf_view" => self.emit_buf_view(arguments, homes),
             "buf_set" => self.emit_buf_set(arguments, homes),
@@ -8531,6 +8532,18 @@ Some((*slot, *index_slot))
         self.assembler.xor_zero("rax");
         self.assembler.label(&done);
         self.assembler.add_rsp(8);
+        self.depth -= 8;
+    }
+    fn emit_buf_at(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        // A buffer over existing words: pointer from arg 0, length and
+        // capacity both from arg 1.
+        self.emit_expression(&arguments[0], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.mov_reg_reg("r8", "rax");
+        self.assembler.pop("rax");
         self.depth -= 8;
     }
     fn emit_buf_view(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {

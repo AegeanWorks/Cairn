@@ -921,10 +921,19 @@ fn parse_stmt(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
                 declared = 2;
             } else if token_kind(tokens, index + 3) == 3 && token_a(tokens, index + 3) == 91 && token_kind(tokens, index + 4) == 1 {
                 declared = token_a(tokens, index + 4);
+            } else if token_kind(tokens, index + 3) == 2 && token_kind(tokens, index + 4) == 3 && token_a(tokens, index + 4) == 58 && token_kind(tokens, index + 5) == 3 && token_a(tokens, index + 5) == 58 && token_kind(tokens, index + 6) == 2 {
+                let qpack3: i64 = (ushr(token_a(tokens, index + 3), 32) << 32) + ((ushr(token_a(tokens, index + 6), 32) + (token_a(tokens, index + 6) & 4294967295)) - ushr(token_a(tokens, index + 3), 32));
+                let qcount: i64 = struct_scan_count(text, tokens, name_hash(word_at_pack(text, qpack3)));
+                if qcount > 0 { declared = qcount; }
             } else if word_is(text, tokens, index + 3, b"Buf") == 1 {
                 declared = 3;
             } else if word_is(text, tokens, index + 3, b"Map") == 1 {
                 declared = 4;
+            } else if token_kind(tokens, index + 3) == 2 && word_is(text, tokens, index + 3, b"i64") == 0 && word_is(text, tokens, index + 3, b"u8") == 0 && word_is(text, tokens, index + 3, b"u32") == 0 && word_is(text, tokens, index + 3, b"u64") == 0 && word_is(text, tokens, index + 3, b"usize") == 0 && word_is(text, tokens, index + 3, b"f64") == 0 {
+                // Only a non-primitive word can be a struct name: scanning the
+                // whole token stream for every i64 let would dwarf the parse.
+                let pcount3: i64 = struct_scan_count(text, tokens, name_hash(word_at_pack(text, token_a(tokens, index + 3))));
+                if pcount3 > 0 { declared = pcount3; }
             }
         }
         if declared > 0 && node_field(nodes, unpack_node(value), 0) == 3 {
@@ -4079,6 +4088,87 @@ fn emit_store_wide(out: Buf, slot: i64, width: i64) -> Buf {
 // The words an expression yields: rax always, rdx for a slice's length, r8 for
 // a buffer's capacity. A call argument must stage exactly these words or the
 // callee reads the next argument as its length (ADR-569).
+// Struct registry in the labels buffer past its 512 rows (offset 8200): a
+// count word, then per struct (hash, field count, field hashes...). The
+// emitter reads it through the labels buffer it already carries (ADR-605).
+fn struct_count_at(view: []u8, at: i64) -> i64 {
+    return read_i64_le(view, at + 8);
+}
+
+fn struct_find_at(view: []u8, base: i64, hash: i64) -> i64 {
+    if base < 0 || slice_len(view) <= base + 8 { return 0 - 1; }
+    let total: i64 = read_i64_le(view, base);
+    var at: i64 = base + 8;
+    var i: i64 = 0;
+    while i < total {
+        if read_i64_le(view, at) == hash { return at; }
+        at = at + 16 + read_i64_le(view, at + 8) * 8;
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn struct_field_for_width_at(view: []u8, base: i64, width: i64, field_hash: i64) -> i64 {
+    if base < 0 || slice_len(view) <= base + 8 { return 0 - 1; }
+    let total: i64 = read_i64_le(view, base);
+    var at: i64 = base + 8;
+    var i: i64 = 0;
+    while i < total {
+        let count: i64 = read_i64_le(view, at + 8);
+        if count == width {
+            var j: i64 = 0;
+            while j < count {
+                if read_i64_le(view, at + 16 + j * 8) == field_hash { return j; }
+                j = j + 1;
+            }
+        }
+        at = at + 16 + count * 8;
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+fn struct_scan_count(text: []u8, tokens: []u8, want_hash: i64) -> i64 {
+    var pos: i64 = 0;
+    var mod_pack: i64 = 0 - 1;
+    var pending: i64 = 0;
+    var depth: i64 = 0;
+    var mod_depth: i64 = 0 - 1;
+    while token_kind(tokens, pos) != 5 {
+        if token_kind(tokens, pos) == 3 && token_a(tokens, pos) == 123 {
+            depth = depth + 1;
+            if pending == 1 { mod_depth = depth; pending = 0; }
+        } else if token_kind(tokens, pos) == 3 && token_a(tokens, pos) == 125 {
+            depth = depth - 1;
+            if mod_depth >= 0 && depth < mod_depth { mod_pack = 0 - 1; mod_depth = 0 - 1; }
+        } else if word_is(text, tokens, pos, b"mod") == 1 && token_kind(tokens, pos + 1) == 2 {
+            mod_pack = token_a(tokens, pos + 1);
+            pending = 1;
+        } else if word_is(text, tokens, pos, b"struct") == 1 && token_kind(tokens, pos + 1) == 2 {
+            let spack: i64 = token_a(tokens, pos + 1);
+            var shash: i64 = name_hash(word_at_pack(text, spack));
+            if mod_pack >= 0 { shash = hash_qualified(text, mod_pack, spack); }
+            if shash == want_hash {
+                var fpos: i64 = pos + 2;
+                var fcount: i64 = 0;
+                var fdepth: i64 = 0;
+                while token_kind(tokens, fpos) != 5 {
+                    if token_kind(tokens, fpos) == 3 && token_a(tokens, fpos) == 123 {
+                        fdepth = fdepth + 1;
+                    } else if token_kind(tokens, fpos) == 3 && token_a(tokens, fpos) == 125 {
+                        fdepth = fdepth - 1;
+                        if fdepth == 0 { return fcount; }
+                    } else if fdepth == 1 && token_kind(tokens, fpos) == 2 && token_kind(tokens, fpos + 1) == 3 && token_a(tokens, fpos + 1) == 58 {
+                        fcount = fcount + 1;
+                    }
+                    fpos = fpos + 1;
+                }
+                return fcount;
+            }
+        }
+        pos = pos + 1;
+    }
+    return 0;
+}
 fn expr_width(text: []u8, nodes: Buf, node: i64, table: Buf) -> i64 {
     let kind: i64 = node_field(nodes, node, 0);
     if kind == 24 { return 2; }
@@ -4101,6 +4191,9 @@ fn expr_width(text: []u8, nodes: Buf, node: i64, table: Buf) -> i64 {
     if kind == 3 {
         let call_view: []u8 = word_at_pack(text, node_field(nodes, node, 1));
         let called: i64 = name_hash(call_view);
+        let regv_w: []u8 = slice_from(slice_data(buf_view(table)) + 12296, 4096);
+        let struct_at: i64 = struct_find_at(regv_w, 0, called);
+        if struct_at >= 0 { return struct_count_at(regv_w, struct_at); }
         if called == name_hash(b"map_new") || called == name_hash(b"map_set") {
             return 4;
         }
@@ -4384,8 +4477,37 @@ fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Bu
     out = buf_put_i32_le(out, (0 - frame) & 4294967295);
     out = buf_put_i32_le(out, 0);
 
-    let fresh_table: Buf = buf_new(bytes);
-    let table: Buf = buf_reserve(fresh_table, bytes);
+    var table: Buf = buf_at(slice_data(buf_view(params)) + 256, 12296);
+    var reg_dest: Buf = params;
+    var reg_base: i64 = 12552;
+    if slice_len(buf_view(params)) < 16648 {
+        // A caller with a small params buffer (a direct emit_general_body probe)
+        // has no tail to carve: the slot table and registry get their own block.
+        let fb: Buf = buf_new(16392);
+        table = buf_reserve(fb, 16392);
+        reg_dest = table;
+        reg_base = 12296;
+    }
+    table = buf_set_i64_le(table, 0, 0);
+    // Copy the struct registry (labels + 8200) into the table's tail region:
+    // the emitter reads it through the table it already carries (ADR-605).
+    let lview: []u8 = buf_view(labels);
+    if slice_len(lview) > 8208 {
+        let rtotal: i64 = read_i64_le(lview, 8200);
+        var rat: i64 = 8208;
+        var ri: i64 = 0;
+        while ri < rtotal {
+            let rcount: i64 = read_i64_le(lview, rat + 8);
+            var rj: i64 = 0;
+            while rj < 2 + rcount {
+                reg_dest = buf_set_i64_le(reg_dest, reg_base + (rat - 8200) + rj * 8, read_i64_le(lview, rat + rj * 8));
+                rj = rj + 1;
+            }
+            rat = rat + 16 + rcount * 8;
+            ri = ri + 1;
+        }
+        reg_dest = buf_set_i64_le(reg_dest, reg_base, rtotal);
+    }
     var pi: i64 = 0;
     var pword: i64 = 0;
     while pi < pcount {
@@ -4648,25 +4770,48 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
     }
 
     if kind == 20 {
-        // `value.len` and `value.cap` on a buffer: the length and capacity are the
-        // second and third words of the value, so the base must arrive with all
-        // three - a variable loads its slots, an expression leaves them in
-        // rax/rdx/r8 (ADR-583).
+        // `value.len`/`value.cap` on a buffer (words 1/2), or a struct field by
+        // index when the base width matches a registered struct holding that
+        // field name (ADR-605). A variable loads its slots; an expression
+        // leaves them in rax/rdx/r8/r9 (ADR-583).
         let base_node: i64 = node_field(nodes, node, 2);
+        let field_name: []u8 = word_at_pack(text, node_field(nodes, node, 1));
+        let field_hash: i64 = name_hash(field_name);
+        var base_width20: i64 = 1;
+        var base_slot20: i64 = 0 - 1;
         if node_field(nodes, base_node, 0) == 2 {
-            let base_name: []u8 = word_at_pack(text, node_field(nodes, base_node, 1));
-            let base_slot: i64 = slot_find(table, name_hash(base_name));
+            let base_name20: []u8 = word_at_pack(text, node_field(nodes, base_node, 1));
+            base_slot20 = slot_find(table, name_hash(base_name20));
+            base_width20 = slot_width(table, name_hash(base_name20));
+        } else {
+            base_width20 = expr_width(text, nodes, base_node, table);
+        }
+        let regv20: []u8 = slice_from(slice_data(buf_view(table)) + 12296, 4096);
+        let struct_idx20: i64 = struct_field_for_width_at(regv20, 0, base_width20, field_hash);
+        if node_field(nodes, base_node, 0) == 2 {
             out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 133);
-            out = buf_put_i32_le(out, (0 - 8 * base_slot) & 4294967295);
+            out = buf_put_i32_le(out, (0 - 8 * base_slot20) & 4294967295);
             out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 149);
-            out = buf_put_i32_le(out, (0 - 8 * (base_slot + 1)) & 4294967295);
+            out = buf_put_i32_le(out, (0 - 8 * (base_slot20 + 1)) & 4294967295);
             out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 133);
-            out = buf_put_i32_le(out, (0 - 8 * (base_slot + 2)) & 4294967295);
+            out = buf_put_i32_le(out, (0 - 8 * (base_slot20 + 2)) & 4294967295);
+            if struct_idx20 == 3 {
+                out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 141);
+                out = buf_put_i32_le(out, (0 - 8 * (base_slot20 + 3)) & 4294967295);
+            }
         } else {
             out = emit_general_expr(text, nodes, base_node, table, fixups, base, depth + 1, out);
         }
-        let field_name: []u8 = word_at_pack(text, node_field(nodes, node, 1));
-        let field_hash: i64 = name_hash(field_name);
+        if struct_idx20 >= 0 {
+            if struct_idx20 == 1 {
+                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 208);
+            } else if struct_idx20 == 2 {
+                out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 192);
+            } else if struct_idx20 == 3 {
+                out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 200);
+            }
+            return out;
+        }
         if field_hash == name_hash(b"len") {
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 208);
         } else if field_hash == name_hash(b"cap") {
@@ -4701,6 +4846,74 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
     if kind == 3 {
         let call_view: []u8 = word_at_pack(text, node_field(nodes, node, 1));
         let called: i64 = name_hash(call_view);
+        let regv_c: []u8 = slice_from(slice_data(buf_view(table)) + 12296, 4096);
+        let struct_at3: i64 = struct_find_at(regv_c, 0, called);
+        if struct_at3 >= 0 {
+            // Struct construction: stage every word, then load fields into
+            // rax/rdx/r8/r9 in order (ADR-605).
+            var total_words3: i64 = 0;
+            var scan3: i64 = node_field(nodes, node, 2);
+            while scan3 >= 0 {
+                var counted3: i64 = scan3;
+                if node_field(nodes, scan3, 0) == 21 { counted3 = node_field(nodes, scan3, 2); }
+                total_words3 = total_words3 + expr_width(text, nodes, counted3, table);
+                scan3 = node_field(nodes, scan3, 3);
+            }
+            let cframe: i64 = total_words3 * 8 + 32;
+            if total_words3 > 0 {
+                out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 236);
+                out = buf_put_i32_le(out, cframe);
+            }
+            var carg: i64 = node_field(nodes, node, 2);
+            var cword: i64 = 0;
+            while carg >= 0 {
+                var cexpr: i64 = carg;
+                if node_field(nodes, carg, 0) == 21 { cexpr = node_field(nodes, carg, 2); }
+                if node_field(nodes, cexpr, 0) == 2 {
+                    let cn: []u8 = word_at_pack(text, node_field(nodes, cexpr, 1));
+                    let ch: i64 = name_hash(cn);
+                    let cslot: i64 = slot_find(table, ch);
+                    let cwid: i64 = slot_width(table, ch);
+                    var ck: i64 = 0;
+                    while ck < cwid {
+                        out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 133);
+                        out = buf_put_i32_le(out, (0 - 8 * (cslot + ck)) & 4294967295);
+                        out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36);
+                        out = buf_put_i32_le(out, (cword + ck) * 8);
+                        ck = ck + 1;
+                    }
+                    cword = cword + cwid;
+                } else {
+                    let cwid2: i64 = expr_width(text, nodes, cexpr, table);
+                    out = emit_general_expr(text, nodes, cexpr, table, fixups, base, depth + 1, out);
+                    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36);
+                    out = buf_put_i32_le(out, cword * 8);
+                    if cwid2 > 1 {
+                        out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 148); out = buf_push(out, 36);
+                        out = buf_put_i32_le(out, (cword + 1) * 8);
+                    }
+                    if cwid2 > 2 {
+                        out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36);
+                        out = buf_put_i32_le(out, (cword + 2) * 8);
+                    }
+                    cword = cword + cwid2;
+                }
+                carg = node_field(nodes, carg, 3);
+            }
+            if total_words3 > 0 {
+                out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 132); out = buf_push(out, 36);
+                out = buf_put_i32_le(out, 0);
+                out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 148); out = buf_push(out, 36);
+                out = buf_put_i32_le(out, 8);
+                out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 132); out = buf_push(out, 36);
+                out = buf_put_i32_le(out, 16);
+                out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 140); out = buf_push(out, 36);
+                out = buf_put_i32_le(out, 24);
+                out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 196);
+                out = buf_put_i32_le(out, cframe);
+            }
+            return out;
+        }
         if slice_len(call_view) > 0 && (call_view[0] as i64) >= 65 && (call_view[0] as i64) <= 90 {
             out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 236);
             out = buf_put_i32_le(out, 24);
@@ -5696,7 +5909,7 @@ fn compile_function(text: []u8, tokens: []u8, nodes: Buf, name: []u8) -> Buf {
     return compile_function_labelled(text, tokens, nodes, name, empty, unused, 0);
 }
 
-fn signature_params(text: []u8, tokens: []u8, brace: i64, scratch: Buf) -> Buf {
+fn signature_params(text: []u8, tokens: []u8, brace: i64, scratch: Buf, labels: Buf) -> Buf {
     var table: Buf = scratch;
     table = buf_set_i64_le(table, 0, 0);
     var cursor: i64 = brace - 1;
@@ -5732,11 +5945,20 @@ fn signature_params(text: []u8, tokens: []u8, brace: i64, scratch: Buf) -> Buf {
             let nm: []u8 = word_at_pack(text, token_a(tokens, i));
             var width: i64 = 1;
             let t: i64 = i + 2;
-            if token_kind(tokens, t) == 2 {
+            if token_kind(tokens, t) == 2 && token_kind(tokens, t + 1) == 3 && token_a(tokens, t + 1) == 58 && token_kind(tokens, t + 2) == 3 && token_a(tokens, t + 2) == 58 && token_kind(tokens, t + 3) == 2 {
+                let qpack: i64 = (ushr(token_a(tokens, t), 32) << 32) + ((ushr(token_a(tokens, t + 3), 32) + (token_a(tokens, t + 3) & 4294967295)) - ushr(token_a(tokens, t), 32));
+                let qhash: i64 = name_hash(word_at_pack(text, qpack));
+                let qstruct: i64 = struct_find_at(buf_view(labels), 8200, qhash);
+                if qstruct >= 0 { width = struct_count_at(buf_view(labels), qstruct); }
+                i = t + 4;
+            } else if token_kind(tokens, t) == 2 {
                 if name_hash(word_at_pack(text, token_a(tokens, t))) == name_hash(b"Buf") {
                     width = 3;
                 } else if name_hash(word_at_pack(text, token_a(tokens, t))) == name_hash(b"Map") {
                     width = 4;
+                } else {
+                    let pstruct: i64 = struct_find_at(buf_view(labels), 8200, name_hash(word_at_pack(text, token_a(tokens, t))));
+                    if pstruct >= 0 { width = struct_count_at(buf_view(labels), pstruct); }
                 }
                 i = t + 1;
             } else if token_kind(tokens, t) == 3 && token_a(tokens, t) == 91 {
@@ -5790,9 +6012,9 @@ fn compile_function_at(text: []u8, tokens: []u8, nodes: Buf, name: []u8, labels:
         return body;
     }
     let general: Buf = buf_new(65536);
-    let tables: Buf = buf_new(12552);
-    let tables_r: Buf = buf_reserve(tables, 12552);
-    var params: Buf = signature_params(text, tokens, brace, tables_r);
+    let tables: Buf = buf_new(16648);
+    let tables_r: Buf = buf_reserve(tables, 16648);
+    var params: Buf = signature_params(text, tokens, brace, tables_r, labels);
     return emit_general_body(text, nodes, block, labels, fixups, base, general, params);
 }
 
@@ -5882,13 +6104,68 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
     var fixups: Buf = fixups_new(4096);
     // Constant arrays: (hash, pool offset) rows plus the pooled words, appended
     // to the text at the end and labelled by hash (ADR-597).
-    var tables: Buf = buf_new(12552);
-    tables = buf_reserve(tables, 12552);
+    var tables: Buf = buf_new(16648);
+    tables = buf_reserve(tables, 16648);
     var consts: Buf = buf_new(8200);
     consts = buf_reserve(consts, 8200);
     consts = buf_set_i64_le(consts, 0, 0);
     var pool: Buf = buf_new(65536);
     // No reserve: the pool's length is its value count, and `buf_put_i64_le` appends.
+    // Struct registry past the label rows (offset 8200): count word, then per
+    // struct (hash, field count, field hashes...) (ADR-605).
+    labels = buf_put_i64_le(labels, 0);
+    var struct_total: i64 = 0;
+    var ps_i: i64 = 0;
+    var ps_mod_pack: i64 = 0 - 1;
+    var ps_pending: i64 = 0;
+    var ps_depth: i64 = 0;
+    var ps_mod_depth: i64 = 0 - 1;
+    while token_kind(tokens, ps_i) != 5 {
+        if token_kind(tokens, ps_i) == 3 && token_a(tokens, ps_i) == 123 {
+            ps_depth = ps_depth + 1;
+            if ps_pending == 1 { ps_mod_depth = ps_depth; ps_pending = 0; }
+        } else if token_kind(tokens, ps_i) == 3 && token_a(tokens, ps_i) == 125 {
+            ps_depth = ps_depth - 1;
+            if ps_mod_depth >= 0 && ps_depth < ps_mod_depth { ps_mod_pack = 0 - 1; ps_mod_depth = 0 - 1; }
+        } else if word_is(text, tokens, ps_i, b"mod") == 1 && token_kind(tokens, ps_i + 1) == 2 {
+            ps_mod_pack = token_a(tokens, ps_i + 1);
+            ps_pending = 1;
+        } else if word_is(text, tokens, ps_i, b"struct") == 1 && token_kind(tokens, ps_i + 1) == 2 {
+            let spack2: i64 = token_a(tokens, ps_i + 1);
+            var shash2: i64 = name_hash(word_at_pack(text, spack2));
+            if ps_mod_pack >= 0 { shash2 = hash_qualified(text, ps_mod_pack, spack2); }
+            let sat: i64 = slice_len(buf_view(labels));
+            labels = buf_put_i64_le(labels, shash2);
+            labels = buf_put_i64_le(labels, 0);
+            var fpos2: i64 = ps_i + 2;
+            var fcount2: i64 = 0;
+            var fdepth2: i64 = 0;
+            var scanning2: i64 = 1;
+            while scanning2 == 1 {
+                if token_kind(tokens, fpos2) == 5 {
+                    scanning2 = 0;
+                } else if token_kind(tokens, fpos2) == 3 && token_a(tokens, fpos2) == 123 {
+                    fdepth2 = fdepth2 + 1;
+                    fpos2 = fpos2 + 1;
+                } else if token_kind(tokens, fpos2) == 3 && token_a(tokens, fpos2) == 125 {
+                    fdepth2 = fdepth2 - 1;
+                    if fdepth2 == 0 { scanning2 = 0; }
+                    fpos2 = fpos2 + 1;
+                } else if fdepth2 == 1 && token_kind(tokens, fpos2) == 2 && token_kind(tokens, fpos2 + 1) == 3 && token_a(tokens, fpos2 + 1) == 58 {
+                    labels = buf_put_i64_le(labels, name_hash(word_at_pack(text, token_a(tokens, fpos2))));
+                    fcount2 = fcount2 + 1;
+                    fpos2 = fpos2 + 1;
+                } else {
+                    fpos2 = fpos2 + 1;
+                }
+            }
+            labels = buf_set_i64_le(labels, sat + 8, fcount2);
+            struct_total = struct_total + 1;
+            labels = buf_set_i64_le(labels, 8200, struct_total);
+            ps_i = fpos2 - 1;
+        }
+        ps_i = ps_i + 1;
+    }
     while running == 1 {
         // Brace depth over visited tokens: function bodies are walked token by
         // token between declarations too, so depth returns exactly at a mod's
@@ -5983,7 +6260,7 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
             if slice_len(buf_view(shape)) > 0 {
                 out = buf_put_str(out, buf_view(shape));
             } else {
-                let params: Buf = signature_params(text, tokens, brace, tables);
+                let params: Buf = signature_params(text, tokens, brace, tables, labels);
                 // The body is emitted straight into the program text, so a call
                 // site is already absolute and the fixup base must be zero; adding
                 // the function's start again patched past the buffer (ADR-569).
@@ -7145,6 +7422,9 @@ fn builtin_return_type(name_hash: i64) -> i64 {
         return 6;
     }
     if name_hash == name_hash(b"buf_new") {
+        return 6;
+    }
+    if name_hash == name_hash(b"buf_at") {
         return 6;
     }
     if name_hash == name_hash(b"buf_push") {

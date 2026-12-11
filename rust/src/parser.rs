@@ -253,6 +253,7 @@ impl Parser {
                 if first_span.is_none() { first_span = Some(declared.span); }
                 last_span = Some(declared.span);
                 functions.extend(declared.functions);
+                structs.extend(declared.structs);
                 consts.extend(declared.consts);
                 externs.extend(declared.externs);
             } else if self.peek().is_keyword("fn") {
@@ -274,12 +275,42 @@ impl Parser {
     /// Pre-scan the token list for `struct Name` so the name is a valid type
     /// before its declaration is parsed.
     fn collect_struct_names(&mut self) {
+        // A `mod` block prefixes the structs and enums it declares, so the
+        // prescan tracks brace depth and the pending module name (ADR-605).
+        let mut prefix: Option<String> = None;
+        let mut pending: Option<String> = None;
+        let mut depth = 0usize;
+        let mut mod_depth = 0usize;
         for index in 0..self.tokens.len().saturating_sub(1) {
-            if (self.tokens[index].is_keyword("struct")
-                || self.tokens[index].is_keyword("enum"))
+            let token = &self.tokens[index];
+            if token.is_symbol("{") {
+                depth += 1;
+                if let Some(name) = pending.take() {
+                    prefix = Some(name);
+                    mod_depth = depth;
+                }
+                continue;
+            }
+            if token.is_symbol("}") {
+                depth = depth.saturating_sub(1);
+                if prefix.is_some() && depth < mod_depth {
+                    prefix = None;
+                }
+                continue;
+            }
+            if token.is_keyword("mod") && self.tokens[index + 1].kind == "ident" {
+                pending = Some(self.tokens[index + 1].text.to_string());
+                continue;
+            }
+            if (token.is_keyword("struct") || token.is_keyword("enum"))
                 && self.tokens[index + 1].kind == "ident"
             {
-                self.declared_structs.insert(self.tokens[index + 1].text.to_string());
+                let name = self.tokens[index + 1].text.to_string();
+                let qualified = match &prefix {
+                    Some(module) => format!("{}::{}", module, name),
+                    None => name,
+                };
+                self.declared_structs.insert(qualified);
             }
         }
     }
@@ -450,6 +481,7 @@ impl Parser {
         self.expect_symbol("{")?;
         let prefix = format!("{}::", module.text);
         let mut functions = Vec::new();
+        let mut structs = Vec::new();
         let mut consts = Vec::new();
         let mut externs = Vec::new();
         let mut first_span: Option<Span> = None;
@@ -470,6 +502,12 @@ impl Parser {
                 last_span = Some(declared.span);
                 declared.name = std::borrow::Cow::Owned(format!("{}{}", prefix, declared.name));
                 consts.push(declared);
+            } else if self.peek().is_keyword("struct") {
+                let mut declared = self.parse_struct()?;
+                if first_span.is_none() { first_span = Some(declared.span); }
+                last_span = Some(declared.span);
+                declared.name = std::borrow::Cow::Owned(format!("{}{}", prefix, declared.name));
+                structs.push(declared);
             } else if self.peek().is_keyword("extern") {
                 let mut declared = self.parse_extern()?;
                 if first_span.is_none() { first_span = Some(declared.span); }
@@ -485,7 +523,7 @@ impl Parser {
             (Some(first), Some(last)) => Span::join(Span::join(start.span, close.span), Span::join(first, last)),
             _ => Span::join(start.span, close.span),
         };
-        Ok(Program { span, functions, structs: Vec::new(), enums: Vec::new(), consts, externs })
+        Ok(Program { span, functions, structs, enums: Vec::new(), consts, externs })
     }
 
     /// `fn name(a: i64, ...) -> i64 { ... }`.
@@ -597,6 +635,28 @@ impl Parser {
         let token = self.peek().clone();
         if token.kind != "ident" {
             return Err(self.expected("a type name"));
+        }
+        // A qualified `mod::Type` name (ADR-605).
+        if self.nth(1).map(|t| t.is_symbol(":")) == Some(true)
+            && self.nth(2).map(|t| t.is_symbol(":")) == Some(true)
+            && self.nth(3).map(|t| t.kind == "ident") == Some(true)
+        {
+            let member = self.nth(3).unwrap().clone();
+            let qualified = format!("{}::{}", token.text, member.text);
+            if !self.declared_structs.contains(&qualified) {
+                return Err(fail(
+                    "E2002",
+                    &format!("unknown type '{}'", qualified),
+                    "Declare the struct inside its module first.",
+                    token.span,
+                    &self.path,
+                ));
+            }
+            self.advance();
+            self.advance();
+            self.advance();
+            self.advance();
+            return Ok((None, qualified));
         }
         // A struct name is a valid type in every position; anything else is a typo.
         if !TYPE_NAMES.contains(&token.text.as_ref())

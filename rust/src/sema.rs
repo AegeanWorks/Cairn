@@ -66,6 +66,7 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("arena_alloc", 1),
     ("slice_from", 2),
     ("buf_new", 1),
+    ("buf_at", 2),
     ("buf_push", 2),
     ("buf_view", 1),
     ("buf_set", 3),
@@ -100,7 +101,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "str_rchr" | "str_starts_with" | "str_ends_with" | "ucmp_lt" | "ucmp_le"
         | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr" => Some(2),
         "slice_len" | "slice_data" | "arena_alloc" | "buf_new" | "buf_view" | "map_new" => Some(1),
-        "slice_from" | "buf_push" | "map_get" | "map_has" => Some(2),
+        "slice_from" | "buf_push" | "buf_at" | "map_get" | "map_has" => Some(2),
         "buf_set" => Some(3),
         "map_set" => Some(3),
         _ => None,
@@ -453,7 +454,7 @@ impl Analyzer {
     /// The declared result type of a builtin that produces a value, if any.
     fn builtin_return(&self, callee: &str) -> Option<&'static str> {
         match callee {
-            "buf_new" | "buf_push" | "buf_set" => Some("Buf"),
+            "buf_new" | "buf_push" | "buf_set" | "buf_at" => Some("Buf"),
             "map_new" | "map_set" => Some("Map"),
             "arena_alloc" | "slice_from" | "buf_view" => Some("[]u8"),
             _ => None,
