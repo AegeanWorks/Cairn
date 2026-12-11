@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797009646.55065,
+    "lease_until": 1797010798.48126,
     "owner": "opencode:limits-a",
     "started_by": "opencode:limits-a",
     "status": "in_progress",
     "task_id": "cairn-limits-a",
-    "updated_at": 1797002446.55065,
+    "updated_at": 1797003598.48126,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,51 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode:roadmap",
-      "description": "[1/7] P0 contract: ADR-386 two-tier memory safety (checked []T, unchecked [N]T, raw *u8); ADR-387 arena/handle discipline; ADR-388 error policy; ADR-389 feature budget; ADR-390 post-bootstrap tooling/certificate. Then P1 safe slices, *u8 type and b literals.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "A safe []T type and a checked/unchecked split that preserves 591 goldens and array benchmarks; one arena and one error policy; a feature budget that prevents creep.",
-        "mitigation": "Record ADR-386..390, publish the representation and safety limits, and gate checked arrays behind measurement rather than changing [N]T silently.",
-        "risks": "contract: arrays stay unchecked by default and capjson must be re-frozen once; dependency: none new; concurrency: none; state: clean at 8917c24.",
-        "why": "The strength-adoption plan needs a binding contract before the first slice lands, and ADR-376 leaves the slice representation ambiguous between *T and one raw *u8."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "a8943aa7403acd52a06a34947618f70b5c5060063821d996f41762f2282589c4",
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796761965.20246,
-      "timestamp_str": "2026-12-08 23:32:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Added emit_linux_entry_args (main takes src/tok/nodes from the data segment, so no wide local is needed) and restored the first-e8 call patch; fixed the pointer patch offsets (9/25/51/93). The differential driver compiles and patches, but the probe still traps in elf_image_rw; next is compiling parse_stmt's dependency closure. Link probe nodes 4096->3072. Suite 431 (ADR-565).",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796916440.23759,
-      "timestamp_str": "2026-12-10 18:27:20",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:roadmap",
       "checklists": "passed",
@@ -415,6 +370,46 @@
       "task_id": "cairn-limits-a",
       "timestamp": 1797002446.55065,
       "timestamp_str": "2026-12-11 18:20:46",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:limits-a",
+      "description": "[3/5] Structs done right, staged: (S1) slot-table stride 24->32 with a type-hash word and centralised layout constants, exact field resolution replacing the width heuristic; (S2) shared struct-registry scan so standalone compile_function resolves struct widths; (S3) >4-field construction/parameter staging in the library emitter via an aggregate home area (returns stay capped at 4 words like Rust E3037).",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Structs become trustworthy in the self-hosted compiler at the same surface the Rust backend already allows; standalone compilation (audit/tooling) stops silently mis-sizing struct params.",
+        "mitigation": "Failing-first ambiguity gate (two same-shape structs), staged commits per sub-step with full suite after each, self-compile fixed point as guardrail, ADR-608.",
+        "risks": "contract: slot-table layout is internal but every emitter reader must move together; dependency: params-table stride change touches hand-built probe params; concurrency: none; state: clean at 777d6f2",
+        "why": "ADR-605 recorded three struct limits: 4-word staging, heuristic field resolution that can misresolve same-shape structs, and an empty registry under standalone compile_function. All three bite real programs (verified: Rust handles 5-field construction/params, the library emitter does not)."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "status": "in_progress",
+      "task_id": "cairn-limits-a",
+      "timestamp": 1797002480.18711,
+      "timestamp_str": "2026-12-11 18:21:20",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:limits-a",
+      "description": "Milestone 3/5 complete: slot stride 32 with type-hash word, params stride 24/header 512, tables layout 21008 via slot_table_bytes/tables_bytes; exact kind20 resolution with heuristic fallback; scan_struct_registry shared by linker and standalone compile_function; aggregate home slots 33-48 (locals from 49) carrying words 4+ through construction, variable loads, call staging, store_wide and kind20. Returns >4 words remain capped (Rust E3037 parity, recorded ADR-608). Evidence: same-shape gate 2001, standalone gate 42, wide six-field gate 2127, audit pins unchanged, cargo test 446 passed 1 ignored. checklists: failed (arena-budget ratchet only, pre-existing red-by-design ADR-562). Commits 44be9a5 220ad91 7647b41.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-limits-a",
+      "timestamp": 1797003598.48126,
+      "timestamp_str": "2026-12-11 18:39:58",
       "workspaces": [
         {
           "name": "cairn",
