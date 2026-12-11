@@ -1,14 +1,30 @@
 {
   "active_task": {
-    "active_phase": 4,
-    "continuations": [],
-    "last_phase": "phase 4",
-    "lease_until": 1797017485.84792,
-    "owner": "opencode:limits-a",
+    "active_phase": 2,
+    "continuations": [
+      {
+        "agent": "opencode:muse-ember",
+        "at": 1797013459.99656,
+        "from": "opencode:limits-a"
+      },
+      {
+        "agent": "commandcode:cairn",
+        "at": 1797014619.36545,
+        "from": "opencode:muse-ember"
+      },
+      {
+        "agent": "opencode:muse-ember",
+        "at": 1797015833.96721,
+        "from": "commandcode:cairn"
+      }
+    ],
+    "last_phase": "in_progress",
+    "lease_until": 1797024302.71421,
+    "owner": "opencode:muse-ember",
     "started_by": "opencode:limits-a",
     "status": "in_progress",
     "task_id": "cairn-limits-b",
-    "updated_at": 1797010285.84792,
+    "updated_at": 1797017102.71421,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,143 +33,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode:roadmap",
-      "description": "Differential runs: byte-literal AST nodes + inline emission, index/cast lowering, buf_set/slice_data natives, wide local stores, argument widths from expression shape, direct append with fixup base 0, source-sized text reservation. Compiled parse_stmt returns node kind 6 like the VM; whole library links at 636,108 bytes inside 4 MiB; suite 431. ADR-569.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs",
-        "rust/tests/suite/core.rs"
-      ],
-      "impact_assessment": {
-        "benefits": "same source, two front ends, one answer: compiled parse_stmt now returns node kind 6",
-        "mitigation": "direct-append emission with a zero fixup base and a source-sized text reservation keep the whole-library compile inside the arena",
-        "risks": "the emitted library grows 21% and the audit pins and tokenizer tests move with the new token kind",
-        "why": "the compiled parse_stmt faulted on every byte literal, index expression and wide local, so no differential was possible"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796924151.12437,
-      "timestamp_str": "2026-12-10 20:35:51",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "Suite 431 passed, 1 ignored; whole-library link 636,108 bytes text / 647,171 image.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796924153.32076,
-      "timestamp_str": "2026-12-10 20:35:53",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "The parse_stmt differential is a gate: one probe runs the case through the VM's parse_stmt, compiles lib+driver with the Cairn backend behind the observable entry, patches three markers and writes the ELF; the test asserts the ELF's kind equals the VM's (6). scripts/parse_stmt_differential.py + a project gate; emit reservations unified; markers documented (< 2^60, not the arena placeholder). Suite 432. ADR-570.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        ".aikit/project.json",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs",
-        "scripts/parse_stmt_differential.py"
-      ],
-      "impact_assessment": {
-        "benefits": "the compiled parser and the VM are compared by the build itself, on the same source and the same token records",
-        "mitigation": "one probe does both halves and the ELF half is skipped when WSL does not answer",
-        "risks": "the gate compiles the whole library, so it costs about ten seconds",
-        "why": "the differential existed only as a temp-folder probe, so no regression would be caught"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796924696.91069,
-      "timestamp_str": "2026-12-10 20:44:56",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "Suite 432 passed, 1 ignored; gate script green; speed walk 126/122 (red by ADR-548), compile 131/211.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796924698.16349,
-      "timestamp_str": "2026-12-10 20:44:58",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Match (kind 16) lowering + enum construction: arm jumps patched locally (the audit's one-row label table was the trap), exact binding rows, tag compare, binding copies. decl_at compiles to 3128 bytes; all audit windows 0; suite 432. C3 smoke still faults on the shape/general enum representation split. ADR-574.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn"
-      ],
-      "impact_assessment": {
-        "benefits": "match statements and enum constructors now compile; decl_at is 3128 bytes of real code instead of 241",
-        "mitigation": "arm jumps are patched locally so a one-row label table cannot overflow",
-        "risks": "the general enum box conflicts with the shape-compiled token_at representation",
-        "why": "match bodies emitted nothing, so every library function with a match compiled to a stub that could not run"
-      },
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796927249.68821,
-      "timestamp_str": "2026-12-10 21:27:29",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "Suite 432 passed; audit windows all 0; decl_at 3128 bytes; C3 smoke faults on the representation split.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796927251.12477,
-      "timestamp_str": "2026-12-10 21:27:31",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:limits-a",
       "description": "[1/5] Task A milestone 1: BSS-backed writable segment (ELF filesz<memsz, PE VirtualSize>SizeOfRawData) then ARENA_SIZE 4MiB to 16MiB. Failing-first gates: arena-using PE/ELF file size excludes the arena, verify accepts the image, PE runs natively and ELF runs under WSL, a >4MiB arena_alloc driver completes.",
@@ -410,6 +289,118 @@
       "task_id": "cairn-limits-b",
       "timestamp": 1797010285.84792,
       "timestamp_str": "2026-12-11 20:31:25",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:limits-a",
+      "description": "[2/4] B1b: library float emission - float literal tokens and nodes, int<->float casts, float binary ops decided by the emitter (literal/cast/typed-slot operands), sqrt/floor/ceil natives, print_float native port. Float parameters across calls are out of scope (documented). Task B replanned to four milestones (was three: B1 split).",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Self-hosted compiler covers the float surface the Rust backend already allows for local computation; print_float works in ELF drivers.",
+        "mitigation": "Failing-first gates per stage (literal print, cast round-trip, FBinary, intrinsics, print_float text) in both compilers where applicable; ADR-612.",
+        "risks": "contract: tokenizer float tokens change token counts for float sources in lib probes; dependency: emitter float decisions must not disturb integer paths (self-compile guardrail); concurrency: none; state: clean at c791116",
+        "why": "ADR-611 deferred lib float emission because the library parser/emitter have no float literals, casts or FBinary; without it sqrt/floor/ceil natives and print_float are unreachable in lib-compiled code, and float programs only run through the Rust backend."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "status": "in_progress",
+      "task_id": "cairn-limits-b",
+      "timestamp": 1797010334.75651,
+      "timestamp_str": "2026-12-11 20:32:14",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:muse-ember",
+      "continued_from": "opencode:limits-a",
+      "description": "[2/4] B1b take-over (owner idle, files stable): in-progress float emission gate prints_floats passes; continuing B1b to ADR-612 + full suite.",
+      "files_affected": [],
+      "phase": "phase 2",
+      "phase_num": 2,
+      "status": "in_progress",
+      "task_id": "cairn-limits-b",
+      "timestamp": 1797013459.99656,
+      "timestamp_str": "2026-12-11 21:24:19",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "commandcode:cairn",
+      "continued_from": "opencode:muse-ember",
+      "description": "[2/4] B1b take-over from opencode:muse-ember (user-authorized; owner idle, tree stable): uncommitted float-emission work is in place (ADR-612 drafted, Float token/node, expr_is_float + emit_general_float, print_float native, f64_bits/f64_from_bits in both compilers, prints_floats gate). Next: run the full suite and gates, then close B1b with the checkpoint and commits.",
+      "files_affected": [],
+      "phase": "phase 2",
+      "phase_num": 2,
+      "status": "in_progress",
+      "task_id": "cairn-limits-b",
+      "timestamp": 1797014619.36545,
+      "timestamp_str": "2026-12-11 21:43:39",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:muse-ember",
+      "continued_from": "commandcode:cairn",
+      "description": "[2/4] B1b resumed after restart: uncommitted float emission in tree (staged lib/core.crn + ADR-612, unstaged sema/generator/tests/docs); float gate driver already carries x=x+0.5 slot check. Next: run prints_floats gate, then full suite/check, commit B1b.",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 2,
+      "status": "in_progress",
+      "task_id": "cairn-limits-b",
+      "timestamp": 1797015833.96721,
+      "timestamp_str": "2026-12-11 22:03:53",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:muse-ember",
+      "checklists": "failed:arena-budget,speed-budget",
+      "description": "[2/4] B1b verified close: commits 2236cde docs, 5ae6d33 feat, f4d9e7c test landed during this session by commandcode:cairn (concurrent agent; tree edits preserved, none discarded). Verified: prints_floats gate pass (100s, incl x=x+0.5 slot), cargo test 453 passed 1 ignored. aikit check FAILED arena-budget (tokens 680952 > 450000 ratchet ADR-562; pre-B1b library already ~640k tokens-equivalent, so pre-existing not B1b) and speed-budget (walk 468ms vs 122ms best-of-5 under 5+ concurrent cargo agents on this host; needs quiet-machine rerun). Rewrite-gate failures in that check were the concurrent commits mid-run.",
+      "files_affected": [],
+      "phase": "phase4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-limits-b",
+      "timestamp": 1797017082.86536,
+      "timestamp_str": "2026-12-11 22:24:42",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:muse-ember",
+      "description": "[3/4] B2 multi-DLL PE imports: dll-qualified externs (per-DLL descriptors/ILT/IAT in pe.rs grouped by DLL, single-DLL layout byte-identical), sema/parser/generator plumbing, verify V0007 update, capabilities, golden capjson only. BLOCKED before starting: limits-plan requires previous milestone suite green; arena-budget red pre-existing (ADR-562 ratchet, owner decision needed: reclaim tokens or rebase budget by ADR) and speed-budget unverifiable under current multi-agent load. Next: quiet-machine aikit check cairn, owner decision on arena ratchet, then ADR-613 + failing-first test.",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 2,
+      "status": "in_progress",
+      "task_id": "cairn-limits-b",
+      "timestamp": 1797017102.71421,
+      "timestamp_str": "2026-12-11 22:25:02",
       "workspaces": [
         {
           "name": "cairn",
