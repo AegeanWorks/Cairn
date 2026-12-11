@@ -137,3 +137,42 @@ fn the_linux_image_reads_its_arguments() {
     assert_eq!(lines[3], "101", "argv[1][1] should be 'e': {:?}", lines);
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+
+#[test]
+fn the_arena_is_bss_not_file_bytes() {
+    // The writable segment is zero reservation: loaders supply it beyond the
+    // file content (ELF filesz < memsz; PE VirtualSize > SizeOfRawData), so the
+    // 16 MiB arena costs no file bytes and a >4 MiB allocation runs instead of
+    // trapping (limits-plan milestone A1).
+    let source = "fn main() -> i64 { let b: Buf = buf_new(6000000); print(slice_len(buf_view(b))); return 0; }";
+    let linux = cairn_rs::builder::compile_source_for(source, "<bss>", true, cairn_rs::target::Target::Linux).unwrap();
+    assert!(linux.image.len() < 1_000_000, "the ELF carries the arena in the file: {} bytes", linux.image.len());
+    let filesz = u64::from_le_bytes(linux.image[64 + 56 + 32..64 + 56 + 40].try_into().unwrap());
+    let memsz = u64::from_le_bytes(linux.image[64 + 56 + 40..64 + 56 + 48].try_into().unwrap());
+    assert!(memsz >= cairn_rs::runtime::ARENA_SIZE as u64 && filesz < memsz, "rw segment filesz {filesz} memsz {memsz}");
+    assert!(cairn_rs::elf::verify(&linux.image).is_empty(), "{:?}", cairn_rs::elf::verify(&linux.image));
+    let windows = cairn_rs::builder::compile_source_for(source, "<bss>", true, cairn_rs::target::Target::Windows).unwrap();
+    assert!(windows.image.len() < 1_000_000, "the PE carries the arena in the file: {} bytes", windows.image.len());
+    let size_of_image = u32::from_le_bytes(windows.image[0x98 + 56..0x98 + 60].try_into().unwrap());
+    assert!(size_of_image as i64 > cairn_rs::runtime::ARENA_SIZE, "SizeOfImage {size_of_image:#x} does not cover the arena");
+    let problems = cairn_rs::verify::verify_image(&windows.image);
+    assert!(problems.is_empty(), "PE verify: {problems:?}");
+    // Behaviour: the >4 MiB allocation completes on the native runner, and the
+    // same source as a Linux ELF answers under WSL when one is present.
+    let folder = scratch("bss-run");
+    let file = folder.join("big.crn");
+    std::fs::write(&file, source).unwrap();
+    let run = std::process::Command::new(binary()).arg("run").arg(&file).output().expect("the runner executes");
+    assert!(run.status.success(), "6 MiB arena allocation trapped");
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "0\n");
+    if wsl_ready() {
+        let out = folder.join("big.elf");
+        build_linux(&file, &out);
+        let script = format!("cp {} /tmp/cairn-big && chmod +x /tmp/cairn-big && /tmp/cairn-big", wsl_path(&out));
+        let elf_run = std::process::Command::new("wsl").arg("sh").arg("-c").arg(&script).output().unwrap();
+        assert!(elf_run.status.success(), "the ELF failed: {}", String::from_utf8_lossy(&elf_run.stderr));
+        assert_eq!(String::from_utf8_lossy(&elf_run.stdout), "0\n");
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}

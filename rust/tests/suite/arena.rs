@@ -96,18 +96,19 @@ fn buf_push_appends_and_buf_view_reads_back() {
 
 #[test]
 fn arena_exhaustion_traps_after_flushing() {
-    let (code, stdout, stderr) = run_output(
-        "exhaust",
-        "fn main() -> i64 {\n\
-            let a: []u8 = arena_alloc(4194304);\n\
+    let size = cairn_rs::runtime::ARENA_SIZE;
+    let source = format!(
+        "fn main() -> i64 {{\n\
+            let a: []u8 = arena_alloc({size});\n\
             print(slice_len(a));\n\
             let b: []u8 = arena_alloc(1);\n\
             print(999);\n\
             return 0;\n\
-        }",
+        }}"
     );
+    let (code, stdout, stderr) = run_output("exhaust", &source);
     assert_eq!(code, Some(3), "stderr: {stderr}");
-    assert_eq!(stdout, "4194304\n", "the trap must flush what was printed");
+    assert_eq!(stdout, format!("{size}\n"), "the trap must flush what was printed");
 }
 
 #[test]
@@ -191,16 +192,17 @@ fn map_full_traps_after_flushing() {
 
 #[test]
 fn arena_exhaustion_blocks_later_allocations() {
-    let (code, stdout, stderr) = run_output(
-        "arena-exhaust",
-        "fn main() -> i64 {\n\
-            let big: []u8 = arena_alloc(4194304);\n\
+    let size = cairn_rs::runtime::ARENA_SIZE;
+    let source = format!(
+        "fn main() -> i64 {{\n\
+            let big: []u8 = arena_alloc({size});\n\
             print(slice_len(big));\n\
             var b: Buf = buf_new(8);\n\
             print(999);\n\
             return 0;\n\
-        }",
+        }}"
     );
+    let (code, stdout, stderr) = run_output("arena-exhaust", &source);
     assert_eq!(code, Some(3), "stderr: {stderr}");
-    assert_eq!(stdout, "4194304\n");
+    assert_eq!(stdout, format!("{size}\n"));
 }
