@@ -3941,7 +3941,11 @@ fn slot_add(table: Buf, pack: i64, width: i64) -> i64 {
         used = used + read_i64_le(view, 24 + i * 24);
         i = i + 1;
     }
-    let index: i64 = used + 1;
+    // Slots 1..32 are the emitter's scratch words (binary operands park at
+    // [rbp - 8 * (31 - depth)]): locals start below them, or a large function's
+    // own variables overwrote parked operands - `parse_expr` parsing a call
+    // argument returned the bare variable instead of the binary node (ADR-596).
+    let index: i64 = used + 33;
     out = buf_set_i64_le(out, 8 + count * 24, pack);
     out = buf_set_i64_le(out, 16 + count * 24, index);
     out = buf_set_i64_le(out, 24 + count * 24, width);
@@ -4220,7 +4224,7 @@ fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Bu
         nc = nc + 1;
     }
     let rows: i64 = decls + pcount + 8;
-    let frame: i64 = rows * 24 + 64;
+    let frame: i64 = rows * 24 + 320;
     let bytes: i64 = 8 + rows * 24;
     out = buf_push(out, 85);
     out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 229);
@@ -4241,14 +4245,20 @@ fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Bu
         while pk < pwidth {
             let disp: i64 = 0 - 8 * (pslot + pk);
             let w: i64 = pword + pk;
+            // disp32, not the old disp8 forms: locals now start at slot 33, so
+            // a parameter's displacement no longer fits in a byte (ADR-596).
             if w == 0 {
-                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 77); out = buf_push(out, disp & 255);
+                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 141);
+                out = buf_put_i32_le(out, disp & 4294967295);
             } else if w == 1 {
-                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 85); out = buf_push(out, disp & 255);
+                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 149);
+                out = buf_put_i32_le(out, disp & 4294967295);
             } else if w == 2 {
-                out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 69); out = buf_push(out, disp & 255);
+                out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 133);
+                out = buf_put_i32_le(out, disp & 4294967295);
             } else if w == 3 {
-                out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 77); out = buf_push(out, disp & 255);
+                out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 141);
+                out = buf_put_i32_le(out, disp & 4294967295);
             } else {
                 out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 133);
                 out = buf_put_i32_le(out, (16 + 8 * (w - 4)) & 4294967295);
