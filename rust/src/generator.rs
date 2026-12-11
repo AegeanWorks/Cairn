@@ -6650,6 +6650,7 @@ Some((*slot, *index_slot))
             "map_set" => self.emit_map_set(arguments, homes),
             "map_get" => self.emit_map_get(arguments, homes, false),
             "map_has" => self.emit_map_get(arguments, homes, true),
+            "syscall" => self.emit_syscall(arguments, homes),
             // `slice_data(s)` answers the data word: the address a sub-slice
             // starts from (ADR-407).
             "slice_data" => {
@@ -8545,6 +8546,26 @@ Some((*slot, *index_slot))
         self.assembler.mov_reg_reg("r8", "rax");
         self.assembler.pop("rax");
         self.depth -= 8;
+    }
+    fn emit_syscall(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        // Linux syscall: number in rax, args in rdi/rsi/rdx (ADR-607). The
+        // numbers are the Linux ABI; on Windows the call traps like an exhausted
+        // arena - Windows programs use extern kernel32 calls instead.
+        if self.target == crate::target::Target::Windows {
+            self.emit_arena_trap();
+            return;
+        }
+        for argument in arguments {
+            self.emit_expression(argument, homes);
+            self.assembler.push("rax");
+            self.depth += 8;
+        }
+        self.assembler.pop("rdx");
+        self.assembler.pop("rsi");
+        self.assembler.pop("rdi");
+        self.assembler.pop("rax");
+        self.depth -= 32;
+        self.assembler.syscall();
     }
     fn emit_buf_view(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
         let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };

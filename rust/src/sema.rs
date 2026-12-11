@@ -74,6 +74,7 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("map_set", 3),
     ("map_get", 2),
     ("map_has", 2),
+    ("syscall", 4),
 ];
 
 /// `exit(code)` stops the program, so it has no value and may only stand as its own statement.
@@ -104,6 +105,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         "slice_from" | "buf_push" | "buf_at" | "map_get" | "map_has" => Some(2),
         "buf_set" => Some(3),
         "map_set" => Some(3),
+        "syscall" => Some(4),
         _ => None,
     }
 }

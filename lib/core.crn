@@ -198,6 +198,55 @@ fn soa_len(col: Buf) -> i64 {
 }
 
 
+
+// File I/O over the syscall intrinsic (ADR-607): Linux numbers only, and
+// syscall traps on the Windows target, so these helpers are for ELF images.
+// `name` must be a NUL-terminated slice (a byte literal is). Errors read as
+// an empty buffer from file_read and -1 from file_write.
+fn nul_terminated(name: []u8) -> Buf {
+    // A byte literal is not NUL-terminated in rodata, and open(2) needs a
+    // C string: copy the name into a buffer with a zero byte appended.
+    let b0: Buf = buf_new(slice_len(name) + 8);
+    var b: Buf = buf_reserve(b0, slice_len(name) + 1);
+    var i: i64 = 0;
+    while i < slice_len(name) { b = buf_set(b, i, name[i] as i64); i = i + 1; }
+    b = buf_set(b, slice_len(name), 0);
+    return b;
+}
+fn file_write(name: []u8, data: []u8) -> i64 {
+    let path: Buf = nul_terminated(name);
+    var fd: i64 = syscall(2, slice_data(buf_view(path)), 577, 420);
+    if fd < 0 { return 0 - 1; }
+    var off: i64 = 0;
+    let total: i64 = slice_len(data);
+    var failed: i64 = 0;
+    while off < total && failed == 0 {
+        let n: i64 = syscall(1, fd, slice_data(data) + off, total - off);
+        if n <= 0 { failed = 1; } else { off = off + n; }
+    }
+    syscall(3, fd, 0, 0);
+    if failed == 1 { return 0 - 1; }
+    return total;
+}
+fn file_read(name: []u8) -> Buf {
+    let path: Buf = nul_terminated(name);
+    var fd: i64 = syscall(2, slice_data(buf_view(path)), 0, 0);
+    let empty: Buf = buf_new(8);
+    if fd < 0 { return empty; }
+    let size: i64 = syscall(8, fd, 0, 2);
+    syscall(8, fd, 0, 0);
+    if size < 0 { syscall(3, fd, 0, 0); return empty; }
+    let b0: Buf = buf_new(size + 64);
+    var b: Buf = buf_reserve(b0, size);
+    var off: i64 = 0;
+    var failed: i64 = 0;
+    while off < size && failed == 0 {
+        let n: i64 = syscall(0, fd, slice_data(buf_view(b)) + off, size - off);
+        if n <= 0 { failed = 1; } else { off = off + n; }
+    }
+    syscall(3, fd, 0, 0);
+    return b;
+}
 fn is_digit(byte: i64) -> i64 {
     if byte >= 48 && byte <= 57 {
         return 1;
@@ -5098,6 +5147,15 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
             out = buf_push(out, 73); out = buf_push(out, 137); out = buf_push(out, 208);
             native = 1;
+        } else if called == name_hash(b"syscall") {
+            // Linux syscall: number in rax, args in rdi/rsi/rdx; the kernel
+            // result stays in rax (ADR-607).
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 215);
+            out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 198);
+            out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 202);
+            out = buf_push(out, 15); out = buf_push(out, 5);
+            native = 1;
         } else if called == name_hash(b"slice_from") {
             // A slice is already (pointer, length): the first argument word is the
             // pointer and the second is already in rdx (ADR-557).
@@ -7426,6 +7484,9 @@ fn builtin_return_type(name_hash: i64) -> i64 {
     }
     if name_hash == name_hash(b"buf_at") {
         return 6;
+    }
+    if name_hash == name_hash(b"syscall") {
+        return 0;
     }
     if name_hash == name_hash(b"buf_push") {
         return 6;
