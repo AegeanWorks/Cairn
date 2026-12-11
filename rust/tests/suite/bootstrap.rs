@@ -1898,7 +1898,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         audited.iter().find(|(candidate, _)| candidate == name).map(|(_, length)| *length)
     };
     assert_eq!(size("parse_expr"), Some(18_399), "parse_expr through the general body");
-    assert_eq!(size("parse_stmt"), Some(29_161), "parse_stmt through the general body");
+    assert_eq!(size("parse_stmt"), Some(30_883), "parse_stmt through the general body");
 }
 
 const OBSERVABLE_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
@@ -4433,6 +4433,38 @@ fn the_cairn_compiled_compiler_links_module_qualified_enums() {
             assert_eq!(i64::from_le_bytes(raw[..8].try_into().unwrap()), 42, "geo::len2(origin) + aux::val(Seg(0,1)) through the Cairn-compiled compiler");
         }
         None => eprintln!("mod-enum: wsl did not answer, execution skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+#[test]
+fn the_library_slices_strings() {
+    // ADR-611: slice string helpers over []u8 in the library - trim, find,
+    // replace, and line access - exercised on the reference and through the
+    // Cairn-compiled compiler.
+    let reference = run_with_core(
+        "slice-strings-ref",
+        "fn main() -> i64 { let t: []u8 = slice_trim(b\"  hello world  \"); print(slice_len(t)); print(slice_find(t, b\"o w\")); print(slice_find(t, b\"z\")); let r: Buf = slice_replace(b\"hello world\", b\"o\", b\"0\"); print(slice_len(buf_view(r))); let rv: []u8 = buf_view(r); print(rv[4] as i64); let lb0: Buf = buf_new(32); var lb: Buf = buf_reserve(lb0, 13); let raw: []u8 = b\"onextwoxthree\"; var li: i64 = 0; while li < 13 { lb = buf_set(lb, li, raw[li] as i64); li = li + 1; } lb = buf_set(lb, 3, 10); lb = buf_set(lb, 7, 10); let lines: []u8 = buf_view(lb); print(slice_line_count(lines)); print(slice_len(slice_line(lines, 1))); let third: []u8 = slice_line(lines, 2); print(third[0] as i64); return 0; }",
+    );
+    assert_eq!(reference, "11\n4\n-1\n11\n48\n3\n3\n116\n", "reference slice strings");
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the slice-strings gate is skipped");
+        return;
+    }
+    let folder = scratch("slice-strings");
+    let library = root().join("lib").join("core.crn");
+    let out = folder.join("slicestr.elf");
+    let driver = "fn main() -> i64 { let t: []u8 = slice_trim(b\"  hello world  \"); let lb0: Buf = buf_new(32); var lb: Buf = buf_reserve(lb0, 13); let raw: []u8 = b\"onextwoxthree\"; var li: i64 = 0; while li < 13 { lb = buf_set(lb, li, raw[li] as i64); li = li + 1; } lb = buf_set(lb, 3, 10); lb = buf_set(lb, 7, 10); let lines: []u8 = buf_view(lb); let third: []u8 = slice_line(lines, 2); return slice_len(t) * 1000 + slice_find(t, b\"o w\") + (third[0] as i64); }";
+    cairn_driver_elf("slice-strings-build", driver, &library, &out);
+    let script = format!(
+        "cp {} /tmp/cairn-slicestr && chmod +x /tmp/cairn-slicestr && printf BEGIN && /tmp/cairn-slicestr | od -An -tu1 -v && printf END",
+        wsl_path(&out)
+    );
+    match wsl_words(&script) {
+        Some(raw) => {
+            assert!(raw.len() >= 8, "one eight-byte result before the entry return");
+            assert_eq!(i64::from_le_bytes(raw[..8].try_into().unwrap()), 11120, "trimmed length * 1000 + find + line byte");
+        }
+        None => eprintln!("slice-strings: wsl did not answer, execution skipped"),
     }
     let _ = std::fs::remove_dir_all(&folder);
 }

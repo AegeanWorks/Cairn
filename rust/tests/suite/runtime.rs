@@ -34,6 +34,7 @@ fn the_runtime_reserves_all_static_state() {
     assert_eq!(
         rodata.data,
         [b"\n" as &[u8], &1_000_000_f64.to_bits().to_le_bytes(),
+         &0.5_f64.to_bits().to_le_bytes(), &(-0.5_f64).to_bits().to_le_bytes(),
          b"cairn: runtime error: divide by zero\n" as &[u8]].concat()
     );
     assert_eq!(writable.data.len(),

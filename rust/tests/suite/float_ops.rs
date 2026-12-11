@@ -76,10 +76,10 @@ fn main() -> i64 {
 }
 "#;
     // 1.5 + 42.5 = 44; 42.5 - 1.5 = 41; 1.5 * 42.5 = 63.75;
-    // 42.5 / 1.5 / 1.5 = 18.888... (the printer truncates at six decimals);
+    // 42.5 / 1.5 / 1.5 = 18.888... (the printer rounds at six decimals);
     // scale(1.5, 10) = 15; -1.5; 42 truncated from 42.5; 42 / 100 = 0.42.
     run_both(source, "arith",
-             "44.000000\n41.000000\n63.750000\n18.888888\n15.000000\n-1.500000\n42\n0.420000\n");
+             "44.000000\n41.000000\n63.750000\n18.888889\n15.000000\n-1.500000\n42\n0.420000\n");
 }
 
 #[test]
@@ -303,4 +303,40 @@ fn f64_element_store_loops_pack_into_paired_lanes() {
 }
 "#;
     run_both(source, "f64_pack", "280\n");
+}
+
+#[test]
+fn print_float_rounds_half_away_from_zero() {
+    // Independent vectors: 1.2345678 -> 1.234568 (7th digit 8), 1.2345674 ->
+    // 1.234567 (7th digit 4), 0.0000005 -> 0.000001 (exact half, away from
+    // zero), -0.0000005 -> -0.000001, 42.5/1.5/1.5 = 18.888... -> 18.888889.
+    let source = r#"fn main() -> i64 {
+    print_float(1.2345678);
+    print_float(1.2345674);
+    print_float(0.0000005);
+    print_float(-0.0000005);
+    print_float(42.5 / 1.5 / 1.5);
+    print_float(2.5);
+    return 0;
+}
+"#;
+    run_both(source, "rounding", "1.234568\n1.234567\n0.000001\n-0.000001\n18.888889\n2.500000\n");
+}
+
+#[test]
+fn sqrt_floor_and_ceil_agree() {
+    let source = r#"fn main() -> i64 {
+    print_float(sqrt(144.0));
+    print_float(sqrt(2.0));
+    print_float(floor(1.9));
+    print_float(floor(-1.1));
+    print_float(ceil(1.1));
+    print_float(ceil(-1.9));
+    let r: f64 = sqrt(81.0) + floor(2.7);
+    print_float(r);
+    return 0;
+}
+"#;
+    // sqrt(2) = 1.41421356... rounds to 1.414214 at six decimals.
+    run_both(source, "sqrtfloor", "12.000000\n1.414214\n1.000000\n-2.000000\n2.000000\n-1.000000\n11.000000\n");
 }
