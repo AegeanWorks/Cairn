@@ -98,6 +98,8 @@ DRIVERS = {
     "mod2": 'mod math { fn add(a: i64, b: i64) -> i64 { return a + b; } fn twice(n: i64) -> i64 { return math::add(n, n); } const T: [3]i64 = [10, 20, 30]; } fn main() -> i64 { print(math::add(1, 2)); print(math::twice(21)); print(math::T[1]); return 7; }',
     "outcome1": 'fn main() -> i64 { let a: Outcome = outcome_ok(41); let b: Outcome = outcome_err(3); print(outcome_value(a)); print(outcome_value(b)); print(outcome_is_ok(a)); print(outcome_is_ok(b)); return outcome_value(a) + outcome_is_ok(b); }',
     "soa1": 'fn main() -> i64 { var xs: Buf = soa_column_new(); var ys: Buf = soa_column_new(); xs = soa_push(xs, 1); ys = soa_push(ys, 2); xs = soa_push(xs, 10); ys = soa_push(ys, 20); xs = soa_push(xs, 100); ys = soa_push(ys, 200); print(soa_len(xs)); var sum: i64 = 0; var i: i64 = 0; while i < soa_len(xs) { sum = sum + soa_get(xs, i) + soa_get(ys, i); i = i + 1; } return sum; }',
+    "struct1": 'struct Point { x: i64, y: i64 } fn main() -> i64 { let p: Point = Point(3, 4); return p.x * 10 + p.y; }',
+    "modstruct1": 'mod geo { struct Point { x: i64, y: i64 } fn sum(p: geo::Point) -> i64 { return p.x + p.y; } } fn main() -> i64 { let p: geo::Point = geo::Point(3, 4); return geo::sum(p) * 10 + p.y; }',
     "rr": 'fn main() -> i64 { let t: Buf = buf_new(80); let r: Buf = buf_reserve(t, 80); let q: Buf = token_record(r, 0, 1, 42); return token_a(buf_view(q), 0); }',
     "r2": 'fn main() -> i64 { let t: Buf = buf_new(80); let r: Buf = buf_reserve(t, 80); let q: Buf = token_record(r, 0, 1, 42); return read_i64_le(buf_view(q), 0); }',
     "r1": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); let q: Buf = token_record(t, 0, 1, 42); return read_i64_le(buf_view(q), 0); }',
@@ -124,6 +126,10 @@ extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped
 extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
 extern fn CloseHandle(handle: i64) -> i64;
 fn null_ptr() -> []u8 { let zero: []u8 = slice_from(0, 0); return zero; }
+fn write_at(handle: i64, ptr: i64, len: i64, counter: []u8) -> i64 {
+    let view: []u8 = slice_from(ptr, len);
+    return WriteFile(handle, view, len, counter, null_ptr());
+}
 fn file_len(name_view: []u8) -> i64 {
     let handle: i64 = CreateFileA(name_view, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
     let size: i64 = GetFileSize(handle, null_ptr());
@@ -161,7 +167,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(source);
     let count: i64 = tokenize(source, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(4096);
+    let nodes: Buf = nodes_new(6144);
     let text0: Buf = compile_program_observable(source, tv, nodes);
     let size2: i64 = slice_len(buf_view(text0));
     let pages: i64 = (size2 + 4095) / 4096;
@@ -188,16 +194,70 @@ fn main() -> i64 {
         scan = scan + 1;
     }
     print(hits);
-    let image: Buf = elf_image_rw(text, payload);
-    let bytes: []u8 = buf_view(image);
-    let out_name: []u8 = b"__OUT__";
-    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    // Chunked image write (ADR-601): elf_image_rw's whole-image reserve would
+    // overflow the probe arena now that the library has grown.
+    let textv: []u8 = buf_view(text);
+    let textlen: i64 = slice_len(textv);
+    let data_size: i64 = slice_len(buf_view(payload));
+    let hb0: Buf = buf_new(4096);
+    var header: Buf = buf_reserve(hb0, 4096);
+    header = buf_set(header, 0, 127); header = buf_set(header, 1, 69); header = buf_set(header, 2, 76); header = buf_set(header, 3, 70);
+    header = buf_set(header, 4, 2); header = buf_set(header, 5, 1); header = buf_set(header, 6, 1);
+    header = elf_put64(header, 24, 4198400);
+    header = elf_put64(header, 32, 64);
+    header = elf_put16(header, 16, 2);
+    header = elf_put16(header, 18, 62);
+    header = elf_put16(header, 52, 64);
+    header = elf_put16(header, 54, 56);
+    header = elf_put16(header, 56, 2);
+    header = elf_put16(header, 58, 64);
+    header = elf_put32(header, 64, 1);
+    header = elf_put32(header, 68, 5);
+    header = elf_put64(header, 72, 0);
+    header = elf_put64(header, 80, 4194304);
+    header = elf_put64(header, 88, 4194304);
+    header = elf_put64(header, 96, 4096 + textlen);
+    header = elf_put64(header, 104, 4096 + textlen);
+    header = elf_put64(header, 112, 4096);
+    header = elf_put32(header, 120, 1);
+    header = elf_put32(header, 124, 6);
+    header = elf_put64(header, 128, data_at);
+    header = elf_put64(header, 136, 4194304 + data_at);
+    header = elf_put64(header, 144, 4194304 + data_at);
+    header = elf_put64(header, 152, data_size);
+    header = elf_put64(header, 160, data_size);
+    header = elf_put64(header, 168, 4096);
+    let out: i64 = CreateFileA(b"__OUT__", 1073741824, 0, null_ptr(), 2, 0, null_ptr());
     let done: []u8 = arena_alloc(8);
-    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    let w1: i64 = write_at(out, slice_data(buf_view(header)), 4096, done);
+    var off: i64 = 0;
+    while off < textlen {
+        var chunk: i64 = 65536;
+        if off + chunk > textlen { chunk = textlen - off; }
+        let w2: i64 = write_at(out, slice_data(textv) + off, chunk, done);
+        off = off + chunk;
+    }
+    let z0: Buf = buf_new(65536);
+    let zeros: Buf = buf_reserve(z0, 65536);
+    var pos: i64 = 4096 + textlen;
+    while pos < data_at {
+        var chunk2: i64 = 65536;
+        if pos + chunk2 > data_at { chunk2 = data_at - pos; }
+        let w3: i64 = write_at(out, slice_data(buf_view(zeros)), chunk2, done);
+        pos = pos + chunk2;
+    }
+    let pv: []u8 = buf_view(payload);
+    off = 0;
+    while off < data_size {
+        var chunk3: i64 = 65536;
+        if off + chunk3 > data_size { chunk3 = data_size - off; }
+        let w4: i64 = write_at(out, slice_data(pv) + off, chunk3, done);
+        off = off + chunk3;
+    }
     CloseHandle(out);
     print(count);
     print(slice_len(buf_view(text0)));
-    print(slice_len(bytes));
+    print(data_at + data_size);
     return 0;
 }
 """

@@ -1558,7 +1558,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(source);
     let count: i64 = tokenize(source, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(4096);
+    let nodes: Buf = nodes_new(6144);
     let text: Buf = compile_program(source, tv, nodes);
     let d0: Buf = buf_new(8);
     let d1: Buf = buf_push(d0, 111);
@@ -1777,7 +1777,7 @@ fn main() -> i64 {
     // arena is 4 MiB and a whole-library audit (16,384 nodes plus every body's
     // growth) exhausts it around the hundredth definition. The caller walks the
     // windows and concatenates the results (ADR-556).
-    var nodes: Buf = nodes_new(4096);
+    var nodes: Buf = nodes_new(6144);
     var index: i64 = 0;
     var running: i64 = 1;
     var seen: i64 = 0;
@@ -1898,7 +1898,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         audited.iter().find(|(candidate, _)| candidate == name).map(|(_, length)| *length)
     };
     assert_eq!(size("parse_expr"), Some(18_399), "parse_expr through the general body");
-    assert_eq!(size("parse_stmt"), Some(24_682), "parse_stmt through the general body");
+    assert_eq!(size("parse_stmt"), Some(29_161), "parse_stmt through the general body");
 }
 
 const OBSERVABLE_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
@@ -3582,6 +3582,10 @@ extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped
 extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
 extern fn CloseHandle(handle: i64) -> i64;
 fn null_ptr() -> []u8 { let zero: []u8 = slice_from(0, 0); return zero; }
+fn write_at(handle: i64, ptr: i64, len: i64, counter: []u8) -> i64 {
+    let view: []u8 = slice_from(ptr, len);
+    return WriteFile(handle, view, len, counter, null_ptr());
+}
 fn file_len(name_view: []u8) -> i64 {
     let handle: i64 = CreateFileA(name_view, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
     let size: i64 = GetFileSize(handle, null_ptr());
@@ -3619,7 +3623,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(source);
     let count: i64 = tokenize(source, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(4096);
+    let nodes: Buf = nodes_new(6144);
     let text0: Buf = compile_program_observable(source, tv, nodes);
     let size2: i64 = slice_len(buf_view(text0));
     let pages: i64 = (size2 + 4095) / 4096;
@@ -3646,16 +3650,73 @@ fn main() -> i64 {
         scan = scan + 1;
     }
     print(hits);
-    let image: Buf = elf_image_rw(text, payload);
-    let bytes: []u8 = buf_view(image);
+    // Chunked write (ADR-605): materialising the whole image costs a second
+    // reserve of text+payload in the 4 MiB VM arena, which the grown library
+    // no longer fits alongside the source, tokens and nodes.
+    let textv: []u8 = buf_view(text);
+    let textlen: i64 = slice_len(textv);
+    let data_size: i64 = slice_len(buf_view(payload));
+    let hb0: Buf = buf_new(4096);
+    var header: Buf = buf_reserve(hb0, 4096);
+    header = buf_set(header, 0, 127); header = buf_set(header, 1, 69); header = buf_set(header, 2, 76); header = buf_set(header, 3, 70);
+    header = buf_set(header, 4, 2); header = buf_set(header, 5, 1); header = buf_set(header, 6, 1);
+    header = elf_put64(header, 24, 4198400);
+    header = elf_put64(header, 32, 64);
+    header = elf_put16(header, 16, 2);
+    header = elf_put16(header, 18, 62);
+    header = elf_put16(header, 52, 64);
+    header = elf_put16(header, 54, 56);
+    header = elf_put16(header, 56, 2);
+    header = elf_put16(header, 58, 64);
+    header = elf_put32(header, 64, 1);
+    header = elf_put32(header, 68, 5);
+    header = elf_put64(header, 72, 0);
+    header = elf_put64(header, 80, 4194304);
+    header = elf_put64(header, 88, 4194304);
+    header = elf_put64(header, 96, 4096 + textlen);
+    header = elf_put64(header, 104, 4096 + textlen);
+    header = elf_put64(header, 112, 4096);
+    header = elf_put32(header, 120, 1);
+    header = elf_put32(header, 124, 6);
+    header = elf_put64(header, 128, data_at);
+    header = elf_put64(header, 136, 4194304 + data_at);
+    header = elf_put64(header, 144, 4194304 + data_at);
+    header = elf_put64(header, 152, data_size);
+    header = elf_put64(header, 160, data_size);
+    header = elf_put64(header, 168, 4096);
     let out_name: []u8 = b"__OUT__";
     let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
     let done: []u8 = arena_alloc(8);
-    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    let w1: i64 = write_at(out, slice_data(buf_view(header)), 4096, done);
+    var off: i64 = 0;
+    while off < textlen {
+        var chunk: i64 = 65536;
+        if off + chunk > textlen { chunk = textlen - off; }
+        let w2: i64 = write_at(out, slice_data(textv) + off, chunk, done);
+        off = off + chunk;
+    }
+    let z0: Buf = buf_new(65536);
+    let zeros: Buf = buf_reserve(z0, 65536);
+    var pos: i64 = 4096 + textlen;
+    while pos < data_at {
+        var chunk2: i64 = 65536;
+        if pos + chunk2 > data_at { chunk2 = data_at - pos; }
+        let w3: i64 = write_at(out, slice_data(buf_view(zeros)), chunk2, done);
+        pos = pos + chunk2;
+    }
+    let pv: []u8 = buf_view(payload);
+    off = 0;
+    while off < data_size {
+        var chunk3: i64 = 65536;
+        if off + chunk3 > data_size { chunk3 = data_size - off; }
+        let w4: i64 = write_at(out, slice_data(pv) + off, chunk3, done);
+        off = off + chunk3;
+    }
     CloseHandle(out);
     print(count);
     print(slice_len(buf_view(text0)));
-    print(slice_len(bytes));
+    print(data_at + data_size);
     return 0;
 }"#;
 
@@ -3898,7 +3959,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(source);
     let count: i64 = tokenize(source, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(4096);
+    let nodes: Buf = nodes_new(6144);
     let text0: Buf = compile_program_observable(source, tv, nodes);
     let textv0: []u8 = buf_view(text0);
     let textlen: i64 = slice_len(textv0);
@@ -3908,7 +3969,7 @@ fn main() -> i64 {
     if pages > 1 { data_at = data_at + 4096; }
     let data_va: i64 = 4194304 + data_at;
     let joined_len: i64 = slice_len(source);
-    let free_bytes: i64 = 6500000;
+    let free_bytes: i64 = 12000000;
     let data_size: i64 = 64 + joined_len + free_bytes;
     var text: Buf = text0;
     let tv2: []u8 = buf_view(text);
@@ -3993,7 +4054,7 @@ fn main() -> i64 {
     return 0;
 }"#;
 
-const SELF_DRIVER: &str = r#"fn main() -> i64 { let src: []u8 = slice_from(1147797409030816545, __JOINEDLEN__); let tokens: Buf = tokens_new(src); let n: i64 = tokenize(src, tokens); let tv: []u8 = buf_view(tokens); let nodes: Buf = nodes_new(4096); let text: Buf = compile_program(src, tv, nodes); let v: []u8 = buf_view(text); print(slice_len(v)); var off: i64 = 0; while off < slice_len(v) { var chunk: i64 = 8192; if off + chunk > slice_len(v) { chunk = slice_len(v) - off; } var h: i64 = 987654321; var i: i64 = 0; while i < chunk { h = (h ^ (v[off + i] as i64)) * 1099511628211; i = i + 1; } print(off); print(h); off = off + chunk; } return 0; }"#;
+const SELF_DRIVER: &str = r#"fn main() -> i64 { let src: []u8 = slice_from(1147797409030816545, __JOINEDLEN__); let tokens: Buf = tokens_new(src); let n: i64 = tokenize(src, tokens); let tv: []u8 = buf_view(tokens); let nodes: Buf = nodes_new(6144); let text: Buf = compile_program(src, tv, nodes); let v: []u8 = buf_view(text); print(slice_len(v)); var off: i64 = 0; while off < slice_len(v) { var chunk: i64 = 8192; if off + chunk > slice_len(v) { chunk = slice_len(v) - off; } var h: i64 = 987654321; var i: i64 = 0; while i < chunk { h = (h ^ (v[off + i] as i64)) * 1099511628211; i = i + 1; } print(off); print(h); off = off + chunk; } return 0; }"#;
 
 #[test]
 fn the_cairn_compiled_compiler_compiles_the_library_to_the_reference_bytes() {
@@ -4084,6 +4145,44 @@ fn the_compiler_links_module_qualified_calls_and_constants() {
     );
     let values: Vec<i64> = report.lines().filter_map(|line| line.trim().parse().ok()).collect();
     assert_eq!(values, vec![3, 42, 20], "qualified calls and constant read");
+}
+#[test]
+fn the_compiler_links_module_qualified_struct_types() {
+    // Wave-2 modules (ADR-605): a struct declared inside a `mod` block is a
+    // type under its qualified name - `geo::Point` as a parameter, local and
+    // constructor - in the reference compiler.
+    let report = run_with_core(
+        "mod-qualified-struct",
+        "mod geo { struct Point { x: i64, y: i64 } fn sum(p: geo::Point) -> i64 { return p.x + p.y; } }\nfn main() -> i64 { let p: geo::Point = geo::Point(3, 4); print(geo::sum(p)); print(p.y); return 0; }",
+    );
+    let values: Vec<i64> = report.lines().filter_map(|line| line.trim().parse().ok()).collect();
+    assert_eq!(values, vec![7, 4], "qualified struct construction, parameter and field read");
+}
+#[test]
+fn the_cairn_compiled_compiler_links_module_qualified_struct_types() {
+    // The same program through the Cairn-compiled compiler (C3): the library
+    // parser registers the module's struct, and the emitted image answers 74.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the qualified-struct gate is skipped");
+        return;
+    }
+    let folder = scratch("modstruct-c3");
+    let library = root().join("lib").join("core.crn");
+    let out = folder.join("modstruct.elf");
+    let driver = "mod geo { struct Point { x: i64, y: i64 } fn sum(p: geo::Point) -> i64 { return p.x + p.y; } } fn main() -> i64 { let p: geo::Point = geo::Point(3, 4); return geo::sum(p) * 10 + p.y; }";
+    cairn_driver_elf("modstruct-build", driver, &library, &out);
+    let script = format!(
+        "cp {} /tmp/cairn-modstruct && chmod +x /tmp/cairn-modstruct && printf BEGIN && /tmp/cairn-modstruct | od -An -tu1 -v && printf END",
+        wsl_path(&out)
+    );
+    match wsl_words(&script) {
+        Some(raw) => {
+            assert!(raw.len() >= 8, "one eight-byte result before the entry return");
+            assert_eq!(i64::from_le_bytes(raw[..8].try_into().unwrap()), 74, "geo::sum(p) * 10 + p.y");
+        }
+        None => eprintln!("modstruct: wsl did not answer, execution skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
 }
 #[test]
 fn the_compiled_tokenizer_reads_cairn_source_into_tokens() {
@@ -6436,7 +6535,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(source);
     let count: i64 = tokenize(source, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(4096);
+    let nodes: Buf = nodes_new(6144);
     let text0: Buf = compile_program_observable(source, tv, nodes);
     let size2: i64 = slice_len(buf_view(text0));
     let pages: i64 = (size2 + 4095) / 4096;
