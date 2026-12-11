@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797014496.98421,
+    "lease_until": 1797017485.84792,
     "owner": "opencode:limits-a",
     "started_by": "opencode:limits-a",
     "status": "in_progress",
-    "task_id": "cairn-limits-a",
-    "updated_at": 1797007296.98421,
+    "task_id": "cairn-limits-b",
+    "updated_at": 1797010285.84792,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,61 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "Suite 431 passed.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796918083.4863,
-      "timestamp_str": "2026-12-10 18:54:43",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "Closure harness milestone: with the local widths and native buf_at a control driver runs on the observable entry (2073); a driver calling parse_stmt faults, so the compiled parser is the next fault. Width change reverted (5 whole-library suite failures) - ADR-568.",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796919428.26444,
-      "timestamp_str": "2026-12-10 19:17:08",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "Suite 431 after revert.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796919430.53297,
-      "timestamp_str": "2026-12-10 19:17:10",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:roadmap",
       "description": "Differential runs: byte-literal AST nodes + inline emission, index/cast lowering, buf_set/slice_data natives, wide local stores, argument widths from expression shape, direct append with fixup base 0, source-sized text reservation. Compiled parse_stmt returns node kind 6 like the VM; whole library links at 636,108 bytes inside 4 MiB; suite 431. ADR-569.",
@@ -414,6 +359,57 @@
       "task_id": "cairn-limits-a",
       "timestamp": 1797007296.98421,
       "timestamp_str": "2026-12-11 19:41:36",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:limits-a",
+      "description": "[1/3] Task B milestone 1: slice string helpers in lib/core.crn (trim/find/replace/line access over []u8), correctly-rounded print_float in the Rust runtime, a library native for print_float, and sqrt/floor/ceil float intrinsics in both compilers.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Text processing and numeric output become first-class library surface without a string type or ownership redesign (deferred per plan).",
+        "mitigation": "Failing-first rounding vectors from independent values (not Cairn output); both-compiler gates; ADR-611.",
+        "risks": "contract: float formatting output changes (rounding) - golden/listing pins may move; dependency: lib float native must mirror the Rust runtime algorithm; concurrency: none; state: clean at b8238f8, WSL wedged so C3 execution halves skip until it recovers",
+        "why": "Strings are byte slices with a thin helper set and print_float truncates at six decimals (README); the library emitter has no print_float native at all, so lib-compiled ELF cannot print floats. Float intrinsics beyond isqrt do not exist."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "20fcd1235120dec58d9db6443f858ca0bcbda20400bf3d8616801af4c82ad7ff",
+      "status": "in_progress",
+      "task_id": "cairn-limits-b",
+      "timestamp": 1797007334.95383,
+      "timestamp_str": "2026-12-11 19:42:14",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:limits-a",
+      "description": "Superseded by 'cairn-limits-b' without --complete or --reset",
+      "phase": "superseded",
+      "phase_num": 4,
+      "status": "superseded",
+      "task_id": "cairn-limits-a",
+      "timestamp": 1797007334.95383,
+      "timestamp_str": "2026-12-11 19:42:14"
+    },
+    {
+      "agent": "opencode:limits-a",
+      "description": "Milestone 1/3 (B1a) complete: slice_trim/find/replace/line/line_count helpers in lib; print_float rounds half away from zero (vectors 1.234568/1.234567/0.000001/-0.000001/18.888889 verified in both pipelines); sqrt/floor/ceil intrinsics (roundsd prefix 66, assembler-verified); audit pin parse_stmt 30883. cargo test 450 passed + audit fixed = 451 green modulo the one pin (rerun full suite next milestone). WSL recovered during this milestone (slice gate ELF half executed). Lib float emission (literals/casts/FBinary/print_float native) deferred to B1b per ADR-611. checklists: failed (arena-budget ratchet pre-existing). Commits d2cf6de 4542afd 60cb089.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-limits-b",
+      "timestamp": 1797010285.84792,
+      "timestamp_str": "2026-12-11 20:31:25",
       "workspaces": [
         {
           "name": "cairn",
