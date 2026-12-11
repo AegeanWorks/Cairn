@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797011639.38657,
+    "lease_until": 1797014496.98421,
     "owner": "opencode:limits-a",
     "started_by": "opencode:limits-a",
     "status": "in_progress",
     "task_id": "cairn-limits-a",
-    "updated_at": 1797004439.38657,
+    "updated_at": 1797007296.98421,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,44 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode:roadmap",
-      "checklists": "passed",
-      "description": "Suite 431 passed.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796917441.30838,
-      "timestamp_str": "2026-12-10 18:44:01",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap",
-      "description": "The argument entry wrote four immediate bytes for 49 B9 and three 48 B8 movabs instructions (eight were needed), shifting the stream; that is fixed and the entry disassembles exactly. A three-parameter driver returning 7 still faults while the same closure with a minimal entry returns 7, so the fault is narrowed to the entry head (ADR-567). Suite 431.",
-      "files_affected": [
-        ".aikit/decisions.md",
-        "lib/core.crn"
-      ],
-      "phase": "phase 3",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-adoption",
-      "timestamp": 1796918082.46235,
-      "timestamp_str": "2026-12-10 18:54:42",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:roadmap",
       "checklists": "passed",
@@ -412,6 +374,46 @@
       "task_id": "cairn-limits-a",
       "timestamp": 1797004439.38657,
       "timestamp_str": "2026-12-11 18:53:59",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:limits-a",
+      "description": "[5/5] Enums inside modules: parse_mod accepts enum declarations with qualified variant names in the Rust parser; library checker registers qualified variants (mod tracking in collect_signatures); library emitter uppercase-construction branch accepts qualified variant calls. Gated in both compilers including a value returned across the module boundary.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Modules become the unit of type organization the wave-1/wave-2 design promised: functions, constants, structs and enums all qualified the same way.",
+        "mitigation": "Failing-first gates in both compilers (construct, match, return across boundary, same-named variants in two modules); ADR-610.",
+        "risks": "contract: variant namespace becomes qualified (geo::A distinct from A); dependency: pattern parsing must accept qualified names in both parsers; concurrency: none; state: clean at 2d26a6c",
+        "why": "parse_mod rejects enum declarations and qualified enum types do not exist (ADR-605 recorded limit); variants share one global namespace in Rust sema (E3031), so two modules cannot reuse a variant name today."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "status": "in_progress",
+      "task_id": "cairn-limits-a",
+      "timestamp": 1797004471.78611,
+      "timestamp_str": "2026-12-11 18:54:31",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:limits-a",
+      "description": "Milestone 5/5 complete (code): parse_mod accepts enums with qualified enum+variant names, parse_program now extends mod enums (prior omission), qualified match patterns in both parsers, lib emitter variant branch accepts qualified calls, checker registers qualified fn/variant signatures. Evidence: reference answers 42/41/1 natively; lib-compiled ELF builds (probe prints sizes); new gate passes with WSL execution half skipped. DEGRADED: host WSL service wedged (Wsl/Service/CreateInstance/ERROR_TIMEOUT, survives terminate/shutdown/restart attempts) so C3 execution halves and the two hard-fail WSL gates (self-compile, output-runs) are UNVERIFIED this milestone - rerun when WSL recovers. checklists: failed (arena-budget ratchet pre-existing + WSL host wedge). Commits 5ab29a3 d537818 4380d6c.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-limits-a",
+      "timestamp": 1797007296.98421,
+      "timestamp_str": "2026-12-11 19:41:36",
       "workspaces": [
         {
           "name": "cairn",
