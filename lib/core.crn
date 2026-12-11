@@ -3697,7 +3697,7 @@ fn match_buf_put_char_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // `buf_put_str`: append a slice through the emitted push. The buffer's three
 // words, the text's data and length, and the cursor live in frame slots because
 // every iteration calls buf_push.
-const EMIT_BUF_PUT_STR_SHAPE_CODE: [125]i64 = [85, 72, 137, 229, 72, 131, 236, 96, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 76, 137, 77, 224, 72, 139, 69, 16, 72, 137, 69, 216, 72, 199, 69, 208, 0, 0, 0, 0, 72, 139, 77, 208, 72, 59, 77, 216, 15, 141, 57, 0, 0, 0, 72, 139, 69, 224, 72, 139, 77, 208, 15, 182, 52, 8, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 72, 137, 241, 73, 137, 241, 232, 0, 0, 0, 0, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 131, 69, 208, 1, 233, 185, 255, 255, 255, 72, 139, 69, 248, 72, 139, 85, 240, 76, 139, 69, 232, 201, 195];
+const EMIT_BUF_PUT_STR_SHAPE_CODE: [125]i64 = [85, 72, 137, 229, 72, 131, 236, 96, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 76, 137, 77, 224, 72, 139, 69, 16, 72, 137, 69, 216, 72, 199, 69, 208, 0, 0, 0, 0, 72, 139, 77, 208, 72, 59, 77, 216, 15, 141, 57, 0, 0, 0, 72, 139, 69, 224, 72, 139, 77, 208, 15, 182, 52, 8, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 144, 144, 144, 73, 137, 241, 232, 0, 0, 0, 0, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 131, 69, 208, 1, 233, 185, 255, 255, 255, 72, 139, 69, 248, 72, 139, 85, 240, 76, 139, 69, 232, 201, 195];
 fn emit_buf_put_str_shape(out: Buf) -> Buf {
     var b: Buf = out;
     var i: i64 = 0;
@@ -4169,6 +4169,10 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
         out = buf_push(out, 201); out = buf_push(out, 195);
         return out;
     }
+    // A bare expression statement (`print(x);`, a call for its effect):
+    // evaluate it and discard the result. Falling through emitted nothing,
+    // so every effect-only call vanished from compiled bodies (ADR-591).
+    out = emit_general_expr(text, nodes, stmt, table, fixups, base, 0, out);
     return out;
 }
 
@@ -4661,6 +4665,22 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             out = buf_push(out, 15); out = buf_push(out, 149); out = buf_push(out, 201);
             out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 201);
             out = buf_push(out, 72); out = buf_push(out, 33); out = buf_push(out, 200);
+        } else if op == 94 {
+            // `^`: xor rax, rcx.
+            out = buf_push(out, 72); out = buf_push(out, 49); out = buf_push(out, 200);
+        } else if op == 47 {
+            // `/`: cqo; idiv rcx.
+            out = buf_push(out, 72); out = buf_push(out, 153); out = buf_push(out, 72); out = buf_push(out, 247); out = buf_push(out, 249);
+        } else if op == 37 {
+            // `%`: cqo; idiv rcx; mov rax, rdx.
+            out = buf_push(out, 72); out = buf_push(out, 153); out = buf_push(out, 72); out = buf_push(out, 247); out = buf_push(out, 249);
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 208);
+        } else if op == 108 {
+            // `<<`: shl rax, cl (the count is already in rcx).
+            out = buf_push(out, 72); out = buf_push(out, 211); out = buf_push(out, 224);
+        } else if op == 109 {
+            // `>>`: sar rax, cl (arithmetic, matching the reference backend).
+            out = buf_push(out, 72); out = buf_push(out, 211); out = buf_push(out, 248);
         }
         return out;
     }
@@ -4884,7 +4904,7 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
         return emit_buf_set_i64_shape(code);
     }
     // The tokenizer loop: five cases around the compiled token_at.
-    if match_tokenize_shape(text, nodes, block) == 1 {
+    if match_tokenize_shape(text, nodes, block) == 2 {
         var tokz_code: Buf = emit_tokenize_shape(code);
         let zh80: i64 = name_hash(b"token_at");
         let zt80: i64 = label_find(labels, zh80);
@@ -4938,7 +4958,7 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
         return tokz_code;
     }
     // A token record: the first Buf argument and Buf return.
-    if match_token_record_shape(text, nodes, block) == 1 {
+    if match_token_record_shape(text, nodes, block) == 2 {
         var rec_code: Buf = emit_token_record_shape(code);
         let rh65: i64 = name_hash(b"buf_set_i64_le");
         let rt65: i64 = label_find(labels, rh65);
@@ -4964,7 +4984,7 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
         return rec_code;
     }
     // The tokenizer core, composed from the proven constructs.
-    if match_token_at_shape(text, nodes, block) == 1 {
+    if match_token_at_shape(text, nodes, block) == 2 {
         var tok_code: Buf = emit_token_at_shape(code);
         let th73: i64 = name_hash(b"is_space");
         let tt73: i64 = label_find(labels, th73);
@@ -5562,6 +5582,25 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
         } else {
             index = index + 1;
         }
+    }
+    // `buf_push` is an intrinsic with no body in the source, but two shape
+    // bodies end in a jump or call to it (a tail `jmp` in `buf_put_char`, a
+    // loop call in `buf_put_str`). Link a synthetic body so those fixups
+    // resolve instead of falling through to the next instruction: store the
+    // byte at [rcx+rdx], bump the length, return the buffer (ADR-590).
+    var push_needed: i64 = 0;
+    var pf: i64 = 0;
+    let pcount2: i64 = fixup_count(fixups);
+    while pf < pcount2 {
+        if fixup_hash(fixups, pf) == name_hash(b"buf_push") { push_needed = 1; }
+        pf = pf + 1;
+    }
+    if push_needed == 1 && label_find(labels, name_hash(b"buf_push")) < 0 {
+        labels = label_put(labels, name_hash(b"buf_push"), slice_len(buf_view(out)));
+        out = buf_push(out, 68); out = buf_push(out, 136); out = buf_push(out, 12); out = buf_push(out, 17);
+        out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 82); out = buf_push(out, 1);
+        out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
+        out = buf_push(out, 195);
     }
     var f: i64 = 0;
     let pending: i64 = fixup_count(fixups);
