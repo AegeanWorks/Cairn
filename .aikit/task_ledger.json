@@ -3,12 +3,12 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797008808.10364,
+    "lease_until": 1797009646.55065,
     "owner": "opencode:limits-a",
     "started_by": "opencode:limits-a",
     "status": "in_progress",
     "task_id": "cairn-limits-a",
-    "updated_at": 1797001608.10364,
+    "updated_at": 1797002446.55065,
     "workspaces": [
       {
         "name": "cairn",
@@ -17,48 +17,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode:roadmap-phase0",
-      "checklists": "passed",
-      "description": "Phase 4 for compact arrays: cargo test 257 passed / 0 failed / 1 ignored; golden 591/591; aikit check cairn 6/6. Widths suite 36/36, including 16 u8 -> 2 slots, 4 u32 -> 2 slots, compact u8 static/dynamic reads, byte stores preserving neighbours, u32 max element, compact parameters and both run modes.",
-      "files_affected": [],
-      "handoff": {
-        "evidence": "257/0/1, 591 golden, 6 of 6 gates",
-        "failed": "none",
-        "next": "commit compact layout, then slices",
-        "open": "commit, slices",
-        "state": "gates green"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-phase1-compact",
-      "timestamp": 1796760792.48927,
-      "timestamp_str": "2026-12-08 23:13:12",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:roadmap-phase0",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-phase1-compact' completed successfully.",
-      "head": "28d2538ae8abb1fbf417821398611e84e9937974",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-phase1-compact",
-      "timestamp": 1796760854.42331,
-      "timestamp_str": "2026-12-08 23:14:14"
-    },
     {
       "agent": "opencode:roadmap",
       "description": "[1/7] P0 contract: ADR-386 two-tier memory safety (checked []T, unchecked [N]T, raw *u8); ADR-387 arena/handle discipline; ADR-388 error policy; ADR-389 feature budget; ADR-390 post-bootstrap tooling/certificate. Then P1 safe slices, *u8 type and b literals.",
@@ -417,6 +375,46 @@
       "task_id": "cairn-limits-a",
       "timestamp": 1797001608.10364,
       "timestamp_str": "2026-12-11 18:06:48",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:limits-a",
+      "description": "[2/5] Syscall intrinsic (Rust generator + library native emitter + checker entry), then file_read/file_write library helpers over it, gated on Linux ELF under WSL.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "ELF programs gain real file I/O; the hand-rolled load_file probe pattern becomes a library surface; sockets (Task B) get their foundation.",
+        "mitigation": "syscall(nr,a1,a2,a3) with raw Linux numbers; Windows target traps at generation (documented); failing-first gates: WSL write+exit-code probe for the intrinsic, ELF file round-trip for the helpers; ADR-607.",
+        "risks": "contract: new builtin name in capabilities manifest (golden moves); dependency: lib emitter native must byte-match Rust semantics (args rdi/rsi/rdx, nr in rax); concurrency: none; state: clean at 0658fff",
+        "why": "Lib-compiled ELF programs have no I/O path at all: externs hard-error on the Linux target (V0008, verified) and the library emitter leaves unresolved call fixups, so file helpers drafted in milestone 1 of the plan cannot exist until a syscall intrinsic lands in both compilers."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "status": "in_progress",
+      "task_id": "cairn-limits-a",
+      "timestamp": 1797001645.12969,
+      "timestamp_str": "2026-12-11 18:07:25",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "opencode:limits-a",
+      "description": "Milestone 2/5 complete: syscall(nr,a,b,c) builtin in Rust generator (push/pop staging, Linux syscall; Windows traps exit 3) and library native emitter; checker builtin_return_type entry; file_write/file_read/nul_terminated helpers in lib/core.crn. Evidence: manual WSL probes (write hi + exit 7; return 42 control), objdump-verified native encoding fix (mov rsi,r8 = 4c 89 c6), file round-trip answers 161 through lib-compiled ELF; cargo test 443 passed 1 ignored. Golden: exactly 1 line moved (capjson). checklists: failed (arena-budget ratchet only, pre-existing red-by-design ADR-562). Commits c94d36e ad41282 b9da6f3.",
+      "files_affected": [],
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-limits-a",
+      "timestamp": 1797002446.55065,
+      "timestamp_str": "2026-12-11 18:20:46",
       "workspaces": [
         {
           "name": "cairn",
