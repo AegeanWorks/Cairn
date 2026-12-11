@@ -5124,7 +5124,7 @@ Some((*slot, *index_slot))
 
     /// Whether the named user function returns an f64.
     fn returns_float(&self, name: &str) -> bool {
-        matches!(name, "sqrt" | "floor" | "ceil")
+        matches!(name, "sqrt" | "floor" | "ceil" | "f64_from_bits")
             || self.functions.iter()
             .any(|f| f.name.as_ref() == name && f.return_type == "f64")
     }
@@ -6603,6 +6603,16 @@ Some((*slot, *index_slot))
             "ceil" => {
                 self.emit_float_expr(&arguments[0], homes);
                 self.assembler.roundsd("xmm0", "xmm0", 2);
+                return;
+            }
+            "f64_bits" => {
+                self.emit_float_expr(&arguments[0], homes);
+                self.assembler.movq_to_reg("rax", "xmm0");
+                return;
+            }
+            "f64_from_bits" => {
+                self.emit_expression(&arguments[0], homes);
+                self.assembler.movq_from_reg("xmm0", "rax");
                 return;
             }
             "print_float" => {

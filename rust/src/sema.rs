@@ -57,6 +57,8 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("sqrt", 1),
     ("floor", 1),
     ("ceil", 1),
+    ("f64_bits", 1),
+    ("f64_from_bits", 1),
     ("ucmp_lt", 2),
     ("ucmp_le", 2),
     ("ucmp_gt", 2),
@@ -96,7 +98,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
     match name {
         "print" | "print_char" | "print_hex" | "exit" | "print_str" | "str_len"
         | "popcount" | "clz" | "ctz" | "bswap" | "abs" | "sign" | "isqrt"
-        | "saturating_abs" | "print_float" | "sqrt" | "floor" | "ceil" => Some(1),
+        | "saturating_abs" | "print_float" | "sqrt" | "floor" | "ceil" | "f64_bits" | "f64_from_bits" => Some(1),
         "argc" | "read_char" | "flush" => Some(0),
         "clamp" => Some(3),
         "arg_byte" | "str_byte" | "rotl" | "mulhi" | "min" | "max" | "pow" | "gcd"
@@ -2099,7 +2101,7 @@ impl Analyzer {
             }
             Expr::Index { float, .. } => *float,
             Expr::Call { name, .. } => {
-                matches!(name.as_ref(), "sqrt" | "floor" | "ceil")
+                matches!(name.as_ref(), "sqrt" | "floor" | "ceil" | "f64_from_bits")
                     || self.returns.get(name).map_or(false, |t| t == "f64")
             }
             _ => false,
@@ -2417,7 +2419,7 @@ impl Analyzer {
             }
         }
         self.literal_max = saved_literal_max;
-        if matches!(&**name, "print_float" | "sqrt" | "floor" | "ceil")
+        if matches!(&**name, "print_float" | "sqrt" | "floor" | "ceil" | "f64_bits")
             && arguments.len() == 1
             && !self.float_of(&arguments[0])
         {
@@ -2425,6 +2427,15 @@ impl Analyzer {
                 "E3020",
                 &format!("'{name}' takes an f64"),
                 &format!("Cast it: '{name}(expr as f64)' or pass a float variable."),
+                arguments[0].span(),
+                path,
+            );
+        }
+        if &**name == "f64_from_bits" && arguments.len() == 1 && self.float_of(&arguments[0]) {
+            self.report(
+                "E3020",
+                "'f64_from_bits' takes an i64",
+                "Cast it: 'f64_from_bits(expr as i64)'.",
                 arguments[0].span(),
                 path,
             );

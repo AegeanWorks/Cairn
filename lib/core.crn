@@ -53,6 +53,37 @@ fn name_hash(text: []u8) -> i64 {
     return hash;
 }
 
+// Decimal float slice to f64 bits by plain arithmetic (ADR-612): the
+// mantissa accumulates exactly up to 2^53 and one division rounds the
+// fraction; exponents scale by repeated tens. The Rust lexer uses a
+// correctly-rounded parser, so exotic literals can differ in the last bit.
+fn float_bits_of(s: []u8) -> i64 {
+    var v: f64 = 0.0;
+    var frac_scale: f64 = 1.0;
+    var in_frac: i64 = 0;
+    var in_exp: i64 = 0;
+    var exp10: i64 = 0;
+    var exp_neg: i64 = 0;
+    var i: i64 = 0;
+    while i < slice_len(s) {
+        let c: i64 = s[i] as i64;
+        if c == 46 { in_frac = 1; }
+        else if c == 101 || c == 69 { in_exp = 1; }
+        else if in_exp == 1 && (c == 43 || c == 45) { if c == 45 { exp_neg = 1; } }
+        else if in_exp == 1 { exp10 = exp10 * 10 + (c - 48); }
+        else if in_frac == 1 { frac_scale = frac_scale * 10.0; v = v * 10.0 + ((c - 48) as f64); }
+        else { v = v * 10.0 + ((c - 48) as f64); }
+        i = i + 1;
+    }
+    v = v / frac_scale;
+    var e: i64 = exp10;
+    if exp_neg == 1 {
+        while e > 0 { v = v / 10.0; e = e - 1; }
+    } else {
+        while e > 0 { v = v * 10.0; e = e - 1; }
+    }
+    return f64_bits(v);
+}
 // The hash of `mod::name` without a contiguous slice to hash: a declaration's
 // mod and function names are separated by `{ fn ` in the source, while a
 // call site's are contiguous - both must land on the same djb2 value.
@@ -145,6 +176,7 @@ enum Token {
     Punct(i64, i64),
     Operator(i64, i64),
     End(i64),
+    Float(i64, i64),
 }
 
 // The outcome enum: a value or an error code, matched on by callers instead
@@ -387,10 +419,30 @@ fn token_at(text: []u8, start: i64) -> Token {
     }
     let byte: i64 = text[pos] as i64;
     if is_digit(byte) == 1 {
+        let start_n: i64 = pos;
         var value: i64 = 0;
         while pos < size && is_digit(text[pos] as i64) == 1 {
             value = value * 10 + ((text[pos] as i64) - 48);
             pos = pos + 1;
+        }
+        // A float literal: digits '.' digits (the dot must be followed by a
+        // digit, so ranges still lex), or an exponent form like 1e3 (ADR-612).
+        var isfloat: i64 = 0;
+        if pos + 1 < size && (text[pos] as i64) == 46 && is_digit(text[pos + 1] as i64) == 1 { isfloat = 1; }
+        if isfloat == 0 && pos < size && ((text[pos] as i64) == 101 || (text[pos] as i64) == 69) {
+            if pos + 1 < size && is_digit(text[pos + 1] as i64) == 1 { isfloat = 1; }
+            if isfloat == 0 && pos + 2 < size && ((text[pos + 1] as i64) == 43 || (text[pos + 1] as i64) == 45) && is_digit(text[pos + 2] as i64) == 1 { isfloat = 1; }
+        }
+        if isfloat == 1 {
+            pos = pos + 1;
+            while pos < size && is_digit(text[pos] as i64) == 1 { pos = pos + 1; }
+            if pos < size && ((text[pos] as i64) == 101 || (text[pos] as i64) == 69) {
+                pos = pos + 1;
+                if pos < size && ((text[pos] as i64) == 43 || (text[pos] as i64) == 45) { pos = pos + 1; }
+                while pos < size && is_digit(text[pos] as i64) == 1 { pos = pos + 1; }
+            }
+            let flo: Token = Float((start_n << 32) + (pos - start_n), pos);
+            return flo;
         }
         let number: Token = Number(value, pos);
         return number;
@@ -527,6 +579,7 @@ fn decl_at(text: []u8, from: i64) -> Decl {
                             return decl;
                         }
                         Number(value, next_pos) => { pos = next_pos; }
+                        Float(pack, next_pos) => { pos = next_pos; }
                         Bytes(lit_start, lit_end) => { pos = lit_end + 1; }
                         Punct(byte, next_pos) => { pos = next_pos; }
                         Operator(code, next_pos) => { pos = next_pos; }
@@ -543,6 +596,7 @@ fn decl_at(text: []u8, from: i64) -> Decl {
                             return decl;
                         }
                         Number(value, next_pos) => { pos = next_pos; }
+                        Float(pack, next_pos) => { pos = next_pos; }
                         Bytes(lit_start, lit_end) => { pos = lit_end + 1; }
                         Punct(byte, next_pos) => { pos = next_pos; }
                         Operator(code, next_pos) => { pos = next_pos; }
@@ -556,6 +610,7 @@ fn decl_at(text: []u8, from: i64) -> Decl {
                 }
             }
             Number(value, next_pos) => { pos = next_pos; }
+                        Float(pack, next_pos) => { pos = next_pos; }
             Bytes(lit_start, lit_end) => { pos = lit_end + 1; }
             Punct(byte, next_pos) => { pos = next_pos; }
             Operator(code, next_pos) => { pos = next_pos; }
@@ -791,6 +846,14 @@ fn parse_expr(text: []u8, tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -
         let bits: i64 = token_a(tokens, index);
         id = node_alloc(nodes);
         ignored = node_set(nodes, id, 24, ushr(bits, 32), bits & 4294967295, 0 - 1);
+        left = id;
+        cursor = token_b(tokens, index);
+    } else if kind == 7 {
+        // A float literal: field 1 is the IEEE-754 bit pattern, computed
+        // from the source slice here so the emitter only copies bytes.
+        let fbits: i64 = float_bits_of(word_at_pack(text, token_a(tokens, index)));
+        id = node_alloc(nodes);
+        ignored = node_set(nodes, id, 25, fbits, 0 - 1, 0 - 1);
         left = id;
         cursor = token_b(tokens, index);
     } else if kind == 2 {
@@ -1279,6 +1342,7 @@ fn token_count(text: []u8) -> i64 {
         let tok: Token = token_at(text, pos);
         match tok {
             Number(value, next) => { pos = next; }
+            Float(pack, next) => { pos = next; }
             Bytes(lit_start, lit_end) => { pos = lit_end + 1; }
             Word(start, length) => { pos = start + length; }
             Punct(byte, next) => { pos = next; }
@@ -1309,6 +1373,7 @@ fn tokenize(text: []u8, tokens: Buf) -> i64 {
         let tok: Token = token_at(text, pos);
         match tok {
             Number(value, next) => { buf = token_record(buf, count, 1, value); pos = next; }
+            Float(pack, next) => { buf = token_record(buf, count, 7, pack); pos = next; }
             Bytes(lit_start, lit_end) => { buf = token_record(buf, count, 6, (lit_start << 32) + (lit_end - lit_start)); pos = lit_end + 1; }
             Word(start, length) => { buf = token_record(buf, count, 2, (start << 32) + length); pos = start + length; }
             Punct(byte, next) => { buf = token_record(buf, count, 3, byte); pos = next; }
@@ -4349,6 +4414,7 @@ fn struct_scan_count(text: []u8, tokens: []u8, want_hash: i64) -> i64 {
 }
 fn expr_width(text: []u8, nodes: Buf, node: i64, table: Buf) -> i64 {
     let kind: i64 = node_field(nodes, node, 0);
+    if kind == 25 { return 1; }
     if kind == 24 { return 2; }
     // A fill literal `[v; n]` is n words; a listed literal counts its chain.
     if kind == 9 { return node_field(nodes, node, 1); }
@@ -4412,7 +4478,8 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
             width = node_field(nodes, init, 3);
         }
         var typehash6: i64 = 0;
-        if node_field(nodes, init, 0) == 3 {
+        if expr_is_float(text, nodes, init, table) == 1 { typehash6 = float_type_hash(); }
+        else if node_field(nodes, init, 0) == 3 {
             let called6: i64 = name_hash(word_at_pack(text, node_field(nodes, init, 1)));
             let regv6: []u8 = slice_from(slice_data(buf_view(table)) + slot_table_bytes(), 4096);
             if struct_find_at(regv6, 0, called6) >= 0 { typehash6 = called6; }
@@ -4440,6 +4507,12 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
                 ek = ek + 1;
                 elem = node_field(nodes, elem, 3);
             }
+            return out;
+        }
+        if expr_is_float(text, nodes, init, table) == 1 {
+            out = emit_general_float(text, nodes, init, table, fixups, base, 0, out);
+            out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 17); out = buf_push(out, 133);
+            out = buf_put_i32_le(out, (0 - 8 * slot) & 4294967295);
             return out;
         }
         out = emit_general_expr(text, nodes, init, table, fixups, base, 0, out);
@@ -4549,6 +4622,17 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
         let pack2: i64 = name_hash(target_view);
         let target_slot: i64 = slot_find(table, pack2);
         let target_width: i64 = slot_width(table, pack2);
+        if slot_type(table, pack2) == float_type_hash() && expr_is_float(text, nodes, node_field(nodes, target, 3), table) == 1 {
+            // A float slot: the value arrives in xmm0, so store it there
+            // (the let/var init shape, ADR-612). Without this branch an
+            // assignment stored rax and corrupted float accumulators in
+            // lib-compiled code (float_bits_of itself, caught by the
+            // self-compile fixed-point gate).
+            out = emit_general_float(text, nodes, node_field(nodes, target, 3), table, fixups, base, 0, out);
+            out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 17); out = buf_push(out, 133);
+            out = buf_put_i32_le(out, (0 - 8 * target_slot) & 4294967295);
+            return out;
+        }
         out = emit_general_expr(text, nodes, node_field(nodes, target, 3), table, fixups, base, 0, out);
         out = emit_store_wide(out, target_slot, target_width);
         return out;
@@ -4857,6 +4941,204 @@ fn emit_map_set_native(out: Buf) -> Buf {
     return b;
 }
 
+// The type hash a float-typed slot carries (ADR-612): slots record declared
+// struct types for exact field resolution; scalars record 0, floats this.
+fn float_type_hash() -> i64 { return name_hash(b"f64"); }
+// Whether an expression's value is a float: a literal, a cast to f64, a
+// float-typed variable, a float binary, or a float intrinsic call. The
+// emitter decides float lowering from this (the parser is typeless).
+fn expr_is_float(text: []u8, nodes: Buf, node: i64, table: Buf) -> i64 {
+    let kind: i64 = node_field(nodes, node, 0);
+    if kind == 21 { return expr_is_float(text, nodes, node_field(nodes, node, 2), table); }
+    if kind == 25 { return 1; }
+    if kind == 19 { if node_field(nodes, node, 1) == 1 { return 1; } return 0; }
+    if kind == 2 {
+        let th: i64 = slot_type(table, name_hash(word_at_pack(text, node_field(nodes, node, 1))));
+        return th == float_type_hash();
+    }
+    if kind == 4 {
+        if expr_is_float(text, nodes, node_field(nodes, node, 2), table) == 1 { return 1; }
+        return expr_is_float(text, nodes, node_field(nodes, node, 3), table);
+    }
+    if kind == 3 {
+        let called: i64 = name_hash(word_at_pack(text, node_field(nodes, node, 1)));
+        if called == name_hash(b"sqrt") || called == name_hash(b"floor") || called == name_hash(b"ceil") || called == name_hash(b"f64_from_bits") { return 1; }
+        return 0;
+    }
+    return 0;
+}
+// Emit a float expression leaving its value in xmm0 (ADR-612). Float
+// parameters across calls are not staged by this emitter yet: callers pass
+// integers and convert at the boundary, as the gate drivers do.
+// print_float as a native (ADR-612): the rounded fixed-six-decimal printer
+// of the Rust runtime, re-emitted with inline constants and syscall writes
+// (no output buffer, no rodata). Digits build backward from [rsp+64).
+// Slots: [rsp] sign, [rsp+8] integer part, [rsp+16] fraction remainder.
+fn emit_print_float_native(out_in: Buf) -> Buf {
+    var out: Buf = out_in;
+    out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 236); out = buf_push(out, 64);
+    out = buf_push(out, 72); out = buf_push(out, 184); out = buf_put_i64_le(out, 4696837146684686336);
+    out = buf_push(out, 102); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 110); out = buf_push(out, 200);
+    out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 89); out = buf_push(out, 193);
+    out = buf_push(out, 242); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 44); out = buf_push(out, 192);
+    out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 16); out = buf_push(out, 200);
+    out = buf_push(out, 242); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 42); out = buf_push(out, 208);
+    out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 92); out = buf_push(out, 202);
+    out = buf_push(out, 73); out = buf_push(out, 186); out = buf_put_i64_le(out, 4602678819172646912);
+    out = buf_push(out, 102); out = buf_push(out, 73); out = buf_push(out, 15); out = buf_push(out, 110); out = buf_push(out, 210);
+    out = buf_push(out, 102); out = buf_push(out, 15); out = buf_push(out, 47); out = buf_push(out, 202);
+    out = buf_push(out, 15); out = buf_push(out, 131);
+    let up_site: i64 = slice_len(buf_view(out)); out = buf_put_i32_le(out, 0);
+    out = buf_push(out, 73); out = buf_push(out, 186); out = buf_put_i64_le(out, -4620693217682128896);
+    out = buf_push(out, 102); out = buf_push(out, 73); out = buf_push(out, 15); out = buf_push(out, 110); out = buf_push(out, 210);
+    out = buf_push(out, 102); out = buf_push(out, 15); out = buf_push(out, 47); out = buf_push(out, 202);
+    out = buf_push(out, 15); out = buf_push(out, 134);
+    let down_site: i64 = slice_len(buf_view(out)); out = buf_put_i32_le(out, 0);
+    out = buf_push(out, 233);
+    let over_site: i64 = slice_len(buf_view(out)); out = buf_put_i32_le(out, 0);
+    let up_at: i64 = slice_len(buf_view(out));
+    out = emit_patch_i32(out, up_site, up_at - (up_site + 4));
+    out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 192); out = buf_push(out, 1);
+    out = buf_push(out, 233);
+    let over2_site: i64 = slice_len(buf_view(out)); out = buf_put_i32_le(out, 0);
+    let down_at: i64 = slice_len(buf_view(out));
+    out = emit_patch_i32(out, down_site, down_at - (down_site + 4));
+    out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 232); out = buf_push(out, 1);
+    let rounded_at: i64 = slice_len(buf_view(out));
+    out = emit_patch_i32(out, over_site, rounded_at - (over_site + 4));
+    out = emit_patch_i32(out, over2_site, rounded_at - (over2_site + 4));
+
+    out = buf_push(out, 72); out = buf_push(out, 199); out = buf_push(out, 4); out = buf_push(out, 36); out = buf_put_i32_le(out, 0);
+    out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
+    out = buf_push(out, 15); out = buf_push(out, 137);
+    let pos_site: i64 = slice_len(buf_view(out)); out = buf_put_i32_le(out, 0);
+    out = buf_push(out, 72); out = buf_push(out, 199); out = buf_push(out, 4); out = buf_push(out, 36); out = buf_put_i32_le(out, 1);
+    out = buf_push(out, 72); out = buf_push(out, 247); out = buf_push(out, 216);
+    let pos_at: i64 = slice_len(buf_view(out));
+    out = emit_patch_i32(out, pos_site, pos_at - (pos_site + 4));
+
+    out = buf_push(out, 72); out = buf_push(out, 190); out = buf_put_i64_le(out, 1000000);
+    out = buf_push(out, 72); out = buf_push(out, 49); out = buf_push(out, 210);
+    out = buf_push(out, 72); out = buf_push(out, 247); out = buf_push(out, 246);
+
+    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 148); out = buf_push(out, 36); out = buf_put_i32_le(out, 16);
+    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36); out = buf_put_i32_le(out, 8);
+
+    out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 140); out = buf_push(out, 36); out = buf_put_i32_le(out, 64);
+    out = buf_push(out, 77); out = buf_push(out, 49); out = buf_push(out, 219);
+    out = buf_push(out, 65); out = buf_push(out, 186); out = buf_put_i32_le(out, 10);
+    out = buf_push(out, 65); out = buf_push(out, 184); out = buf_put_i32_le(out, 6);
+    out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 132); out = buf_push(out, 36); out = buf_put_i32_le(out, 16);
+    let frac_at: i64 = slice_len(buf_view(out));
+    out = buf_push(out, 72); out = buf_push(out, 49); out = buf_push(out, 210);
+    out = buf_push(out, 73); out = buf_push(out, 247); out = buf_push(out, 242);
+    out = buf_push(out, 128); out = buf_push(out, 194); out = buf_push(out, 48);
+    out = buf_push(out, 72); out = buf_push(out, 255); out = buf_push(out, 201);
+    out = buf_push(out, 136); out = buf_push(out, 17);
+    out = buf_push(out, 73); out = buf_push(out, 255); out = buf_push(out, 195);
+    out = buf_push(out, 73); out = buf_push(out, 255); out = buf_push(out, 200);
+    out = buf_push(out, 77); out = buf_push(out, 133); out = buf_push(out, 192);
+    out = buf_push(out, 15); out = buf_push(out, 133);
+    let frac_jnz: i64 = slice_len(buf_view(out)); out = buf_put_i32_le(out, 0);
+    out = emit_patch_i32(out, frac_jnz, frac_at - (frac_jnz + 4));
+    out = buf_push(out, 72); out = buf_push(out, 255); out = buf_push(out, 201);
+    out = buf_push(out, 198); out = buf_push(out, 1); out = buf_push(out, 46);
+    out = buf_push(out, 73); out = buf_push(out, 255); out = buf_push(out, 195);
+    out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 132); out = buf_push(out, 36); out = buf_put_i32_le(out, 8);
+    let int_at: i64 = slice_len(buf_view(out));
+    out = buf_push(out, 72); out = buf_push(out, 49); out = buf_push(out, 210);
+    out = buf_push(out, 73); out = buf_push(out, 247); out = buf_push(out, 242);
+    out = buf_push(out, 128); out = buf_push(out, 194); out = buf_push(out, 48);
+    out = buf_push(out, 72); out = buf_push(out, 255); out = buf_push(out, 201);
+    out = buf_push(out, 136); out = buf_push(out, 17);
+    out = buf_push(out, 73); out = buf_push(out, 255); out = buf_push(out, 195);
+    out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
+    out = buf_push(out, 15); out = buf_push(out, 133);
+    let int_jnz: i64 = slice_len(buf_view(out)); out = buf_put_i32_le(out, 0);
+    out = emit_patch_i32(out, int_jnz, int_at - (int_jnz + 4));
+    out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 132); out = buf_push(out, 36); out = buf_put_i32_le(out, 0);
+    out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
+    out = buf_push(out, 15); out = buf_push(out, 132);
+    let write_site: i64 = slice_len(buf_view(out)); out = buf_put_i32_le(out, 0);
+    out = buf_push(out, 72); out = buf_push(out, 255); out = buf_push(out, 201);
+    out = buf_push(out, 198); out = buf_push(out, 1); out = buf_push(out, 45);
+    out = buf_push(out, 73); out = buf_push(out, 255); out = buf_push(out, 195);
+    let write_at: i64 = slice_len(buf_view(out));
+    out = emit_patch_i32(out, write_site, write_at - (write_site + 4));
+    out = buf_push(out, 191); out = buf_put_i32_le(out, 1);
+    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 206);
+    out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 218);
+    out = buf_push(out, 184); out = buf_put_i32_le(out, 1);
+    out = buf_push(out, 15); out = buf_push(out, 5);
+    out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 236); out = buf_push(out, 8);
+    out = buf_push(out, 198); out = buf_push(out, 4); out = buf_push(out, 36); out = buf_push(out, 10);
+    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 230);
+    out = buf_push(out, 191); out = buf_put_i32_le(out, 1);
+    out = buf_push(out, 186); out = buf_put_i32_le(out, 1);
+    out = buf_push(out, 184); out = buf_put_i32_le(out, 1);
+    out = buf_push(out, 15); out = buf_push(out, 5);
+    out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 196); out = buf_push(out, 8);
+    out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 196); out = buf_push(out, 64);
+    return out;
+}
+fn emit_general_float(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf, base: i64, depth: i64, code: Buf) -> Buf {
+    var out: Buf = code;
+    let kind: i64 = node_field(nodes, node, 0);
+    if kind == 21 { return emit_general_float(text, nodes, node_field(nodes, node, 2), table, fixups, base, depth, out); }
+    if kind == 25 { return emit_general_expr(text, nodes, node, table, fixups, base, depth, out); }
+    if kind == 2 {
+        let slot: i64 = slot_find(table, name_hash(word_at_pack(text, node_field(nodes, node, 1))));
+        out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 16); out = buf_push(out, 133);
+        out = buf_put_i32_le(out, (0 - 8 * slot) & 4294967295);
+        return out;
+    }
+    if kind == 19 {
+        out = emit_general_expr(text, nodes, node_field(nodes, node, 2), table, fixups, base, depth + 1, out);
+        out = buf_push(out, 242); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 42); out = buf_push(out, 192);
+        return out;
+    }
+    if kind == 4 {
+        let op: i64 = node_field(nodes, node, 1);
+        out = emit_general_float(text, nodes, node_field(nodes, node, 2), table, fixups, base, depth + 1, out);
+        out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 17); out = buf_push(out, 133);
+        out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
+        out = emit_general_float(text, nodes, node_field(nodes, node, 3), table, fixups, base, depth + 1, out);
+        out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 16); out = buf_push(out, 141);
+        out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
+        if op == 43 { out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 88); out = buf_push(out, 200); }
+        else if op == 45 { out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 92); out = buf_push(out, 200); }
+        else if op == 42 { out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 89); out = buf_push(out, 200); }
+        else if op == 47 { out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 94); out = buf_push(out, 200); }
+        out = buf_push(out, 102); out = buf_push(out, 15); out = buf_push(out, 40); out = buf_push(out, 193);
+        return out;
+    }
+    if kind == 3 {
+        let called: i64 = name_hash(word_at_pack(text, node_field(nodes, node, 1)));
+        let arg0: i64 = node_field(nodes, node, 2);
+        if called == name_hash(b"sqrt") {
+            out = emit_general_float(text, nodes, arg0, table, fixups, base, depth + 1, out);
+            out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 81); out = buf_push(out, 192);
+            return out;
+        }
+        if called == name_hash(b"floor") {
+            out = emit_general_float(text, nodes, arg0, table, fixups, base, depth + 1, out);
+            out = buf_push(out, 102); out = buf_push(out, 15); out = buf_push(out, 58); out = buf_push(out, 11); out = buf_push(out, 192); out = buf_push(out, 1);
+            return out;
+        }
+        if called == name_hash(b"ceil") {
+            out = emit_general_float(text, nodes, arg0, table, fixups, base, depth + 1, out);
+            out = buf_push(out, 102); out = buf_push(out, 15); out = buf_push(out, 58); out = buf_push(out, 11); out = buf_push(out, 192); out = buf_push(out, 2);
+            return out;
+        }
+        if called == name_hash(b"f64_from_bits") {
+            out = emit_general_expr(text, nodes, arg0, table, fixups, base, depth + 1, out);
+            out = buf_push(out, 102); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 110); out = buf_push(out, 192);
+            return out;
+        }
+        return emit_general_expr(text, nodes, node, table, fixups, base, depth, out);
+    }
+    return emit_general_expr(text, nodes, node, table, fixups, base, depth, out);
+}
 fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf, base: i64, depth: i64, code: Buf) -> Buf {
     var out: Buf = code;
     let kind: i64 = node_field(nodes, node, 0);
@@ -4867,6 +5149,16 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         out = buf_push(out, 184);
         out = buf_put_i32_le(out, value & 4294967295);
         out = buf_put_i32_le(out, (value >> 32) & 4294967295);
+        return out;
+    }
+    if kind == 25 {
+        // A float literal: jump over the 8-byte bit pattern, point rax back
+        // at it, and load xmm0 from it (the kind24 shape, ADR-612).
+        out = buf_push(out, 235); out = buf_push(out, 8);
+        out = buf_put_i64_le(out, node_field(nodes, node, 1));
+        out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 5);
+        out = buf_put_i32_le(out, 0 - 15);
+        out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 16); out = buf_push(out, 0);
         return out;
     }
     if kind == 24 {
@@ -4945,9 +5237,20 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         return out;
     }
     if kind == 19 {
-        // The machine already holds the value widened; a cast only narrows.
-        out = emit_general_expr(text, nodes, node_field(nodes, node, 2), table, fixups, base, depth + 1, out);
+        // Casts to f64 widen the integer in rax into xmm0; casts from a float
+        // truncate xmm0 back to rax first, then narrow as before (ADR-612).
         let cast_code: i64 = node_field(nodes, node, 1);
+        if cast_code == 1 {
+            out = emit_general_expr(text, nodes, node_field(nodes, node, 2), table, fixups, base, depth + 1, out);
+            out = buf_push(out, 242); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 42); out = buf_push(out, 192);
+            return out;
+        }
+        if expr_is_float(text, nodes, node_field(nodes, node, 2), table) == 1 {
+            out = emit_general_float(text, nodes, node_field(nodes, node, 2), table, fixups, base, depth + 1, out);
+            out = buf_push(out, 242); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 44); out = buf_push(out, 192);
+        } else {
+            out = emit_general_expr(text, nodes, node_field(nodes, node, 2), table, fixups, base, depth + 1, out);
+        }
         if cast_code == 3 {
             out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
         } else if cast_code == 2 || cast_code == 4 {
@@ -5141,6 +5444,27 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
                 out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 196);
                 out = buf_put_i32_le(out, cframe);
             }
+            return out;
+        }
+        if called == name_hash(b"print_float") {
+            let argp: i64 = node_field(nodes, node, 2);
+            out = emit_general_float(text, nodes, argp, table, fixups, base, depth + 1, out);
+            out = emit_print_float_native(out);
+            return out;
+        }
+        if called == name_hash(b"sqrt") || called == name_hash(b"floor") || called == name_hash(b"ceil") {
+            return emit_general_float(text, nodes, node, table, fixups, base, depth, out);
+        }
+        if called == name_hash(b"f64_bits") {
+            let argb: i64 = node_field(nodes, node, 2);
+            out = emit_general_float(text, nodes, argb, table, fixups, base, depth + 1, out);
+            out = buf_push(out, 102); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 126); out = buf_push(out, 192);
+            return out;
+        }
+        if called == name_hash(b"f64_from_bits") {
+            let argb2: i64 = node_field(nodes, node, 2);
+            out = emit_general_expr(text, nodes, argb2, table, fixups, base, depth + 1, out);
+            out = buf_push(out, 102); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 110); out = buf_push(out, 192);
             return out;
         }
         var is_variant3: i64 = 0;
@@ -5419,6 +5743,9 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         return out;
     }
     if kind == 4 {
+        if expr_is_float(text, nodes, node, table) == 1 {
+            return emit_general_float(text, nodes, node, table, fixups, base, depth, out);
+        }
         out = emit_general_expr(text, nodes, node_field(nodes, node, 2), table, fixups, base, depth + 1, out);
         out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 133); out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
         out = emit_general_expr(text, nodes, node_field(nodes, node, 3), table, fixups, base, depth + 1, out);
@@ -6221,7 +6548,9 @@ fn signature_params(text: []u8, tokens: []u8, brace: i64, scratch: Buf, labels: 
                 if qstruct >= 0 { width = struct_count_at(buf_view(labels), qstruct); typehash = qhash; }
                 i = t + 4;
             } else if token_kind(tokens, t) == 2 {
-                if name_hash(word_at_pack(text, token_a(tokens, t))) == name_hash(b"Buf") {
+                if name_hash(word_at_pack(text, token_a(tokens, t))) == name_hash(b"f64") {
+                    typehash = float_type_hash();
+                } else if name_hash(word_at_pack(text, token_a(tokens, t))) == name_hash(b"Buf") {
                     width = 3;
                 } else if name_hash(word_at_pack(text, token_a(tokens, t))) == name_hash(b"Map") {
                     width = 4;
@@ -6344,8 +6673,8 @@ fn compile_program(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
 // The same program behind the observable entry, so its result can be read from
 // stdout by a test.
 fn compile_program_observable(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
-    // One reservation sized from the source, not a 64-byte buffer that doubles:
-    // the arena never frees, so the doubling chain leaves about twice the final
+    // One reservation sized from the source, not a 64-byte buffer that doubles:
+    // the arena never frees, so the doubling chain leaves about twice the final
     // text behind, and the observable path adds the ELF image on top (ADR-569).
     let fresh: Buf = buf_new(slice_len(text) * 3 + 4096);
     let entry: Buf = emit_linux_entry_observable(fresh);
@@ -6610,8 +6939,8 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
 // Compile a whole source into linked text: the entry stub, then `main`, with
 // the entry's call resolved against main's offset.
 fn compile_source(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
-    // One reservation sized from the source, not a 64-byte buffer that doubles:
-    // the arena never frees, so the doubling chain leaves about twice the final
+    // One reservation sized from the source, not a 64-byte buffer that doubles:
+    // the arena never frees, so the doubling chain leaves about twice the final
     // text behind, and the observable path adds the ELF image on top (ADR-569).
     let fresh: Buf = buf_new(slice_len(text) * 3 + 4096);
     let entry: Buf = emit_linux_entry(fresh);
@@ -6647,7 +6976,7 @@ fn elf_put64(b: Buf, at: i64, value: i64) -> Buf {
 // An entry that hands `main` a source slice, a token buffer and a node buffer
 // from the data segment, so a driver needs no wide local to hold them. The
 // pointers are placeholders the ELF writer patches; the lengths are constants
-// (ADR-561).
+// (ADR-565).
 fn emit_linux_entry_args(out: Buf, src_len: i64, tok_len: i64, nodes_len: i64) -> Buf {
     var b: Buf = out;
     b = buf_push(b, 72); b = buf_push(b, 129); b = buf_push(b, 236); b = buf_put_i32_le(b, 32);
@@ -7724,6 +8053,12 @@ fn builtin_return_type(name_hash: i64) -> i64 {
         return 6;
     }
     if name_hash == name_hash(b"syscall") {
+        return 0;
+    }
+    if name_hash == name_hash(b"sqrt") || name_hash == name_hash(b"floor") || name_hash == name_hash(b"ceil") || name_hash == name_hash(b"f64_from_bits") {
+        return 1;
+    }
+    if name_hash == name_hash(b"f64_bits") {
         return 0;
     }
     if name_hash == name_hash(b"buf_push") {
