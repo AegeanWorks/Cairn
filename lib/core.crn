@@ -3691,6 +3691,13 @@ fn match_buf_put_char_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     if node_field(nodes, call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, call, 1))) != name_hash(b"buf_push") {
         return 0;
     }
+    // The pushed byte must be the function's variable argument: `emit_ret` is
+    // also `return buf_push(out, 195)`, and claiming it here tail-jumps to the
+    // push with whatever the caller left in r9 instead of the literal (ADR-593).
+    let byte_arg: i64 = node_field(nodes, node_field(nodes, call, 2), 3);
+    if byte_arg < 0 || node_field(nodes, byte_arg, 0) != 2 {
+        return 0;
+    }
     return 1;
 }
 

@@ -1267,10 +1267,12 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert_eq!(&tail[33..38], &[0xe8, 0, 0, 0, 0], "call is_digit");
     assert_eq!(&tail[38..43], &[0x48, 0x83, 0xc4, 0x18, 0xc3], "add rsp; ret");
 
-    // `emit_ret` shares the shape: `return buf_push(out, 195);` is the same jump.
+    // `emit_ret` is `return buf_push(out, 195)`: the byte is a literal, so the
+    // `buf_put_char` shape must not claim it (ADR-593) and it compiles generally.
     let (read, ret) = cairn_compiles_library_function(&library, "emit_ret");
     assert_eq!(read, library_text.len() as i64);
-    assert_eq!(ret, vec![0xe9, 0, 0, 0, 0], "emit_ret is a five-byte tail jump");
+    assert_eq!(ret.len(), 158, "emit_ret is 158 bytes through the general body");
+    assert_eq!(&ret[156..158], &[0xc9, 0xc3], "leave; ret");
 
     // `parse_block`: a block body is 671 bytes; an empty block is gated below.
     // ADR-508 removed two stray bytes at offset 68 and ADR-514 widened the frame
