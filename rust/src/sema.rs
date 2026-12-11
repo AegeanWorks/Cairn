@@ -54,6 +54,9 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("str_starts_with", 2),
     ("str_ends_with", 2),
     ("print_float", 1),
+    ("sqrt", 1),
+    ("floor", 1),
+    ("ceil", 1),
     ("ucmp_lt", 2),
     ("ucmp_le", 2),
     ("ucmp_gt", 2),
@@ -93,7 +96,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
     match name {
         "print" | "print_char" | "print_hex" | "exit" | "print_str" | "str_len"
         | "popcount" | "clz" | "ctz" | "bswap" | "abs" | "sign" | "isqrt"
-        | "saturating_abs" | "print_float" => Some(1),
+        | "saturating_abs" | "print_float" | "sqrt" | "floor" | "ceil" => Some(1),
         "argc" | "read_char" | "flush" => Some(0),
         "clamp" => Some(3),
         "arg_byte" | "str_byte" | "rotl" | "mulhi" | "min" | "max" | "pow" | "gcd"
@@ -2096,7 +2099,8 @@ impl Analyzer {
             }
             Expr::Index { float, .. } => *float,
             Expr::Call { name, .. } => {
-                self.returns.get(name).map_or(false, |t| t == "f64")
+                matches!(name.as_ref(), "sqrt" | "floor" | "ceil")
+                    || self.returns.get(name).map_or(false, |t| t == "f64")
             }
             _ => false,
         }
@@ -2413,14 +2417,14 @@ impl Analyzer {
             }
         }
         self.literal_max = saved_literal_max;
-        if name == "print_float"
+        if matches!(&**name, "print_float" | "sqrt" | "floor" | "ceil")
             && arguments.len() == 1
             && !self.float_of(&arguments[0])
         {
             self.report(
                 "E3020",
-                "'print_float' takes an f64",
-                "Cast it: 'print_float(expr as f64)' or pass a float variable.",
+                &format!("'{name}' takes an f64"),
+                &format!("Cast it: '{name}(expr as f64)' or pass a float variable."),
                 arguments[0].span(),
                 path,
             );

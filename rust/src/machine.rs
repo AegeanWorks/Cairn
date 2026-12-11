@@ -897,6 +897,14 @@ impl Assembler {
                    modrm_byte(3, dst, src)]);
     }
 
+    /// roundsd: round a scalar double to an integral double (mode: 0
+    /// nearest-even, 1 toward -inf, 2 toward +inf, 3 toward zero).
+    pub fn roundsd(&mut self, destination: &str, source: &str, mode: u8) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0x66, rex(false, dst >> 3, 0, src >> 3), 0x0F, 0x3A, 0x0B,
+                   modrm_byte(3, dst, src), mode]);
+    }
     /// cvttsd2si: scalar double to signed 64-bit integer, truncating.
     pub fn cvttsd2si(&mut self, destination: &str, source: &str) {
         let dst = register(destination);

@@ -5124,7 +5124,8 @@ Some((*slot, *index_slot))
 
     /// Whether the named user function returns an f64.
     fn returns_float(&self, name: &str) -> bool {
-        self.functions.iter()
+        matches!(name, "sqrt" | "floor" | "ceil")
+            || self.functions.iter()
             .any(|f| f.name.as_ref() == name && f.return_type == "f64")
     }
 
@@ -6589,6 +6590,21 @@ Some((*slot, *index_slot))
             return;
         }
         match name {
+            "sqrt" => {
+                self.emit_float_expr(&arguments[0], homes);
+                self.assembler.sqrtsd("xmm0", "xmm0");
+                return;
+            }
+            "floor" => {
+                self.emit_float_expr(&arguments[0], homes);
+                self.assembler.roundsd("xmm0", "xmm0", 1);
+                return;
+            }
+            "ceil" => {
+                self.emit_float_expr(&arguments[0], homes);
+                self.assembler.roundsd("xmm0", "xmm0", 2);
+                return;
+            }
             "print_float" => {
                 self.emit_float_expr(&arguments[0], homes);
                 self.call_site(crate::runtime::PRINT_FLOAT_LABEL);

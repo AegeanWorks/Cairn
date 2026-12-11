@@ -16,6 +16,8 @@ pub const ARENA_SIZE: i64 = 16 << 20;
 pub const PRINT_LABEL: &str = "cairn.runtime.print_i64";
 pub const PRINT_FLOAT_LABEL: &str = "cairn.runtime.print_float";
 pub const PRINT_FLOAT_SCALE_LABEL: &str = "cairn.runtime.print_float_scale";
+pub const PRINT_FLOAT_HALF_LABEL: &str = "cairn.runtime.print_float_half";
+pub const PRINT_FLOAT_NEG_HALF_LABEL: &str = "cairn.runtime.print_float_neg_half";
 pub const PRINT_CHAR_LABEL: &str = "cairn.runtime.print_char";
 pub const PRINT_HEX_LABEL: &str = "cairn.runtime.print_hex";
 pub const PRINT_HEX_LINE_LABEL: &str = "cairn.runtime.print_hex_line";
@@ -747,6 +749,22 @@ pub fn emit_print_float(asm: &mut Assembler) {
     asm.movsd_load_rip("xmm1", PRINT_FLOAT_SCALE_LABEL);
     asm.arithsd(0x59, "xmm0", "xmm1");
     asm.cvttsd2si("rax", "xmm0");
+    // Round half away from zero in the scaled domain (ADR-611): the signed
+    // fraction past the truncated value decides the magnitude step.
+    asm.movsd_reg("xmm1", "xmm0");
+    asm.cvtsi2sd("xmm2", "rax");
+    asm.arithsd(0x5C, "xmm1", "xmm2");
+    asm.ucomisd_mem("xmm1", PRINT_FLOAT_HALF_LABEL);
+    asm.jcc("ae", "print_float.round_up");
+    asm.ucomisd_mem("xmm1", PRINT_FLOAT_NEG_HALF_LABEL);
+    asm.jcc("be", "print_float.round_down");
+    asm.jmp("print_float.rounded");
+    asm.label("print_float.round_up");
+    asm.add_imm("rax", 1);
+    asm.jmp("print_float.rounded");
+    asm.label("print_float.round_down");
+    asm.sub_imm("rax", 1);
+    asm.label("print_float.rounded");
     asm.lea_rbp("rcx", BUFFER_TOP);
     asm.xor_zero("r11");
     asm.xor_zero("r9");
@@ -810,6 +828,8 @@ pub fn emit_print_float(asm: &mut Assembler) {
 pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &mut WritableData, needs_arena: bool, target: crate::target::Target) {
     rodata.add(NEWLINE_LABEL, b"\n");
     rodata.add(PRINT_FLOAT_SCALE_LABEL, &1_000_000_f64.to_bits().to_le_bytes());
+    rodata.add(PRINT_FLOAT_HALF_LABEL, &0.5_f64.to_bits().to_le_bytes());
+    rodata.add(PRINT_FLOAT_NEG_HALF_LABEL, &(-0.5_f64).to_bits().to_le_bytes());
     rodata.add(DIV_ZERO_DATA_LABEL, DIV_ZERO_MESSAGE);
     writable.reserve(ARGV_CACHE_LABEL, ARGV_CACHE_SIZE);
     if needs_arena {

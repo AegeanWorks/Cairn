@@ -247,6 +247,90 @@ fn file_read(name: []u8) -> Buf {
     syscall(3, fd, 0, 0);
     return b;
 }
+
+// Slice string helpers over []u8 (ADR-611): trim, find, replace and line
+// access without allocation except where a new text is built. Byte values
+// are compared as i64 after an explicit cast, matching the checker.
+fn slice_is_space(byte: i64) -> i64 {
+    return byte == 32 || byte == 9 || byte == 10 || byte == 13;
+}
+fn slice_trim(s: []u8) -> []u8 {
+    var start: i64 = 0;
+    var end: i64 = slice_len(s);
+    while start < end && slice_is_space(s[start] as i64) == 1 { start = start + 1; }
+    while end > start && slice_is_space(s[end - 1] as i64) == 1 { end = end - 1; }
+    return slice_from(slice_data(s) + start, end - start);
+}
+fn slice_match_at(s: []u8, sub: []u8, at: i64) -> i64 {
+    var i: i64 = 0;
+    var ok: i64 = 1;
+    while i < slice_len(sub) {
+        if s[at + i] != sub[i] { ok = 0; }
+        i = i + 1;
+    }
+    return ok;
+}
+fn slice_find(s: []u8, sub: []u8) -> i64 {
+    if slice_len(sub) == 0 { return 0; }
+    var at: i64 = 0;
+    var found: i64 = 0 - 1;
+    while at + slice_len(sub) <= slice_len(s) && found < 0 {
+        if slice_match_at(s, sub, at) == 1 { found = at; } else { at = at + 1; }
+    }
+    return found;
+}
+fn slice_replace(s: []u8, from: []u8, to: []u8) -> Buf {
+    let cap: i64 = slice_len(s) * (slice_len(to) + 1) + 64;
+    let b0: Buf = buf_new(cap);
+    var b: Buf = buf_reserve(b0, cap);
+    if slice_len(from) == 0 {
+        var ci: i64 = 0;
+        while ci < slice_len(s) { b = buf_set(b, ci, s[ci] as i64); ci = ci + 1; }
+        return buf_at(slice_data(buf_view(b)), slice_len(s));
+    }
+    var pos: i64 = 0;
+    var i: i64 = 0;
+    while i < slice_len(s) {
+        if i + slice_len(from) <= slice_len(s) && slice_match_at(s, from, i) == 1 {
+            var j: i64 = 0;
+            while j < slice_len(to) { b = buf_set(b, pos, to[j] as i64); pos = pos + 1; j = j + 1; }
+            i = i + slice_len(from);
+        } else {
+            b = buf_set(b, pos, s[i] as i64);
+            pos = pos + 1;
+            i = i + 1;
+        }
+    }
+    return buf_at(slice_data(buf_view(b)), pos);
+}
+fn slice_line(s: []u8, n: i64) -> []u8 {
+    var start: i64 = 0;
+    var line: i64 = 0;
+    var i: i64 = 0;
+    var found: i64 = 0 - 1;
+    while i <= slice_len(s) {
+        if i == slice_len(s) || s[i] == 10 {
+            if line == n { found = start; }
+            line = line + 1;
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    if found < 0 { return slice_from(slice_data(s) + slice_len(s), 0); }
+    var end: i64 = found;
+    while end < slice_len(s) && s[end] != 10 { end = end + 1; }
+    return slice_from(slice_data(s) + found, end - found);
+}
+fn slice_line_count(s: []u8) -> i64 {
+    if slice_len(s) == 0 { return 0; }
+    var count: i64 = 1;
+    var i: i64 = 0;
+    while i < slice_len(s) {
+        if s[i] == 10 && i + 1 < slice_len(s) { count = count + 1; }
+        i = i + 1;
+    }
+    return count;
+}
 fn is_digit(byte: i64) -> i64 {
     if byte >= 48 && byte <= 57 {
         return 1;
