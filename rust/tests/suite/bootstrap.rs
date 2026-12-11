@@ -1562,7 +1562,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(source);
     let count: i64 = tokenize(source, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(3072);
+    let nodes: Buf = nodes_new(8192);
     let text: Buf = compile_program(source, tv, nodes);
     let d0: Buf = buf_new(8);
     let d1: Buf = buf_push(d0, 111);
@@ -1902,7 +1902,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         audited.iter().find(|(candidate, _)| candidate == name).map(|(_, length)| *length)
     };
     assert_eq!(size("parse_expr"), Some(17_021), "parse_expr through the general body");
-    assert_eq!(size("parse_stmt"), Some(21_506), "parse_stmt through the general body");
+    assert_eq!(size("parse_stmt"), Some(23_339), "parse_stmt through the general body");
 }
 
 const OBSERVABLE_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
@@ -4993,7 +4993,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(space);
     let count: i64 = tokenize(space, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(3072);
+    let nodes: Buf = nodes_new(8192);
     let node_alloc_body: Buf = compile_function(space, tv, nodes, b"node_alloc");
     let node_set_body: Buf = compile_function(space, tv, nodes, b"node_set");
     let node_field_body: Buf = compile_function(space, tv, nodes, b"node_field");
@@ -6279,7 +6279,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(source);
     let count: i64 = tokenize(source, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(3072);
+    let nodes: Buf = nodes_new(8192);
     let text0: Buf = compile_program_observable(source, tv, nodes);
     let size2: i64 = slice_len(buf_view(text0));
     let pages: i64 = (size2 + 4095) / 4096;

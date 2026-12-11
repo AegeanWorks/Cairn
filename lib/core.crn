@@ -827,6 +827,23 @@ fn parse_stmt(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
         value = parse_expr(text, tokens, nodes, cursor + 1, 0);
         cursor = unpack_next(value);
         if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 59 { cursor = cursor + 1; }
+        // The declared type is the value's width, and the parser is the only
+        // place that still has the type tokens: `Buf` is three words, a slice
+        // two. The width is carried on the call node itself (its field 3 is
+        // otherwise unused at the top of an initializer), so no extra arena
+        // node is spent - an earlier wrapper cell overflowed the fixed node
+        // arenas the probes size for the unwrapped tree (ADR-587).
+        var declared: i64 = 0;
+        if token_kind(tokens, index + 2) == 3 && token_a(tokens, index + 2) == 58 {
+            if token_kind(tokens, index + 3) == 3 && token_a(tokens, index + 3) == 91 {
+                declared = 2;
+            } else if word_is(text, tokens, index + 3, b"Buf") == 1 {
+                declared = 3;
+            }
+        }
+        if declared > 0 && node_field(nodes, unpack_node(value), 0) == 3 {
+            chain = node_set(nodes, unpack_node(value), 3, node_field(nodes, unpack_node(value), 1), node_field(nodes, unpack_node(value), 2), declared);
+        }
         id = node_alloc(nodes);
         ignored = node_set(nodes, id, 6, name_pack, unpack_node(value), 0 - 1);
         return pack(id, cursor);
@@ -3891,13 +3908,18 @@ fn match_parse_block_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // The general expression lowering: a literal loads its 64-bit value; a binary
 // node evaluates the left into rax, parks it in the frame's scratch slot at
 // [rbp-8], evaluates the right, and combines. Recursion follows the AST.
+// The newest row for a name wins: match arms bind the same names (`value`,
+// `next`) in arm after arm, and each arm's row must shadow the one before it.
+// Left-to-right lookup returned the first arm's slot, so every later arm read
+// a stale -0x50/-0x58 instead of its own binding and the tokenizer loop walked
+// a garbage offset (ADR-586).
 fn slot_find(table: Buf, pack: i64) -> i64 {
     let view: []u8 = buf_view(table);
     let count: i64 = read_i64_le(view, 0);
-    var i: i64 = 0;
-    while i < count {
+    var i: i64 = count - 1;
+    while i >= 0 {
         if read_i64_le(view, 8 + i * 24) == pack { return read_i64_le(view, 16 + i * 24); }
-        i = i + 1;
+        i = i - 1;
     }
     return 32;
 }
@@ -3923,10 +3945,10 @@ fn slot_add(table: Buf, pack: i64, width: i64) -> i64 {
 fn slot_width(table: Buf, pack: i64) -> i64 {
     let view: []u8 = buf_view(table);
     let count: i64 = read_i64_le(view, 0);
-    var i: i64 = 0;
-    while i < count {
+    var i: i64 = count - 1;
+    while i >= 0 {
         if read_i64_le(view, 8 + i * 24) == pack { return read_i64_le(view, 24 + i * 24); }
-        i = i + 1;
+        i = i - 1;
     }
     return 1;
 }
@@ -3959,6 +3981,7 @@ fn emit_store_wide(out: Buf, slot: i64, width: i64) -> Buf {
 fn expr_width(text: []u8, nodes: Buf, node: i64, table: Buf) -> i64 {
     let kind: i64 = node_field(nodes, node, 0);
     if kind == 24 { return 2; }
+
     if kind == 2 {
         let name_view: []u8 = word_at_pack(text, node_field(nodes, node, 1));
         return slot_width(table, name_hash(name_view));
@@ -3994,7 +4017,14 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
         let name_view: []u8 = word_at_pack(text, node_field(nodes, stmt, 1));
         let key: i64 = name_hash(name_view);
         let init: i64 = node_field(nodes, stmt, 2);
-        let width: i64 = expr_width(text, nodes, init, table);
+        var width: i64 = expr_width(text, nodes, init, table);
+        // The parser parks a `let` annotation's width on the initializer call
+        // node: the annotation, not the callee's name, decides the width, and
+        // only this site may read it - a call node's field 3 is its next
+        // argument when the call sits in an argument list (ADR-587).
+        if node_field(nodes, init, 0) == 3 && node_field(nodes, init, 3) > 0 {
+            width = node_field(nodes, init, 3);
+        }
         let slot: i64 = slot_add(table, key, width);
         out = emit_general_expr(text, nodes, init, table, fixups, base, 0, out);
         out = emit_store_wide(out, slot, width);
@@ -4230,6 +4260,7 @@ fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Bu
 fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf, base: i64, depth: i64, code: Buf) -> Buf {
     var out: Buf = code;
     let kind: i64 = node_field(nodes, node, 0);
+
     if kind == 1 {
         let value: i64 = node_field(nodes, node, 1);
         out = buf_push(out, 72);
@@ -4325,10 +4356,23 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
     }
 
     if kind == 2 {
+        // A variable's value is all of its words, not just the first: the same
+        // contract every other expression honours (rax, rdx, r8), and the one a
+        // `return` needs to hand a buffer or slice back whole (ADR-585).
         let name_view: []u8 = word_at_pack(text, node_field(nodes, node, 1));
         let key: i64 = name_hash(name_view);
         let slot: i64 = slot_find(table, key);
-        return emit_load_slot(out, slot);
+        let var_width: i64 = slot_width(table, key);
+        out = emit_load_slot(out, slot);
+        if var_width > 1 {
+            out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 149);
+            out = buf_put_i32_le(out, (0 - 8 * (slot + 1)) & 4294967295);
+        }
+        if var_width > 2 {
+            out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 133);
+            out = buf_put_i32_le(out, (0 - 8 * (slot + 2)) & 4294967295);
+        }
+        return out;
     }
     if kind == 3 {
         let call_view: []u8 = word_at_pack(text, node_field(nodes, node, 1));
@@ -4476,7 +4520,7 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             // The byte argument is the call's fourth word; the staging area puts it at
             // [rsp+0], not at the [rsp+16] the abandoned padded layout used (ADR-581).
             out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 92); out = buf_push(out, 36); out = buf_push(out, 0);
-            out = buf_push(out, 76); out = buf_push(out, 136); out = buf_push(out, 28); out = buf_push(out, 9);
+            out = buf_push(out, 78); out = buf_push(out, 136); out = buf_push(out, 28); out = buf_push(out, 9);
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
             native = 1;
         } else if called == name_hash(b"slice_len") {
@@ -4531,6 +4575,21 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 209);
             out = buf_push(out, 72); out = buf_push(out, 211); out = buf_push(out, 232);
+            native = 1;
+        } else if called == name_hash(b"print") {
+            // A compiled program has no libc, so `print` is the write syscall on
+            // the value's own eight bytes: stage them under the staging area,
+            // write fd 1, and leave rax zero. Without this a finished program
+            // could only ever report its exit code (ADR-588).
+            out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 236); out = buf_push(out, 8);
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 12); out = buf_push(out, 36);
+            out = buf_push(out, 184); out = buf_push(out, 1); out = buf_push(out, 0); out = buf_push(out, 0); out = buf_push(out, 0);
+            out = buf_push(out, 191); out = buf_push(out, 1); out = buf_push(out, 0); out = buf_push(out, 0); out = buf_push(out, 0);
+            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 230);
+            out = buf_push(out, 186); out = buf_push(out, 8); out = buf_push(out, 0); out = buf_push(out, 0); out = buf_push(out, 0);
+            out = buf_push(out, 15); out = buf_push(out, 5);
+            out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 196); out = buf_push(out, 8);
+            out = buf_push(out, 72); out = buf_push(out, 49); out = buf_push(out, 192);
             native = 1;
         }
         if native == 0 {

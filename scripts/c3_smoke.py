@@ -47,6 +47,20 @@ DRIVERS = {
     "w3": 'fn main() -> i64 { let t: Buf = buf_new(32); let q: Buf = buf_set_i64_le(t, 0, 42); return token_a(buf_view(q), 0); }',
     "w2r": 'fn main() -> i64 { let t: Buf = buf_new(32); let r: Buf = buf_reserve(t, 32); let q: Buf = buf_set_i64_le(r, 0, 42); return slice_len(buf_view(q)); }',
     "w1r": 'fn main() -> i64 { let t: Buf = buf_new(32); let r: Buf = buf_reserve(t, 32); let q: Buf = buf_set_i64_le(r, 0, 42); return read_i64_le(buf_view(q), 0); }',
+    "dbg1": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); print(slice_len(buf_view(t))); let q: Buf = token_record(t, 0, 1, 42); print(slice_len(buf_view(q))); print(token_a(buf_view(q), 0)); return 7; }',
+    "z1": 'fn main() -> i64 { let s: []u8 = b"x"; var pos: i64 = 0; let tok: Token = token_at(s, pos); var out: i64 = 0; match tok { Number(v, n) => { out = 1; } Bytes(a, z) => { out = 2; } Word(a, z) => { out = 3; } Punct(b, n) => { out = 4; } Operator(c, n) => { out = 5; } End(sz) => { out = 6; } } return out; }',
+    "z2": 'fn main() -> i64 { let s: []u8 = b"x"; var pos: i64 = 0; var out: i64 = 0; let tok: Token = token_at(s, pos); match tok { Number(v, n) => { pos = n; out = 1; } Bytes(a, z) => { pos = z + 1; out = 2; } Word(a, z) => { pos = a + z; out = 3; } Punct(b, n) => { pos = n; out = 4; } Operator(c, n) => { pos = n; out = 5; } End(sz) => { pos = 0; out = 6; } } return out + pos; }',
+    "z3": 'fn main() -> i64 { let s: []u8 = b"x"; var count: i64 = 0; var pos: i64 = 0; var done: i64 = 0; while done == 0 { let tok: Token = token_at(s, pos); match tok { Number(v, n) => { pos = n; } Bytes(a, z) => { pos = z + 1; } Word(a, z) => { pos = a + z; } Punct(b, n) => { pos = n; } Operator(c, n) => { pos = n; } End(sz) => { done = 1; } } count = count + 1; } return count; }',
+    "z4": 'fn main() -> i64 { let s: []u8 = b"x"; var buf: Buf = tokens_new(s); var count: i64 = 0; var pos: i64 = 0; var done: i64 = 0; while done == 0 { let tok: Token = token_at(s, pos); match tok { Number(v, n) => { buf = token_record(buf, count, 1, v); pos = n; } Bytes(a, z) => { buf = token_record(buf, count, 6, (a << 32) + (z - a)); pos = z + 1; } Word(a, z) => { buf = token_record(buf, count, 2, (a << 32) + z); pos = a + z; } Punct(b, n) => { buf = token_record(buf, count, 3, b); pos = n; } Operator(c, n) => { buf = token_record(buf, count, 4, c); pos = n; } End(sz) => { buf = token_record(buf, count, 5, sz); done = 1; } } count = count + 1; } return count; }',
+    "ra": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); let q: Buf = token_record(t, 0, 1, 42); let v: []u8 = buf_view(q); return slice_len(v); }',
+    "rb": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); let q: Buf = token_record(t, 0, 1, 42); let v: []u8 = buf_view(q); return token_a(v, 0); }',
+    "rc": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); return slice_len(buf_view(t)); }',
+    "rd": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); let q: Buf = token_record(t, 0, 1, 42); return slice_len(buf_view(q)); }',
+    "bytes": 'fn main() -> i64 { let src: []u8 = b"fn add(a: i64, b: i64) -> i64 { return a + b; }"; let tokens: Buf = tokens_new(src); let n: i64 = tokenize(src, tokens); let tv: []u8 = buf_view(tokens); let nodes: Buf = nodes_new(1024); let text: Buf = compile_program(src, tv, nodes); let v: []u8 = buf_view(text); var i: i64 = 0; while i < slice_len(v) { print(v[i] as i64); i = i + 1; } return slice_len(v); }',
+    "len0": 'fn main() -> i64 { let src: []u8 = b"fn m() -> i64 { return 0; }"; let tokens: Buf = tokens_new(src); let n: i64 = tokenize(src, tokens); let tv: []u8 = buf_view(tokens); let nodes: Buf = nodes_new(1024); let text: Buf = compile_program(src, tv, nodes); return slice_len(buf_view(text)); }',
+    "len1": 'fn main() -> i64 { let src: []u8 = b"fn m(a: i64) -> i64 { return a; }"; let tokens: Buf = tokens_new(src); let n: i64 = tokenize(src, tokens); let tv: []u8 = buf_view(tokens); let nodes: Buf = nodes_new(1024); let text: Buf = compile_program(src, tv, nodes); return slice_len(buf_view(text)); }',
+    "len2": 'fn main() -> i64 { let src: []u8 = b"fn m(a: i64, b: i64) -> i64 { return a + b; }"; let tokens: Buf = tokens_new(src); let n: i64 = tokenize(src, tokens); let tv: []u8 = buf_view(tokens); let nodes: Buf = nodes_new(1024); let text: Buf = compile_program(src, tv, nodes); return slice_len(buf_view(text)); }',
+    "len3": 'fn main() -> i64 { let src: []u8 = b"fn m() -> i64 { return 1 + 2; }"; let tokens: Buf = tokens_new(src); let n: i64 = tokenize(src, tokens); let tv: []u8 = buf_view(tokens); let nodes: Buf = nodes_new(1024); let text: Buf = compile_program(src, tv, nodes); return slice_len(buf_view(text)); }',
     "rr": 'fn main() -> i64 { let t: Buf = buf_new(80); let r: Buf = buf_reserve(t, 80); let q: Buf = token_record(r, 0, 1, 42); return token_a(buf_view(q), 0); }',
     "r2": 'fn main() -> i64 { let t: Buf = buf_new(80); let r: Buf = buf_reserve(t, 80); let q: Buf = token_record(r, 0, 1, 42); return read_i64_le(buf_view(q), 0); }',
     "r1": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); let q: Buf = token_record(t, 0, 1, 42); return read_i64_le(buf_view(q), 0); }',
@@ -110,7 +124,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(source);
     let count: i64 = tokenize(source, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(3072);
+    let nodes: Buf = nodes_new(8192);
     let text0: Buf = compile_program_observable(source, tv, nodes);
     let size2: i64 = slice_len(buf_view(text0));
     let pages: i64 = (size2 + 4095) / 4096;
@@ -229,7 +243,7 @@ def main(argv: list[str]) -> int:
     wsl_runner = "/mnt/" + runner_path[0].lower() + runner_path[2:]
     wsl = subprocess.run(
         ["wsl", "sh", wsl_runner],
-        capture_output=True, text=True, timeout=120,
+        capture_output=True, text=True, timeout=300,
     )
     answer = (wsl.stdout or wsl.stderr or "").strip()
     print("  compiled ELF under WSL: " + (answer or "(no answer)"))

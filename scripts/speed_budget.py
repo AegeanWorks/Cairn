@@ -62,7 +62,7 @@ __BODY__
 """
 
 BODIES = {
-    "walk": """    let nodes: Buf = nodes_new(3072);
+    "walk": """    let nodes: Buf = nodes_new(8192);
     let types: Buf = types_new(4096);
     let sigs: Buf = sigs_new(1024);
     let errors: Buf = errors_new(2048);
