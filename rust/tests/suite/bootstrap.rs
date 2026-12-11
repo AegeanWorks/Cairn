@@ -1737,7 +1737,7 @@ fn a_body_a_shape_cannot_finish_compiles_to_a_stub_not_a_partial_match() {
         "f",
         "fn f() -> i64 { var x: i64 = 3; var y: i64 = 4; return x; }",
     );
-    assert_eq!(&compiled[..11], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x81, 0xec, 0x30, 0x02, 0x00, 0x00], "general prologue, a frame sized for two locals");
+    assert_eq!(&compiled[..11], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x81, 0xec, 0x30, 0x06, 0x00, 0x00], "general prologue: frame 0x630 = rows*24 + 320 + 1024 agg-home slack (ADR-608)");
     assert!(compiled.windows(10).any(|w| w == [0x48, 0xb8, 0x03, 0, 0, 0, 0, 0, 0, 0]), "movabs rax, 3");
     assert!(compiled.windows(10).any(|w| w == [0x48, 0xb8, 0x04, 0, 0, 0, 0, 0, 0, 0]), "movabs rax, 4");
     assert_eq!(&compiled[compiled.len() - 2..], &[0xc9, 0xc3], "leave; ret");
@@ -4213,6 +4213,163 @@ fn the_cairn_compiled_compiler_reads_and_writes_files_over_syscalls() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 #[test]
+fn the_cairn_compiled_compiler_resolves_same_shape_struct_fields() {
+    // ADR-608: A and B have the same field count and share both field names
+    // in opposite positions. `b.y` is field 0 of B (value 1); width-heuristic
+    // resolution would pick A's field 1 (value 2) for both bases, answering
+    // 2002. Typed slots must resolve each field by its declared type.
+    let reference = run_with_core(
+        "same-shape-ref",
+        "struct A { x: i64, y: i64 } struct B { y: i64, x: i64 } fn main() -> i64 { let a: A = A(10, 20); let b: B = B(1, 2); print(a.y * 100 + b.y); return 0; }",
+    );
+    assert_eq!(reference.trim(), "2001", "reference resolution");
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the same-shape gate is skipped");
+        return;
+    }
+    let folder = scratch("same-shape");
+    let library = root().join("lib").join("core.crn");
+    let out = folder.join("same-shape.elf");
+    let driver = "struct A { x: i64, y: i64 } struct B { y: i64, x: i64 } fn main() -> i64 { let a: A = A(10, 20); let b: B = B(1, 2); return a.y * 100 + b.y; }";
+    cairn_driver_elf("same-shape-build", driver, &library, &out);
+    let script = format!(
+        "cp {} /tmp/cairn-sameshape && chmod +x /tmp/cairn-sameshape && printf BEGIN && /tmp/cairn-sameshape | od -An -tu1 -v && printf END",
+        wsl_path(&out)
+    );
+    match wsl_words(&script) {
+        Some(raw) => {
+            assert!(raw.len() >= 8, "one eight-byte result before the entry return");
+            assert_eq!(i64::from_le_bytes(raw[..8].try_into().unwrap()), 2001, "a.y * 100 + b.y with exact field resolution");
+        }
+        None => eprintln!("same-shape: wsl did not answer, execution skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+// Standalone compile_function must resolve struct widths by itself (ADR-608):
+// the probe compiles one function out of a small source file with no label
+// table and no whole-program linker pass, links it behind the observable
+// entry by hand, and the image answers the struct sum.
+const STANDALONE_STRUCT_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
+extern fn GetFileSize(handle: i64, high: *u8) -> i64;
+extern fn ReadFile(handle: i64, buffer: *u8, to_read: i64, read: *u8, overlapped: *u8) -> i64;
+extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapped: *u8) -> i64;
+extern fn CloseHandle(handle: i64) -> i64;
+fn null_ptr() -> []u8 { let zero: []u8 = slice_from(0, 0); return zero; }
+fn main() -> i64 {
+    let in_name: []u8 = b"__PATH__";
+    let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
+    if handle == 0 - 1 { print(0 - 1); return 0; }
+    let size: i64 = GetFileSize(handle, null_ptr());
+    let joined: Buf = buf_new(size);
+    let filled: Buf = buf_reserve(joined, size);
+    let view: []u8 = buf_view(filled);
+    let counter: []u8 = arena_alloc(8);
+    let ok: i64 = ReadFile(handle, view, size, counter, null_ptr());
+    CloseHandle(handle);
+    let space: []u8 = view;
+    let tokens: Buf = tokens_new(space);
+    let count: i64 = tokenize(space, tokens);
+    let tv: []u8 = buf_view(tokens);
+    var nodes: Buf = nodes_new(4096);
+    let body: Buf = compile_function(space, tv, nodes, b"main");
+    let bv: []u8 = buf_view(body);
+    let blen: i64 = slice_len(bv);
+    let fresh: Buf = buf_new(512);
+    var text: Buf = emit_linux_entry_observable(fresh);
+    let st_main: i64 = slice_len(buf_view(text));
+    var bi: i64 = 0;
+    while bi < blen { text = buf_push(text, bv[bi] as i64); bi = bi + 1; }
+    text = emit_patch_i32(text, 8, st_main - 12);
+    let textlen: i64 = slice_len(buf_view(text));
+    var pages: i64 = (textlen + 4095) / 4096;
+    if pages < 1 { pages = 1; }
+    var data_at: i64 = 4096 * (pages + 1);
+    if pages > 1 { data_at = data_at + 4096; }
+    text = buf_set_i64_le(text, 14, 4194304 + data_at);
+    let p0: Buf = buf_new(16);
+    let payload: Buf = buf_reserve(p0, 16);
+    let image: Buf = elf_image_rw(text, payload);
+    let bytes: []u8 = buf_view(image);
+    let out_name: []u8 = b"__OUT__";
+    let out: i64 = CreateFileA(out_name, 1073741824, 0, null_ptr(), 2, 0, null_ptr());
+    if out == 0 - 1 { print(0 - 1); return 0; }
+    let done: []u8 = arena_alloc(8);
+    let wrote: i64 = WriteFile(out, bytes, slice_len(bytes), done, null_ptr());
+    CloseHandle(out);
+    print(blen);
+    print(slice_len(bytes));
+    return 0;
+}
+"#;
+
+#[test]
+fn the_standalone_compile_function_resolves_struct_widths() {
+    // ADR-608: compile_function on its own (no linker pass, empty label
+    // table) must still scan the struct registry, or a struct parameter
+    // reads at width 1 and construction falls into the enum-boxing branch.
+    // The hand-linked image answers p.x + p.y = 42 only if both resolved.
+    let folder = scratch("standalone-struct");
+    let source = folder.join("structmain.crn");
+    std::fs::write(&source, "struct P { x: i64, y: i64 }\nfn main() -> i64 { let p: P = P(20, 22); return p.x + p.y; }\n").unwrap();
+    let out = folder.join("structmain.elf");
+    let program = STANDALONE_STRUCT_PROBE
+        .replace("__PATH__", &source.to_string_lossy().replace('\\', "/"))
+        .replace("__OUT__", &out.to_string_lossy().replace('\\', "/"));
+    let report = run_with_core("standalone-struct-build", &program);
+    let values: Vec<i64> = report.lines().filter_map(|line| line.trim().parse().ok()).collect();
+    assert_eq!(values.len(), 2, "probe reports body and image sizes: {values:?}");
+    assert!(values[0] > 20, "the standalone body is real code: {} bytes", values[0]);
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the standalone-struct execution check is skipped");
+        return;
+    }
+    let script = format!(
+        "cp {} /tmp/cairn-standalone && chmod +x /tmp/cairn-standalone && printf BEGIN && /tmp/cairn-standalone | od -An -tu1 -v && printf END",
+        wsl_path(&out)
+    );
+    match wsl_words(&script) {
+        Some(raw) => {
+            assert!(raw.len() >= 8, "one eight-byte result before the entry return");
+            assert_eq!(i64::from_le_bytes(raw[..8].try_into().unwrap()), 42, "p.x + p.y through standalone compile_function");
+        }
+        None => eprintln!("standalone-struct: wsl did not answer, execution skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+#[test]
+fn the_cairn_compiled_compiler_stages_wide_structs() {
+    // ADR-608: a six-field struct travels construction -> binding -> copy ->
+    // parameter -> field reads (including fields 4 and 5) in the library
+    // emitter, whose register staging historically carried only four words.
+    // Returns stay capped at four words, as in the reference (E3037).
+    let reference = run_with_core(
+        "wide-struct-ref",
+        "struct P { a: i64, b: i64, c: i64, d: i64, e: i64, f: i64 } fn sum(p: P) -> i64 { return p.a + p.b + p.c + p.d + p.e + p.f; } fn main() -> i64 { let p: P = P(1, 2, 3, 4, 5, 6); let q: P = p; print(sum(p) * 100 + sum(q) + p.f); return 0; }",
+    );
+    assert_eq!(reference.trim(), "2127", "reference wide struct");
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the wide-struct gate is skipped");
+        return;
+    }
+    let folder = scratch("wide-struct");
+    let library = root().join("lib").join("core.crn");
+    let out = folder.join("wide.elf");
+    let driver = "struct P { a: i64, b: i64, c: i64, d: i64, e: i64, f: i64 } fn sum(p: P) -> i64 { return p.a + p.b + p.c + p.d + p.e + p.f; } fn main() -> i64 { let p: P = P(1, 2, 3, 4, 5, 6); let q: P = p; return sum(p) * 100 + sum(q) + p.f; }";
+    cairn_driver_elf("wide-struct-build", driver, &library, &out);
+    let script = format!(
+        "cp {} /tmp/cairn-wide && chmod +x /tmp/cairn-wide && printf BEGIN && /tmp/cairn-wide | od -An -tu1 -v && printf END",
+        wsl_path(&out)
+    );
+    match wsl_words(&script) {
+        Some(raw) => {
+            assert!(raw.len() >= 8, "one eight-byte result before the entry return");
+            assert_eq!(i64::from_le_bytes(raw[..8].try_into().unwrap()), 2127, "sum(p) * 100 + sum(q) + p.f over six fields");
+        }
+        None => eprintln!("wide-struct: wsl did not answer, execution skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+#[test]
 fn the_compiled_tokenizer_reads_cairn_source_into_tokens() {
     // The compiled `token_at` reads one token out of a driver-built buffer.
     // Each result packs (tag << 16) | (payload0 << 8) | payload1 with the
@@ -4464,9 +4621,9 @@ fn main() -> i64 {
     var params: Buf = buf_reserve(q0, 256);
     params = buf_set_i64_le(params, 0, 4);
     params = buf_set_i64_le(params, 8, name_hash(b"text")); params = buf_set_i64_le(params, 16, 2);
-    params = buf_set_i64_le(params, 24, name_hash(b"tokens")); params = buf_set_i64_le(params, 32, 2);
-    params = buf_set_i64_le(params, 40, name_hash(b"nodes")); params = buf_set_i64_le(params, 48, 3);
-    params = buf_set_i64_le(params, 56, name_hash(b"limit")); params = buf_set_i64_le(params, 64, 1);
+    params = buf_set_i64_le(params, 32, name_hash(b"tokens")); params = buf_set_i64_le(params, 40, 2);
+    params = buf_set_i64_le(params, 56, name_hash(b"nodes")); params = buf_set_i64_le(params, 64, 3);
+    params = buf_set_i64_le(params, 80, name_hash(b"limit")); params = buf_set_i64_le(params, 88, 1);
     let e0: Buf = labels_new(1);
     let e1: Buf = fixups_new(4);
     let c0: Buf = buf_new(1024);
@@ -6433,10 +6590,10 @@ fn main() -> i64 {
     var params: Buf = buf_reserve(q0, 128);
     params = buf_set_i64_le(params, 0, 5);
     params = buf_set_i64_le(params, 8, name_hash(b"a")); params = buf_set_i64_le(params, 16, 1);
-    params = buf_set_i64_le(params, 24, name_hash(b"b")); params = buf_set_i64_le(params, 32, 1);
-    params = buf_set_i64_le(params, 40, name_hash(b"c")); params = buf_set_i64_le(params, 48, 1);
-    params = buf_set_i64_le(params, 56, name_hash(b"d")); params = buf_set_i64_le(params, 64, 1);
-    params = buf_set_i64_le(params, 72, name_hash(b"e")); params = buf_set_i64_le(params, 80, 1);
+    params = buf_set_i64_le(params, 32, name_hash(b"b")); params = buf_set_i64_le(params, 40, 1);
+    params = buf_set_i64_le(params, 56, name_hash(b"c")); params = buf_set_i64_le(params, 64, 1);
+    params = buf_set_i64_le(params, 80, name_hash(b"d")); params = buf_set_i64_le(params, 88, 1);
+    params = buf_set_i64_le(params, 104, name_hash(b"e")); params = buf_set_i64_le(params, 112, 1);
     let fresh: Buf = buf_new(1024);
     var text: Buf = emit_linux_entry_observable(fresh);
     text = buf_push(text, 72); text = buf_push(text, 185); text = buf_put_i32_le(text, 1); text = buf_put_i32_le(text, 0);
