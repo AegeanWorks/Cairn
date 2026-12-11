@@ -94,6 +94,8 @@ DRIVERS = {
     "hash1": 'fn main() -> i64 { let v: []u8 = b"hello world hello world"; var h: i64 = 1469598103934665603; var i: i64 = 0; while i < slice_len(v) { h = (h ^ (v[i] as i64)) * 1099511628211; i = i + 1; } print(h); return 0; }',
     "hash2": 'fn main() -> i64 { let v: []u8 = b"hello"; var h: i64 = 1469598103934665603; var i: i64 = 0; while i < slice_len(v) { print((h ^ (v[i] as i64))); h = (h ^ (v[i] as i64)) * 1099511628211; print(h); i = i + 1; } return 0; }',
     "hash3": 'fn main() -> i64 { let v: []u8 = b"hello"; var h: i64 = 1469598103934665603; print(h); print(v[0] as i64); var i: i64 = 0; print(v[i] as i64); print(h ^ (v[i] as i64)); return 0; }',
+    "mod1": 'mod math { fn add(a: i64, b: i64) -> i64 { return a + b; } fn twice(n: i64) -> i64 { return math::add(n, n); } const T: [3]i64 = [10, 20, 30]; } fn main() -> i64 { return math::twice(21) + math::T[1]; }',
+    "mod2": 'mod math { fn add(a: i64, b: i64) -> i64 { return a + b; } fn twice(n: i64) -> i64 { return math::add(n, n); } const T: [3]i64 = [10, 20, 30]; } fn main() -> i64 { print(math::add(1, 2)); print(math::twice(21)); print(math::T[1]); return 7; }',
     "rr": 'fn main() -> i64 { let t: Buf = buf_new(80); let r: Buf = buf_reserve(t, 80); let q: Buf = token_record(r, 0, 1, 42); return token_a(buf_view(q), 0); }',
     "r2": 'fn main() -> i64 { let t: Buf = buf_new(80); let r: Buf = buf_reserve(t, 80); let q: Buf = token_record(r, 0, 1, 42); return read_i64_le(buf_view(q), 0); }',
     "r1": 'fn main() -> i64 { let t: Buf = tokens_new(b"x"); let q: Buf = token_record(t, 0, 1, 42); return read_i64_le(buf_view(q), 0); }',

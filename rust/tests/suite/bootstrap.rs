@@ -1897,7 +1897,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
     let size = |name: &str| {
         audited.iter().find(|(candidate, _)| candidate == name).map(|(_, length)| *length)
     };
-    assert_eq!(size("parse_expr"), Some(17_033), "parse_expr through the general body");
+    assert_eq!(size("parse_expr"), Some(18_399), "parse_expr through the general body");
     assert_eq!(size("parse_stmt"), Some(24_682), "parse_stmt through the general body");
 }
 
@@ -4050,6 +4050,18 @@ fn the_cairn_compiled_compiler_compiles_the_library_to_the_reference_bytes() {
     assert_eq!(&elf_values[..elf_values.len() - 1], &vm_values[..], "self-compiled text differs from the reference");
     let _ = lib_text;
     let _ = std::fs::remove_dir_all(&folder);
+}
+#[test]
+fn the_compiler_links_module_qualified_calls_and_constants() {
+    // Wave-1 modules (ADR-602): a `mod` block registers its functions and
+    // constants under `mod::name`; qualified calls and constant reads resolve
+    // through the same label table as top-level names.
+    let report = run_with_core(
+        "mod-qualified",
+        "mod math { fn add(a: i64, b: i64) -> i64 { return a + b; } fn twice(n: i64) -> i64 { return math::add(n, n); } const T: [3]i64 = [10, 20, 30]; }\nfn main() -> i64 { print(math::add(1, 2)); print(math::twice(21)); print(math::T[1]); return 0; }",
+    );
+    let values: Vec<i64> = report.lines().filter_map(|line| line.trim().parse().ok()).collect();
+    assert_eq!(values, vec![3, 42, 20], "qualified calls and constant read");
 }
 #[test]
 fn the_compiled_tokenizer_reads_cairn_source_into_tokens() {
