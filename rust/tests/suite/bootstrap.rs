@@ -4052,6 +4052,17 @@ fn the_cairn_compiled_compiler_compiles_the_library_to_the_reference_bytes() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 #[test]
+fn the_outcome_enum_carries_values_and_errors() {
+    // The library Outcome enum (ADR-603): Ok carries a value, Err a code, and
+    // match reads both back through the helpers.
+    let report = run_with_core(
+        "outcome-enum",
+        "fn main() -> i64 { let a: Outcome = outcome_ok(41); let b: Outcome = outcome_err(3); print(outcome_value(a)); print(outcome_value(b)); print(outcome_is_ok(a)); print(outcome_is_ok(b)); return 0; }",
+    );
+    let values: Vec<i64> = report.lines().filter_map(|line| line.trim().parse().ok()).collect();
+    assert_eq!(values, vec![41, -3, 1, 0], "outcome values and codes");
+}
+#[test]
 fn the_compiler_links_module_qualified_calls_and_constants() {
     // Wave-1 modules (ADR-602): a `mod` block registers its functions and
     // constants under `mod::name`; qualified calls and constant reads resolve

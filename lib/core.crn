@@ -147,6 +147,37 @@ enum Token {
     End(i64),
 }
 
+// The outcome enum: a value or an error code, matched on by callers instead
+// of sentinel returns (ADR-603).
+enum Outcome {
+    Ok(i64),
+    Err(i64),
+}
+
+fn outcome_ok(value: i64) -> Outcome {
+    let made: Outcome = Ok(value);
+    return made;
+}
+
+fn outcome_err(code: i64) -> Outcome {
+    let made: Outcome = Err(code);
+    return made;
+}
+
+fn outcome_value(o: Outcome) -> i64 {
+    match o {
+        Ok(v) => { return v; }
+        Err(c) => { return 0 - c; }
+    }
+}
+
+fn outcome_is_ok(o: Outcome) -> i64 {
+    match o {
+        Ok(v) => { return 1; }
+        Err(c) => { return 0; }
+    }
+}
+
 fn is_digit(byte: i64) -> i64 {
     if byte >= 48 && byte <= 57 {
         return 1;
