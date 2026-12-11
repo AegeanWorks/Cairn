@@ -3734,6 +3734,65 @@ fn cairn_tokens(case: &str, text: &[u8], start: i64, library: &Path, out: &Path)
     cairn_driver_elf(case, &driver, library, out)
 }
 
+/// C3 in miniature (ADR-594): the Cairn-compiled compiler emits the same bytes
+/// as the reference compiler for a whole program, entry stub included.
+fn cairn_compiled_bytes(case: &str, inner: &str, library: &Path, out: &Path) -> Vec<i64> {
+    let driver = format!(
+        r#"fn main() -> i64 {{
+    let src: []u8 = b"{inner}";
+    let tokens: Buf = tokens_new(src);
+    let n: i64 = tokenize(src, tokens);
+    let tv: []u8 = buf_view(tokens);
+    let nodes: Buf = nodes_new(1024);
+    let text: Buf = compile_program(src, tv, nodes);
+    let v: []u8 = buf_view(text);
+    var i: i64 = 0;
+    while i < slice_len(v) {{ print(v[i] as i64); i = i + 1; }}
+    return 0;
+}}"#
+    );
+    cairn_driver_elf(case, &driver, library, out);
+    let script = format!(
+        "cp {} /tmp/cairn-c3b && chmod +x /tmp/cairn-c3b && printf BEGIN && /tmp/cairn-c3b | od -An -tu1 -v && printf END",
+        wsl_path(out)
+    );
+    let raw = wsl_words(&script).unwrap_or_else(|| panic!("{case}: wsl did not answer"));
+    let mut values = Vec::new();
+    for chunk in raw.chunks(8) {
+        assert_eq!(chunk.len(), 8, "{case}: whole eight-byte prints");
+        values.push(i64::from_le_bytes(chunk.try_into().unwrap()));
+    }
+    values
+}
+
+#[test]
+fn the_cairn_compiled_compiler_emits_the_same_bytes_as_the_reference() {
+    // The reference side is the same driver through the Rust-compiled library,
+    // whose `print` writes decimal text; the Cairn-compiled side writes each
+    // byte as one raw word. Both lists must agree byte for byte.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the C3 byte gate is skipped");
+        return;
+    }
+    let folder = scratch("c3-bytes");
+    let library = root().join("lib").join("core.crn");
+    for (case, inner) in [
+        ("len0", "fn m() -> i64 { return 0; }"),
+        ("len2", "fn add(a: i64, b: i64) -> i64 { return a + b; }"),
+    ] {
+        let out = folder.join(format!("{case}.elf"));
+        let elf_bytes = cairn_compiled_bytes(&format!("{case}-build"), inner, &library, &out);
+        let driver = format!(
+            "fn main() -> i64 {{ let src: []u8 = b\"{inner}\"; let tokens: Buf = tokens_new(src); let n: i64 = tokenize(src, tokens); let tv: []u8 = buf_view(tokens); let nodes: Buf = nodes_new(1024); let text: Buf = compile_program(src, tv, nodes); let v: []u8 = buf_view(text); var i: i64 = 0; while i < slice_len(v) {{ print(v[i] as i64); i = i + 1; }} return 0; }}"
+        );
+        let reference = run_with_core(&format!("{case}-ref"), &driver);
+        let vm_bytes: Vec<i64> = reference.lines().filter_map(|line| line.trim().parse().ok()).collect();
+        assert_eq!(elf_bytes.len(), vm_bytes.len() + 1, "{case}: prints plus the entry return");
+        assert_eq!(&elf_bytes[..vm_bytes.len()], &vm_bytes[..], "{case}: compiled bytes differ");
+        assert_eq!(elf_bytes[vm_bytes.len()], 0, "{case}: entry return");
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
 #[test]
 fn the_compiled_tokenizer_reads_cairn_source_into_tokens() {
     // The compiled `token_at` reads one token out of a driver-built buffer.
