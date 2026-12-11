@@ -1558,7 +1558,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(source);
     let count: i64 = tokenize(source, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(8192);
+    let nodes: Buf = nodes_new(4096);
     let text: Buf = compile_program(source, tv, nodes);
     let d0: Buf = buf_new(8);
     let d1: Buf = buf_push(d0, 111);
@@ -1626,7 +1626,7 @@ fn the_cairn_compiler_links_the_whole_library_deterministically() {
         &[0x48, 0xb8, 0],
         "the entry lands on main's return"
     );
-    assert_eq!(a.0 - target, 23, "main is the eleven-byte literal return, then the linked buf_push");
+    assert_eq!(a.0 - target, 32967, "main is the eleven-byte literal return, then the linked buf_push and the constant pool");
     assert_eq!(&image[image.len() - 3..], b"ok\n", "the data segment");
     let _ = std::fs::remove_dir_all(&folder);
 }
@@ -1898,7 +1898,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         audited.iter().find(|(candidate, _)| candidate == name).map(|(_, length)| *length)
     };
     assert_eq!(size("parse_expr"), Some(17_033), "parse_expr through the general body");
-    assert_eq!(size("parse_stmt"), Some(23_351), "parse_stmt through the general body");
+    assert_eq!(size("parse_stmt"), Some(24_425), "parse_stmt through the general body");
 }
 
 const OBSERVABLE_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
@@ -3620,7 +3620,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(source);
     let count: i64 = tokenize(source, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(8192);
+    let nodes: Buf = nodes_new(4096);
     let text0: Buf = compile_program_observable(source, tv, nodes);
     let size2: i64 = slice_len(buf_view(text0));
     let pages: i64 = (size2 + 4095) / 4096;
@@ -4090,7 +4090,7 @@ fn main() -> i64 {
     let a_read_i64_le: Buf = compile_function(space, tv, nodes, b"read_i64_le");
     nodes = buf_set_i64_le(nodes, 0, 0);
     let a_buf_set_i64_le: Buf = compile_function(space, tv, nodes, b"buf_set_i64_le");
-    var pnodes: Buf = nodes_new(8192);
+    var pnodes: Buf = nodes_new(4096);
     let pbrace: i64 = find_function(space, tv, b"parse_bodies");
     let pparsed: i64 = parse_block(space, tv, pnodes, pbrace);
     let pbody: i64 = unpack_node(pparsed);
@@ -4911,7 +4911,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(space);
     let count: i64 = tokenize(space, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(8192);
+    let nodes: Buf = nodes_new(4096);
     let node_alloc_body: Buf = compile_function(space, tv, nodes, b"node_alloc");
     let node_set_body: Buf = compile_function(space, tv, nodes, b"node_set");
     let node_field_body: Buf = compile_function(space, tv, nodes, b"node_field");
@@ -5258,7 +5258,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(space);
     let count: i64 = tokenize(space, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(8192);
+    let nodes: Buf = nodes_new(4096);
     let pb_body: Buf = compile_function(space, tv, nodes, b"parse_block");
     let tz_body: Buf = compile_function(space, tv, nodes, b"tokenize");
     let ta_body: Buf = compile_function(space, tv, nodes, b"token_at");
@@ -5650,7 +5650,7 @@ fn main() -> i64 {
     let lib_tokens: Buf = tokens_new(space);
     let lib_count: i64 = tokenize(space, lib_tokens);
     let lib_tv: []u8 = buf_view(lib_tokens);
-    let lib_nodes: Buf = nodes_new(8192);
+    let lib_nodes: Buf = nodes_new(4096);
     let pack_body: Buf = compile_function(space, lib_tv, lib_nodes, b"pack");
 
     let src: []u8 = b"fn f() -> i64 { return pack(3, 4); }";
@@ -5954,7 +5954,7 @@ fn main() -> i64 {
     let lib_tokens: Buf = tokens_new(space);
     let lib_count: i64 = tokenize(space, lib_tokens);
     let lib_tv: []u8 = buf_view(lib_tokens);
-    let lib_nodes: Buf = nodes_new(8192);
+    let lib_nodes: Buf = nodes_new(4096);
     let nh_body: Buf = compile_function(space, lib_tv, lib_nodes, b"name_hash");
     let src: []u8 = b"fn f(t: []u8) -> i64 { return name_hash(t); }";
     let tokens: Buf = tokens_new(src);
@@ -6197,7 +6197,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(source);
     let count: i64 = tokenize(source, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(8192);
+    let nodes: Buf = nodes_new(4096);
     let text0: Buf = compile_program_observable(source, tv, nodes);
     let size2: i64 = slice_len(buf_view(text0));
     let pages: i64 = (size2 + 4095) / 4096;

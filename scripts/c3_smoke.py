@@ -149,7 +149,7 @@ fn main() -> i64 {
     let tokens: Buf = tokens_new(source);
     let count: i64 = tokenize(source, tokens);
     let tv: []u8 = buf_view(tokens);
-    let nodes: Buf = nodes_new(8192);
+    let nodes: Buf = nodes_new(4096);
     let text0: Buf = compile_program_observable(source, tv, nodes);
     let size2: i64 = slice_len(buf_view(text0));
     let pages: i64 = (size2 + 4095) / 4096;

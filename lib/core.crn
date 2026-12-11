@@ -835,8 +835,10 @@ fn parse_stmt(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
         // arenas the probes size for the unwrapped tree (ADR-587).
         var declared: i64 = 0;
         if token_kind(tokens, index + 2) == 3 && token_a(tokens, index + 2) == 58 {
-            if token_kind(tokens, index + 3) == 3 && token_a(tokens, index + 3) == 91 {
+            if token_kind(tokens, index + 3) == 3 && token_a(tokens, index + 3) == 91 && token_kind(tokens, index + 4) == 3 && token_a(tokens, index + 4) == 93 {
                 declared = 2;
+            } else if token_kind(tokens, index + 3) == 3 && token_a(tokens, index + 3) == 91 && token_kind(tokens, index + 4) == 1 {
+                declared = token_a(tokens, index + 4);
             } else if word_is(text, tokens, index + 3, b"Buf") == 1 {
                 declared = 3;
             }
@@ -3992,6 +3994,17 @@ fn emit_store_wide(out: Buf, slot: i64, width: i64) -> Buf {
 fn expr_width(text: []u8, nodes: Buf, node: i64, table: Buf) -> i64 {
     let kind: i64 = node_field(nodes, node, 0);
     if kind == 24 { return 2; }
+    // A fill literal `[v; n]` is n words; a listed literal counts its chain.
+    if kind == 9 { return node_field(nodes, node, 1); }
+    if kind == 8 {
+        var count8: i64 = 0;
+        var elem8: i64 = node_field(nodes, node, 2);
+        while elem8 >= 0 {
+            count8 = count8 + 1;
+            elem8 = node_field(nodes, elem8, 3);
+        }
+        return count8;
+    }
 
     if kind == 2 {
         let name_view: []u8 = word_at_pack(text, node_field(nodes, node, 1));
@@ -4037,6 +4050,28 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
             width = node_field(nodes, init, 3);
         }
         let slot: i64 = slot_add(table, key, width);
+        if node_field(nodes, init, 0) == 9 {
+            // A fill literal fills every slot with the one value.
+            out = emit_general_expr(text, nodes, node_field(nodes, init, 2), table, fixups, base, 0, out);
+            var fk: i64 = 0;
+            while fk < width {
+                out = emit_store_slot(out, slot + fk);
+                fk = fk + 1;
+            }
+            return out;
+        }
+        if node_field(nodes, init, 0) == 8 {
+            // A listed literal fills the slots in order.
+            var elem: i64 = node_field(nodes, init, 2);
+            var ek: i64 = 0;
+            while elem >= 0 {
+                out = emit_general_expr(text, nodes, elem, table, fixups, base, 0, out);
+                out = emit_store_slot(out, slot + ek);
+                ek = ek + 1;
+                elem = node_field(nodes, elem, 3);
+            }
+            return out;
+        }
         out = emit_general_expr(text, nodes, init, table, fixups, base, 0, out);
         out = emit_store_wide(out, slot, width);
         return out;
@@ -4119,6 +4154,27 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
     }
     if kind == 15 {
         let target: i64 = node_field(nodes, stmt, 2);
+        if node_field(nodes, target, 0) == 10 {
+            let base_node: i64 = node_field(nodes, target, 2);
+            let base_view15: []u8 = word_at_pack(text, node_field(nodes, base_node, 1));
+            let base_hash15: i64 = name_hash(base_view15);
+            let base_slot15: i64 = slot_find(table, base_hash15);
+            if base_slot15 != 32 && slot_width(table, base_hash15) > 2 {
+                // `array[i] = v`: park the value, evaluate the index (the base
+                // node's field 3), then store through the frame base (ADR-597).
+                out = emit_general_expr(text, nodes, node_field(nodes, target, 3), table, fixups, base, 0, out);
+                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 133);
+                out = buf_put_i32_le(out, (0 - 8 * 31) & 4294967295);
+                out = emit_general_expr(text, nodes, node_field(nodes, base_node, 3), table, fixups, base, 0, out);
+                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 193);
+                out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 133);
+                out = buf_put_i32_le(out, (0 - 8 * base_slot15) & 4294967295);
+                out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 149);
+                out = buf_put_i32_le(out, (0 - 8 * 31) & 4294967295);
+                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 20); out = buf_push(out, 200);
+                return out;
+            }
+        }
         let target_view: []u8 = word_at_pack(text, node_field(nodes, target, 1));
         let pack2: i64 = name_hash(target_view);
         let target_slot: i64 = slot_find(table, pack2);
@@ -4321,6 +4377,35 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         return out;
     }
     if kind == 10 {
+        let base_node10: i64 = node_field(nodes, node, 2);
+        if node_field(nodes, base_node10, 0) == 2 {
+            let base_view10: []u8 = word_at_pack(text, node_field(nodes, base_node10, 1));
+            let base_hash10: i64 = name_hash(base_view10);
+            let base_slot10: i64 = slot_find(table, base_hash10);
+            let base_width10: i64 = slot_width(table, base_hash10);
+            if base_slot10 == 32 || base_width10 > 2 {
+                // A constant array (no slot: lea to its pool label through a
+                // fixup) or a fixed array local (lea to the frame slots): both
+                // load one word at base + index*8 (ADR-597).
+                let index_expr10: i64 = node_field(nodes, base_node10, 3);
+                if base_slot10 == 32 {
+                    out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 5);
+                    let csite: i64 = slice_len(buf_view(out));
+                    out = buf_put_i32_le(out, 0);
+                    fixups = fixup_put(fixups, base + csite, base_hash10);
+                } else {
+                    out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 133);
+                    out = buf_put_i32_le(out, (0 - 8 * base_slot10) & 4294967295);
+                }
+                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 133);
+                out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
+                out = emit_general_expr(text, nodes, index_expr10, table, fixups, base, depth + 1, out);
+                out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 141);
+                out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
+                out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 4); out = buf_push(out, 193);
+                return out;
+            }
+        }
         // `slice[index]`: the pointer is parked while the index is evaluated,
         // then one zero-extended byte load (ADR-569).
         // The parser keeps the index in the target node's own field 3 (the slot
@@ -5552,8 +5637,15 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
     var index: i64 = 0;
     var running: i64 = 1;
     var main_at: i64 = 0 - 1;
-    var labels: Buf = labels_new(1024);
-    var fixups: Buf = fixups_new(8192);
+    var labels: Buf = labels_new(512);
+    var fixups: Buf = fixups_new(4096);
+    // Constant arrays: (hash, pool offset) rows plus the pooled words, appended
+    // to the text at the end and labelled by hash (ADR-597).
+    var consts: Buf = buf_new(8200);
+    consts = buf_reserve(consts, 8200);
+    consts = buf_set_i64_le(consts, 0, 0);
+    var pool: Buf = buf_new(65536);
+    // No reserve: the pool's length is its value count, and `buf_put_i64_le` appends.
     while running == 1 {
         if token_kind(tokens, index) == 5 {
             running = 0;
@@ -5569,6 +5661,42 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
                     index = index + 1;
                 }
             }
+        } else if word_is(text, tokens, index, b"const") == 1 && token_kind(tokens, index + 1) == 2 {
+            let cname: []u8 = word_at_pack(text, token_a(tokens, index + 1));
+            var cpos: i64 = index + 2;
+            var seeking_eq: i64 = 1;
+            while seeking_eq == 1 {
+                if token_kind(tokens, cpos) == 5 {
+                    seeking_eq = 0;
+                } else if token_kind(tokens, cpos) == 3 && token_a(tokens, cpos) == 61 {
+                    seeking_eq = 0;
+                    cpos = cpos + 1;
+                } else {
+                    cpos = cpos + 1;
+                }
+            }
+            if token_kind(tokens, cpos) == 3 && token_a(tokens, cpos) == 91 { cpos = cpos + 1; }
+            let coff: i64 = slice_len(buf_view(pool));
+            let ccount: i64 = read_i64_le(buf_view(consts), 0);
+            consts = buf_set_i64_le(consts, 8 + ccount * 16, name_hash(cname));
+            consts = buf_set_i64_le(consts, 16 + ccount * 16, coff);
+            consts = buf_set_i64_le(consts, 0, ccount + 1);
+            var in_list: i64 = 1;
+            while in_list == 1 {
+                if token_kind(tokens, cpos) == 5 {
+                    in_list = 0;
+                } else if token_kind(tokens, cpos) == 3 && token_a(tokens, cpos) == 93 {
+                    in_list = 0;
+                    cpos = cpos + 1;
+                } else if token_kind(tokens, cpos) == 1 {
+                    pool = buf_put_i64_le(pool, token_a(tokens, cpos));
+                    cpos = cpos + 1;
+                } else {
+                    cpos = cpos + 1;
+                }
+            }
+            if token_kind(tokens, cpos) == 3 && token_a(tokens, cpos) == 59 { cpos = cpos + 1; }
+            index = cpos;
         } else if word_is(text, tokens, index, b"fn") == 1 && token_kind(tokens, index + 1) == 2 {
             let name: []u8 = word_at_pack(text, token_a(tokens, index + 1));
             let at: i64 = slice_len(buf_view(out));
@@ -5618,6 +5746,16 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
         out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 82); out = buf_push(out, 1);
         out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
         out = buf_push(out, 195);
+    }
+    if read_i64_le(buf_view(consts), 0) > 0 {
+        let pool_at: i64 = slice_len(buf_view(out));
+        var ci: i64 = 0;
+        let ctotal: i64 = read_i64_le(buf_view(consts), 0);
+        while ci < ctotal {
+            labels = label_put(labels, read_i64_le(buf_view(consts), 8 + ci * 16), pool_at + read_i64_le(buf_view(consts), 16 + ci * 16));
+            ci = ci + 1;
+        }
+        out = buf_put_str(out, buf_view(pool));
     }
     var f: i64 = 0;
     let pending: i64 = fixup_count(fixups);
