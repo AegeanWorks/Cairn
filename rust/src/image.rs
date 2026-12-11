@@ -92,6 +92,13 @@ pub struct Artifact {
     pub writable_labels: BTreeMap<String, usize>,
 }
 
+impl Artifact {
+    /// File-backed prefix of the writable segment; the zero tail beyond it is
+    /// BSS the loader supplies (see `WritableData::file_len`).
+    pub fn writable_file_len(&self) -> usize {
+        self.writable.iter().rposition(|byte| *byte != 0).map_or(0, |index| index + 1)
+    }
+}
 impl Default for Artifact {
     fn default() -> Self {
         Self {

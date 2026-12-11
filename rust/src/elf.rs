@@ -80,7 +80,8 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     }
 
     let write_end = TEXT_OFFSET + align(artifact.text.len(), 16) + artifact.rodata.data.len();
-    let data_end = align(data_offset + artifact.writable.len(), 16);
+    let writable_file_len = artifact.writable_file_len();
+    let data_end = align(data_offset + writable_file_len, 16);
     let mut image = Vec::with_capacity(data_end);
 
     // ELF header.
@@ -116,7 +117,7 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     push_u64(&mut image, data_offset as u64);
     push_u64(&mut image, data_vaddr);
     push_u64(&mut image, data_vaddr);
-    push_u64(&mut image, artifact.writable.len() as u64);
+    push_u64(&mut image, writable_file_len as u64);
     push_u64(&mut image, artifact.writable.len() as u64);
     push_u64(&mut image, PAGE as u64);
 
@@ -125,7 +126,7 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     image.resize(TEXT_OFFSET + align(artifact.text.len(), 16), 0);
     image.extend_from_slice(&artifact.rodata.data);
     image.resize(data_offset, 0);
-    image.extend_from_slice(&artifact.writable);
+    image.extend_from_slice(&artifact.writable[..writable_file_len]);
     image.resize(data_end, 0);
     Ok(image)
 }

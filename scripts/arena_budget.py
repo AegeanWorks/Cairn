@@ -1,6 +1,6 @@
 """Arena budget gate for the Cairn front end.
 
-The self-hosted front end runs inside a 4 MiB arena. When the library grew past
+The self-hosted front end runs inside the runtime arena (16 MiB since the BSS change). When the library grew past
 it the only symptom was a trap three layers down, and finding the cause took a
 day of bisecting buffer sizes by hand. This gate makes the limit explicit: it
 measures every buffer the whole-library walk reserves, prints the breakdown,
@@ -30,7 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LIBRARY = ROOT / "lib" / "core.crn"
 COMPILER = ROOT / "rust" / "target" / "debug" / "cairn-rs.exe"
-ARENA_SIZE = 4 << 20
+ARENA_SIZE = 16 << 20
 TOTAL_BUDGET = 850_000
 TOKENS_BUDGET = 450_000
 
@@ -90,7 +90,7 @@ def main() -> int:
         )
 
     library = LIBRARY.read_text()
-    probe = library + "\n" + PROBE.replace("__PATH__", LIBRARY.as_posix()).replace("__NODES__", "3072") + "\n"
+    probe = library + "\n" + PROBE.replace("__PATH__", LIBRARY.as_posix()).replace("__NODES__", "6144") + "\n"
     with tempfile.TemporaryDirectory(prefix="cairn-arena-") as folder:
         script = Path(folder) / "arena_budget.crn"
         script.write_text(probe)

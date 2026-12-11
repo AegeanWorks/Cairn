@@ -210,7 +210,8 @@ pub fn linked_size(artifact: &Artifact) -> Result<usize, String> {
     let rdata_size = rodata_offset + artifact.rodata.data.len();
     let rdata_raw = align(rdata_size, FILE_ALIGNMENT);
     let data_len = (artifact.imports.len() + 1) * 8 + artifact.writable.len();
-    let data_raw = align(data_len, FILE_ALIGNMENT);
+    let data_file_len = (artifact.imports.len() + 1) * 8 + artifact.writable_file_len();
+    let data_raw = align(data_file_len, FILE_ALIGNMENT);
 
     Ok(HEADERS_SIZE + text_raw + rdata_raw + data_raw)
 }
@@ -236,8 +237,9 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     let rdata_raw = align(rdata_size, FILE_ALIGNMENT);
     let data_rva = rdata_rva + align(rdata_size, SECTION_ALIGNMENT);
     let iat = import_address_table(&artifact.imports, &offsets, rdata_rva);
+    let virtual_data_len = iat.len() + artifact.writable.len();
     let mut data = iat.clone();
-    data.extend_from_slice(&artifact.writable);
+    data.extend_from_slice(&artifact.writable[..artifact.writable_file_len()]);
     let data_raw = align(data.len(), FILE_ALIGNMENT);
     let writable_base = data_rva + iat.len();
 
@@ -279,7 +281,7 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     }
 
     let block = headers(text.len(), text_raw, targets[artifact.entry.as_str()], rdata_size, rdata_raw,
-                        rdata_rva, data.len(), data_raw, data_rva, rdata_rva, DESCRIPTOR_SIZE);
+                        rdata_rva, virtual_data_len, data_raw, data_rva, rdata_rva, DESCRIPTOR_SIZE);
     let mut image = block;
     image.extend_from_slice(&text);
     image.resize(image.len() + (text_raw - text.len()), 0);
