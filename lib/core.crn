@@ -841,6 +841,8 @@ fn parse_stmt(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
                 declared = token_a(tokens, index + 4);
             } else if word_is(text, tokens, index + 3, b"Buf") == 1 {
                 declared = 3;
+            } else if word_is(text, tokens, index + 3, b"Map") == 1 {
+                declared = 4;
             }
         }
         if declared > 0 && node_field(nodes, unpack_node(value), 0) == 3 {
@@ -3985,6 +3987,10 @@ fn emit_store_wide(out: Buf, slot: i64, width: i64) -> Buf {
         b = buf_push(b, 76); b = buf_push(b, 137); b = buf_push(b, 133);
         b = buf_put_i32_le(b, (0 - 8 * (slot + 2)) & 4294967295);
     }
+    if width > 3 {
+        b = buf_push(b, 76); b = buf_push(b, 137); b = buf_push(b, 141);
+        b = buf_put_i32_le(b, (0 - 8 * (slot + 3)) & 4294967295);
+    }
     return b;
 }
 
@@ -4013,6 +4019,9 @@ fn expr_width(text: []u8, nodes: Buf, node: i64, table: Buf) -> i64 {
     if kind == 3 {
         let call_view: []u8 = word_at_pack(text, node_field(nodes, node, 1));
         let called: i64 = name_hash(call_view);
+        if called == name_hash(b"map_new") || called == name_hash(b"map_set") {
+            return 4;
+        }
         if called == name_hash(b"buf_at") || called == name_hash(b"buf_new") || called == name_hash(b"buf_reserve") || called == name_hash(b"buf_set") || called == name_hash(b"buf_set_i64_le") || called == name_hash(b"buf_put_str") || called == name_hash(b"buf_push") || called == name_hash(b"buf_put_i32_le") {
             return 3;
         }
@@ -4334,6 +4343,125 @@ fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Bu
     out = buf_push(out, 201); out = buf_push(out, 195);
     return out;
 }
+// One arena bump with the size in rcx: rax = old cursor, cursor advanced.
+fn emit_arena_bump_native(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 72); b = buf_push(b, 161);
+    b = buf_put_i32_le(b, 667664299); b = buf_put_i32_le(b, 12636075);
+    b = buf_push(b, 72); b = buf_push(b, 141); b = buf_push(b, 20); b = buf_push(b, 8);
+    b = buf_push(b, 80);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 208);
+    b = buf_push(b, 72); b = buf_push(b, 163);
+    b = buf_put_i32_le(b, 667664299); b = buf_put_i32_le(b, 12636075);
+    b = buf_push(b, 88);
+    return b;
+}
+
+// `map_new(cap)`: two arena arrays of cap words; (keys, values, 0, cap).
+fn emit_map_new_native(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 81);
+    b = buf_push(b, 72); b = buf_push(b, 193); b = buf_push(b, 225); b = buf_push(b, 3);
+    b = emit_arena_bump_native(b);
+    b = buf_push(b, 80);
+    b = emit_arena_bump_native(b);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 194);
+    b = buf_push(b, 88);
+    b = buf_push(b, 65); b = buf_push(b, 89);
+    b = buf_push(b, 77); b = buf_push(b, 49); b = buf_push(b, 192);
+    return b;
+}
+
+// `map_get` (present 0) and `map_has` (present 1): a linear scan over the
+// keys array; the key word waits at [rsp] in the staging area.
+fn emit_map_get_native(out: Buf, present: i64) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 76); b = buf_push(b, 139); b = buf_push(b, 28); b = buf_push(b, 36);
+    b = buf_push(b, 49); b = buf_push(b, 246);
+    let scan: i64 = slice_len(buf_view(b));
+    b = buf_push(b, 76); b = buf_push(b, 57); b = buf_push(b, 198);
+    b = buf_push(b, 15); b = buf_push(b, 131);
+    let miss1: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 4); b = buf_push(b, 241);
+    b = buf_push(b, 76); b = buf_push(b, 57); b = buf_push(b, 216);
+    b = buf_push(b, 15); b = buf_push(b, 132);
+    let hit1: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72); b = buf_push(b, 255); b = buf_push(b, 198);
+    b = buf_push(b, 233);
+    let back: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, scan - (back + 4));
+    let hit_at: i64 = slice_len(buf_view(b));
+    b = emit_patch_i32(b, hit1, hit_at - (hit1 + 4));
+    if present == 1 {
+        b = buf_push(b, 184); b = buf_push(b, 1); b = buf_push(b, 0); b = buf_push(b, 0); b = buf_push(b, 0);
+    } else {
+        b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 4); b = buf_push(b, 242);
+    }
+    b = buf_push(b, 233);
+    let done1: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    let miss_at: i64 = slice_len(buf_view(b));
+    b = emit_patch_i32(b, miss1, miss_at - (miss1 + 4));
+    b = buf_push(b, 72); b = buf_push(b, 49); b = buf_push(b, 192);
+    let done_at: i64 = slice_len(buf_view(b));
+    b = emit_patch_i32(b, done1, done_at - (done1 + 4));
+    return b;
+}
+
+// `map_set`: overwrite a found key or append one; trap (exit 3) when full.
+// Key at [rsp], value at [rsp+8] in the staging area.
+fn emit_map_set_native(out: Buf) -> Buf {
+    var b: Buf = out;
+    b = buf_push(b, 76); b = buf_push(b, 139); b = buf_push(b, 28); b = buf_push(b, 36);
+    b = buf_push(b, 49); b = buf_push(b, 246);
+    let scan: i64 = slice_len(buf_view(b));
+    b = buf_push(b, 76); b = buf_push(b, 57); b = buf_push(b, 198);
+    b = buf_push(b, 15); b = buf_push(b, 131);
+    let miss1: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 4); b = buf_push(b, 241);
+    b = buf_push(b, 76); b = buf_push(b, 57); b = buf_push(b, 216);
+    b = buf_push(b, 15); b = buf_push(b, 132);
+    let hit1: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 72); b = buf_push(b, 255); b = buf_push(b, 198);
+    b = buf_push(b, 233);
+    let back: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, scan - (back + 4));
+    let hit_at: i64 = slice_len(buf_view(b));
+    b = emit_patch_i32(b, hit1, hit_at - (hit1 + 4));
+    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 68); b = buf_push(b, 36); b = buf_push(b, 8);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 4); b = buf_push(b, 242);
+    b = buf_push(b, 233);
+    let done1: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    let miss_at: i64 = slice_len(buf_view(b));
+    b = emit_patch_i32(b, miss1, miss_at - (miss1 + 4));
+    b = buf_push(b, 77); b = buf_push(b, 57); b = buf_push(b, 200);
+    b = buf_push(b, 15); b = buf_push(b, 131);
+    let full1: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    b = buf_push(b, 76); b = buf_push(b, 137); b = buf_push(b, 28); b = buf_push(b, 241);
+    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 68); b = buf_push(b, 36); b = buf_push(b, 8);
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 4); b = buf_push(b, 242);
+    b = buf_push(b, 73); b = buf_push(b, 255); b = buf_push(b, 192);
+    b = buf_push(b, 233);
+    let done2: i64 = slice_len(buf_view(b));
+    b = buf_put_i32_le(b, 0);
+    let full_at: i64 = slice_len(buf_view(b));
+    b = emit_patch_i32(b, full1, full_at - (full1 + 4));
+    b = buf_push(b, 184); b = buf_push(b, 60); b = buf_push(b, 0); b = buf_push(b, 0); b = buf_push(b, 0);
+    b = buf_push(b, 191); b = buf_push(b, 3); b = buf_push(b, 0); b = buf_push(b, 0); b = buf_push(b, 0);
+    b = buf_push(b, 15); b = buf_push(b, 5);
+    let done_at: i64 = slice_len(buf_view(b));
+    b = emit_patch_i32(b, done1, done_at - (done1 + 4));
+    b = emit_patch_i32(b, done2, done_at - (done2 + 4));
+    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 200);
+    return b;
+}
+
 fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf, base: i64, depth: i64, code: Buf) -> Buf {
     var out: Buf = code;
     let kind: i64 = node_field(nodes, node, 0);
@@ -4477,6 +4605,10 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         if var_width > 2 {
             out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 133);
             out = buf_put_i32_le(out, (0 - 8 * (slot + 2)) & 4294967295);
+        }
+        if var_width > 3 {
+            out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 141);
+            out = buf_put_i32_le(out, (0 - 8 * (slot + 3)) & 4294967295);
         }
         return out;
     }
@@ -4696,6 +4828,19 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             out = buf_push(out, 15); out = buf_push(out, 5);
             out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 196); out = buf_push(out, 8);
             out = buf_push(out, 72); out = buf_push(out, 49); out = buf_push(out, 192);
+            native = 1;
+        } else if called == name_hash(b"map_new") {
+            // Two arena arrays of cap words: (keys, values, 0, cap) (ADR-598).
+            out = emit_map_new_native(out);
+            native = 1;
+        } else if called == name_hash(b"map_get") {
+            out = emit_map_get_native(out, 0);
+            native = 1;
+        } else if called == name_hash(b"map_has") {
+            out = emit_map_get_native(out, 1);
+            native = 1;
+        } else if called == name_hash(b"map_set") {
+            out = emit_map_set_native(out);
             native = 1;
         }
         if native == 0 {
@@ -5502,6 +5647,8 @@ fn signature_params(text: []u8, tokens: []u8, brace: i64) -> Buf {
             if token_kind(tokens, t) == 2 {
                 if name_hash(word_at_pack(text, token_a(tokens, t))) == name_hash(b"Buf") {
                     width = 3;
+                } else if name_hash(word_at_pack(text, token_a(tokens, t))) == name_hash(b"Map") {
+                    width = 4;
                 }
                 i = t + 1;
             } else if token_kind(tokens, t) == 3 && token_a(tokens, t) == 91 {
@@ -5606,7 +5753,7 @@ fn compile_program(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
     // 500 KB library leaves about twice the final text behind in dead blocks
     // (ADR-569). This backend emits around two code bytes per source byte, so
     // one reservation sized from the source replaces that whole chain.
-    let fresh: Buf = buf_new(slice_len(text) * 4 + 4096);
+    let fresh: Buf = buf_new(slice_len(text) * 3 + 4096);
     let entry: Buf = emit_linux_entry(fresh);
     return compile_program_into(text, tokens, nodes, entry);
 }
@@ -5617,7 +5764,7 @@ fn compile_program_observable(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
     // One reservation sized from the source, not a 64-byte buffer that doubles:
     // the arena never frees, so the doubling chain leaves about twice the final
     // text behind, and the observable path adds the ELF image on top (ADR-569).
-    let fresh: Buf = buf_new(slice_len(text) * 4 + 4096);
+    let fresh: Buf = buf_new(slice_len(text) * 3 + 4096);
     let entry: Buf = emit_linux_entry_observable(fresh);
     var out: Buf = compile_program_into(text, tokens, nodes, entry);
     // elf_image_rw puts the data segment on the page after the text, so the
@@ -5792,7 +5939,7 @@ fn compile_source(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
     // One reservation sized from the source, not a 64-byte buffer that doubles:
     // the arena never frees, so the doubling chain leaves about twice the final
     // text behind, and the observable path adds the ELF image on top (ADR-569).
-    let fresh: Buf = buf_new(slice_len(text) * 4 + 4096);
+    let fresh: Buf = buf_new(slice_len(text) * 3 + 4096);
     let entry: Buf = emit_linux_entry(fresh);
     let main_at: i64 = slice_len(buf_view(entry));
     let program: Buf = compile_function(text, tokens, nodes, b"main");
