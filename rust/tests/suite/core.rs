@@ -187,6 +187,7 @@ fn core_tokenizes_bytes() {
                         Punct(byte, next) => { print(byte); pos = next; }\n\
                         Operator(code, next) => { print(code); pos = next; }\n\
                         Bytes(start, end) => { print(0 - 9); pos = end + 1; }\n\
+                        Float(pack, next) => { print(0 - 8); pos = next; }\n\
                         End(size) => { print(size); done = 1; }\n\
                     }\n\
                 }\n\
@@ -241,6 +242,7 @@ fn main() -> i64 {{
             Punct(byte, next) => {{ print(byte); pos = next; }}
             Operator(code, next) => {{ print(code); pos = next; }}
             Bytes(start, end) => {{ print(0 - 9); pos = end + 1; }}
+            Float(pack, next) => {{ print(0 - 8); pos = next; }}
             End(size2) => {{ print(size2); done = 1; }}
         }}
     }}
@@ -294,6 +296,7 @@ fn main() -> i64 {{
             Punct(byte, next) => {{ print(3000 + byte); pos = next; }}
             Operator(code, next) => {{ print(4000 + code); pos = next; }}
             Bytes(start, end) => {{ print(1000); pos = end + 1; }}
+            Float(pack, next) => {{ print(6000); pos = next; }}
             End(size2) => {{ print(5000); done = 1; }}
         }}
     }}
@@ -347,6 +350,7 @@ fn main() -> i64 {{
         Punct(byte, next) => {{ print(0 - 2); }}
         Operator(code, next) => {{ print(0 - 3); }}
         Bytes(start, end) => {{ print(0 - 5); }}
+        Float(pack, next) => {{ print(0 - 6); }}
         End(size2) => {{ print(0 - 4); }}
     }}
     var pos: i64 = 0;
@@ -361,6 +365,7 @@ fn main() -> i64 {{
             Punct(byte, next) => {{ pos = next; }}
             Operator(code, next) => {{ pos = next; }}
             Bytes(start, end) => {{ pos = end + 1; }}
+            Float(pack, next) => {{ pos = next; }}
             End(size2) => {{ done = 1; }}
         }}
     }}

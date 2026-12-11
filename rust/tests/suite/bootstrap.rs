@@ -1322,9 +1322,9 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     // `tokenize`: the loop around the compiled `token_at`.
     let (read, tokens_fn) = cairn_compiles_library_function(&library, "tokenize");
     assert_eq!(read, library_text.len() as i64);
-    assert_eq!(tokens_fn.len(), 2387, "tokenize is 2387 bytes through the general body");
+    assert_eq!(tokens_fn.len(), 2636, "tokenize is 2636 bytes through the general body");
     assert_eq!(&tokens_fn[..7], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x81, 0xec], "frame");
-    assert_eq!(&tokens_fn[2385..2387], &[0xc9, 0xc3], "leave; ret");
+    assert_eq!(&tokens_fn[2634..2636], &[0xc9, 0xc3], "leave; ret");
 
     // `token_record`: the first Buf argument and Buf return.
     let (read, record) = cairn_compiles_library_function(&library, "token_record");
@@ -1339,9 +1339,9 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     // `token_at`: the tokenizer core, composed from the proven constructs.
     let (read, tokeniser) = cairn_compiles_library_function(&library, "token_at");
     assert_eq!(read, library_text.len() as i64);
-    assert_eq!(tokeniser.len(), 8223, "token_at is 8223 bytes through the general body");
+    assert_eq!(tokeniser.len(), 11424, "token_at is 11424 bytes through the general body");
     assert_eq!(&tokeniser[..7], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x81, 0xec], "frame");
-    assert_eq!(&tokeniser[8221..8223], &[0xc9, 0xc3], "leave; ret");
+    assert_eq!(&tokeniser[11422..11424], &[0xc9, 0xc3], "leave; ret");
 
     // `record_field`: a fixed eight-byte loop whose shift amount is the counter.
     let (read, field) = cairn_compiles_library_function(&library, "record_field");
@@ -1897,7 +1897,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
     let size = |name: &str| {
         audited.iter().find(|(candidate, _)| candidate == name).map(|(_, length)| *length)
     };
-    assert_eq!(size("parse_expr"), Some(18_399), "parse_expr through the general body");
+    assert_eq!(size("parse_expr"), Some(19_135), "parse_expr through the general body");
     assert_eq!(size("parse_stmt"), Some(30_883), "parse_stmt through the general body");
 }
 
@@ -4465,6 +4465,51 @@ fn the_library_slices_strings() {
             assert_eq!(i64::from_le_bytes(raw[..8].try_into().unwrap()), 11120, "trimmed length * 1000 + find + line byte");
         }
         None => eprintln!("slice-strings: wsl did not answer, execution skipped"),
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+#[test]
+fn the_cairn_compiled_compiler_prints_floats() {
+    // ADR-612: float literals, casts, float binary ops and the print_float
+    // native in the library emitter. The ELF prints the rounded fixed-six
+    // form exactly like the reference runtime, then returns 7.
+    // After the three rounding vectors: int->float and float->int casts, the
+    // floor/ceil intrinsics, a float-typed slot in a binary op, and the
+    // f64_bits/f64_from_bits round-trip (1.5 = 4609434218613702656 in bits).
+    // The cast check prints through print_float(... as f64): the library
+    // emitter's `print` native is a raw eight-byte dump (ADR-588), while the
+    // reference backend prints decimal, so `print` cannot be the shared
+    // oracle here. 19.9 truncates to 19. The bits check branches on equality
+    // (the pattern exceeds print_float's range), and the pattern is built as
+    // 16376 << 48 because lib token payloads are 60-bit (token_a mask): the
+    // full 4609434218613702656 literal would lose its top bits there.
+    let body = "print_float(1.2345678); print_float(sqrt(2.0)); print_float(0.0 - 0.0000005); print_float(7 as f64); print_float(floor(1.9)); print_float(ceil(1.1)); print_float((19.9 as i64) as f64); var x: f64 = 2.5; print_float(x * 3.0); x = x + 0.5; print_float(x); var p: i64 = 16376 << 48; if f64_bits(1.5) == p { print_float(1.0); } else { print_float(0.0); } print_float(f64_from_bits(p));";
+    let expected = "1.234568\n1.414214\n-0.000001\n7.000000\n1.000000\n2.000000\n19.000000\n7.500000\n3.000000\n1.000000\n1.500000\n";
+    let reference = run_with_core(
+        "print-float-ref",
+        &format!("fn main() -> i64 {{ {body} return 0; }}"),
+    );
+    assert_eq!(reference, expected, "reference float printing");
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the print-float gate is skipped");
+        return;
+    }
+    let folder = scratch("print-float");
+    let library = root().join("lib").join("core.crn");
+    let out = folder.join("printf.elf");
+    let driver = format!("fn main() -> i64 {{ {body} return 7; }}");
+    cairn_driver_elf("print-float-build", &driver, &library, &out);
+    let script = format!(
+        "cp {} /tmp/cairn-printf && chmod +x /tmp/cairn-printf && printf BEGIN && /tmp/cairn-printf | od -An -tu1 -v && printf END",
+        wsl_path(&out)
+    );
+    match wsl_words(&script) {
+        Some(raw) => {
+            assert!(raw.len() >= expected.len() + 1, "printed floats plus the entry return: {} bytes", raw.len());
+            assert_eq!(&raw[..expected.len()], expected.as_bytes(), "rounded float text");
+            assert_eq!(raw[expected.len()], 7, "entry return after the prints");
+        }
+        None => eprintln!("print-float: wsl did not answer, execution skipped"),
     }
     let _ = std::fs::remove_dir_all(&folder);
 }

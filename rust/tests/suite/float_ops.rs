@@ -200,6 +200,11 @@ fn sema_refuses_every_uncast_bridge_between_i64_and_f64() {
         first_code("fn main() -> i64 { print_float(3); return 0; }"),
         "E3020"
     );
+    // The float intrinsics want an f64; f64_bits likewise, but
+    // f64_from_bits is the bridge the other way and wants an i64.
+    assert_eq!(first_code("fn main() -> i64 { print_float(sqrt(3)); return 0; }"), "E3020");
+    assert_eq!(first_code("fn main() -> i64 { print(f64_bits(3)); return 0; }"), "E3020");
+    assert_eq!(first_code("fn main() -> i64 { print_float(f64_from_bits(1.5)); return 0; }"), "E3020");
     // A float return against an i64 signature, and the reverse.
     assert_eq!(first_code("fn f() -> i64 { return 1.5; } fn main() -> i64 { return 0; }"), "E3020");
     assert_eq!(
@@ -339,4 +344,25 @@ fn sqrt_floor_and_ceil_agree() {
 "#;
     // sqrt(2) = 1.41421356... rounds to 1.414214 at six decimals.
     run_both(source, "sqrtfloor", "12.000000\n1.414214\n1.000000\n-2.000000\n2.000000\n-1.000000\n11.000000\n");
+}
+
+#[test]
+fn f64_bits_and_from_bits_round_trip() {
+    // IEEE-754 bit patterns derived independently (Python struct pack):
+    // 1.5 -> 4609434218613702656, 1.0 -> 4607182418800017408,
+    // 0.0 - 1.5 -> -4613937818241073152 (sign bit set). The literal -0.0 is
+    // avoided: the optimiser folds it to 0.0 and drops the sign bit (a
+    // pre-existing folding deviation, not part of the bits builtins).
+    let source = r#"fn main() -> i64 {
+    print(f64_bits(1.5));
+    print(f64_bits(0.0 - 1.5));
+    print_float(f64_from_bits(4607182418800017408));
+    print(f64_bits(f64_from_bits(4609434218613702656)));
+    let x: f64 = f64_from_bits(f64_bits(2.5));
+    print_float(x);
+    print_float(f64_from_bits(0));
+    return 0;
+}
+"#;
+    run_both(source, "bits", "4609434218613702656\n-4613937818241073152\n1.000000\n4609434218613702656\n2.500000\n0.000000\n");
 }
