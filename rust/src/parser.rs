@@ -248,6 +248,13 @@ impl Parser {
                 if first_span.is_none() { first_span = Some(declared.span); }
                 last_span = Some(declared.span);
                 enums.push(declared);
+            } else if self.peek().is_keyword("mod") {
+                let declared = self.parse_mod()?;
+                if first_span.is_none() { first_span = Some(declared.span); }
+                last_span = Some(declared.span);
+                functions.extend(declared.functions);
+                consts.extend(declared.consts);
+                externs.extend(declared.externs);
             } else if self.peek().is_keyword("fn") {
                 let function = self.parse_function()?;
                 if first_span.is_none() { first_span = Some(function.span); }
@@ -431,6 +438,54 @@ impl Parser {
             name: name.text,
             fields,
         })
+    }
+
+    /// `mod name { ... }`: declarations inside register under `name::decl`, so a
+    /// qualified call `name::decl(...)` resolves like any other function name.
+    /// Wave 1 holds functions, constants and externs; structs and enums stay
+    /// top-level until qualified types exist (ADR-602).
+    fn parse_mod(&mut self) -> Result<Program, DiagnosticError> {
+        let start = self.expect_keyword("mod")?;
+        let module = self.expect_ident("a module name")?;
+        self.expect_symbol("{")?;
+        let prefix = format!("{}::", module.text);
+        let mut functions = Vec::new();
+        let mut consts = Vec::new();
+        let mut externs = Vec::new();
+        let mut first_span: Option<Span> = None;
+        let mut last_span: Option<Span> = None;
+        while !self.peek().is_symbol("}") {
+            if self.at_end() {
+                return Err(self.expected("a declaration inside 'mod'"));
+            }
+            if self.peek().is_keyword("fn") {
+                let mut function = self.parse_function()?;
+                if first_span.is_none() { first_span = Some(function.span); }
+                last_span = Some(function.span);
+                function.name = std::borrow::Cow::Owned(format!("{}{}", prefix, function.name));
+                functions.push(function);
+            } else if self.peek().is_keyword("const") {
+                let mut declared = self.parse_const()?;
+                if first_span.is_none() { first_span = Some(declared.span); }
+                last_span = Some(declared.span);
+                declared.name = std::borrow::Cow::Owned(format!("{}{}", prefix, declared.name));
+                consts.push(declared);
+            } else if self.peek().is_keyword("extern") {
+                let mut declared = self.parse_extern()?;
+                if first_span.is_none() { first_span = Some(declared.span); }
+                last_span = Some(declared.span);
+                declared.name = std::borrow::Cow::Owned(format!("{}{}", prefix, declared.name));
+                externs.push(declared);
+            } else {
+                return Err(self.expected("a declaration inside 'mod'"));
+            }
+        }
+        let close = self.expect_symbol("}")?;
+        let span = match (first_span, last_span) {
+            (Some(first), Some(last)) => Span::join(Span::join(start.span, close.span), Span::join(first, last)),
+            _ => Span::join(start.span, close.span),
+        };
+        Ok(Program { span, functions, structs: Vec::new(), enums: Vec::new(), consts, externs })
     }
 
     /// `fn name(a: i64, ...) -> i64 { ... }`.
@@ -1055,6 +1110,19 @@ impl Parser {
                 // Cow into the node avoids the allocation an into_owned copy made.
                 let name = token.text;
                 let span = token.span;
+                // A qualified `mod::name` (call or constant): both colons and
+                // the second identifier are already in the lookahead window.
+                let qualified = self.nth(0).map(|t| t.is_symbol(":")) == Some(true)
+                    && self.nth(1).map(|t| t.is_symbol(":")) == Some(true)
+                    && self.nth(2).map(|t| t.kind == "ident") == Some(true);
+                let name = if qualified {
+                    self.advance();
+                    self.advance();
+                    let member = self.advance();
+                    std::borrow::Cow::Owned(format!("{}::{}", name, member.text))
+                } else {
+                    name
+                };
                 let mut primary = if self.peek().is_symbol("(") {
                     self.parse_call(span, name)?
                 } else if self.peek().is_symbol("[") {

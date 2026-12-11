@@ -53,6 +53,28 @@ fn name_hash(text: []u8) -> i64 {
     return hash;
 }
 
+// The hash of `mod::name` without a contiguous slice to hash: a declaration's
+// mod and function names are separated by `{ fn ` in the source, while a
+// call site's are contiguous - both must land on the same djb2 value.
+fn hash_qualified(text: []u8, mod_pack: i64, name_pack: i64) -> i64 {
+    var hash: i64 = 5381;
+    let mod_view: []u8 = word_at_pack(text, mod_pack);
+    var i: i64 = 0;
+    while i < slice_len(mod_view) {
+        hash = hash * 33 + (mod_view[i] as i64);
+        i = i + 1;
+    }
+    hash = hash * 33 + 58;
+    hash = hash * 33 + 58;
+    let name_view: []u8 = word_at_pack(text, name_pack);
+    i = 0;
+    while i < slice_len(name_view) {
+        hash = hash * 33 + (name_view[i] as i64);
+        i = i + 1;
+    }
+    return hash;
+}
+
 fn sym_lookup(table: Map, name: []u8) -> i64 {
     return map_get(table, name_hash(name));
 }
@@ -590,6 +612,15 @@ fn parse_expr(text: []u8, tokens: []u8, nodes: Buf, index: i64, min_prec: i64) -
     } else if kind == 2 {
         name_pack = token_a(tokens, index);
         after = index + 1;
+        // A qualified `mod::name`: the combined pack spans both words and the
+        // colons between them, so name_hash sees "mod::name" (ADR-602).
+        if token_kind(tokens, after) == 3 && token_a(tokens, after) == 58 && token_kind(tokens, after + 1) == 3 && token_a(tokens, after + 1) == 58 && token_kind(tokens, after + 2) == 2 {
+            let fn_pack: i64 = token_a(tokens, after + 2);
+            let mod_off: i64 = ushr(name_pack, 32);
+            let fn_end: i64 = ushr(fn_pack, 32) + (fn_pack & 4294967295);
+            name_pack = (mod_off << 32) + (fn_end - mod_off);
+            after = after + 3;
+        }
         if token_kind(tokens, after) == 3 && token_a(tokens, after) == 40 {
             cursor = after + 1;
             if token_kind(tokens, after + 1) != 3 || token_a(tokens, after + 1) != 41 {
@@ -5792,6 +5823,10 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
     var index: i64 = 0;
     var running: i64 = 1;
     var main_at: i64 = 0 - 1;
+    var mod_pack: i64 = 0 - 1;
+    var mod_depth: i64 = 0 - 1;
+    var brace_depth: i64 = 0;
+    var pending_mod: i64 = 0;
     var labels: Buf = labels_new(512);
     var fixups: Buf = fixups_new(4096);
     // Constant arrays: (hash, pool offset) rows plus the pooled words, appended
@@ -5804,6 +5839,16 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
     var pool: Buf = buf_new(65536);
     // No reserve: the pool's length is its value count, and `buf_put_i64_le` appends.
     while running == 1 {
+        // Brace depth over visited tokens: function bodies are walked token by
+        // token between declarations too, so depth returns exactly at a mod's
+        // closing brace (ADR-602).
+        if token_kind(tokens, index) == 3 && token_a(tokens, index) == 123 {
+            brace_depth = brace_depth + 1;
+            if pending_mod == 1 { mod_depth = brace_depth; pending_mod = 0; }
+        } else if token_kind(tokens, index) == 3 && token_a(tokens, index) == 125 {
+            brace_depth = brace_depth - 1;
+            if mod_depth >= 0 && brace_depth < mod_depth { mod_pack = 0 - 1; mod_depth = 0 - 1; }
+        }
         if token_kind(tokens, index) == 5 {
             running = 0;
         } else if word_is(text, tokens, index, b"extern") == 1 {
@@ -5835,7 +5880,11 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
             if token_kind(tokens, cpos) == 3 && token_a(tokens, cpos) == 91 { cpos = cpos + 1; }
             let coff: i64 = slice_len(buf_view(pool));
             let ccount: i64 = read_i64_le(buf_view(consts), 0);
-            consts = buf_set_i64_le(consts, 8 + ccount * 16, name_hash(cname));
+            var const_hash: i64 = name_hash(cname);
+            if mod_pack >= 0 {
+                const_hash = hash_qualified(text, mod_pack, token_a(tokens, index + 1));
+            }
+            consts = buf_set_i64_le(consts, 8 + ccount * 16, const_hash);
             consts = buf_set_i64_le(consts, 16 + ccount * 16, coff);
             consts = buf_set_i64_le(consts, 0, ccount + 1);
             var in_list: i64 = 1;
@@ -5854,13 +5903,22 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
             }
             if token_kind(tokens, cpos) == 3 && token_a(tokens, cpos) == 59 { cpos = cpos + 1; }
             index = cpos;
+        } else if word_is(text, tokens, index, b"mod") == 1 && token_kind(tokens, index + 1) == 2 {
+            mod_pack = token_a(tokens, index + 1);
+            pending_mod = 1;
+            index = index + 2;
         } else if word_is(text, tokens, index, b"fn") == 1 && token_kind(tokens, index + 1) == 2 {
-            let name: []u8 = word_at_pack(text, token_a(tokens, index + 1));
+            let name_pack: i64 = token_a(tokens, index + 1);
+            let name: []u8 = word_at_pack(text, name_pack);
             let at: i64 = slice_len(buf_view(out));
-            if word_is(text, tokens, index + 1, b"main") == 1 {
+            if word_is(text, tokens, index + 1, b"main") == 1 && mod_pack < 0 {
                 main_at = at;
             }
-            labels = label_put(labels, name_hash(name), at);
+            var label_hash: i64 = name_hash(name);
+            if mod_pack >= 0 {
+                label_hash = hash_qualified(text, mod_pack, name_pack);
+            }
+            labels = label_put(labels, label_hash, at);
             // Each function is parsed on its own: the node buffer is reused, not
             // accumulated.
             nodes = buf_set_i64_le(nodes, 0, 0);
