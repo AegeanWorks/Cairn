@@ -4481,3 +4481,37 @@ external compiler and was verified end to end.
 - **Decision**: Record the offending site rather than guess at the emitter. The scan also showed its limitations: matching `e8` byte-by-byte produces false positives inside instruction encodings, so the two genuine calls in the record driver's `main` (to `buf_reserve` at text offset 17,145 and `token_record` at 61,108, both with proper `push rbp; mov rbp,rsp` prologues) resolve correctly, while the single call inside `buf_reserve`'s body - the only `e8` in that range - does not. Since `buf_reserve`'s source calls only the native `buf_push` and reads `out.len`, a call in its body means the body is not the general one: a shape compiled it and hand-patched a site, or a fixup site was recorded against the wrong base.
 - **Consequences**: The next probe is that function's identity and its fixup: dump the 300 bytes at 17,145 (it has a 4-word prologue and one call), find which matcher claims `buf_reserve`, and read the fixup table entry whose site is 17,178 to see the hash it was patched with. Fixing the patch - most likely a `base + offset` applied to a body that was appended at `base` already - should clear `record`, and with it `tokenize` and `compile`. The library is unchanged, the suite is green at 432, and the harness gained the reserve-first cases.
 
+### ADR-585: A variable read loads all of its words, not just the first
+- **Date**: 2026-12-11
+- **Status**: Accepted
+- **Context**: The general expression lowering loaded one word for a variable (kind 2) while every other expression honoured the (rax, rdx, r8) aggregate contract. A `return` of a buffer or slice therefore handed back a bare pointer: with the shapes off, `record` answered 0 and `compile` exited 139, and `buf_set_i64_le`'s `return out` lost its length and capacity.
+- **Decision**: Load the variable's remaining words from their slots (`mov rdx` / `mov r8`) when `slot_width` says the variable is two or three words wide, mirroring `emit_store_wide`.
+- **Consequences**: `return` now hands aggregates back whole on the general path; with the tokenizer shapes off `record` (42), `at` (12), `count` (2) and `tokenize` (29) all agree with the VM. `compile` still exits 139 on both paths, so C3 is not reached yet.
+
+### ADR-586: The newest slot row for a name wins
+- **Date**: 2026-12-11
+- **Status**: Accepted
+- **Context**: Match arms bind the same names (`value`, `next`) arm after arm, each time appending a fresh slot row. Left-to-right `slot_find` returned the first arm's slot, so every later arm read a stale `-0x50`/`-0x58` binding: the disassembly of the general `tokenize` showed the Word arm adding the first arm's `lit_end` to its own `start`, and the loop walked a garbage offset.
+- **Decision**: Search the slot table back to front in both `slot_find` and `slot_width`, so the most recent binding shadows earlier ones - the same scoping the source has.
+- **Consequences**: The general `token_count` loop now agrees with the VM (2 for `b"x"`) and `tokenize` answers 29 with the shapes off. Reverting this alone does not change `w1r`, so it is not the whole story for the remaining faults.
+
+### ADR-587: A `let` annotation carries the value's width, read at the `let` site only
+- **Date**: 2026-12-11
+- **Status**: Accepted
+- **Context**: `expr_width` guessed a call's width from its name, so `let q: Buf = token_record(...)` stored one word and `buf_view(q)` read a zero length. An earlier fix wrapped the value in a kind-22 cell, but that allocated an arena node per annotated `let` and overflowed the fixed node arenas. Parking the width on the call node and reading it in `expr_width` then misread a call node's field 3 - which is its next-argument link inside an argument list - as a width, corrupting `w1r` (0 instead of 42) until the read was moved.
+- **Decision**: The parser parks the declared width (`Buf` 3, slice 2) on the initializer call node's field 3, and only the `let` statement site in `emit_general_stmt` interprets it, overriding the name-based guess for the slot it allocates. No extra node is spent, and no other caller can mistake the field for a width.
+- **Consequences**: `record` answers 42 on the general path and `w1r`/`w2r` agree again (42/32). The parser change grows `parse_stmt`'s general body from 21,506 to 23,339 bytes; the audit pin follows.
+
+### ADR-588: `print` is a native, and `buf_set`'s store indexes by r9
+- **Date**: 2026-12-11
+- **Status**: Open
+- **Context**: Two native emission faults in `emit_general_expr`. `buf_set`'s store was `4C 88 1C 09` - without the REX.X bit the index register is rcx, so the byte landed at `[rcx+rcx]` instead of `[rcx+r9]`. And `print` had no lowering at all: a finished program could only report its exit code, never its text.
+- **Decision**: Set the store's REX byte to `0x4E` so the index is r9 (`mov [rcx+r9], r11b`), and lower `print(v)` inline: stage the value under the call frame, `write(1, rsp, 8)` by syscall, leave rax zero.
+- **Consequences**: `w1r` reads back 42 with the shapes on, and a program that prints its computed text can in principle be read by the harness. The `bytes` driver (print every byte of `compile_program` output) is not yet green - `compile` still exits 139 in the ELF - so `print` stays Open until a printed program agrees byte for byte with the VM.
+
+### ADR-589: Whole-library probes size the node arena for the largest function
+- **Date**: 2026-12-11
+- **Status**: Accepted
+- **Context**: `emit_general_expr` now parses to 3,154 nodes. The probes that compile the whole library sized their node arena at 3,072, so the parse trapped at that function (`returncode 3`, no stderr) - measured by instrumenting `compile_program_into` and by the trap vanishing with a 16,384-node arena. The differential gate failed the same way.
+- **Decision**: Raise the whole-library probes from 3,072 to 8,192 nodes (`bootstrap.rs` audit/differential windows, `scripts/c3_smoke.py`, `scripts/speed_budget.py`). Small-source probes keep their tighter sizes.
+- **Consequences**: The differential probe compiles the library again and the suite is green at 432. The arena size is a caller contract, not a library guarantee: any caller compiling a library-sized source must budget for the largest single function, and that number now lives in the probes.
