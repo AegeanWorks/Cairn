@@ -379,7 +379,7 @@ adding baseline columns when a C, C++ or Rust compiler is on `PATH`
 
 Measured on Windows x86-64 with the Rust release build of the compiler, against MinGW
 GCC/G++ 16.2.0 (`-O2`, WinLibs UCRT) and rustc 1.100.0 (pc-windows-gnu). The numbers come from the
-newest clean record in `.aikit/benchmark_history.jsonl`, captured at commit `86b54cd`, pinned to one CPU (nine rounds per case, best kept; runs drain to
+newest clean record in `.aikit/benchmark_history.jsonl`, captured at `86b54cd` (pre-ADR-362), pinned to one CPU (nine rounds per case, best kept; runs drain to
 the null device — pipe capture made the C hex_io twin swing 3.4x). Runs drift about 10 percent: a smaller gap is a tie, not a
 standing, and each case's history lives in its `.aikit/decisions.md` entry. A 10 ms case is mostly
 process spawn, so short rows are noisier than the band implies:
@@ -397,7 +397,7 @@ process spawn, so short rows are noisier than the band implies:
 | `tak` | Takeuchi `tak(18,12,6)`, 63,609 three-argument calls | 8.6 ms | 8.7 ms | 8.91 ms | 10.31 ms | 136,704 bytes |
 | `primes` | trial division over 2..300000 | 17.42 ms | 23.37 ms | 23.1 ms | 19.43 ms | 137,216 bytes |
 | `mandelbrot` | four 960x540 frames, 2^21 fixed point | 11.35 ms | 10.78 ms | 11.14 ms | 12.63 ms | 137,216 bytes |
-| `mandelbrot_f` | four 960x540 frames in IEEE-754 f64 | 137.25 ms | 38.83 ms | 38.06 ms | 39.47 ms | 137,728 bytes |
+| `mandelbrot_f` | four 960x540 frames in IEEE-754 f64 (historical; 86b54cd) | 137.25 ms | 38.83 ms | 38.06 ms | 39.47 ms | 137,728 bytes |
 | `splitmix` | 100,000,000 splitmix64 mixes, 64-bit wrap | 75.25 ms | 85.67 ms | 85.57 ms | 97.13 ms | 136,704 bytes |
 | `hex_io` | 400,000 hex-format-then-print values | 12.56 ms | 981.07 ms | 314.97 ms | 304.65 ms | 136,704 bytes |
 | `many_params` | 10,000,000 six-argument mix calls under an `argc`-derived bound | 11.8 ms | 12.11 ms | 14.37 ms | 13.57 ms | 136,704 bytes |
@@ -464,7 +464,7 @@ C and C++. `binary_gcd` shifts two bits per test after ADR-207 and here beats C,
 Rust by 22, 22 and 11 percent. `mandelbrot`'s inner loop runs 19 instructions per iteration
 after the cqo division change (ADR-212), the same count GCC emits.
 
-The record has no loss outside the 10 percent band: C 12 wins, 12 ties; C++ 10 wins,
+The 86b54cd record has no loss outside the 10 percent band: C 12 wins, 12 ties; C++ 10 wins,
 14 ties; Rust 15 wins, 9 ties. `xorshift` sits at the ISA latency floor (ADR-023) and
 `mandelbrot` at its recurrence (ADR-106); both need a different algorithm, not a
 lowering tweak. The paired runs (ADR-343, re-run after ADR-347 through ADR-351) returned
@@ -474,12 +474,11 @@ str_chr (memchr-class SIMD, 1.7x against the SSE2 scan) - while `str_str` reache
 after its verify went to a masked qword compare; those verdicts measure string
 representation, not codegen. `benchmarks/cycles.py` removes the window: it interleaves
 each Cairn binary, a byte-identical copy and the C twin in one session and takes each
-child's cycle time (`QueryProcessCycleTime`), so host load cancels in the ratios. Its
-24-case sweep put 21 cases faster than C at the median and 3 ties inside the control
-band (`xorshift` 0.999, `mandelbrot` 0.987, `argv_walk` 0.959), none slower.
-`mandelbrot_f`, the new f64 case, reads 3.5x behind C: v1 float codegen parks each
-operand on the stack between operations, no float register homes yet (ADR-360) — a
-measured, bounded gap. The twin-parity check
+child's cycle time (`QueryProcessCycleTime`), so host load cancels in the ratios. A
+current 47-case sweep put 36 cases faster than C at the median and 11 ties inside the
+control band, with one marginal loss: `abs_diff` at 1.036x the C median (ADR-614).
+`mandelbrot_f` now reads 1.026x C at the cycle median, a tie after the xmm float
+homes (ADR-362); its row above is the historical 86b54cd record. The twin-parity check
 (`cargo test ... --test twin_parity`) rebuilds every benchmark with the Rust compiler
 and compares its stdout digest with `parity/twin_expected.sha256`, each C twin's total
 frozen after all four twins printed identical text; `argv_walk` is excluded, its
