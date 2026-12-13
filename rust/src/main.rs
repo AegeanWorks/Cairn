@@ -158,18 +158,9 @@ fn read_source(path: &str) -> String {
 // Every CLI command compiles once and then exits. Wrapping the result in
 // ManuallyDrop lets the OS reclaim the AST at process exit instead of paying
 // an explicit teardown of tens of thousands of nodes on the critical path.
-fn compile_or_exit(source: &str, path: &str, optimise: bool)
+fn compile_or_exit(source: String, path: &str, optimise: bool)
     -> std::mem::ManuallyDrop<cairn_rs::builder::Build> {
-    match cairn_rs::builder::compile_source(source, path, optimise) {
-        Ok(build) => std::mem::ManuallyDrop::new(build),
-        Err(error) => {
-            for diagnostic in &error.diagnostics {
-                println!("ERROR[{},{},{},{}]", diagnostic.code,
-                         diagnostic.message, diagnostic.fix, diagnostic.span.start);
-            }
-            std::process::exit(1);
-        }
-    }
+    compile_or_exit_for(source, path, optimise, cairn_rs::target::Target::Windows)
 }
 
 fn compile_or_exit_for(
@@ -396,7 +387,7 @@ fn cli_main() {
         let path = &arguments[2];
         let source = read_source(path);
         let display = path.replace('/', "\\");
-        let build = compile_or_exit(&source, path, true);
+        let build = compile_or_exit(source, path, true);
         let exe = write_temp_exe(&build.image);
         let (returncode, timed_out, out, err) = execute(&exe, 30);
         let _ = std::fs::remove_file(&exe);
@@ -418,7 +409,7 @@ fn cli_main() {
             }
         };
         let combined = format!("{}\n{}", text, plan.harness);
-        let build = compile_or_exit(&combined, source_path, true);
+        let build = compile_or_exit(combined, source_path, true);
         let exe = write_temp_exe(&build.image);
         let (returncode, timed_out, out, err) = execute(&exe, 120);
         let _ = std::fs::remove_file(&exe);
@@ -691,7 +682,7 @@ fn cli_main() {
         };
         let text = read_source(source);
         let display = source.replace('/', "\\");
-        let build = compile_or_exit(&text, source, optimise);
+        let build = compile_or_exit(text, source, optimise);
         let (mut exe, mut cached) = cached_executable(&build.image);
         let (mut returncode, mut timed_out, mut out, mut err) = execute(&exe, timeout);
         if cached && !timed_out && returncode == -1 && out.is_empty() && err.is_empty() {
@@ -749,7 +740,7 @@ fn cli_main() {
                 return;
             }
             let text = read_source(target);
-            let build = compile_or_exit(&text, target, true);
+            let build = compile_or_exit(text, target, true);
             verify_and_report(&display, &build.image, "source", false);
         }
         let image = match std::fs::read(target) {
@@ -788,7 +779,7 @@ fn cli_main() {
             print!("{}", cairn_rs::cli::listing_json(&text, &display));
             return;
         }
-        let build = compile_or_exit(&text, target, optimise);
+        let build = compile_or_exit(text, target, optimise);
         print!("{}", cairn_rs::listing::render_listing(&build.artifact).unwrap_or_default());
         return;
     }
@@ -807,7 +798,7 @@ fn cli_main() {
     if (arguments.len() == 4 || arguments.len() == 5) && arguments[1] == "buildexe" {
         let optimize = arguments.get(4).map(|flag| flag != "--no-optimize").unwrap_or(true);
         let normalized = read_source(&arguments[2]);
-        match cairn_rs::builder::compile_source(&normalized, &arguments[2], optimize) {
+        match cairn_rs::builder::compile_source_for_owned(normalized, &arguments[2], optimize, cairn_rs::target::Target::Windows) {
             Ok(build) => {
                 let destination = Path::new(&arguments[3]);
                 if let Err(error) =
@@ -829,7 +820,7 @@ fn cli_main() {
     }
     if arguments.len() == 3 && arguments[1] == "buildimage" {
         let normalized = read_source(&arguments[2]);
-        match cairn_rs::builder::compile_source(&normalized, &arguments[2], true) {
+        match cairn_rs::builder::compile_source_for_owned(normalized, &arguments[2], true, cairn_rs::target::Target::Windows) {
             Ok(build) => {
                 let hex = hex_bytes(&build.image);
                 println!("FOLDED {}", build.folded);

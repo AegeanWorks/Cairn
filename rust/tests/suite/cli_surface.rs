@@ -76,6 +76,36 @@ fn check_preserves_bom_diagnostics_and_normalizes_line_endings() {
 }
 
 #[test]
+fn legacy_buildexe_matches_build_for_normalized_sources_and_errors() {
+    let folder = scratch("buildexe-source");
+    let source = folder.join("input.crn");
+    let output = folder.join("out.exe");
+    for text in [
+        "fn main() -> i64 { print(42); return 0; }\n",
+        "\u{feff}// header\r\nfn main() -> i64 {\r print(42); return 0;\r}\n",
+        "fn main() -> i64 { return missing; }\n",
+    ] {
+        std::fs::write(&source, text).unwrap();
+        for optimise in [true, false] {
+            let run = |legacy: bool| {
+                let _ = std::fs::remove_file(&output);
+                let mut cmd = std::process::Command::new(binary());
+                if legacy {
+                    cmd.arg("buildexe").arg(&source).arg(&output);
+                } else {
+                    cmd.arg("build").arg(&source).arg("-o").arg(&output);
+                }
+                if !optimise { cmd.arg("--no-optimize"); }
+                let result = cmd.output().expect("build the Rust binary before running this test");
+                (result.status.code(), result.stdout, result.stderr, std::fs::read(&output).ok())
+            };
+            assert_eq!(run(true), run(false));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
 fn build_writes_a_runnable_executable() {
     let folder = scratch("build");
     let exe = folder.join("hello.exe");
