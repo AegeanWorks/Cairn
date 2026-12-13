@@ -4,7 +4,7 @@
 //! report a user error. All findings are collected and reported together: an agent repairing a
 //! file sees every problem in one pass instead of one per build.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -507,13 +507,20 @@ impl Analyzer {
                 continue;
             }
             let mut fields: Vec<(Cow<'static, str>, i64, u8, bool)> = Vec::new();
+            // Small layouts are cheap to scan; index wider ones to avoid
+            // comparing each field with every preceding field.
+            let mut field_names = (declared.fields.len() > 32).then(HashSet::new);
             let mut slots = 0i64;
             for field in &declared.fields {
                 if is_builtin(&field.name) {
                     self.report("E3025", &format!("field '{}' is a builtin name", field.name), "Rename the field.", field.span, path);
                     continue;
                 }
-                if fields.iter().any(|(name, ..)| name == &field.name) {
+                let duplicate = match &field_names {
+                    Some(names) => names.contains(field.name.as_ref()),
+                    None => fields.iter().any(|(name, ..)| name == &field.name),
+                };
+                if duplicate {
                     self.report("E3026", &format!("field '{}' is declared twice", field.name), "Give each field a distinct name.", field.span, path);
                     continue;
                 }
@@ -525,6 +532,9 @@ impl Analyzer {
                     continue;
                 }
                 let _ = width;
+                if let Some(names) = &mut field_names {
+                    names.insert(field.name.as_ref());
+                }
                 fields.push((field.name.clone(), slots, 1, float));
                 slots += 1;
             }

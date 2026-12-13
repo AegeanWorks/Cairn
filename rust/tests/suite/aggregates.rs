@@ -71,6 +71,18 @@ fn struct_unknown_field_is_refused() {
     assert_eq!(error.code, "E3029");
 }
 #[test]
+fn wide_struct_duplicate_check_uses_only_accepted_fields() {
+    let fields = (0..40).map(|i| format!("f{i}: i64")).collect::<Vec<_>>().join(", ");
+    let source = format!(
+        "struct Wide {{ {fields}, extra: f64, extra: i64, extra: f64 }}\nfn main() -> i64 {{ return 0; }}"
+    );
+    let mut program = cairn_rs::parser::parse(&source, "<test>").unwrap();
+    let error = cairn_rs::sema::analyze(&mut program, "<test>").unwrap_err();
+    let codes: Vec<_> = error.diagnostics.iter().map(|diag| diag.code.as_str()).collect();
+    assert_eq!(codes, ["E3027", "E3026"]);
+}
+
+#[test]
 fn struct_fields_survive_a_loop() {
     assert_eq!(
         run_source("struct-loop", "struct Counter { hits: i64, step: i64 }\n\
