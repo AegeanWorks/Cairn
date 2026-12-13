@@ -90,12 +90,63 @@ fn hex_bytes(bytes: &[u8]) -> String {
     out
 }
 
+/// Convert CRLF and lone CR to LF without allocating another source buffer.
+fn normalize_newlines(source: String) -> String {
+    if !source.contains('\r') {
+        return source;
+    }
+    let mut bytes = source.into_bytes();
+    let mut read = 0;
+    let mut write = 0;
+    while read < bytes.len() {
+        if bytes[read] == b'\r' {
+            bytes[write] = b'\n';
+            read += 1;
+            if bytes.get(read) == Some(&b'\n') {
+                read += 1;
+            }
+        } else {
+            bytes[write] = bytes[read];
+            read += 1;
+        }
+        write += 1;
+    }
+    bytes.truncate(write);
+    // Only ASCII CR/LF bytes are changed; UTF-8 multibyte sequences stay intact.
+    String::from_utf8(bytes).expect("newline normalization preserves UTF-8")
+}
+
+#[cfg(test)]
+mod normalization_tests {
+    use super::normalize_newlines;
+
+    #[test]
+    fn matches_reference_for_mixed_newlines_and_unicode() {
+        let alphabet = ['a', '\r', '\n', '€', '\u{feff}'];
+        for len in 0..=6 {
+            for mut value in 0..alphabet.len().pow(len) {
+                let mut source = String::new();
+                for _ in 0..len {
+                    source.push(alphabet[value % alphabet.len()]);
+                    value /= alphabet.len();
+                }
+                let expected = source.replace("\r\n", "\n").replace('\r', "\n");
+                assert_eq!(normalize_newlines(source), expected);
+            }
+        }
+    }
+}
+
 /// Read a source file and normalise it the way the reference compiler did.
 fn read_source(path: &str) -> String {
     match std::fs::read_to_string(path) {
-        Ok(source) if !source.starts_with('\u{feff}') && !source.contains('\r') => source,
-        Ok(source) => source.trim_start_matches('\u{feff}')
-            .replace("\r\n", "\n").replace('\r', "\n"),
+        Ok(mut source) => {
+            if source.starts_with('\u{feff}') {
+                let prefix_len = source.len() - source.trim_start_matches('\u{feff}').len();
+                source.drain(..prefix_len);
+            }
+            normalize_newlines(source)
+        }
         Err(error) => {
             eprintln!("cannot read {}: {}", path, error);
             std::process::exit(2);
@@ -839,11 +890,7 @@ fn cli_main() {
         let path = Path::new(&arguments[2]);
         match std::fs::read_to_string(path) {
             Ok(source) => {
-                let normalized = if source.contains('\r') {
-                    source.replace("\r\n", "\n").replace('\r', "\n")
-                } else {
-                    source
-                };
+                let normalized = normalize_newlines(source);
                 let display = arguments[2].replace('/', "\\");
                 let (report, passed) = cairn_rs::cli::check_json(&normalized, &display);
                 print!("{}", report);
