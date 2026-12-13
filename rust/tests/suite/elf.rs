@@ -59,7 +59,7 @@ fn the_linux_target_has_no_imports() {
     )
     .unwrap();
     assert_eq!(&build.image[..4], b"\x7fELF");
-    assert!(build.artifact.imports.iter().all(|name| !build.artifact.text_labels.contains_key(&format!("iat.{name}"))));
+    assert!(build.artifact.imports.iter().all(|import| !build.artifact.text_labels.contains_key(&format!("iat.{}", import.name))));
 }
 
 fn wsl_ready() -> bool {

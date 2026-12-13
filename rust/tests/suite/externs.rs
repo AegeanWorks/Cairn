@@ -175,3 +175,169 @@ fn aggregate_is_refused_for_a_pointer_parameter() {
     ));
     assert_eq!(error.code, "E3043");
 }
+
+/// Read one little-endian u32 from a built image.
+fn u32_at(image: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes([image[offset], image[offset + 1], image[offset + 2], image[offset + 3]])
+}
+
+/// Read one little-endian u64 from a built image.
+fn u64_at(image: &[u8], offset: usize) -> u64 {
+    u64::from_le_bytes(image[offset..offset + 8].try_into().unwrap())
+}
+
+/// The (directory size, [(dll, [function, ...]), ...]) of a built PE image,
+/// walked descriptor by descriptor until the null terminator or the directory
+/// size runs out, whichever comes first.
+fn import_groups(image: &[u8]) -> (u32, Vec<(String, Vec<String>)>) {
+    let optional = 0x98usize;
+    let directory_rva = u32_at(image, optional + 120);
+    let directory_size = u32_at(image, optional + 124);
+    let sections = u16_count(image);
+    let rva_to_offset = |rva: u32| -> usize {
+        for index in 0..sections {
+            let header = optional + 0xF0 + index * 40;
+            let virtual_size = u32_at(image, header + 8).max(1);
+            let virtual_address = u32_at(image, header + 12);
+            let raw_pointer = u32_at(image, header + 20) as usize;
+            if (virtual_address..virtual_address + virtual_size).contains(&rva) {
+                return raw_pointer + (rva - virtual_address) as usize;
+            }
+        }
+        panic!("RVA {rva:#x} is in no section");
+    };
+    let cstr = |rva: u32| -> String {
+        let start = rva_to_offset(rva);
+        let end = image[start..].iter().position(|byte| *byte == 0).unwrap();
+        String::from_utf8_lossy(&image[start..start + end]).into_owned()
+    };
+    let mut groups = Vec::new();
+    let mut at = directory_rva;
+    while (at - directory_rva) < directory_size {
+        let offset = rva_to_offset(at);
+        let (ilt_rva, dll_rva, iat_rva) = (u32_at(image, offset), u32_at(image, offset + 12), u32_at(image, offset + 16));
+        if ilt_rva == 0 && dll_rva == 0 && iat_rva == 0 {
+            break;
+        }
+        let mut functions = Vec::new();
+        let mut entry = rva_to_offset(ilt_rva);
+        loop {
+            let hint_rva = u64_at(image, entry);
+            if hint_rva == 0 {
+                break;
+            }
+            functions.push(cstr(hint_rva as u32 + 2));
+            entry += 8;
+        }
+        // The IAT run must terminate after the same number of entries.
+        let mut iat = rva_to_offset(iat_rva);
+        for _ in 0..functions.len() {
+            assert_ne!(u64_at(image, iat), 0, "IAT of {} ended early", cstr(dll_rva));
+            iat += 8;
+        }
+        assert_eq!(u64_at(image, iat), 0, "IAT of {} has no null terminator", cstr(dll_rva));
+        groups.push((cstr(dll_rva), functions));
+        at += 20;
+    }
+    (directory_size, groups)
+}
+
+fn u16_count(image: &[u8]) -> usize {
+    u16::from_le_bytes([image[0x86], image[0x87]]) as usize
+}
+
+#[test]
+fn dll_qualified_extern_resolves_a_second_dll_at_runtime() {
+    // WSAStartup lives in ws2_32.dll, not kernel32: both descriptors must be
+    // loaded by the Windows loader for this program to start at all.
+    assert_eq!(
+        run_source(
+            "second-dll",
+            "extern \"ws2_32.dll\" fn WSAStartup(version: i64, data: *u8) -> i64;\n\
+            extern fn GetCurrentProcessId() -> i64;\n\
+            fn main() -> i64 {\n\
+                let space: []u8 = arena_alloc(512);\n\
+                print(WSAStartup(514, space));\n\
+                if GetCurrentProcessId() > 0 { print(1); }\n\
+                return 0;\n\
+            }",
+        ),
+        "0\n1\n"
+    );
+}
+
+#[test]
+fn multi_dll_image_has_one_descriptor_per_dll_grouped_by_dll() {
+    let build = cairn_rs::builder::compile_source(
+        "extern \"ws2_32.dll\" fn AlphaOne() -> i64;\n\
+         extern fn BetaKernel() -> i64;\n\
+         extern \"WS2_32.DLL\" fn AlphaTwo(x: i64) -> i64;\n\
+         extern \"user32.dll\" fn GammaUser() -> i64;\n\
+         fn main() -> i64 { return BetaKernel() + AlphaOne() + AlphaTwo(1) + GammaUser(); }",
+        "<multi-dll>",
+        true,
+    )
+    .unwrap();
+    assert!(cairn_rs::verify::verify_image(&build.image).is_empty(),
+            "{:?}", cairn_rs::verify::verify_image(&build.image));
+    let (directory_size, groups) = import_groups(&build.image);
+    // Three DLL groups plus the null descriptor, at the real 20-byte
+    // IMAGE_IMPORT_DESCRIPTOR stride the loader walks.
+    assert_eq!(directory_size, 4 * 20);
+    let dlls: Vec<&str> = groups.iter().map(|(dll, _)| dll.as_str()).collect();
+    assert_eq!(dlls, ["kernel32.dll", "ws2_32.dll", "user32.dll"]);
+    // Interleaved declarations group by DLL (case-insensitively), in
+    // first-appearance order inside the group.
+    assert_eq!(groups[1].1, ["AlphaOne", "AlphaTwo"]);
+    assert_eq!(groups[2].1, ["GammaUser"]);
+    assert!(groups[0].1.contains(&"BetaKernel".to_string()));
+    assert!(groups[0].1.contains(&"WriteFile".to_string()));
+}
+
+#[test]
+fn single_dll_image_keeps_the_legacy_import_directory() {
+    let build = cairn_rs::builder::compile_source(
+        "extern fn GetCurrentProcessId() -> i64;\n\
+         fn main() -> i64 { return GetCurrentProcessId(); }",
+        "<single-dll>",
+        true,
+    )
+    .unwrap();
+    let (directory_size, groups) = import_groups(&build.image);
+    assert_eq!(directory_size, 40);
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].0, "kernel32.dll");
+}
+
+#[test]
+fn an_invalid_dll_qualifier_is_refused() {
+    for source in [
+        "extern \"ws2_32\" fn Foo() -> i64;\nfn main() -> i64 { return 0; }",
+        "extern \"dir/ws2_32.dll\" fn Foo() -> i64;\nfn main() -> i64 { return 0; }",
+        "extern \"\" fn Foo() -> i64;\nfn main() -> i64 { return 0; }",
+    ] {
+        assert_eq!(diagnostic_of(source).code, "E3042", "source: {source}");
+    }
+}
+
+#[test]
+fn dll_qualified_extern_inside_a_module_keeps_its_dll() {
+    // The parser qualifies the extern under its module; the generator must
+    // still map `net::WSAStartup` to ws2_32.dll rather than the kernel32 default.
+    assert_eq!(
+        run_source(
+            "module-second-dll",
+            "mod net {\n\
+                extern \"ws2_32.dll\" fn WSAStartup(version: i64, data: *u8) -> i64;\n\
+                extern fn GetCurrentProcessId() -> i64;\n\
+            }\n\
+            fn main() -> i64 {\n\
+                let space: []u8 = arena_alloc(512);\n\
+                print(net::WSAStartup(514, space));\n\
+                if net::GetCurrentProcessId() > 0 { print(1); }\n\
+                return 0;\n\
+            }",
+        ),
+        "0\n1\n"
+    );
+}
