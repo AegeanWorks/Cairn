@@ -304,3 +304,19 @@ fn read_i64_le_special_case_reads_and_traps() {
     let (code, _, _) = run_output("read-i64-le-trap", &trapping);
     assert_eq!(code, Some(3), "a read past the slice traps");
 }
+
+
+#[test]
+fn float_and_integer_array_fills_agree() {
+    let out = run_source("array-fill", "fn main() -> i64 {\n\
+        var a: [16]f64 = [2.5; 16];\n\
+        print_float(a[0]);\n\
+        print_float(a[15]);\n\
+        var b: [16]f64 = [0.0; 16];\n\
+        print_float(b[7]);\n\
+        var c: [16]i64 = [7; 16];\n\
+        print(c[0] + c[15]);\n\
+        return 0;\n\
+    }");
+    assert_eq!(out, "2.500000\n2.500000\n0.000000\n14\n");
+}
