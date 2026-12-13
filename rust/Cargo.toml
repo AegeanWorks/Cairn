@@ -18,6 +18,7 @@ path = "src/main.rs"
 lto = "thin"
 codegen-units = 1
 panic = "abort"
+strip = true
 
 # Fast incremental test builds (PRINCIPLE-010): no debug info, dependencies
 # optimized, one link target under tests/all.rs. The compiler itself is
