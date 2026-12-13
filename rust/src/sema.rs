@@ -149,7 +149,7 @@ struct Binding {
 
 /// The resolved layout of one `struct`: its total frame slots and, per field,
 /// the name, slot offset inside the run, byte width and whether it is f64.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct StructLayout {
     slots: i64,
     fields: Vec<(Cow<'static, str>, i64, u8, bool)>,
@@ -197,7 +197,7 @@ pub struct Analyzer {
     /// Each function's declared return type.
     returns: HashMap<Cow<'static, str>, String>,
     /// Every declared `struct`, by name, with its field layout (ADR-392).
-    structs: HashMap<Cow<'static, str>, StructLayout>,
+    structs: HashMap<Cow<'static, str>, Arc<StructLayout>>,
     /// Struct names in declaration order; `Binding::struct_id` indexes this list.
     struct_names: Vec<Cow<'static, str>>,
     /// Every declared `enum`, by name (ADR-393).
@@ -492,7 +492,7 @@ impl Analyzer {
     fn binding_struct(&self, binding: Binding) -> Option<&StructLayout> {
         if binding.struct_id == NO_STRUCT { return None; }
         let name = self.struct_names.get(binding.struct_id as usize)?;
-        self.structs.get(name)
+        self.structs.get(name).map(Arc::as_ref)
     }
     /// Register every `struct`, rejecting duplicate fields and a name that
     /// collides with a type or a function (ADR-392).
@@ -529,25 +529,25 @@ impl Analyzer {
                 slots += 1;
             }
             self.struct_names.push(declared.name.clone());
-            self.structs.insert(declared.name.clone(), StructLayout { slots, fields });
+            self.structs.insert(declared.name.clone(), Arc::new(StructLayout { slots, fields }));
         }
         // `Buf` is built in: three integer slots, no AST declaration (ADR-399).
         if !self.structs.contains_key("Buf") {
             self.struct_names.push(Cow::Borrowed("Buf"));
-            self.structs.insert(Cow::Borrowed("Buf"), StructLayout {
+            self.structs.insert(Cow::Borrowed("Buf"), Arc::new(StructLayout {
                 slots: 3,
                 fields: vec![
                     (Cow::Borrowed("data"), 0, 3, false),
                     (Cow::Borrowed("len"), 1, 3, false),
                     (Cow::Borrowed("cap"), 2, 3, false),
                 ],
-            });
+            }));
         }
         // `Map` is built in: parallel key and value arrays, {keys, values, len, cap}.
         // Two eight-byte arrays keep the x86 scale factor legal (ADR-401).
         if !self.structs.contains_key("Map") {
             self.struct_names.push(Cow::Borrowed("Map"));
-            self.structs.insert(Cow::Borrowed("Map"), StructLayout {
+            self.structs.insert(Cow::Borrowed("Map"), Arc::new(StructLayout {
                 slots: 4,
                 fields: vec![
                     (Cow::Borrowed("keys"), 0, 3, false),
@@ -555,7 +555,7 @@ impl Analyzer {
                     (Cow::Borrowed("len"), 2, 3, false),
                     (Cow::Borrowed("cap"), 3, 3, false),
                 ],
-            });
+            }));
         }
         // A function and a struct cannot share a name: `Point(...)` would be ambiguous.
         for function in &program.functions {
@@ -1402,10 +1402,8 @@ impl Analyzer {
         let mut rewrite = None;
         if let Expr::Call { name: callee, arguments, span } = value {
             if callee.as_ref() == type_name {
-                let layout = match self.structs.get(type_name) {
-                    Some(layout) => layout.clone(),
-                    None => return,
-                };
+                // Keep the layout shared while checking arguments mutably.
+                let Some(layout) = self.structs.get(type_name).cloned() else { return };
                 if arguments.len() != layout.fields.len() {
                     self.report("E3028", &format!("'{}' takes {} field value(s), found {}", type_name, layout.fields.len(), arguments.len()), "Pass one value per field, in declaration order.", *span, path);
                 }
