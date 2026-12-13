@@ -1431,10 +1431,16 @@ where
 
 /// Tokenize and parse one source text.
 pub fn parse(source: &str, path: &str) -> Result<Program, DiagnosticError> {
-    // Leak one copy of the normalized source so every identifier token can
+    parse_owned(source.to_string(), path)
+}
+
+/// Parse an owned source without copying its contents. Like `parse`, this
+/// retains the source for the rest of the process so AST tokens can borrow it.
+pub fn parse_owned(source: String, path: &str) -> Result<Program, DiagnosticError> {
+    // Leak the normalized source so every identifier token can
     // borrow its spelling with no per-token allocation. The process is one-shot
     // (or, in the differential harness, the leak is bounded by the input size).
-    let source: &'static str = Box::leak(source.to_string().into_boxed_str());
+    let source: &'static str = Box::leak(source.into_boxed_str());
     let mut parser = Parser::from_source(source, path);
     let result = parser.parse_program();
     if let Some(error) = parser.lex_error {

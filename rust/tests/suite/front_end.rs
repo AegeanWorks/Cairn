@@ -88,6 +88,38 @@ fn spans_point_and_join_exactly() {
 }
 
 #[test]
+fn owned_and_borrowed_sources_produce_the_same_results() {
+    use cairn_rs::{builder, cli, parser, target::Target};
+    let samples = [
+        "fn main() -> i64 { let name: i64 = 42; print(name); return 0; }",
+        "enum E { A, B(i64) } fn main() -> i64 { let e: E = B(5); match e { A() => {} B(x) => { print(x); } } return 0; }",
+        "fn main() -> i64 { return missing; }",
+        "fn main() -> i64 { return 0 }",
+        "fn main() -> i64 { @ }",
+    ];
+    for source in samples {
+        assert_eq!(parser::parse(source, "<test>"), parser::parse_owned(source.to_string(), "<test>"));
+        assert_eq!(cli::check_json(source, "<test>"), cli::check_json_owned(source.to_string(), "<test>"));
+        for target in [Target::Windows, Target::Linux] {
+            for optimise in [false, true] {
+                let borrowed = builder::compile_source_for(source, "<test>", optimise, target);
+                let owned = builder::compile_source_for_owned(source.to_string(), "<test>", optimise, target);
+                match (borrowed, owned) {
+                    (Ok(a), Ok(b)) => {
+                        assert_eq!(a.program, b.program);
+                        assert_eq!(a.image, b.image);
+                        assert_eq!(a.artifact, b.artifact);
+                        assert_eq!(a.folded, b.folded);
+                    }
+                    (Err(a), Err(b)) => assert_eq!(a, b),
+                    _ => panic!("owned and borrowed builds disagree"),
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn a_diagnostic_has_the_contract_json_key_order() {
     let diagnostic = Diagnostic::new("E1001", "boom", "fix it", Span::point(0, 1, 1), "<test>");
     assert_eq!(

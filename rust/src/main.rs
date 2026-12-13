@@ -173,12 +173,12 @@ fn compile_or_exit(source: &str, path: &str, optimise: bool)
 }
 
 fn compile_or_exit_for(
-    source: &str,
+    source: String,
     path: &str,
     optimise: bool,
     target: cairn_rs::target::Target,
 ) -> std::mem::ManuallyDrop<cairn_rs::builder::Build> {
-    match cairn_rs::builder::compile_source_for(source, path, optimise, target) {
+    match cairn_rs::builder::compile_source_for_owned(source, path, optimise, target) {
         Ok(build) => std::mem::ManuallyDrop::new(build),
         Err(error) => {
             for diagnostic in &error.diagnostics {
@@ -636,7 +636,7 @@ fn cli_main() {
                 return;
             }
         }
-        let build = compile_or_exit_for(&text, source, optimise, target);
+        let build = compile_or_exit_for(text, source, optimise, target);
         if cache_dir.is_some() {
             let dir = cache_dir.as_ref().unwrap();
             if let Err(error) = cairn_rs::cache::store(dir, &cache_key, &build.image) {
@@ -852,7 +852,7 @@ fn cli_main() {
             Ok(source) => {
                 let normalized = normalize_newlines(source);
                 let display = arguments[2].replace('/', "\\");
-                let (report, passed) = cairn_rs::cli::check_json(&normalized, &display);
+                let (report, passed) = cairn_rs::cli::check_json_owned(normalized, &display);
                 print!("{}", report);
                 if !passed {
                     // ADR-003's exit contract: exit 1 is a compile failure.
