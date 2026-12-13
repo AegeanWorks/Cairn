@@ -320,3 +320,24 @@ fn float_and_integer_array_fills_agree() {
     }");
     assert_eq!(out, "2.500000\n2.500000\n0.000000\n14\n");
 }
+
+
+#[test]
+fn negative_and_parenthesised_fills_use_the_loop() {
+    let out = run_source("negative-fill", "fn main() -> i64 {\n\
+        var a: [16]i64 = [-1; 16];\n\
+        var b: [16]f64 = [-1.5; 16];\n\
+        var c: [16]i64 = [(-2); 16];\n\
+        var m: [16]i64 = [-9223372036854775808; 16];\n\
+        var z: [16]f64 = [-0.0; 16];\n\
+        print(a[0]);\n\
+        print(a[15]);\n\
+        print_float(b[0]);\n\
+        print_float(b[15]);\n\
+        print(c[0]);\n\
+        print(m[0]);\n\
+        print(f64_bits(z[0]));\n\
+        return 0;\n\
+    }");
+    assert_eq!(out, "-1\n-1\n-1.500000\n-1.500000\n-2\n-9223372036854775808\n-9223372036854775808\n");
+}
