@@ -61,24 +61,6 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
         targets.insert(name.as_str(), data_vaddr + *offset as u64);
     }
 
-    // Every fixup is a RIP-relative operand: the displacement is the target
-    // address minus the address just past the four-byte operand.
-    let mut text = artifact.text.clone();
-    for (offset, label) in &artifact.fixups {
-        let Some(destination) = targets.get(label.as_str()) else {
-            return Err(format!(
-                "label {:?} has no address on the linux target (imports are not available)",
-                label
-            ));
-        };
-        if offset + 4 > text.len() {
-            return Err(format!("fixup at {} is outside .text", offset));
-        }
-        let site = text_vaddr + *offset as u64;
-        let displacement = (*destination as i64) - ((site + 4) as i64);
-        text[*offset..*offset + 4].copy_from_slice(&(displacement as i32).to_le_bytes());
-    }
-
     let write_end = TEXT_OFFSET + align(artifact.text.len(), 16) + artifact.rodata.data.len();
     let writable_file_len = artifact.writable_file_len();
     let data_end = align(data_offset + writable_file_len, 16);
@@ -122,7 +104,24 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     push_u64(&mut image, PAGE as u64);
 
     image.resize(TEXT_OFFSET, 0);
-    image.extend_from_slice(&text);
+    image.extend_from_slice(&artifact.text);
+    // Every fixup is a RIP-relative operand: the displacement is the target
+    // address minus the address just past the four-byte operand.
+    let text = &mut image[TEXT_OFFSET..];
+    for (offset, label) in &artifact.fixups {
+        let Some(destination) = targets.get(label.as_str()) else {
+            return Err(format!(
+                "label {:?} has no address on the linux target (imports are not available)",
+                label
+            ));
+        };
+        if offset + 4 > text.len() {
+            return Err(format!("fixup at {} is outside .text", offset));
+        }
+        let site = text_vaddr + *offset as u64;
+        let displacement = (*destination as i64) - ((site + 4) as i64);
+        text[*offset..*offset + 4].copy_from_slice(&(displacement as i32).to_le_bytes());
+    }
     image.resize(TEXT_OFFSET + align(artifact.text.len(), 16), 0);
     image.extend_from_slice(&artifact.rodata.data);
     image.resize(data_offset, 0);

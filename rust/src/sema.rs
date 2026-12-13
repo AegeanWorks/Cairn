@@ -4,8 +4,9 @@
 //! report a user error. All findings are collected and reported together: an agent repairing a
 //! file sees every problem in one pass instead of one per build.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use crate::diagnostics::{Diagnostic, DiagnosticError, Span};
 use crate::lexer::INT64_MAX;
@@ -148,13 +149,13 @@ struct Binding {
 
 /// The resolved layout of one `struct`: its total frame slots and, per field,
 /// the name, slot offset inside the run, byte width and whether it is f64.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct StructLayout {
     slots: i64,
     fields: Vec<(Cow<'static, str>, i64, u8, bool)>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct EnumLayout {
     /// Variant name and its payload fields, each (byte width, is f64).
     variants: Vec<(Cow<'static, str>, Vec<(u8, bool)>)>,
@@ -186,23 +187,25 @@ pub struct Analyzer {
     arities: HashMap<Cow<'static, str>, usize>,
     /// Each function's parameter kinds: `Some(n)` for an `[n]i64` reference
     /// parameter, `None` for a scalar, aligned with the parameter list.
-    param_arrays: HashMap<Cow<'static, str>, Vec<Option<usize>>>,
+    param_arrays: HashMap<Cow<'static, str>, Arc<[Option<usize>]>>,
     /// Which of each function's parameters are f64, aligned with the list.
-    param_floats: HashMap<Cow<'static, str>, Vec<bool>>,
+    param_floats: HashMap<Cow<'static, str>, Arc<[bool]>>,
     /// Each parameter's width: 0 = i64/usize identity, 1 = u8, 2 = u32.
-    param_widths: HashMap<Cow<'static, str>, Vec<u8>>,
+    param_widths: HashMap<Cow<'static, str>, Arc<[u8]>>,
     /// Each function's declared parameter type names, aligned with the list.
-    param_types: HashMap<Cow<'static, str>, Vec<String>>,
+    param_types: HashMap<Cow<'static, str>, Arc<[String]>>,
     /// Each function's declared return type.
     returns: HashMap<Cow<'static, str>, String>,
     /// Every declared `struct`, by name, with its field layout (ADR-392).
-    structs: HashMap<Cow<'static, str>, StructLayout>,
+    structs: HashMap<Cow<'static, str>, Arc<StructLayout>>,
     /// Struct names in declaration order; `Binding::struct_id` indexes this list.
     struct_names: Vec<Cow<'static, str>>,
     /// Every declared `enum`, by name (ADR-393).
-    enums: HashMap<Cow<'static, str>, EnumLayout>,
+    enums: HashMap<Cow<'static, str>, Arc<EnumLayout>>,
     /// Enum names in declaration order; `Binding::enum_id` indexes this list.
     enum_names: Vec<Cow<'static, str>>,
+    /// Variant name to its enum id and declaration-order index.
+    variant_owners: HashMap<Cow<'static, str>, (usize, usize)>,
     /// Folded top-level constants: name -> value (ADR-396).
     consts: HashMap<Cow<'static, str>, i128>,
     /// Constant tables placed in `.rodata` (ADR-397).
@@ -236,6 +239,7 @@ impl Analyzer {
             struct_names: Vec::new(),
             enums: HashMap::new(),
             enum_names: Vec::new(),
+            variant_owners: HashMap::new(),
             consts: HashMap::new(),
             const_tables: HashMap::new(),
             externs: HashMap::new(),
@@ -289,22 +293,15 @@ impl Analyzer {
     }
 
     /// The declared layout of an enum binding, or None.
-    fn binding_enum(&self, binding: Binding) -> Option<&EnumLayout> {
+    fn binding_enum(&self, binding: Binding) -> Option<Arc<EnumLayout>> {
         if binding.enum_id == NO_ENUM { return None; }
         let name = self.enum_names.get(binding.enum_id as usize)?;
-        self.enums.get(name)
+        self.enums.get(name).cloned()
     }
 
     /// The enum that declares a variant name, if any.
-    fn variant_owner(&self, variant: &str) -> Option<(u16, u16)> {
-        for (id, name) in self.enum_names.iter().enumerate() {
-            if let Some(layout) = self.enums.get(name) {
-                if let Some(index) = layout.variants.iter().position(|(v, _)| v == variant) {
-                    return Some((id as u16, index as u16));
-                }
-            }
-        }
-        None
+    fn variant_owner(&self, variant: &str) -> Option<u16> {
+        self.variant_owners.get(variant).map(|&(id, _)| id as u16)
     }
 
     /// Fold every `const` in declaration order; later constants may refer to
@@ -421,14 +418,15 @@ impl Analyzer {
                 continue;
             }
             let mut variants: Vec<(Cow<'static, str>, Vec<(u8, bool)>)> = Vec::new();
+            let enum_id = self.enum_names.len();
             let mut payload = 0i64;
             for variant in &declared.variants {
-                if variants.iter().any(|(name, _)| name == &variant.name) {
-                    self.report("E3031", &format!("variant '{}' is declared twice", variant.name), "Give each variant a distinct name.", variant.span, path);
-                    continue;
-                }
-                if self.variant_owner(&variant.name).is_some() {
-                    self.report("E3031", &format!("variant '{}' is already used by another enum", variant.name), "Variant constructors share one namespace; rename one.", variant.span, path);
+                if let Some(&(owner, _)) = self.variant_owners.get(variant.name.as_ref()) {
+                    if owner == enum_id {
+                        self.report("E3031", &format!("variant '{}' is declared twice", variant.name), "Give each variant a distinct name.", variant.span, path);
+                    } else {
+                        self.report("E3031", &format!("variant '{}' is already used by another enum", variant.name), "Variant constructors share one namespace; rename one.", variant.span, path);
+                    }
                     continue;
                 }
                 if self.arities.contains_key(&variant.name) || is_builtin(&variant.name) {
@@ -447,10 +445,11 @@ impl Analyzer {
                 }
                 if bad { continue; }
                 payload = payload.max(fields.len() as i64);
+                self.variant_owners.insert(variant.name.clone(), (enum_id, variants.len()));
                 variants.push((variant.name.clone(), fields));
             }
             self.enum_names.push(declared.name.clone());
-            self.enums.insert(declared.name.clone(), EnumLayout { variants, payload, slots: 1 + payload });
+            self.enums.insert(declared.name.clone(), Arc::new(EnumLayout { variants, payload, slots: 1 + payload }));
         }
     }
     /// The struct id a declared type name refers to, if any.
@@ -493,7 +492,7 @@ impl Analyzer {
     fn binding_struct(&self, binding: Binding) -> Option<&StructLayout> {
         if binding.struct_id == NO_STRUCT { return None; }
         let name = self.struct_names.get(binding.struct_id as usize)?;
-        self.structs.get(name)
+        self.structs.get(name).map(Arc::as_ref)
     }
     /// Register every `struct`, rejecting duplicate fields and a name that
     /// collides with a type or a function (ADR-392).
@@ -508,13 +507,20 @@ impl Analyzer {
                 continue;
             }
             let mut fields: Vec<(Cow<'static, str>, i64, u8, bool)> = Vec::new();
+            // Small layouts are cheap to scan; index wider ones to avoid
+            // comparing each field with every preceding field.
+            let mut field_names = (declared.fields.len() > 32).then(HashSet::new);
             let mut slots = 0i64;
             for field in &declared.fields {
                 if is_builtin(&field.name) {
                     self.report("E3025", &format!("field '{}' is a builtin name", field.name), "Rename the field.", field.span, path);
                     continue;
                 }
-                if fields.iter().any(|(name, ..)| name == &field.name) {
+                let duplicate = match &field_names {
+                    Some(names) => names.contains(field.name.as_ref()),
+                    None => fields.iter().any(|(name, ..)| name == &field.name),
+                };
+                if duplicate {
                     self.report("E3026", &format!("field '{}' is declared twice", field.name), "Give each field a distinct name.", field.span, path);
                     continue;
                 }
@@ -526,29 +532,32 @@ impl Analyzer {
                     continue;
                 }
                 let _ = width;
+                if let Some(names) = &mut field_names {
+                    names.insert(field.name.as_ref());
+                }
                 fields.push((field.name.clone(), slots, 1, float));
                 slots += 1;
             }
             self.struct_names.push(declared.name.clone());
-            self.structs.insert(declared.name.clone(), StructLayout { slots, fields });
+            self.structs.insert(declared.name.clone(), Arc::new(StructLayout { slots, fields }));
         }
         // `Buf` is built in: three integer slots, no AST declaration (ADR-399).
         if !self.structs.contains_key("Buf") {
             self.struct_names.push(Cow::Borrowed("Buf"));
-            self.structs.insert(Cow::Borrowed("Buf"), StructLayout {
+            self.structs.insert(Cow::Borrowed("Buf"), Arc::new(StructLayout {
                 slots: 3,
                 fields: vec![
                     (Cow::Borrowed("data"), 0, 3, false),
                     (Cow::Borrowed("len"), 1, 3, false),
                     (Cow::Borrowed("cap"), 2, 3, false),
                 ],
-            });
+            }));
         }
         // `Map` is built in: parallel key and value arrays, {keys, values, len, cap}.
         // Two eight-byte arrays keep the x86 scale factor legal (ADR-401).
         if !self.structs.contains_key("Map") {
             self.struct_names.push(Cow::Borrowed("Map"));
-            self.structs.insert(Cow::Borrowed("Map"), StructLayout {
+            self.structs.insert(Cow::Borrowed("Map"), Arc::new(StructLayout {
                 slots: 4,
                 fields: vec![
                     (Cow::Borrowed("keys"), 0, 3, false),
@@ -556,7 +565,7 @@ impl Analyzer {
                     (Cow::Borrowed("len"), 2, 3, false),
                     (Cow::Borrowed("cap"), 3, 3, false),
                 ],
-            });
+            }));
         }
         // A function and a struct cannot share a name: `Point(...)` would be ambiguous.
         for function in &program.functions {
@@ -670,9 +679,9 @@ impl Analyzer {
                 }
             }
             self.arities.insert(declared.name.clone(), declared.parameters.len());
-            self.param_arrays.insert(declared.name.clone(), vec![None; declared.parameters.len()]);
-            self.param_floats.insert(declared.name.clone(), floats);
-            self.param_widths.insert(declared.name.clone(), widths);
+            self.param_arrays.insert(declared.name.clone(), vec![None; declared.parameters.len()].into());
+            self.param_floats.insert(declared.name.clone(), floats.into());
+            self.param_widths.insert(declared.name.clone(), widths.into());
             if let Some(return_type) = &declared.return_type {
                 self.returns.insert(declared.name.clone(), return_type.clone());
             }
@@ -1282,7 +1291,7 @@ impl Analyzer {
     /// `Variant(a, b)` in an enum binding becomes an `EnumLiteral`, with each
     /// argument checked against the variant's payload (ADR-393).
     fn rewrite_enum_literal(&mut self, value: &mut Expr, type_name: &str, id: u16, path: &str) {
-        let Some(layout) = self.enums.get(type_name).cloned() else { return };
+        let Some(layout) = self.enums.get(type_name) else { return };
         let enum_name = self.enum_names[id as usize].clone();
         let mut rewrite = None;
         if let Expr::Call { name: callee, arguments, span } = value {
@@ -1300,7 +1309,7 @@ impl Analyzer {
                     }
                 }
                 rewrite = Some((*span, callee.clone(), index as u16, std::mem::take(arguments)));
-            } else if let Some((owner, _)) = self.variant_owner(callee) {
+            } else if let Some(owner) = self.variant_owner(callee) {
                 let owner_name = self.enum_names[owner as usize].clone();
                 self.report("E3034", &format!("'{}' is a variant of '{}', not of '{}'", callee, owner_name, enum_name), "Construct the variant of the binding's own enum.", *span, path);
             }
@@ -1332,26 +1341,28 @@ impl Analyzer {
             }
         };
 
-        let layout = match self.binding_enum(binding).cloned() {
+        let layout = match self.binding_enum(binding) {
             Some(layout) => layout,
             None => return,
         };
         *tag_slot = binding.slot;
         *payload_slots = layout.payload as usize;
         let saved = self.bindings.clone();
-        let mut seen: Vec<usize> = Vec::new();
+        let mut seen = vec![false; layout.variants.len()];
         for arm in arms.iter_mut() {
-            let Some(index) = layout.variants.iter().position(|(v, _)| v == &arm.variant) else {
+            let index = self.variant_owners.get(arm.variant.as_ref())
+                .and_then(|&(owner, index)| (owner == binding.enum_id as usize).then_some(index));
+            let Some(index) = index else {
                 self.report("E3033", &format!("'{}' is not a variant of this enum", arm.variant), "Match a declared variant.", arm.span, path);
                 continue;
             };
-            if seen.contains(&index) {
+            if seen[index] {
                 self.report("E3033", &format!("variant '{}' is matched twice", arm.variant), "Keep one arm per variant.", arm.span, path);
                 continue;
             }
-            seen.push(index);
+            seen[index] = true;
             arm.tag = index as u16;
-            let payload = layout.variants[index].1.clone();
+            let payload = &layout.variants[index].1;
             if arm.bindings.len() != payload.len() {
                 self.report("E3033", &format!("variant '{}' has {} payload field(s), the arm binds {}", arm.variant, payload.len(), arm.bindings.len()), "Bind every payload field, or none.", arm.span, path);
             }
@@ -1381,11 +1392,13 @@ impl Analyzer {
                 self.forget_binding_cache();
             }
             self.check_block(&mut arm.body, path);
-            self.bindings = saved.clone();
+            // Restore the enclosing scope while reusing the current table's
+            // allocation across arms, including arms with nested matches.
+            self.bindings.clone_from(&saved);
             self.forget_binding_cache();
         }
         let missing: Vec<String> = layout.variants.iter().enumerate()
-            .filter(|(index, _)| !seen.contains(index))
+            .filter(|(index, _)| !seen[*index])
             .map(|(_, (variant, _))| variant.to_string())
             .collect();
         if !missing.is_empty() {
@@ -1398,10 +1411,8 @@ impl Analyzer {
         let mut rewrite = None;
         if let Expr::Call { name: callee, arguments, span } = value {
             if callee.as_ref() == type_name {
-                let layout = match self.structs.get(type_name) {
-                    Some(layout) => layout.clone(),
-                    None => return,
-                };
+                // Keep the layout shared while checking arguments mutably.
+                let Some(layout) = self.structs.get(type_name).cloned() else { return };
                 if arguments.len() != layout.fields.len() {
                     self.report("E3028", &format!("'{}' takes {} field value(s), found {}", type_name, layout.fields.len(), arguments.len()), "Pass one value per field, in declaration order.", *span, path);
                 }
@@ -1588,12 +1599,11 @@ impl Analyzer {
                     return;
                 }
                 Some(binding) => {
-                    let layout = self.binding_struct(binding).cloned();
-                    let found = layout.and_then(|layout| layout.fields.iter()
+                    let found = self.binding_struct(binding).and_then(|layout| layout.fields.iter()
                         .find(|(field, ..)| *field == field_name.0)
-                        .cloned());
+                        .map(|(_, offset, _, field_float)| (*offset, *field_float)));
                     match found {
-                        Some((_, offset, field_width, field_float)) => {
+                        Some((offset, field_float)) => {
                             *slot = binding.slot + offset;
                             *float = field_float;
                             *elem_size = 8;
@@ -1605,7 +1615,6 @@ impl Analyzer {
                             if !field_float && value_float {
                                 self.report("E3020", &format!("an f64 value is stored into i64 field '{}'", field_name.0), "Cast it: 'p.x = expr as i64;'.", *span, path);
                             }
-                            let _ = field_width;
                         }
                         None => self.report("E3029", &format!("this struct has no field '{}'", field_name.0), "Use a field declared in the struct.", field_name.1, path),
                     }
@@ -1958,12 +1967,11 @@ impl Analyzer {
             let resolved = match operand.as_ref() {
                 Expr::Name { name: base, .. } => match self.lookup_binding(base) {
                     Some(binding) if binding.struct_id != NO_STRUCT => {
-                        let layout = self.binding_struct(binding).cloned();
-                        match layout.and_then(|layout| layout.fields.iter()
+                        match self.binding_struct(binding).and_then(|layout| layout.fields.iter()
                             .find(|(field, ..)| field == name)
-                            .cloned())
+                            .map(|(_, offset, field_width, field_float)| (*offset, *field_width, *field_float)))
                         {
-                            Some((_, offset, field_width, field_float)) =>
+                            Some((offset, field_width, field_float)) =>
                                 Some((binding.slot + offset, field_width, field_float)),
                             None => {
                                 self.report("E3029", &format!("this struct has no field '{}'", name), "Use a field declared in the struct.", *span, path);
@@ -2369,6 +2377,7 @@ impl Analyzer {
                 self.check_aggregate_argument(argument, name, 0, want, path);
             }
         }
+        // Share the signature while nested argument checks borrow the analyzer mutably.
         let kinds = self.param_arrays.get(name).cloned();
         let float_args = self.param_floats.get(name).cloned();
         let width_args = self.param_widths.get(name).cloned();
@@ -2384,8 +2393,8 @@ impl Analyzer {
                 Some(want) => self.check_array_argument(argument, name, index, want, path),
                 None => {
                     self.check_expression(argument, path);
-                    if let Some(declared) = type_args.as_ref().and_then(|types| types.get(index)).cloned() {
-                        self.check_aggregate_argument(argument, name, index, &declared, path);
+                    if let Some(declared) = type_args.as_ref().and_then(|types| types.get(index)) {
+                        self.check_aggregate_argument(argument, name, index, declared, path);
                     }
                     if self.extern_pointers.get(name).and_then(|flags| flags.get(index)).copied().unwrap_or(false) {
                         self.check_pointer_argument(argument, name, index, path);

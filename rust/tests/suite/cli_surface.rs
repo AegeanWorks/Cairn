@@ -26,6 +26,86 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 #[test]
+fn listing_normalizes_bom_and_mixed_line_endings() {
+    let folder = scratch("normalized-source");
+    let file = folder.join("input.crn");
+    let listing = |source: &str| {
+        std::fs::write(&file, source).unwrap();
+        std::process::Command::new(binary()).arg("listing").arg(&file).arg("--json")
+            .output().expect("build the Rust binary before running this test")
+    };
+
+    for (canonical, mixed) in [
+        ("// header\nfn main() -> i64 {\n  return 0;\n}\n", "\u{feff}\u{feff}// header\r\nfn main() -> i64 {\r  return 0;\n}\r"),
+        ("fn main() -> i64 {\n\n  @\n}\n", "fn main() -> i64 {\r\r\n  @\r}\n"),
+        ("\nfn main() -> i64 { return 0; }", "\u{feff}\rfn main() -> i64 { return 0; }"),
+    ] {
+        let expected = listing(canonical);
+        let actual = listing(mixed);
+        assert_eq!(actual.status.code(), expected.status.code());
+        assert_eq!(actual.stdout, expected.stdout);
+        assert_eq!(actual.stderr, expected.stderr);
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn check_preserves_bom_diagnostics_and_normalizes_line_endings() {
+    let folder = scratch("check-newlines");
+    let file = folder.join("input.crn");
+    let check = |source: &str| {
+        std::fs::write(&file, source).unwrap();
+        std::process::Command::new(binary()).arg("check").arg(&file).arg("--json")
+            .output().expect("build the Rust binary before running this test")
+    };
+    for (canonical, mixed) in [
+        ("fn main() -> i64 {\n  return 0;\n}\n", "fn main() -> i64 {\r\n  return 0;\r}\n"),
+        ("fn main() -> i64 {\n\n  @\n}\n", "fn main() -> i64 {\r\r\n  @\r}\n"),
+        ("\u{feff}fn main() -> i64 { return 0; }\n", "\u{feff}fn main() -> i64 { return 0; }\r\n"),
+    ] {
+        let expected = check(canonical);
+        let actual = check(mixed);
+        assert_eq!(actual.status.code(), expected.status.code());
+        assert_eq!(actual.stdout, expected.stdout);
+        assert_eq!(actual.stderr, expected.stderr);
+    }
+    let bom = check("\u{feff}fn main() -> i64 { return 0; }");
+    assert_eq!(bom.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bom.stdout).contains("E1001"));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn legacy_buildexe_matches_build_for_normalized_sources_and_errors() {
+    let folder = scratch("buildexe-source");
+    let source = folder.join("input.crn");
+    let output = folder.join("out.exe");
+    for text in [
+        "fn main() -> i64 { print(42); return 0; }\n",
+        "\u{feff}// header\r\nfn main() -> i64 {\r print(42); return 0;\r}\n",
+        "fn main() -> i64 { return missing; }\n",
+    ] {
+        std::fs::write(&source, text).unwrap();
+        for optimise in [true, false] {
+            let run = |legacy: bool| {
+                let _ = std::fs::remove_file(&output);
+                let mut cmd = std::process::Command::new(binary());
+                if legacy {
+                    cmd.arg("buildexe").arg(&source).arg(&output);
+                } else {
+                    cmd.arg("build").arg(&source).arg("-o").arg(&output);
+                }
+                if !optimise { cmd.arg("--no-optimize"); }
+                let result = cmd.output().expect("build the Rust binary before running this test");
+                (result.status.code(), result.stdout, result.stderr, std::fs::read(&output).ok())
+            };
+            assert_eq!(run(true), run(false));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
 fn build_writes_a_runnable_executable() {
     let folder = scratch("build");
     let exe = folder.join("hello.exe");

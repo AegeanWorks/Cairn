@@ -316,25 +316,22 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
         .find(|name| artifact.rodata.labels.contains_key(*name)) {
         return Err(format!("label {:?} is bound in .text and .rdata", name));
     }
-    let mut text = artifact.text.clone();
+    let text_size = artifact.text.len();
     let (mut blob, layout) = import_blob(&artifact.imports);
     let rodata_offset = align(blob.len(), 8);
-    let text_raw = align(text.len(), FILE_ALIGNMENT);
-    let rdata_rva = TEXT_RVA + align(text.len(), SECTION_ALIGNMENT);
+    let text_raw = align(text_size, FILE_ALIGNMENT);
+    let rdata_rva = TEXT_RVA + align(text_size, SECTION_ALIGNMENT);
     let rdata_size = rodata_offset + artifact.rodata.data.len();
     let rdata_raw = align(rdata_size, FILE_ALIGNMENT);
     let data_rva = rdata_rva + align(rdata_size, SECTION_ALIGNMENT);
     let iat = import_address_table(&layout, rdata_rva);
     let virtual_data_len = iat.len() + artifact.writable.len();
-    let mut data = iat.clone();
-    data.extend_from_slice(&artifact.writable[..artifact.writable_file_len()]);
-    let data_raw = align(data.len(), FILE_ALIGNMENT);
+    let writable_file_len = artifact.writable_file_len();
+    let data_file_len = iat.len() + writable_file_len;
+    let data_raw = align(data_file_len, FILE_ALIGNMENT);
     let writable_base = data_rva + iat.len();
 
     patch_imports(&mut blob, &layout, rdata_rva, data_rva);
-    let mut rodata = blob;
-    rodata.resize(rodata_offset, 0);
-    rodata.extend_from_slice(&artifact.rodata.data);
 
     let mut targets: HashMap<std::borrow::Cow<'_, str>, usize> = artifact
         .text_labels
@@ -362,6 +359,13 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
         targets.insert(std::borrow::Cow::Borrowed(&*name), writable_base + offset);
     }
 
+    let mut image = headers(text_size, text_raw, targets[artifact.entry.as_str()],
+                            rdata_size, rdata_raw, rdata_rva, virtual_data_len,
+                            data_raw, data_rva, rdata_rva, layout.directory_size());
+    let text_start = image.len();
+    image.reserve_exact(text_raw + rdata_raw + data_raw);
+    image.extend_from_slice(&artifact.text);
+    let text = &mut image[text_start..];
     for (offset, target) in &artifact.fixups {
         let Some(destination) = targets.get(target.as_str()) else {
             return Err(format!("unresolved label {:?} at text offset {}", target, offset));
@@ -370,18 +374,19 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
             return Err(format!("fixup for {:?} at text offset {} is outside the {}-byte .text",
                                target, offset, text.len()));
         }
-        put_i32(&mut text, *offset, (*destination as i32) - ((TEXT_RVA + offset + 4) as i32));
+        put_i32(text, *offset, (*destination as i32) - ((TEXT_RVA + offset + 4) as i32));
     }
 
-    let block = headers(text.len(), text_raw, targets[artifact.entry.as_str()], rdata_size, rdata_raw,
-                        rdata_rva, virtual_data_len, data_raw, data_rva, rdata_rva, layout.directory_size());
-    let mut image = block;
-    image.extend_from_slice(&text);
-    image.resize(image.len() + (text_raw - text.len()), 0);
-    image.extend_from_slice(&rodata);
-    image.resize(image.len() + (rdata_raw - rodata.len()), 0);
-    image.extend_from_slice(&data);
-    image.resize(image.len() + (data_raw - data.len()), 0);
+    let rdata_start = text_start + text_raw;
+    let data_start = rdata_start + rdata_raw;
+    image.resize(rdata_start, 0);
+    image.extend_from_slice(&blob);
+    image.resize(rdata_start + rodata_offset, 0);
+    image.extend_from_slice(&artifact.rodata.data);
+    image.resize(data_start, 0);
+    image.extend_from_slice(&iat);
+    image.extend_from_slice(&artifact.writable[..writable_file_len]);
+    image.resize(data_start + data_raw, 0);
     Ok(image)
 }
 

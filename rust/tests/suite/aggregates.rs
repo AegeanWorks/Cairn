@@ -71,6 +71,18 @@ fn struct_unknown_field_is_refused() {
     assert_eq!(error.code, "E3029");
 }
 #[test]
+fn wide_struct_duplicate_check_uses_only_accepted_fields() {
+    let fields = (0..40).map(|i| format!("f{i}: i64")).collect::<Vec<_>>().join(", ");
+    let source = format!(
+        "struct Wide {{ {fields}, extra: f64, extra: i64, extra: f64 }}\nfn main() -> i64 {{ return 0; }}"
+    );
+    let mut program = cairn_rs::parser::parse(&source, "<test>").unwrap();
+    let error = cairn_rs::sema::analyze(&mut program, "<test>").unwrap_err();
+    let codes: Vec<_> = error.diagnostics.iter().map(|diag| diag.code.as_str()).collect();
+    assert_eq!(codes, ["E3027", "E3026"]);
+}
+
+#[test]
 fn struct_fields_survive_a_loop() {
     assert_eq!(
         run_source("struct-loop", "struct Counter { hits: i64, step: i64 }\n\
@@ -142,6 +154,83 @@ fn enum_match_must_be_exhaustive() {
     );
     assert_eq!(error.code, "E3033");
     assert!(error.message.contains("not exhaustive"), "{}", error.message);
+}
+
+#[test]
+fn enum_match_reports_duplicate_unknown_and_missing_variants_in_order() {
+    let source = "enum Value { First, Second, Third, Fourth }\n\
+        enum Other { Foreign }\n\
+        fn main() -> i64 {\n\
+            let value: Value = First();\n\
+            match value { Third() => {} Third() => {} Unknown() => {} Foreign() => {} First() => {} }\n\
+            return 0;\n\
+        }";
+    let mut program = cairn_rs::parser::parse(source, "<test>").unwrap();
+    let error = cairn_rs::sema::analyze(&mut program, "<test>").unwrap_err();
+    let messages: Vec<_> = error.diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(messages, vec![
+        "variant 'Third' is matched twice",
+        "'Unknown' is not a variant of this enum",
+        "'Foreign' is not a variant of this enum",
+        "match is not exhaustive; missing Second, Fourth",
+    ]);
+}
+
+#[test]
+fn nested_match_restores_each_arm_and_its_enclosing_scope() {
+    let source = "enum Outer { Left(i64), Right(i64) }\n\
+        enum Inner { Zero, One(i64) }\n\
+        fn main() -> i64 {\n\
+            let outer: Outer = Left(4); let inner: Inner = One(5);\n\
+            let outside: i64 = 7;\n\
+            match outer {\n\
+                Left(item) => {\n\
+                    let local: i64 = item + outside;\n\
+                    match inner {\n\
+                        Zero() => { let temporary: i64 = 0; print(temporary); }\n\
+                        One(payload) => { let temporary: i64 = payload; print(temporary); }\n\
+                    }\n\
+                    print(local);\n\
+                }\n\
+                Right(item) => { let local: i64 = item; print(local); }\n\
+            }\n\
+            print(outside); return 0;\n\
+        }";
+    let mut program = cairn_rs::parser::parse(source, "<test>").unwrap();
+    cairn_rs::sema::analyze(&mut program, "<test>").unwrap();
+
+    let leaking = source.replace("print(outside); return 0;", "print(local); return 0;");
+    let error = diagnostic_of(&leaking);
+    assert_eq!(error.code, "E3007");
+    assert!(error.message.contains("local"));
+}
+
+#[test]
+fn invalid_enum_variant_does_not_reserve_its_name() {
+    let source = "enum Value { Item(f64), Item, Item }\nfn main() -> i64 { return 0; }";
+    let mut program = cairn_rs::parser::parse(source, "<test>").unwrap();
+    let error = cairn_rs::sema::analyze(&mut program, "<test>").unwrap_err();
+    let messages: Vec<_> = error.diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(messages, vec![
+        "variant 'Item' has payload type 'f64'",
+        "variant 'Item' is declared twice",
+    ]);
+}
+
+#[test]
+fn enum_variant_namespace_preserves_declaration_order_and_rejected_names() {
+    let source = "enum First { Keep, Bad(f64), Local, Local }\n\
+        enum Second { Bad, Keep, Bad }\n\
+        fn main() -> i64 { return 0; }";
+    let mut program = cairn_rs::parser::parse(source, "<test>").unwrap();
+    let error = cairn_rs::sema::analyze(&mut program, "<test>").unwrap_err();
+    let messages: Vec<_> = error.diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(messages, vec![
+        "variant 'Bad' has payload type 'f64'",
+        "variant 'Local' is declared twice",
+        "variant 'Keep' is already used by another enum",
+        "variant 'Bad' is declared twice",
+    ]);
 }
 
 #[test]

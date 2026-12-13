@@ -77,6 +77,21 @@ disagree, `rust/target/release/cairn-rs.exe capabilities` wins.
 | Repair memory and map, then check | `aikit fix cairn` |
 | Resume an interrupted task | `aikit resume cairn` |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b6a0349677ea8dede6f993f7cc10ff30910a78aa537142fe856e3b5a878f749c -->
+
+### Build a smaller compiler
+
+Use `cargo build --profile compact --manifest-path rust/Cargo.toml` to build
+the compiler into `rust/target/compact/`. This optional profile retains the
+release link and strip settings with a lower optimization level. Choose it
+when the compiler executable's size matters; the standard release profile
+remains the default for compile throughput. The profile does not shrink the
+programs Cairn emits.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 ## The language in one screen
 
 ```cairn

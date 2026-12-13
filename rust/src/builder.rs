@@ -9,7 +9,7 @@ use crate::diagnostics::DiagnosticError;
 use crate::generator::CodeGenerator;
 use crate::image::Artifact;
 use crate::optimize;
-use crate::parser::parse;
+use crate::parser::{parse, parse_owned};
 use crate::pe::link;
 use crate::pipeline::Pipeline;
 use crate::sema::analyze;
@@ -54,7 +54,15 @@ pub fn compile_source(source: &str, path: &str, optimise: bool) -> Result<Build,
 /// Run every stage for one target. The parser, the analysis and the code
 /// generator are identical; only the runtime and the linker differ.
 pub fn compile_source_for(source: &str, path: &str, optimise: bool, target: crate::target::Target) -> Result<Build, DiagnosticError> {
-    let mut program = parse(source, path)?;
+    compile_program(parse(source, path)?, path, optimise, target)
+}
+
+/// Compile an owned source, transferring its buffer to the parser.
+pub fn compile_source_for_owned(source: String, path: &str, optimise: bool, target: crate::target::Target) -> Result<Build, DiagnosticError> {
+    compile_program(parse_owned(source, path)?, path, optimise, target)
+}
+
+fn compile_program(mut program: Program, path: &str, optimise: bool, target: crate::target::Target) -> Result<Build, DiagnosticError> {
     analyze(&mut program, path)?;
     let folded = if optimise && !has_aggregates(&program) {
         Pipeline::new().run(&mut program, path).folded
