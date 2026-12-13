@@ -3,38 +3,14 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase4",
-    "lease_until": 1797190886.65217,
+    "lease_until": 1797193384.47282,
     "owner": "commandcode:cairn",
     "started_by": "commandcode:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed-truth",
-    "updated_at": 1797183686.65217
+    "updated_at": 1797186184.47282
   },
   "checkpoints": [
-    {
-      "agent": "opencode:limits-a",
-      "description": "[1/3] Task B milestone 1: slice string helpers in lib/core.crn (trim/find/replace/line access over []u8), correctly-rounded print_float in the Rust runtime, a library native for print_float, and sqrt/floor/ceil float intrinsics in both compilers.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "Text processing and numeric output become first-class library surface without a string type or ownership redesign (deferred per plan).",
-        "mitigation": "Failing-first rounding vectors from independent values (not Cairn output); both-compiler gates; ADR-611.",
-        "risks": "contract: float formatting output changes (rounding) - golden/listing pins may move; dependency: lib float native must mirror the Rust runtime algorithm; concurrency: none; state: clean at b8238f8, WSL wedged so C3 execution halves skip until it recovers",
-        "why": "Strings are byte slices with a thin helper set and print_float truncates at six decimals (README); the library emitter has no print_float native at all, so lib-compiled ELF cannot print floats. Float intrinsics beyond isqrt do not exist."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "20fcd1235120dec58d9db6443f858ca0bcbda20400bf3d8616801af4c82ad7ff",
-      "status": "in_progress",
-      "task_id": "cairn-limits-b",
-      "timestamp": 1797007334.95383,
-      "timestamp_str": "2026-12-11 19:42:14",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:limits-a",
       "description": "Superseded by 'cairn-limits-b' without --complete or --reset",
@@ -332,6 +308,18 @@
       "task_id": "cairn-speed-truth",
       "timestamp": 1797183686.65217,
       "timestamp_str": "2026-12-13 20:41:26"
+    },
+    {
+      "agent": "commandcode:cairn",
+      "checklists": "failed:arena-budget,speed-budget",
+      "description": "Float fill landed: the parser turns a large [FLit; N] into ArrayFill, so farray's two 65,536-element fills use the existing loop. farray image 2,363,904 -> 4,608 bytes (513x), fn.main 2,359,365 -> 99 bytes, compile 3612 -> 535 ms (85%), output 13107330 identical; the cycle sweep reads farray 0.847x C (was ~1.0x). Commits 1f358c2 7eced2c c0ea4bf d57b1c8. Suite 460 passed 1 ignored; gates 7/9 with arena-budget and speed-budget red by design (ADR-548/562). Verifier SHIP; follow-up: negative/parenthesised fills ([-1; N]) still expand.",
+      "files_affected": [],
+      "phase": "phase4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed-truth",
+      "timestamp": 1797186184.47282,
+      "timestamp_str": "2026-12-13 21:23:04"
     }
   ],
   "version": 1
