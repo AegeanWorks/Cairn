@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use crate::diagnostics::{Diagnostic, DiagnosticError, Span};
 use crate::lexer::INT64_MAX;
@@ -186,13 +187,13 @@ pub struct Analyzer {
     arities: HashMap<Cow<'static, str>, usize>,
     /// Each function's parameter kinds: `Some(n)` for an `[n]i64` reference
     /// parameter, `None` for a scalar, aligned with the parameter list.
-    param_arrays: HashMap<Cow<'static, str>, Vec<Option<usize>>>,
+    param_arrays: HashMap<Cow<'static, str>, Arc<[Option<usize>]>>,
     /// Which of each function's parameters are f64, aligned with the list.
-    param_floats: HashMap<Cow<'static, str>, Vec<bool>>,
+    param_floats: HashMap<Cow<'static, str>, Arc<[bool]>>,
     /// Each parameter's width: 0 = i64/usize identity, 1 = u8, 2 = u32.
-    param_widths: HashMap<Cow<'static, str>, Vec<u8>>,
+    param_widths: HashMap<Cow<'static, str>, Arc<[u8]>>,
     /// Each function's declared parameter type names, aligned with the list.
-    param_types: HashMap<Cow<'static, str>, Vec<String>>,
+    param_types: HashMap<Cow<'static, str>, Arc<[String]>>,
     /// Each function's declared return type.
     returns: HashMap<Cow<'static, str>, String>,
     /// Every declared `struct`, by name, with its field layout (ADR-392).
@@ -668,9 +669,9 @@ impl Analyzer {
                 }
             }
             self.arities.insert(declared.name.clone(), declared.parameters.len());
-            self.param_arrays.insert(declared.name.clone(), vec![None; declared.parameters.len()]);
-            self.param_floats.insert(declared.name.clone(), floats);
-            self.param_widths.insert(declared.name.clone(), widths);
+            self.param_arrays.insert(declared.name.clone(), vec![None; declared.parameters.len()].into());
+            self.param_floats.insert(declared.name.clone(), floats.into());
+            self.param_widths.insert(declared.name.clone(), widths.into());
             if let Some(return_type) = &declared.return_type {
                 self.returns.insert(declared.name.clone(), return_type.clone());
             }
@@ -2369,6 +2370,7 @@ impl Analyzer {
                 self.check_aggregate_argument(argument, name, 0, want, path);
             }
         }
+        // Share the signature while nested argument checks borrow the analyzer mutably.
         let kinds = self.param_arrays.get(name).cloned();
         let float_args = self.param_floats.get(name).cloned();
         let width_args = self.param_widths.get(name).cloned();
@@ -2384,8 +2386,8 @@ impl Analyzer {
                 Some(want) => self.check_array_argument(argument, name, index, want, path),
                 None => {
                     self.check_expression(argument, path);
-                    if let Some(declared) = type_args.as_ref().and_then(|types| types.get(index)).cloned() {
-                        self.check_aggregate_argument(argument, name, index, &declared, path);
+                    if let Some(declared) = type_args.as_ref().and_then(|types| types.get(index)) {
+                        self.check_aggregate_argument(argument, name, index, declared, path);
                     }
                     if self.extern_pointers.get(name).and_then(|flags| flags.get(index)).copied().unwrap_or(false) {
                         self.check_pointer_argument(argument, name, index, path);
