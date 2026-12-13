@@ -725,14 +725,16 @@ impl Parser {
             self.advance();
             let close = self.expect_symbol("]")?;
             span = Span::join(span, close.span);
-            if count.value > 8 && matches!(first, Expr::IntLiteral { .. } | Expr::FLit { .. }) {
-                // Codegen emits one uniform-fill loop for large uniform arrays, so keep a
-                // single node instead of cloning the literal once per element.
-                return Ok(Expr::ArrayFill {
-                    span,
-                    value: Box::new(first),
-                    count: count.value as usize,
-                });
+            if count.value > 8 {
+                if let Some(value) = fill_literal(&first) {
+                    // Codegen emits one uniform-fill loop for large uniform arrays, so keep
+                    // a single node instead of cloning the literal once per element.
+                    return Ok(Expr::ArrayFill {
+                        span,
+                        value: Box::new(value),
+                        count: count.value as usize,
+                    });
+                }
             }
             let mut expanded = Vec::new();
             for _ in 0..count.value {
@@ -1376,6 +1378,19 @@ impl Parser {
 }
 
 /// A deep copy of one expression; fill expansion needs one node per element.
+fn fill_literal(expression: &Expr) -> Option<Expr> {
+    match expression.unwrap_parens() {
+        Expr::IntLiteral { span, value } => Some(Expr::IntLiteral { span: *span, value: *value }),
+        Expr::FLit { span, value } => Some(Expr::FLit { span: *span, value: *value }),
+        Expr::Unary { span, op, operand } if op.as_str() == "-" => match operand.unwrap_parens() {
+            Expr::IntLiteral { value, .. } => Some(Expr::IntLiteral { span: *span, value: -*value }),
+            Expr::FLit { value, .. } => Some(Expr::FLit { span: *span, value: -*value }),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 fn clone_expression<F>(expression: &Expr, depth: usize, expected: F) -> Result<Expr, DiagnosticError>
 where
     F: Fn(&str) -> DiagnosticError + Copy,
