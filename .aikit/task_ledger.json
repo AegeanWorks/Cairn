@@ -3,37 +3,14 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase4",
-    "lease_until": 1797187432.92964,
+    "lease_until": 1797188604.54786,
     "owner": "commandcode:cairn",
     "started_by": "commandcode:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed-truth",
-    "updated_at": 1797180232.92964
+    "updated_at": 1797181404.54786
   },
   "checkpoints": [
-    {
-      "agent": "opencode:limits-a",
-      "description": "[5/5] Enums inside modules: parse_mod accepts enum declarations with qualified variant names in the Rust parser; library checker registers qualified variants (mod tracking in collect_signatures); library emitter uppercase-construction branch accepts qualified variant calls. Gated in both compilers including a value returned across the module boundary.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "Modules become the unit of type organization the wave-1/wave-2 design promised: functions, constants, structs and enums all qualified the same way.",
-        "mitigation": "Failing-first gates in both compilers (construct, match, return across boundary, same-named variants in two modules); ADR-610.",
-        "risks": "contract: variant namespace becomes qualified (geo::A distinct from A); dependency: pattern parsing must accept qualified names in both parsers; concurrency: none; state: clean at 2d26a6c",
-        "why": "parse_mod rejects enum declarations and qualified enum types do not exist (ADR-605 recorded limit); variants share one global namespace in Rust sema (E3031), so two modules cannot reuse a variant name today."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "status": "in_progress",
-      "task_id": "cairn-limits-a",
-      "timestamp": 1797004471.78611,
-      "timestamp_str": "2026-12-11 18:54:31",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:limits-a",
       "description": "Milestone 5/5 complete (code): parse_mod accepts enums with qualified enum+variant names, parse_program now extends mod enums (prior omission), qualified match patterns in both parsers, lib emitter variant branch accepts qualified calls, checker registers qualified fn/variant signatures. Evidence: reference answers 42/41/1 natively; lib-compiled ELF builds (probe prints sizes); new gate passes with WSL execution half skipped. DEGRADED: host WSL service wedged (Wsl/Service/CreateInstance/ERROR_TIMEOUT, survives terminate/shutdown/restart attempts) so C3 execution halves and the two hard-fail WSL gates (self-compile, output-runs) are UNVERIFIED this milestone - rerun when WSL recovers. checklists: failed (arena-budget ratchet pre-existing + WSL host wedge). Commits 5ab29a3 d537818 4380d6c.",
@@ -348,6 +325,18 @@
       "task_id": "cairn-speed-truth",
       "timestamp": 1797180232.92964,
       "timestamp_str": "2026-12-13 19:43:52"
+    },
+    {
+      "agent": "commandcode:cairn",
+      "checklists": "failed:arena-budget,speed-budget",
+      "description": "Compiler probe: the read_i64_le unroll (eight direct reads, same bounds semantics) measured 0.711x the walk median (28.9% fewer cycles) and 0.758x the compile median (24.2%) in an interleaved QueryProcessCycleTime A/B over 21 rounds, with identical probe output (244/0, 938617). It is reverted: it broke the self-hosted compiler's one-load read_i64_le idiom (the bootstrap ratchet) and pushed the parse_bodies page pin from 1 to 2. lib/core.crn is back at the loop and both ratchets pass. The real next step is a checked one-load in the Rust backend (it must preserve the slice trap), target >=8% fixed before the change and re-measured with the same A/B. No code change lands; ADR-617 records the negative result. Gates 7/9 with arena-budget and speed-budget red by design (ADR-548/562).",
+      "files_affected": [],
+      "phase": "phase4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed-truth",
+      "timestamp": 1797181404.54786,
+      "timestamp_str": "2026-12-13 20:03:24"
     }
   ],
   "version": 1
