@@ -468,14 +468,13 @@ The 86b54cd record has no loss outside the 10 percent band: C 12 wins, 12 ties; 
 14 ties; Rust 15 wins, 9 ties. `xorshift` sits at the ISA latency floor (ADR-023) and
 `mandelbrot` at its recurrence (ADR-106); both need a different algorithm, not a
 lowering tweak. The paired runs (ADR-343, re-run after ADR-347 through ADR-351) returned
-`ALL WON` against C and C++, 21 wins each. Over Rust only three text and math micro
-families read behind - str_len (a Rust `&str` carries its length, O(1)), cmath and
-str_chr (memchr-class SIMD, 1.7x against the SSE2 scan) - while `str_str` reached parity
-after its verify went to a masked qword compare; those verdicts measure string
-representation, not codegen. `benchmarks/cycles.py` removes the window: it interleaves
+`ALL WON` against C and C++, 21 wins each. Later codegen superseded the old Rust
+verdicts: the full paired run reads `str_chr` at 0.227x Rust (Cairn faster), while its
+disturbed window flags `farray` 3.497x against the cycle sweep's 0.998x, so the cycle
+harness remains the C authority. `benchmarks/cycles.py` removes the window: it interleaves
 each Cairn binary, a byte-identical copy and the C twin in one session and takes each
 child's cycle time (`QueryProcessCycleTime`), so host load cancels in the ratios. A
-current 47-case sweep put 36 cases faster than C at the median and 11 ties inside the
+current 47-case sweep put 35 cases faster than C at the median and 11 ties inside the
 control band, with one marginal loss: `abs_diff` at 1.036x the C median (ADR-614).
 `mandelbrot_f` now reads 1.026x C at the cycle median, a tie after the xmm float
 homes (ADR-362); its row above is the historical 86b54cd record. The twin-parity check
