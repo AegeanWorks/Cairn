@@ -259,3 +259,48 @@ fn seventeen_argument_words_all_arrive() {
         "2100007\n"
     );
 }
+
+#[test]
+fn read_i64_le_special_case_reads_and_traps() {
+    // The Rust backend lowers this exact function shape to a checked one-load;
+    // the value and the bounds trap are both observable.
+    let build = "fn read_i64_le(view: []u8, at: i64) -> i64 {\n\
+        var value: i64 = 0;\n\
+        var i: i64 = 0;\n\
+        while i < 8 {\n\
+            value = value + ((view[at + i] as i64) << (i * 8));\n\
+            i = i + 1;\n\
+        }\n\
+        return value;\n\
+    }\n\
+    fn main() -> i64 {\n\
+        var b: Buf = buf_new(32);\n\
+        b = buf_push(b, 1);\n\
+        b = buf_push(b, 2);\n\
+        b = buf_push(b, 3);\n\
+        b = buf_push(b, 4);\n\
+        b = buf_push(b, 5);\n\
+        b = buf_push(b, 6);\n\
+        b = buf_push(b, 7);\n\
+        b = buf_push(b, 8);\n\
+        b = buf_push(b, 9);\n\
+        b = buf_push(b, 10);\n\
+        b = buf_push(b, 11);\n\
+        b = buf_push(b, 12);\n\
+        b = buf_push(b, 13);\n\
+        b = buf_push(b, 14);\n\
+        b = buf_push(b, 15);\n\
+        b = buf_push(b, 16);\n\
+        let v: []u8 = buf_view(b);\n\
+        print(read_i64_le(v, 0));\n\
+        print(read_i64_le(v, 1));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("read-i64-le", build),
+        "578437695752307201\n650777868590383874\n"
+    );
+    let trapping = build.replace("print(read_i64_le(v, 1));", "print(read_i64_le(v, 9));");
+    let (code, _, _) = run_output("read-i64-le-trap", &trapping);
+    assert_eq!(code, Some(3), "a read past the slice traps");
+}
