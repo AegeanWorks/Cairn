@@ -1,105 +1,16 @@
 {
   "active_task": {
     "active_phase": 4,
-    "continuations": [
-      {
-        "agent": "opencode:muse-ember",
-        "at": 1797013459.99656,
-        "from": "opencode:limits-a"
-      },
-      {
-        "agent": "commandcode:cairn",
-        "at": 1797014619.36545,
-        "from": "opencode:muse-ember"
-      },
-      {
-        "agent": "opencode:muse-ember",
-        "at": 1797015833.96721,
-        "from": "commandcode:cairn"
-      },
-      {
-        "agent": "antigravity:cairn-lead",
-        "at": 1797024971.95979,
-        "from": "opencode:muse-ember"
-      },
-      {
-        "agent": "commandcode:cairn",
-        "at": 1797171949.19594,
-        "from": "antigravity:cairn-lead"
-      }
-    ],
+    "continuations": [],
     "last_phase": "phase4",
-    "lease_until": 1797180719.16677,
+    "lease_until": 1797182987.58306,
     "owner": "commandcode:cairn",
-    "started_by": "opencode:limits-a",
+    "started_by": "commandcode:cairn",
     "status": "in_progress",
-    "task_id": "cairn-limits-b",
-    "updated_at": 1797173519.16677,
-    "workspaces": [
-      {
-        "name": "cairn",
-        "path": "projects/cairn"
-      }
-    ]
+    "task_id": "cairn-speed-truth",
+    "updated_at": 1797175787.58306
   },
   "checkpoints": [
-    {
-      "agent": "opencode:limits-a",
-      "description": "Milestone 2/5 complete: syscall(nr,a,b,c) builtin in Rust generator (push/pop staging, Linux syscall; Windows traps exit 3) and library native emitter; checker builtin_return_type entry; file_write/file_read/nul_terminated helpers in lib/core.crn. Evidence: manual WSL probes (write hi + exit 7; return 42 control), objdump-verified native encoding fix (mov rsi,r8 = 4c 89 c6), file round-trip answers 161 through lib-compiled ELF; cargo test 443 passed 1 ignored. Golden: exactly 1 line moved (capjson). checklists: failed (arena-budget ratchet only, pre-existing red-by-design ADR-562). Commits c94d36e ad41282 b9da6f3.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-limits-a",
-      "timestamp": 1797002446.55065,
-      "timestamp_str": "2026-12-11 18:20:46",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:limits-a",
-      "description": "[3/5] Structs done right, staged: (S1) slot-table stride 24->32 with a type-hash word and centralised layout constants, exact field resolution replacing the width heuristic; (S2) shared struct-registry scan so standalone compile_function resolves struct widths; (S3) >4-field construction/parameter staging in the library emitter via an aggregate home area (returns stay capped at 4 words like Rust E3037).",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "Structs become trustworthy in the self-hosted compiler at the same surface the Rust backend already allows; standalone compilation (audit/tooling) stops silently mis-sizing struct params.",
-        "mitigation": "Failing-first ambiguity gate (two same-shape structs), staged commits per sub-step with full suite after each, self-compile fixed point as guardrail, ADR-608.",
-        "risks": "contract: slot-table layout is internal but every emitter reader must move together; dependency: params-table stride change touches hand-built probe params; concurrency: none; state: clean at 777d6f2",
-        "why": "ADR-605 recorded three struct limits: 4-word staging, heuristic field resolution that can misresolve same-shape structs, and an empty registry under standalone compile_function. All three bite real programs (verified: Rust handles 5-field construction/params, the library emitter does not)."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "status": "in_progress",
-      "task_id": "cairn-limits-a",
-      "timestamp": 1797002480.18711,
-      "timestamp_str": "2026-12-11 18:21:20",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:limits-a",
-      "description": "Milestone 3/5 complete: slot stride 32 with type-hash word, params stride 24/header 512, tables layout 21008 via slot_table_bytes/tables_bytes; exact kind20 resolution with heuristic fallback; scan_struct_registry shared by linker and standalone compile_function; aggregate home slots 33-48 (locals from 49) carrying words 4+ through construction, variable loads, call staging, store_wide and kind20. Returns >4 words remain capped (Rust E3037 parity, recorded ADR-608). Evidence: same-shape gate 2001, standalone gate 42, wide six-field gate 2127, audit pins unchanged, cargo test 446 passed 1 ignored. checklists: failed (arena-budget ratchet only, pre-existing red-by-design ADR-562). Commits 44be9a5 220ad91 7647b41.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-limits-a",
-      "timestamp": 1797003598.48126,
-      "timestamp_str": "2026-12-11 18:39:58",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:limits-a",
       "description": "[4/5] Raise the parameter cap from 8 to 16 in both compilers (MAX_PARAMETERS, E3010/E3042 texts, SPEC, capabilities), gated by a 12-parameter call in the reference and the Cairn-compiled compiler.",
@@ -413,6 +324,46 @@
           "path": "projects/cairn"
         }
       ]
+    },
+    {
+      "agent": "commandcode:cairn",
+      "description": "Task 'cairn-limits-b' suspended: Speed wave: the newest saved wall-clock record (86b54cd) predates the xmm float homes, so the README speed claim is stale. Resume at milestone 4/4 (B3) after the speed wave.",
+      "phase": "suspended",
+      "phase_num": 4,
+      "status": "suspended",
+      "task_id": "cairn-limits-b",
+      "timestamp": 1797174322.30797,
+      "timestamp_str": "2026-12-13 18:05:22"
+    },
+    {
+      "agent": "commandcode:cairn",
+      "description": "[1/3] Refresh the stale performance record and close the largest measured deficit. Establish the current measurement with cycles.py (load-independent; the wall-clock harness refuses loaded windows), correct the README 3.5x mandelbrot_f claim and the table provenance, then pick the largest real deficit vs C/C++/Rust and fix it with a target fixed before the change.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "An honest, reproducible speed statement and one real measured deficit closed, with the project's central value (Almost Machine Language Like) backed by current evidence.",
+        "mitigation": "Shorten the stale prose before adding anything; use cycles.py as the authoritative load-independent verdict and cite it explicitly; fix the target before the change, never move it; verify with the full suite, twin parity and the byte-identical corpus.",
+        "risks": "contract: README is 42,488 of 42,500 chars, so any edit must be net-neutral or shorter; moving a benchmark, threshold or corpus is forbidden by G-005; dependency: the wall-clock harness depends on a quiet host and other T3 agents keep it loaded, so cycle evidence may be the only usable measurement; concurrency: other agents run cargo builds on this host; state: clean at 13ffe46",
+        "why": "The README says mandelbrot_f is 3.5x behind C, but the saved record 86b54cd predates the xmm float homes (2822632); cycles.py now reads 1.035x C. The documented speed claim is false and the owner target is to beat every twin per case."
+      },
+      "phase": "planning",
+      "phase_num": 2,
+      "plan_digest": "627ec845106b9707ab5b129676eabf4ba8181fa99cfae4c70497a91a0817c777",
+      "status": "in_progress",
+      "task_id": "cairn-speed-truth",
+      "timestamp": 1797174350.91615,
+      "timestamp_str": "2026-12-13 18:05:50"
+    },
+    {
+      "agent": "commandcode:cairn",
+      "checklists": "failed:arena-budget,speed-budget",
+      "description": "[3/3] Speed truth wave complete: the 47-case cycle sweep is the current authority (36 faster than C at the median, 11 ties, abs_diff 1.050x min / 1.036x median); mandelbrot_f 1.030x min / 1.026x median, a tie after the xmm homes. README's 3.5x claim removed and the 86b54cd row marked historical (42,487 chars); ADR-614 records the stale record and the abs_diff value-numbering gap. Commits 09ed900 0917a5e. Wall-clock --save --compare refused three times on the loaded host. cargo test 458 passed 1 ignored; gates 7/9 with arena-budget and speed-budget red by design (ADR-562). No code, budget, corpus or target changed. Verifier subagent: DOCUMENT.",
+      "files_affected": [],
+      "phase": "phase4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed-truth",
+      "timestamp": 1797175787.58306,
+      "timestamp_str": "2026-12-13 18:29:47"
     }
   ],
   "version": 1
