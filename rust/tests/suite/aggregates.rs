@@ -145,6 +145,36 @@ fn enum_match_must_be_exhaustive() {
 }
 
 #[test]
+fn enum_match_reports_duplicate_unknown_and_missing_variants_in_order() {
+    let source = "enum Value { First, Second, Third, Fourth }\n\
+        fn main() -> i64 {\n\
+            let value: Value = First();\n\
+            match value { Third() => {} Third() => {} Unknown() => {} First() => {} }\n\
+            return 0;\n\
+        }";
+    let mut program = cairn_rs::parser::parse(source, "<test>").unwrap();
+    let error = cairn_rs::sema::analyze(&mut program, "<test>").unwrap_err();
+    let messages: Vec<_> = error.diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(messages, vec![
+        "variant 'Third' is matched twice",
+        "'Unknown' is not a variant of this enum",
+        "match is not exhaustive; missing Second, Fourth",
+    ]);
+}
+
+#[test]
+fn invalid_enum_variant_does_not_reserve_its_name() {
+    let source = "enum Value { Item(f64), Item, Item }\nfn main() -> i64 { return 0; }";
+    let mut program = cairn_rs::parser::parse(source, "<test>").unwrap();
+    let error = cairn_rs::sema::analyze(&mut program, "<test>").unwrap_err();
+    let messages: Vec<_> = error.diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(messages, vec![
+        "variant 'Item' has payload type 'f64'",
+        "variant 'Item' is declared twice",
+    ]);
+}
+
+#[test]
 fn enum_variant_of_another_enum_is_refused() {
     let error = diagnostic_of(
         "enum A { One }\n\

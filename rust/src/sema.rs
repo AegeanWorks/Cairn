@@ -4,7 +4,7 @@
 //! report a user error. All findings are collected and reported together: an agent repairing a
 //! file sees every problem in one pass instead of one per build.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::borrow::Cow;
 
 use crate::diagnostics::{Diagnostic, DiagnosticError, Span};
@@ -421,9 +421,10 @@ impl Analyzer {
                 continue;
             }
             let mut variants: Vec<(Cow<'static, str>, Vec<(u8, bool)>)> = Vec::new();
+            let mut variant_names = HashSet::new();
             let mut payload = 0i64;
             for variant in &declared.variants {
-                if variants.iter().any(|(name, _)| name == &variant.name) {
+                if variant_names.contains(variant.name.as_ref()) {
                     self.report("E3031", &format!("variant '{}' is declared twice", variant.name), "Give each variant a distinct name.", variant.span, path);
                     continue;
                 }
@@ -447,6 +448,7 @@ impl Analyzer {
                 }
                 if bad { continue; }
                 payload = payload.max(fields.len() as i64);
+                variant_names.insert(variant.name.as_ref());
                 variants.push((variant.name.clone(), fields));
             }
             self.enum_names.push(declared.name.clone());
@@ -1339,17 +1341,20 @@ impl Analyzer {
         *tag_slot = binding.slot;
         *payload_slots = layout.payload as usize;
         let saved = self.bindings.clone();
-        let mut seen: Vec<usize> = Vec::new();
+        let variant_indices: HashMap<&str, usize> = layout.variants.iter().enumerate()
+            .map(|(index, (name, _))| (name.as_ref(), index))
+            .collect();
+        let mut seen = vec![false; layout.variants.len()];
         for arm in arms.iter_mut() {
-            let Some(index) = layout.variants.iter().position(|(v, _)| v == &arm.variant) else {
+            let Some(&index) = variant_indices.get(arm.variant.as_ref()) else {
                 self.report("E3033", &format!("'{}' is not a variant of this enum", arm.variant), "Match a declared variant.", arm.span, path);
                 continue;
             };
-            if seen.contains(&index) {
+            if seen[index] {
                 self.report("E3033", &format!("variant '{}' is matched twice", arm.variant), "Keep one arm per variant.", arm.span, path);
                 continue;
             }
-            seen.push(index);
+            seen[index] = true;
             arm.tag = index as u16;
             let payload = layout.variants[index].1.clone();
             if arm.bindings.len() != payload.len() {
@@ -1385,7 +1390,7 @@ impl Analyzer {
             self.forget_binding_cache();
         }
         let missing: Vec<String> = layout.variants.iter().enumerate()
-            .filter(|(index, _)| !seen.contains(index))
+            .filter(|(index, _)| !seen[*index])
             .map(|(_, (variant, _))| variant.to_string())
             .collect();
         if !missing.is_empty() {
