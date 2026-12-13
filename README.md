@@ -77,21 +77,6 @@ disagree, `rust/target/release/cairn-rs.exe capabilities` wins.
 | Repair memory and map, then check | `aikit fix cairn` |
 | Resume an interrupted task | `aikit resume cairn` |
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:b6a0349677ea8dede6f993f7cc10ff30910a78aa537142fe856e3b5a878f749c -->
-
-### Build a smaller compiler
-
-Use `cargo build --profile compact --manifest-path rust/Cargo.toml` to build
-the compiler into `rust/target/compact/`. This optional profile retains the
-release link and strip settings with a lower optimization level. Choose it
-when the compiler executable's size matters; the standard release profile
-remains the default for compile throughput. The profile does not shrink the
-programs Cairn emits.
-
-<!-- /coderabbit-ai-generated:v1 -->
-
 ## The language in one screen
 
 ```cairn
@@ -536,9 +521,6 @@ A verdict is `faster`, `tie`, `slower`, `unavailable` or `error`. `paired.py` (w
 ```text
 cairn/
 ├── .aikit/
-│   ├── cache/
-│   │   ├── hygiene.json
-│   │   └── knowledge_ast.json
 │   ├── benchmark_history.jsonl
 │   ├── codebase_map.md
 │   ├── decisions.md
@@ -547,11 +529,12 @@ cairn/
 │   ├── media.json
 │   ├── project.json
 │   ├── reforge.json
-│   ├── reforge.json.bak
 │   ├── task_ledger.json
-│   ├── task_ledger.json.bak
-│   ├── task_ledger_archive.jsonl
-│   └── task_ledger_archive.jsonl.bak
+│   └── task_ledger_archive.jsonl
+├── .github/
+│   ├── dependabot.yml
+│   └── workflows/
+│       └── rust-quality.yml
 ├── LICENSES/
 │   └── LicenseRef-AL-1.1.txt
 ├── assets/
@@ -875,6 +858,7 @@ cairn/
 │   └── speed_budget.py
 ├── .gitignore
 ├── COMMERCIAL.md
+├── deny.toml
 ├── LICENSE
 ├── LLM_SYSTEM.md
 ├── README.md
