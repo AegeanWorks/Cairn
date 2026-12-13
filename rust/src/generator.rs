@@ -1979,12 +1979,21 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.mov_load_rip(&count, crate::runtime::STDIN_COUNT_LABEL);
             }
         }
-        let ends_in_return = matches!(body.statements.last(), Some(Stmt::Return { .. }));
-        if !ends_in_return {
-            self.assembler.mov_imm64("rax", 0);
-        }
-        for (index, statement) in body.statements.iter().enumerate() {
-            self.emit_statement(statement, index + 1 == body.statements.len(), &homes);
+        if function.name == "read_i64_le"
+            && function.parameters.len() == 2
+            && function.parameters[0].type_name == "[]u8"
+            && function.parameters[1].type_name == "i64"
+            && function.return_type == "i64"
+        {
+            self.emit_read_i64_le(&function.parameters, &homes);
+        } else {
+            let ends_in_return = matches!(body.statements.last(), Some(Stmt::Return { .. }));
+            if !ends_in_return {
+                self.assembler.mov_imm64("rax", 0);
+            }
+            for (index, statement) in body.statements.iter().enumerate() {
+                self.emit_statement(statement, index + 1 == body.statements.len(), &homes);
+            }
         }
         self.assembler.label(&self.epilogue.clone());
         if let Some(cursor) = self.stdin_cursor.clone() {
@@ -8313,6 +8322,31 @@ Some((*slot, *index_slot))
         }
     }
     /// Trap with exit code 3: the arena or a buffer ran out.
+    /// The library reader: eight little-endian bytes at `view[at]`. The
+    /// bounds check is the slice rule (at in 0..len-7), then one unaligned
+    /// 64-bit load; an out-of-range read traps with the same exit 3 as an
+    /// indexed slice read.
+    fn emit_read_i64_le(&mut self, parameters: &[crate::syntax::Parameter],
+                        homes: &[(i64, &str)]) {
+        let view = parameters[0].slot;
+        let at = parameters[1].slot;
+        self.load_slot(at, "rax", homes);
+        self.load_slot(view + 1, "rdx", homes);
+        let trap = self.fresh("read_i64.trap");
+        let ok = self.fresh("read_i64.ok");
+        self.assembler.cmp_imm("rdx", 8);
+        self.assembler.jcc("b", &trap);
+        self.assembler.sub_imm("rdx", 8);
+        self.assembler.cmp_reg_reg("rax", "rdx");
+        self.assembler.jcc("a", &trap);
+        self.load_slot(view, "rdx", homes);
+        self.assembler.mov_load_indexed("rax", "rdx", "rax", 0, 0);
+        self.assembler.jmp(&ok);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&ok);
+    }
+
     fn emit_arena_trap(&mut self) {
         // The trap never returns, so aligning rsp here is free and keeps the
         // flush call ABI-correct regardless of what is parked on the stack.
