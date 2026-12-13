@@ -839,7 +839,11 @@ fn cli_main() {
         let path = Path::new(&arguments[2]);
         match std::fs::read_to_string(path) {
             Ok(source) => {
-                let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
+                let normalized = if source.contains('\r') {
+                    source.replace("\r\n", "\n").replace('\r', "\n")
+                } else {
+                    source
+                };
                 let display = arguments[2].replace('/', "\\");
                 let (report, passed) = cairn_rs::cli::check_json(&normalized, &display);
                 print!("{}", report);

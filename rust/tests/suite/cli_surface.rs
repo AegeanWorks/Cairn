@@ -50,6 +50,32 @@ fn listing_normalizes_bom_and_mixed_line_endings() {
 }
 
 #[test]
+fn check_preserves_bom_diagnostics_and_normalizes_line_endings() {
+    let folder = scratch("check-newlines");
+    let file = folder.join("input.crn");
+    let check = |source: &str| {
+        std::fs::write(&file, source).unwrap();
+        std::process::Command::new(binary()).arg("check").arg(&file).arg("--json")
+            .output().expect("build the Rust binary before running this test")
+    };
+    for (canonical, mixed) in [
+        ("fn main() -> i64 {\n  return 0;\n}\n", "fn main() -> i64 {\r\n  return 0;\r}\n"),
+        ("fn main() -> i64 {\n\n  @\n}\n", "fn main() -> i64 {\r\r\n  @\r}\n"),
+        ("\u{feff}fn main() -> i64 { return 0; }\n", "\u{feff}fn main() -> i64 { return 0; }\r\n"),
+    ] {
+        let expected = check(canonical);
+        let actual = check(mixed);
+        assert_eq!(actual.status.code(), expected.status.code());
+        assert_eq!(actual.stdout, expected.stdout);
+        assert_eq!(actual.stderr, expected.stderr);
+    }
+    let bom = check("\u{feff}fn main() -> i64 { return 0; }");
+    assert_eq!(bom.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bom.stdout).contains("E1001"));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
 fn build_writes_a_runnable_executable() {
     let folder = scratch("build");
     let exe = folder.join("hello.exe");
