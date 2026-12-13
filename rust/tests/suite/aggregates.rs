@@ -159,9 +159,10 @@ fn enum_match_must_be_exhaustive() {
 #[test]
 fn enum_match_reports_duplicate_unknown_and_missing_variants_in_order() {
     let source = "enum Value { First, Second, Third, Fourth }\n\
+        enum Other { Foreign }\n\
         fn main() -> i64 {\n\
             let value: Value = First();\n\
-            match value { Third() => {} Third() => {} Unknown() => {} First() => {} }\n\
+            match value { Third() => {} Third() => {} Unknown() => {} Foreign() => {} First() => {} }\n\
             return 0;\n\
         }";
     let mut program = cairn_rs::parser::parse(source, "<test>").unwrap();
@@ -170,6 +171,7 @@ fn enum_match_reports_duplicate_unknown_and_missing_variants_in_order() {
     assert_eq!(messages, vec![
         "variant 'Third' is matched twice",
         "'Unknown' is not a variant of this enum",
+        "'Foreign' is not a variant of this enum",
         "match is not exhaustive; missing Second, Fourth",
     ]);
 }

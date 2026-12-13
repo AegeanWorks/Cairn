@@ -155,7 +155,7 @@ struct StructLayout {
     fields: Vec<(Cow<'static, str>, i64, u8, bool)>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct EnumLayout {
     /// Variant name and its payload fields, each (byte width, is f64).
     variants: Vec<(Cow<'static, str>, Vec<(u8, bool)>)>,
@@ -201,11 +201,11 @@ pub struct Analyzer {
     /// Struct names in declaration order; `Binding::struct_id` indexes this list.
     struct_names: Vec<Cow<'static, str>>,
     /// Every declared `enum`, by name (ADR-393).
-    enums: HashMap<Cow<'static, str>, EnumLayout>,
+    enums: HashMap<Cow<'static, str>, Arc<EnumLayout>>,
     /// Enum names in declaration order; `Binding::enum_id` indexes this list.
     enum_names: Vec<Cow<'static, str>>,
-    /// Variant name to its enum, for constructor resolution.
-    variant_owners: HashMap<Cow<'static, str>, usize>,
+    /// Variant name to its enum id and declaration-order index.
+    variant_owners: HashMap<Cow<'static, str>, (usize, usize)>,
     /// Folded top-level constants: name -> value (ADR-396).
     consts: HashMap<Cow<'static, str>, i128>,
     /// Constant tables placed in `.rodata` (ADR-397).
@@ -293,15 +293,15 @@ impl Analyzer {
     }
 
     /// The declared layout of an enum binding, or None.
-    fn binding_enum(&self, binding: Binding) -> Option<&EnumLayout> {
+    fn binding_enum(&self, binding: Binding) -> Option<Arc<EnumLayout>> {
         if binding.enum_id == NO_ENUM { return None; }
         let name = self.enum_names.get(binding.enum_id as usize)?;
-        self.enums.get(name)
+        self.enums.get(name).cloned()
     }
 
     /// The enum that declares a variant name, if any.
     fn variant_owner(&self, variant: &str) -> Option<u16> {
-        self.variant_owners.get(variant).map(|&id| id as u16)
+        self.variant_owners.get(variant).map(|&(id, _)| id as u16)
     }
 
     /// Fold every `const` in declaration order; later constants may refer to
@@ -421,7 +421,7 @@ impl Analyzer {
             let enum_id = self.enum_names.len();
             let mut payload = 0i64;
             for variant in &declared.variants {
-                if let Some(&owner) = self.variant_owners.get(variant.name.as_ref()) {
+                if let Some(&(owner, _)) = self.variant_owners.get(variant.name.as_ref()) {
                     if owner == enum_id {
                         self.report("E3031", &format!("variant '{}' is declared twice", variant.name), "Give each variant a distinct name.", variant.span, path);
                     } else {
@@ -445,11 +445,11 @@ impl Analyzer {
                 }
                 if bad { continue; }
                 payload = payload.max(fields.len() as i64);
-                self.variant_owners.insert(variant.name.clone(), enum_id);
+                self.variant_owners.insert(variant.name.clone(), (enum_id, variants.len()));
                 variants.push((variant.name.clone(), fields));
             }
             self.enum_names.push(declared.name.clone());
-            self.enums.insert(declared.name.clone(), EnumLayout { variants, payload, slots: 1 + payload });
+            self.enums.insert(declared.name.clone(), Arc::new(EnumLayout { variants, payload, slots: 1 + payload }));
         }
     }
     /// The struct id a declared type name refers to, if any.
@@ -1341,19 +1341,18 @@ impl Analyzer {
             }
         };
 
-        let layout = match self.binding_enum(binding).cloned() {
+        let layout = match self.binding_enum(binding) {
             Some(layout) => layout,
             None => return,
         };
         *tag_slot = binding.slot;
         *payload_slots = layout.payload as usize;
         let saved = self.bindings.clone();
-        let variant_indices: HashMap<&str, usize> = layout.variants.iter().enumerate()
-            .map(|(index, (name, _))| (name.as_ref(), index))
-            .collect();
         let mut seen = vec![false; layout.variants.len()];
         for arm in arms.iter_mut() {
-            let Some(&index) = variant_indices.get(arm.variant.as_ref()) else {
+            let index = self.variant_owners.get(arm.variant.as_ref())
+                .and_then(|&(owner, index)| (owner == binding.enum_id as usize).then_some(index));
+            let Some(index) = index else {
                 self.report("E3033", &format!("'{}' is not a variant of this enum", arm.variant), "Match a declared variant.", arm.span, path);
                 continue;
             };
@@ -1363,7 +1362,7 @@ impl Analyzer {
             }
             seen[index] = true;
             arm.tag = index as u16;
-            let payload = layout.variants[index].1.clone();
+            let payload = &layout.variants[index].1;
             if arm.bindings.len() != payload.len() {
                 self.report("E3033", &format!("variant '{}' has {} payload field(s), the arm binds {}", arm.variant, payload.len(), arm.bindings.len()), "Bind every payload field, or none.", arm.span, path);
             }
