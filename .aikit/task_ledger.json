@@ -1,6 +1,6 @@
 {
   "active_task": {
-    "active_phase": 2,
+    "active_phase": 4,
     "continuations": [
       {
         "agent": "opencode:muse-ember",
@@ -16,15 +16,25 @@
         "agent": "opencode:muse-ember",
         "at": 1797015833.96721,
         "from": "commandcode:cairn"
+      },
+      {
+        "agent": "antigravity:cairn-lead",
+        "at": 1797024971.95979,
+        "from": "opencode:muse-ember"
+      },
+      {
+        "agent": "commandcode:cairn",
+        "at": 1797171949.19594,
+        "from": "antigravity:cairn-lead"
       }
     ],
-    "last_phase": "in_progress",
-    "lease_until": 1797024302.71421,
-    "owner": "opencode:muse-ember",
+    "last_phase": "phase4",
+    "lease_until": 1797180719.16677,
+    "owner": "commandcode:cairn",
     "started_by": "opencode:limits-a",
     "status": "in_progress",
     "task_id": "cairn-limits-b",
-    "updated_at": 1797017102.71421,
+    "updated_at": 1797173519.16677,
     "workspaces": [
       {
         "name": "cairn",
@@ -33,81 +43,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "opencode:limits-a",
-      "description": "[1/5] Task A milestone 1: BSS-backed writable segment (ELF filesz<memsz, PE VirtualSize>SizeOfRawData) then ARENA_SIZE 4MiB to 16MiB. Failing-first gates: arena-using PE/ELF file size excludes the arena, verify accepts the image, PE runs natively and ELF runs under WSL, a >4MiB arena_alloc driver completes.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "Programs get 16MiB of arena with smaller files than today; whole-library probes regain headroom; no source language change.",
-        "mitigation": "Writers compute file length as trailing-nonzero extent of writable data; both link paths (PE link + linked_size, ELF link) and verify share the rule; empirical gates run PE natively and ELF under WSL before the size raise is kept.",
-        "risks": "contract: PE/ELF section geometry changes (raw size shrinks, virtual size grows); dependency: verify.rs and linked_size must mirror the writers; concurrency: none; state: clean tree at 0b81ecd",
-        "why": "The 4MiB file-backed arena caps arena_alloc in every shipped binary and forces probes into chunked writers; raising the constant alone would add 12MiB of zeros to every arena-using binary because reserve() materialises zeros into writable data."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "e3e59b5ef00e9e59ecc82fb8679a879c2793db0218a01af280220fce1f6e6e53",
-      "status": "in_progress",
-      "task_id": "cairn-limits-a",
-      "timestamp": 1797000259.07626,
-      "timestamp_str": "2026-12-11 17:44:19",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:limits-a",
-      "continued_from": "opencode:roadmap",
-      "description": "Superseded by 'cairn-limits-a' without --complete or --reset",
-      "phase": "superseded",
-      "phase_num": 4,
-      "status": "superseded",
-      "task_id": "cairn-adoption",
-      "timestamp": 1797000259.07626,
-      "timestamp_str": "2026-12-11 17:44:19"
-    },
-    {
-      "agent": "opencode:limits-a",
-      "description": "Milestone 1/5 complete: BSS writable segment in both writers (trailing-zero rule in Artifact::writable_file_len), ARENA_SIZE 16MiB, golden manifest regenerated (132 intended size entries), arena-budget script nodes 6144 so it measures instead of trapping. Evidence: bigarena probe PE 4331520->4096 bytes, ELF 4335696->8192, 6000000-byte buf_new prints 0 on PE run and ELF under WSL; cargo test 441 passed 1 ignored (one transient host alloc failure in a bootstrap gate, green on rerun). checklists: failed (arena-budget ratchet only, pre-existing red-by-design per ADR-562: tokens 609512 over 450000 budget; unchanged by this milestone). Commits 4d062e0 822a7f2 b0b95d7.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-limits-a",
-      "timestamp": 1797001608.10364,
-      "timestamp_str": "2026-12-11 18:06:48",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "opencode:limits-a",
-      "description": "[2/5] Syscall intrinsic (Rust generator + library native emitter + checker entry), then file_read/file_write library helpers over it, gated on Linux ELF under WSL.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "ELF programs gain real file I/O; the hand-rolled load_file probe pattern becomes a library surface; sockets (Task B) get their foundation.",
-        "mitigation": "syscall(nr,a1,a2,a3) with raw Linux numbers; Windows target traps at generation (documented); failing-first gates: WSL write+exit-code probe for the intrinsic, ELF file round-trip for the helpers; ADR-607.",
-        "risks": "contract: new builtin name in capabilities manifest (golden moves); dependency: lib emitter native must byte-match Rust semantics (args rdi/rsi/rdx, nr in rax); concurrency: none; state: clean at 0658fff",
-        "why": "Lib-compiled ELF programs have no I/O path at all: externs hard-error on the Linux target (V0008, verified) and the library emitter leaves unresolved call fixups, so file helpers drafted in milestone 1 of the plan cannot exist until a syscall intrinsic lands in both compilers."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "status": "in_progress",
-      "task_id": "cairn-limits-a",
-      "timestamp": 1797001645.12969,
-      "timestamp_str": "2026-12-11 18:07:25",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:limits-a",
       "description": "Milestone 2/5 complete: syscall(nr,a,b,c) builtin in Rust generator (push/pop staging, Linux syscall; Windows traps exit 3) and library native emitter; checker builtin_return_type entry; file_write/file_read/nul_terminated helpers in lib/core.crn. Evidence: manual WSL probes (write hi + exit 7; return 42 control), objdump-verified native encoding fix (mov rsi,r8 = 4c 89 c6), file round-trip answers 161 through lib-compiled ELF; cargo test 443 passed 1 ignored. Golden: exactly 1 line moved (capjson). checklists: failed (arena-budget ratchet only, pre-existing red-by-design ADR-562). Commits c94d36e ad41282 b9da6f3.",
@@ -401,6 +336,77 @@
       "task_id": "cairn-limits-b",
       "timestamp": 1797017102.71421,
       "timestamp_str": "2026-12-11 22:25:02",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:cairn-lead",
+      "continued_from": "opencode:muse-ember",
+      "description": "[3/4] take-over by antigravity:cairn-lead (user /goal; owner muse-ember lease expired, tree stable). Plan: quiet-machine aikit check, investigate arena-budget red, delegate B2 to opencode muse-ember via Paseo, verify independently.",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 2,
+      "status": "in_progress",
+      "task_id": "cairn-limits-b",
+      "timestamp": 1797024971.95979,
+      "timestamp_str": "2026-12-12 00:36:11",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:cairn-lead",
+      "description": "[3/4] B2 unblocked: diagnostic (muse-ember, re-verified by lead) shows arena-budget/speed-budget red since 5bed3af ADR-562 by design (budgets set below measurement; tokens 680952, walk ~305ms vs 122), not caused by B1b; functional risk nil. Suite-green requirement is cargo test (453 pass). Budget rebase left to owner. Proceeding to B2 multi-DLL imports via muse-ember, lead verifies.",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 2,
+      "status": "in_progress",
+      "task_id": "cairn-limits-b",
+      "timestamp": 1797025928.94664,
+      "timestamp_str": "2026-12-12 00:52:08",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "commandcode:cairn",
+      "continued_from": "antigravity:cairn-lead",
+      "description": "[3/4] B2 take-over by commandcode:cairn (user /goal; lease expired 38.5h, tree stable). State: ADR-613 + multi-DLL PE import implementation and externs tests uncommitted. Next: independent review + full suite + benchmark compare, then close B2.",
+      "files_affected": [],
+      "phase": "in_progress",
+      "phase_num": 2,
+      "status": "in_progress",
+      "task_id": "cairn-limits-b",
+      "timestamp": 1797171949.19594,
+      "timestamp_str": "2026-12-13 17:25:49",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "commandcode:cairn",
+      "checklists": "failed:arena-budget,speed-budget",
+      "description": "Milestone 3/4 (B2) complete: DLL-qualified externs with grouped PE imports. Commits d162fc3 9d7a954 50c8f7b. Evidence: cargo test 458 passed 1 ignored; extern suite 13 passed including a new module-qualified second-DLL gate; golden moved only capjson so single-DLL images stay byte-identical; cycles hex_io 0.007x C and char_stream 0.054x C; gates 7/9 with arena-budget and speed-budget red by design (ADR-562, host loaded, wall-clock save refused). Delegated review: flint and glyph stalled, Evren-1 partial analysis found no blocker; lead verified the diff, the verify walk, the label aliasing and the module-qualified runtime path.",
+      "files_affected": [],
+      "phase": "phase4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-limits-b",
+      "timestamp": 1797173519.16677,
+      "timestamp_str": "2026-12-13 17:51:59",
       "workspaces": [
         {
           "name": "cairn",
