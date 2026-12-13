@@ -177,11 +177,16 @@ impl Assembler {
     /// Call through the IAT slot for an import. In size-only mode the fixup
     /// target is never stored, so the name need not be formatted at all.
     pub fn call_indirect_iat(&mut self, import: &str) {
+        self.call_indirect_iat_for(crate::image::IMPORT_DLL, import);
+    }
+
+    /// Call through the IAT slot of an import from a named DLL (ADR-613).
+    pub fn call_indirect_iat_for(&mut self, dll: &str, import: &str) {
         self.emit([0xFF, 0x15]);
         if self.size_only {
             self.emit([0u8; 4]);
         } else {
-            self.rel32(&crate::image::iat_label(import));
+            self.rel32(&crate::image::iat_label_for(dll, import));
         }
     }
 

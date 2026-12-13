@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-/// The only DLL a Cairn executable imports.
+/// The default DLL: an `extern` without a qualifier imports from here.
 pub const IMPORT_DLL: &str = "kernel32.dll";
 
 /// The label of the entry stub.
@@ -17,9 +17,39 @@ pub const IMPORTS: &[&str] = &[
     "ExitProcess",
 ];
 
+/// One imported function: the DLL it comes from and its name there (ADR-613).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Import {
+    pub dll: String,
+    pub name: String,
+}
+
+impl Import {
+    /// An import from an explicitly named DLL.
+    pub fn new(dll: &str, name: &str) -> Self {
+        Self { dll: dll.to_string(), name: name.to_string() }
+    }
+
+    /// An import from the default DLL.
+    pub fn kernel32(name: &str) -> Self {
+        Self::new(IMPORT_DLL, name)
+    }
+}
+
 /// The linker name of one import address table slot.
 pub fn iat_label(function: &str) -> String {
-    format!("iat.{}", function)
+    iat_label_for(IMPORT_DLL, function)
+}
+
+/// The slot label for an import from a named DLL. The kernel32 form keeps the
+/// legacy `iat.<name>` spelling; any other DLL is lower-cased into the label
+/// so the same function name imported from two DLLs cannot alias one slot.
+pub fn iat_label_for(dll: &str, function: &str) -> String {
+    if dll.eq_ignore_ascii_case(IMPORT_DLL) {
+        format!("iat.{}", function)
+    } else {
+        format!("iat.{}!{}", dll.to_ascii_lowercase(), function)
+    }
 }
 
 fn align_buffer(data: &mut Vec<u8>, boundary: usize) {
@@ -87,7 +117,8 @@ pub struct Artifact {
     pub fixups: Vec<(usize, String)>,
     pub rodata: ReadOnlyData,
     pub entry: String,
-    pub imports: Vec<String>,
+    /// Imports in declaration order; the PE writer groups them by DLL.
+    pub imports: Vec<Import>,
     pub writable: Vec<u8>,
     pub writable_labels: BTreeMap<String, usize>,
 }
@@ -109,7 +140,7 @@ impl Default for Artifact {
             fixups: Vec::new(),
             rodata: ReadOnlyData::default(),
             entry: ENTRY_LABEL.to_string(),
-            imports: IMPORTS.iter().map(|name| name.to_string()).collect(),
+            imports: IMPORTS.iter().map(|name| Import::kernel32(name)).collect(),
             writable: Vec::new(),
             writable_labels: BTreeMap::new(),
         }

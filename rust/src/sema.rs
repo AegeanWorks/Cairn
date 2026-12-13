@@ -643,6 +643,15 @@ impl Analyzer {
             if declared.parameters.len() > MAX_PARAMETERS {
                 self.report("E3042", &format!("'{}' takes {} parameters", declared.name, declared.parameters.len()), "An imported function carries at most sixteen parameters.", declared.span, path);
             }
+            if let Some(dll) = &declared.dll {
+                let bare = dll.len() > 4
+                    && dll.to_ascii_lowercase().ends_with(".dll")
+                    && dll.bytes().all(|byte| (0x21..=0x7e).contains(&byte)
+                        && !matches!(byte, b'/' | b'\\' | b':' | b'"'));
+                if !bare {
+                    self.report("E3042", &format!("'{dll}' is not a bare DLL name"), "Name a system DLL like \"ws2_32.dll\", or omit the qualifier to import from kernel32.dll.", declared.span, path);
+                }
+            }
             let mut widths = Vec::with_capacity(declared.parameters.len());
             let mut floats = Vec::with_capacity(declared.parameters.len());
             for parameter in &declared.parameters {

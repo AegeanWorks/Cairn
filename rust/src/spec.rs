@@ -60,7 +60,15 @@ pub fn load(path: &Path) -> Result<Artifact, String> {
                 artifact.writable_labels.insert(name.to_string(), offset);
             }
             "ENTRY" => artifact.entry = fields.next().ok_or("ENTRY needs a label")?.to_string(),
-            "IMPORT" => artifact.imports.push(fields.next().ok_or("IMPORT needs a name")?.to_string()),
+            "IMPORT" => {
+                let first = fields.next().ok_or("IMPORT needs a name")?;
+                // Legacy specs name only the function (kernel32); a second
+                // field is the function, and the first field is its DLL.
+                match fields.next() {
+                    Some(function) => artifact.imports.push(crate::image::Import::new(first, function)),
+                    None => artifact.imports.push(crate::image::Import::kernel32(first)),
+                }
+            }
             other => return Err(format!("unknown spec line {:?}", other)),
         }
     }

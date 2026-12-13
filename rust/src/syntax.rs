@@ -336,10 +336,13 @@ pub struct ConstDecl {
     pub value: Expr,
 }
 
-/// A foreign function: `extern fn Name(a: i64, ...) -> i64;` (ADR-403).
+/// A foreign function: `extern fn Name(a: i64, ...) -> i64;` (ADR-403), or
+/// `extern "ws2_32.dll" fn Name(...);` naming a non-default DLL (ADR-613).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExternDecl {
     pub span: Span,
+    /// The DLL named by the string qualifier, or `None` for kernel32.dll.
+    pub dll: Option<String>,
     pub name: Cow<'static, str>,
     pub parameters: Vec<Parameter>,
     /// `None` for a foreign function that returns nothing.

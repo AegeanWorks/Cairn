@@ -183,8 +183,8 @@ fn capabilities() -> Json {
             ("identifiers", Json::string("ASCII letters, digits and underscore; no shadowing")),
         ])),
         ("externs", object(vec![
-            ("syntax", Json::string("extern fn Name(a: i64, ...) -> i64;  or  extern fn Name(...);")),
-            ("library", Json::string("kernel32.dll; the declared import joins the image IAT")),
+            ("syntax", Json::string("extern fn Name(a: i64, ...) -> i64;  or  extern \"ws2_32.dll\" fn Name(a: i64, ...) -> i64;  or  extern fn Name(...);")),
+            ("library", Json::string("kernel32.dll by default; a \"name.dll\" qualifier imports from that DLL instead; declared imports join that DLL's IAT group")),
             ("arguments", Json::string("scalars only, at most sixteen; first four in rcx/rdx/r8/r9, the rest on the stack above 32 bytes of shadow space")),
             ("call", Json::string("32 bytes of shadow space, rsp 16-byte aligned at the call")),
             ("result", Json::string("scalar, or none; a void result cannot initialize a binding")),

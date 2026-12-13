@@ -3,8 +3,7 @@
 //! Every check is decidable from the bytes alone and reports a stable `V####` code, so a failure
 //! names the invariant that broke rather than an offset.
 
-use crate::image::IMPORTS;
-use crate::pe::{DESCRIPTOR_SIZE, FILE_ALIGNMENT, HEADERS_SIZE, PE32_PLUS_MAGIC, TEXT_RVA};
+use crate::pe::{FILE_ALIGNMENT, HEADERS_SIZE, IMPORT_DESCRIPTOR_SIZE, PE32_PLUS_MAGIC, TEXT_RVA};
 
 const MACHINE_AMD64: u16 = 0x8664;
 const EXPECTED_SECTIONS: &[&str] = &[".text", ".rdata", ".data"];
@@ -265,10 +264,10 @@ fn check_imports(image: &[u8], problems: &mut Vec<Problem>) {
         problems.push(Problem::new("V0007", "the import directory is empty"));
         return;
     }
-    if (directory_size as usize) < DESCRIPTOR_SIZE {
+    if (directory_size as usize) < IMPORT_DESCRIPTOR_SIZE {
         problems.push(Problem::new(
             "V0007",
-            format!("import directory size {} is below {}", directory_size, DESCRIPTOR_SIZE),
+            format!("import directory size {} is below {}", directory_size, IMPORT_DESCRIPTOR_SIZE),
         ));
     }
     if rva_to_offset(image, directory_rva) < 0 {
@@ -279,7 +278,7 @@ fn check_imports(image: &[u8], problems: &mut Vec<Problem>) {
         return;
     }
     let offset = rva_to_offset(image, directory_rva) as usize;
-    if offset + DESCRIPTOR_SIZE > image.len() {
+    if offset + IMPORT_DESCRIPTOR_SIZE > image.len() {
         problems.push(Problem::new(
             "V0007",
             format!("import directory at {:#x} is past the {:#x}-byte file",
@@ -296,53 +295,102 @@ fn check_imports(image: &[u8], problems: &mut Vec<Problem>) {
         ));
         return;
     }
-    let ilt_rva = u32_at(image, offset);
-    let dll_rva = u32_at(image, offset + 12);
-    let iat_rva = u32_at(image, offset + 16);
-    if ilt_rva == 0 || dll_rva == 0 || iat_rva == 0 {
-        problems.push(Problem::new("V0007", "the import descriptor has an empty field"));
-        return;
-    }
-    for (label, rva) in [("ILT", ilt_rva), ("DLL name", dll_rva)] {
-        let section = section_of(image, rva);
-        if section != ".rdata" {
+    // Walk every descriptor the directory size covers: a single-DLL image
+    // has one legacy descriptor (ADR-613), a multi-DLL image ends its array
+    // with an all-zero descriptor. Each group must name a DLL in .rdata and
+    // carry equal-length, null-terminated ILT and IAT runs.
+    let mut names: Vec<String> = Vec::new();
+    let descriptors = (directory_size as usize) / IMPORT_DESCRIPTOR_SIZE;
+    for index in 0..descriptors {
+        let base = offset + index * IMPORT_DESCRIPTOR_SIZE;
+        if base + IMPORT_DESCRIPTOR_SIZE > image.len() {
+            problems.push(Problem::new("V0007", "the import directory is past the end of the file"));
+            return;
+        }
+        let ilt_rva = u32_at(image, base);
+        let dll_rva = u32_at(image, base + 12);
+        let iat_rva = u32_at(image, base + 16);
+        if ilt_rva == 0 && dll_rva == 0 && iat_rva == 0 {
+            break;
+        }
+        if ilt_rva == 0 || dll_rva == 0 || iat_rva == 0 {
+            problems.push(Problem::new("V0007", "the import descriptor has an empty field"));
+            return;
+        }
+        for (label, rva) in [("ILT", ilt_rva), ("DLL name", dll_rva)] {
+            let section = section_of(image, rva);
+            if section != ".rdata" {
+                problems.push(Problem::new(
+                    "V0007",
+                    format!("{} RVA {:#x} is in {}, expected .rdata",
+                            label, rva, if section.is_empty() { "no section" } else { &section }),
+                ));
+                return;
+            }
+        }
+        let iat_section = section_of(image, iat_rva);
+        if iat_section != ".data" {
             problems.push(Problem::new(
                 "V0007",
-                format!("{} RVA {:#x} is in {}, expected .rdata",
-                        label, rva, if section.is_empty() { "no section" } else { &section }),
+                format!("IAT RVA {:#x} is in {}, expected .data",
+                        iat_rva, if iat_section.is_empty() { "no section" } else { &iat_section }),
+            ));
+            return;
+        }
+        let dll_offset = rva_to_offset(image, dll_rva) as usize;
+        let Some(end) = image.get(dll_offset..).and_then(|rest| rest.iter().position(|byte| *byte == 0)) else {
+            problems.push(Problem::new("V0007", "the DLL name is not null-terminated"));
+            return;
+        };
+        let dll_name = String::from_utf8_lossy(&image[dll_offset..dll_offset + end]).into_owned();
+        if dll_name.is_empty() {
+            problems.push(Problem::new("V0007", "the DLL name is empty"));
+            return;
+        }
+        names.push(dll_name.to_ascii_lowercase());
+        let mut count_run = |rva: u32, is_ilt: bool| -> Option<usize> {
+            let mut at = rva_to_offset(image, rva) as usize;
+            let mut count = 0usize;
+            loop {
+                if at + 8 > image.len() {
+                    let what = if is_ilt { "ILT" } else { "import address table" };
+                    problems.push(Problem::new(
+                        "V0007",
+                        format!("the {what} of {dll_name} is past the end of the file"),
+                    ));
+                    return None;
+                }
+                let value = u64_at(image, at);
+                if value == 0 {
+                    return Some(count);
+                }
+                if is_ilt && section_of(image, value as u32) != ".rdata" {
+                    problems.push(Problem::new(
+                        "V0007",
+                        format!("hint/name RVA {value:#x} of {dll_name} is not in .rdata"),
+                    ));
+                    return None;
+                }
+                count += 1;
+                at += 8;
+            }
+        };
+        let Some(ilt_count) = count_run(ilt_rva, true) else { return };
+        let Some(iat_count) = count_run(iat_rva, false) else { return };
+        if ilt_count != iat_count {
+            problems.push(Problem::new(
+                "V0007",
+                format!("the ILT and IAT of {dll_name} disagree in length"),
             ));
             return;
         }
     }
-    let iat_section = section_of(image, iat_rva);
-    if iat_section != ".data" {
-        problems.push(Problem::new(
-            "V0007",
-            format!("IAT RVA {:#x} is in {}, expected .data",
-                    iat_rva, if iat_section.is_empty() { "no section" } else { &iat_section }),
-        ));
+    if names.is_empty() {
+        problems.push(Problem::new("V0007", "the import directory has no descriptor"));
         return;
     }
-    let dll_offset = rva_to_offset(image, dll_rva) as usize;
-    let iat = rva_to_offset(image, iat_rva) as usize;
-    if dll_offset + 16 > image.len() {
-        problems.push(Problem::new("V0007", "the DLL name is past the end of the file"));
-        return;
-    }
-    if iat + 8 * (IMPORTS.len() + 1) > image.len() {
-        problems.push(Problem::new(
-            "V0007",
-            "the import address table is past the end of the file",
-        ));
-        return;
-    }
-    let dll = image.get(dll_offset..dll_offset + 16).unwrap_or(&[]);
-    let lowered = String::from_utf8_lossy(dll).to_lowercase();
-    if !lowered.contains("kernel32.dll") {
+    if !names.iter().any(|name| name == "kernel32.dll") {
         problems.push(Problem::new("V0007", "the import descriptor does not name kernel32.dll"));
-    }
-    if u64_at(image, iat + 8 * IMPORTS.len()) != 0 {
-        problems.push(Problem::new("V0007", "the import address table has no null terminator"));
     }
 }
 

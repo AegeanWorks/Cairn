@@ -3,9 +3,9 @@
 //! No assembler, linker or C compiler is involved. Timestamps are fixed at zero, so two builds of
 //! the same artifact produce the same bytes.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
-use crate::image::{iat_label, Artifact, IMPORT_DLL};
+use crate::image::{iat_label_for, Artifact, Import, IMPORT_DLL};
 
 pub const FILE_ALIGNMENT: usize = 0x200;
 pub const SECTION_ALIGNMENT: usize = 0x1000;
@@ -20,7 +20,11 @@ pub const CHARACTERISTICS_EXECUTABLE: u32 = 0x0022;
 pub const SECTION_CODE: u32 = 0x60000020;
 pub const SECTION_READ_ONLY: u32 = 0x40000040;
 pub const SECTION_READ_WRITE: u32 = 0xC0000040;
+/// Bytes of the legacy single-DLL import directory: one real descriptor
+/// plus the null descriptor the loader stops at, in one 40-byte footprint.
 pub const DESCRIPTOR_SIZE: usize = 40;
+/// Bytes of one real `IMAGE_IMPORT_DESCRIPTOR` (the multi-DLL stride).
+pub const IMPORT_DESCRIPTOR_SIZE: usize = 20;
 
 /// Round `value` up to the next multiple of `boundary`.
 pub fn align(value: usize, boundary: usize) -> usize {
@@ -44,52 +48,136 @@ fn read_u16(image: &[u8], offset: usize) -> u16 {
     image.get(offset..offset + 2).map_or(0, |part| u16::from_le_bytes([part[0], part[1]]))
 }
 
-fn reserved_names() -> &'static [&'static str] {
-    &["ilt", "dll"]
+/// One imported function inside a DLL group, with its hint/name offset.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupedImport {
+    pub name: String,
+    pub hint: usize,
 }
 
-/// The import descriptor, ILT, DLL name and hint/name table, with their `.rdata` offsets.
-pub fn import_blob(imports: &[String]) -> (Vec<u8>, BTreeMap<String, usize>) {
-    for function in imports {
-        assert!(!reserved_names().contains(&function.as_str()),
-                "import name {} collides with the blob layout", function);
-    }
-    let ilt_offset = DESCRIPTOR_SIZE;
-    let ilt_size = 8 * (imports.len() + 1);
-    let dll_offset = ilt_offset + ilt_size;
-    let mut blob = vec![0u8; DESCRIPTOR_SIZE + ilt_size];
-    blob.extend_from_slice(IMPORT_DLL.as_bytes());
-    blob.push(0);
-    if blob.len() % 2 != 0 {
-        blob.push(0);
-    }
-    let mut offsets = BTreeMap::new();
-    offsets.insert("ilt".to_string(), ilt_offset);
-    offsets.insert("dll".to_string(), dll_offset);
-    for function in imports {
-        offsets.insert(function.clone(), blob.len());
-        let mut entry = vec![0u8, 0];
-        entry.extend_from_slice(function.as_bytes());
-        entry.push(0);
-        if entry.len() % 2 != 0 {
-            entry.push(0);
+/// All imports from one DLL: its ILT, name and IAT offsets in the blob, and
+/// the IAT byte offset of the group inside `.data` (ADR-613).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportGroup {
+    pub dll: String,
+    pub ilt: usize,
+    pub dll_name: usize,
+    pub iat: usize,
+    pub functions: Vec<GroupedImport>,
+}
+
+/// The grouped import layout of one image.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportLayout {
+    pub groups: Vec<ImportGroup>,
+    /// True when more than one DLL is imported: the descriptor array then
+    /// carries an explicit null terminator and the directory covers it.
+    pub multi: bool,
+}
+
+impl ImportLayout {
+    /// Bytes the import directory entry covers. A single-DLL image keeps the
+    /// legacy one-descriptor directory, byte for byte.
+    pub fn directory_size(&self) -> usize {
+        if self.multi {
+            (self.groups.len() + 1) * IMPORT_DESCRIPTOR_SIZE
+        } else {
+            DESCRIPTOR_SIZE
         }
-        blob.extend_from_slice(&entry);
     }
-    (blob, offsets)
+
+    /// Total `.data` bytes of IAT runs, one null terminator per group.
+    pub fn iat_bytes(&self) -> usize {
+        self.groups.iter().map(|group| 8 * (group.functions.len() + 1)).sum()
+    }
 }
 
-/// Write the descriptor and ILT entries now that both section RVAs are known.
-pub fn patch_imports(blob: &mut [u8], imports: &[String], offsets: &BTreeMap<String, usize>,
-                     rdata_rva: usize, data_rva: usize) {
-    put_u32(blob, 0, (rdata_rva + offsets["ilt"]) as u32);
-    put_u32(blob, 4, 0);
-    put_u32(blob, 8, 0);
-    put_u32(blob, 12, (rdata_rva + offsets["dll"]) as u32);
-    put_u32(blob, 16, data_rva as u32);
-    for (index, function) in imports.iter().enumerate() {
-        put_u64(blob, offsets["ilt"] + index * 8,
-                (rdata_rva + offsets[function]) as u64);
+/// Group imports by DLL: case-insensitive key, first-seen spelling, groups in
+/// first-appearance order (the runtime kernel32 imports come first). An empty
+/// import list is one empty kernel32 group, the legacy shape.
+fn group_imports(imports: &[Import]) -> Vec<(String, Vec<String>)> {
+    if imports.is_empty() {
+        return vec![(IMPORT_DLL.to_string(), Vec::new())];
+    }
+    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+    let mut index_of: HashMap<String, usize> = HashMap::new();
+    for import in imports {
+        let key = import.dll.to_ascii_lowercase();
+        let index = *index_of.entry(key).or_insert_with(|| {
+            groups.push((import.dll.clone(), Vec::new()));
+            groups.len() - 1
+        });
+        groups[index].1.push(import.name.clone());
+    }
+    groups
+}
+
+/// The import descriptors, ILTs, DLL names and hint/name tables, with their
+/// `.rdata` offsets. One group reproduces the legacy single-DLL blob exactly.
+pub fn import_blob(imports: &[Import]) -> (Vec<u8>, ImportLayout) {
+    let grouped = group_imports(imports);
+    let multi = grouped.len() > 1;
+    let descriptor_bytes = if multi {
+        (grouped.len() + 1) * IMPORT_DESCRIPTOR_SIZE
+    } else {
+        DESCRIPTOR_SIZE
+    };
+    let mut blob = vec![0u8; descriptor_bytes];
+    let mut groups = Vec::new();
+    let mut iat = 0usize;
+    for (dll, functions) in grouped {
+        // Multi-DLL descriptor arrays end at a multiple of 20, which need
+        // not be 8-aligned; pad before each ILT so its qwords stay aligned.
+        if multi {
+            while blob.len() % 8 != 0 {
+                blob.push(0);
+            }
+        }
+        let ilt_offset = blob.len();
+        let ilt_size = 8 * (functions.len() + 1);
+        blob.resize(blob.len() + ilt_size, 0);
+        let dll_offset = blob.len();
+        blob.extend_from_slice(dll.as_bytes());
+        blob.push(0);
+        if blob.len() % 2 != 0 {
+            blob.push(0);
+        }
+        let mut grouped_functions = Vec::new();
+        for function in &functions {
+            let hint = blob.len();
+            let mut entry = vec![0u8, 0];
+            entry.extend_from_slice(function.as_bytes());
+            entry.push(0);
+            if entry.len() % 2 != 0 {
+                entry.push(0);
+            }
+            blob.extend_from_slice(&entry);
+            grouped_functions.push(GroupedImport { name: function.clone(), hint });
+        }
+        groups.push(ImportGroup {
+            dll,
+            ilt: ilt_offset,
+            dll_name: dll_offset,
+            iat,
+            functions: grouped_functions,
+        });
+        iat += ilt_size;
+    }
+    (blob, ImportLayout { groups, multi })
+}
+
+/// Write the descriptors and ILT entries now that both section RVAs are
+/// known. Timestamp and forwarder fields stay zero, as before.
+pub fn patch_imports(blob: &mut [u8], layout: &ImportLayout, rdata_rva: usize, data_rva: usize) {
+    let stride = if layout.multi { IMPORT_DESCRIPTOR_SIZE } else { DESCRIPTOR_SIZE };
+    for (index, group) in layout.groups.iter().enumerate() {
+        let base = index * stride;
+        put_u32(blob, base, (rdata_rva + group.ilt) as u32);
+        put_u32(blob, base + 12, (rdata_rva + group.dll_name) as u32);
+        put_u32(blob, base + 16, (data_rva + group.iat) as u32);
+        for (entry, function) in group.functions.iter().enumerate() {
+            put_u64(blob, group.ilt + entry * 8, (rdata_rva + function.hint) as u64);
+        }
     }
 }
 
@@ -184,13 +272,14 @@ pub fn headers(text_size: usize, text_raw: usize, entry_rva: usize,
     block
 }
 
-fn import_address_table(imports: &[String], offsets: &BTreeMap<String, usize>,
-                        rdata_rva: usize) -> Vec<u8> {
+fn import_address_table(layout: &ImportLayout, rdata_rva: usize) -> Vec<u8> {
     let mut table = Vec::new();
-    for function in imports {
-        table.extend_from_slice(&((rdata_rva + offsets[function]) as u64).to_le_bytes());
+    for group in &layout.groups {
+        for function in &group.functions {
+            table.extend_from_slice(&((rdata_rva + function.hint) as u64).to_le_bytes());
+        }
+        table.extend_from_slice(&0u64.to_le_bytes());
     }
-    table.extend_from_slice(&0u64.to_le_bytes());
     table
 }
 
@@ -204,13 +293,12 @@ pub fn linked_size(artifact: &Artifact) -> Result<usize, String> {
     if !artifact.text_labels.contains_key(&artifact.entry) {
         return Err(format!("entry {:?} is not a .text label", artifact.entry));
     }
-    let (blob, _) = import_blob(&artifact.imports);
+    let (blob, layout) = import_blob(&artifact.imports);
     let rodata_offset = align(blob.len(), 8);
     let text_raw = align(text_size, FILE_ALIGNMENT);
     let rdata_size = rodata_offset + artifact.rodata.data.len();
     let rdata_raw = align(rdata_size, FILE_ALIGNMENT);
-    let data_len = (artifact.imports.len() + 1) * 8 + artifact.writable.len();
-    let data_file_len = (artifact.imports.len() + 1) * 8 + artifact.writable_file_len();
+    let data_file_len = layout.iat_bytes() + artifact.writable_file_len();
     let data_raw = align(data_file_len, FILE_ALIGNMENT);
 
     Ok(HEADERS_SIZE + text_raw + rdata_raw + data_raw)
@@ -229,21 +317,21 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
         return Err(format!("label {:?} is bound in .text and .rdata", name));
     }
     let mut text = artifact.text.clone();
-    let (mut blob, offsets) = import_blob(&artifact.imports);
+    let (mut blob, layout) = import_blob(&artifact.imports);
     let rodata_offset = align(blob.len(), 8);
     let text_raw = align(text.len(), FILE_ALIGNMENT);
     let rdata_rva = TEXT_RVA + align(text.len(), SECTION_ALIGNMENT);
     let rdata_size = rodata_offset + artifact.rodata.data.len();
     let rdata_raw = align(rdata_size, FILE_ALIGNMENT);
     let data_rva = rdata_rva + align(rdata_size, SECTION_ALIGNMENT);
-    let iat = import_address_table(&artifact.imports, &offsets, rdata_rva);
+    let iat = import_address_table(&layout, rdata_rva);
     let virtual_data_len = iat.len() + artifact.writable.len();
     let mut data = iat.clone();
     data.extend_from_slice(&artifact.writable[..artifact.writable_file_len()]);
     let data_raw = align(data.len(), FILE_ALIGNMENT);
     let writable_base = data_rva + iat.len();
 
-    patch_imports(&mut blob, &artifact.imports, &offsets, rdata_rva, data_rva);
+    patch_imports(&mut blob, &layout, rdata_rva, data_rva);
     let mut rodata = blob;
     rodata.resize(rodata_offset, 0);
     rodata.extend_from_slice(&artifact.rodata.data);
@@ -257,8 +345,13 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
         targets.insert(std::borrow::Cow::Borrowed(&*name),
                        rdata_rva + rodata_offset + offset);
     }
-    for (index, function) in artifact.imports.iter().enumerate() {
-        targets.insert(std::borrow::Cow::Owned(iat_label(function)), data_rva + index * 8);
+    for group in &layout.groups {
+        for (index, function) in group.functions.iter().enumerate() {
+            targets.insert(
+                std::borrow::Cow::Owned(iat_label_for(&group.dll, &function.name)),
+                data_rva + group.iat + index * 8,
+            );
+        }
     }
     for name in artifact.text_labels.keys() {
         if artifact.writable_labels.contains_key(name) || artifact.rodata.labels.contains_key(name) {
@@ -281,7 +374,7 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     }
 
     let block = headers(text.len(), text_raw, targets[artifact.entry.as_str()], rdata_size, rdata_raw,
-                        rdata_rva, virtual_data_len, data_raw, data_rva, rdata_rva, DESCRIPTOR_SIZE);
+                        rdata_rva, virtual_data_len, data_raw, data_rva, rdata_rva, layout.directory_size());
     let mut image = block;
     image.extend_from_slice(&text);
     image.resize(image.len() + (text_raw - text.len()), 0);

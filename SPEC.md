@@ -306,8 +306,8 @@ dead-branch selection keep the zeroed-frame rule observable in both build modes.
 
 One target only: Windows x86-64, PE32+ console, sections `.text` (code),
 `.rdata` (import names and string constants), `.data` (import address table).
-Imports are exactly `GetStdHandle`, `WriteFile`, `ReadFile`, `GetCommandLineA`,
-`ExitProcess` from `kernel32.dll`. There is no `#if target`, no `extern`, no triple flag.
+The runtime imports are exactly `GetStdHandle`, `WriteFile`, `ReadFile`, `GetCommandLineA`,
+`ExitProcess` from `kernel32.dll`; user `extern` declarations add their own (§10).
 Header timestamps are zero, so identical sources give identical bytes.
 Calls use the Windows x64 register block by parameter position: an integer parameter
 at position 0..3 rides `rcx`, `rdx`, `r8`, `r9` (an `i64` or `usize` is one integer word); a float parameter at the same position
@@ -336,7 +336,7 @@ An `extern fn` takes at most sixteen scalar parameters; the first four ride `rcx
 
 A byte literal's data is also NUL-terminated in `.rodata` (its slice length stays the byte count), so a `[]u8` over `b"..."` is safe to pass to a C API (ADR-406).
 
-`extern fn Name(a: i64, ...) -> i64;` (or without a return type) imports a kernel32 function; the image gains its IAT slot and calls marshal scalar arguments into `rcx`, `rdx`, `r8` and `r9` with thirty-two bytes of shadow space (ADR-403).
+`extern fn Name(a: i64, ...) -> i64;` (or without a return type) imports a kernel32 function; `extern "ws2_32.dll" fn Name(a: i64, ...) -> i64;` imports from that DLL instead - the qualifier is a bare `.dll` name and anything else is `E3042` (ADR-613). The image gains its IAT slot in the named DLL's import group (one descriptor, ILT and IAT run per DLL, in first-appearance order) and calls marshal scalar arguments into `rcx`, `rdx`, `r8` and `r9` with thirty-two bytes of shadow space (ADR-403).
 
 `buf_reserve(b, n) -> Buf` grows a buffer to at least n zero bytes, so an arena can be sized after the input is known. `buf_set(b, index, byte) -> Buf` is a checked random write inside a buffer, which lets a program build a flat node arena (32-byte nodes of kind, value, first child, next sibling) instead of a recursive tree (ADR-408).
 

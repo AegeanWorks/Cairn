@@ -315,9 +315,15 @@ impl Parser {
             }
         }
     }
-    /// `extern fn Name(a: i64, ...) -> i64;`, or without a return type.
+    /// `extern fn Name(a: i64, ...) -> i64;`, or without a return type. An
+    /// optional string literal before `fn` names the DLL (ADR-613).
     fn parse_extern(&mut self) -> Result<ExternDecl, DiagnosticError> {
         let start = self.expect_keyword("extern")?;
+        let dll = if self.peek().kind == "str" {
+            Some(self.advance().text.into_owned())
+        } else {
+            None
+        };
         self.expect_keyword("fn")?;
         let name = self.expect_ident("a foreign function name")?;
         self.expect_symbol("(")?;
@@ -340,6 +346,7 @@ impl Parser {
         let semi = self.expect_symbol(";")?;
         Ok(ExternDecl {
             span: Span::join(start.span, semi.span),
+            dll,
             name: name.text,
             parameters,
             return_type,

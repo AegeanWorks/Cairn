@@ -935,6 +935,8 @@ pub struct CodeGenerator<'a> {
     const_tables: std::collections::BTreeMap<String, (usize, u8)>,
     /// Imported functions declared with `extern fn` (ADR-403).
     externs: std::collections::BTreeSet<String>,
+    /// The DLL each extern imports from, by its (possibly qualified) name.
+    extern_dlls: std::collections::HashMap<String, String>,
     /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
     pure_functions: std::collections::BTreeSet<Cow<'static, str>>,
     /// Slots provably non-negative by literal seeding and non-negative increments.
@@ -1160,6 +1162,7 @@ impl<'a> CodeGenerator<'a> {
             enum_slots: std::collections::BTreeMap::new(),
             const_tables: std::collections::BTreeMap::new(),
             externs: std::collections::BTreeSet::new(),
+            extern_dlls: std::collections::HashMap::new(),
             pure_functions: std::collections::BTreeSet::new(),
             nonnegative_slots: std::collections::BTreeSet::new(),
             value_slot: -1,
@@ -8297,7 +8300,9 @@ Some((*slot, *index_slot))
                 self.assembler.mov_store_rsp_disp(32 + 8 * (index - 4), "rax");
             }
         }
-        self.assembler.call_indirect_iat(name);
+        let import_name = name.rsplit("::").next().unwrap_or("");
+        let dll = self.extern_dlls.get(name).map(|dll| dll.as_str()).unwrap_or(crate::image::IMPORT_DLL);
+        self.assembler.call_indirect_iat_for(dll, import_name);
         // Release the outgoing area and the parked arguments together; leaving
         // the parked words behind corrupts the epilogue's stack.
         self.assembler.add_rsp(area + 8 * count);
@@ -8776,6 +8781,10 @@ Some((*slot, *index_slot))
         self.struct_slots.insert("Buf".to_string(), 3);
         self.struct_slots.insert("Map".to_string(), 4);
         self.externs = program.externs.iter().map(|declared| declared.name.to_string()).collect();
+        self.extern_dlls = program.externs.iter()
+            .map(|declared| (declared.name.to_string(),
+                             declared.dll.clone().unwrap_or_else(|| crate::image::IMPORT_DLL.to_string())))
+            .collect();
         self.pure_functions = pure_functions(&program.functions);
         self.emit_entry();
         for function in &program.functions {
@@ -8803,10 +8812,14 @@ Some((*slot, *index_slot))
             rodata: self.rodata,
             entry: ENTRY_LABEL.to_string(),
             imports: {
-                let mut imports: Vec<String> = crate::image::IMPORTS.iter().map(|name| name.to_string()).collect();
+                let mut imports: Vec<crate::image::Import> = crate::image::IMPORTS
+                    .iter().map(|name| crate::image::Import::kernel32(name)).collect();
                 for declared in program.externs.iter() {
-                    if !imports.iter().any(|name| name == declared.name.as_ref()) {
-                        imports.push(declared.name.to_string());
+                    let dll = declared.dll.as_deref().unwrap_or(crate::image::IMPORT_DLL);
+                    let import_name = declared.name.rsplit("::").next().unwrap_or("");
+                    if !imports.iter().any(|import| import.name == import_name
+                        && import.dll.eq_ignore_ascii_case(dll)) {
+                        imports.push(crate::image::Import::new(dll, import_name));
                     }
                 }
                 imports
