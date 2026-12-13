@@ -163,6 +163,35 @@ fn enum_match_reports_duplicate_unknown_and_missing_variants_in_order() {
 }
 
 #[test]
+fn nested_match_restores_each_arm_and_its_enclosing_scope() {
+    let source = "enum Outer { Left(i64), Right(i64) }\n\
+        enum Inner { Zero, One(i64) }\n\
+        fn main() -> i64 {\n\
+            let outer: Outer = Left(4); let inner: Inner = One(5);\n\
+            let outside: i64 = 7;\n\
+            match outer {\n\
+                Left(item) => {\n\
+                    let local: i64 = item + outside;\n\
+                    match inner {\n\
+                        Zero() => { let temporary: i64 = 0; print(temporary); }\n\
+                        One(payload) => { let temporary: i64 = payload; print(temporary); }\n\
+                    }\n\
+                    print(local);\n\
+                }\n\
+                Right(item) => { let local: i64 = item; print(local); }\n\
+            }\n\
+            print(outside); return 0;\n\
+        }";
+    let mut program = cairn_rs::parser::parse(source, "<test>").unwrap();
+    cairn_rs::sema::analyze(&mut program, "<test>").unwrap();
+
+    let leaking = source.replace("print(outside); return 0;", "print(local); return 0;");
+    let error = diagnostic_of(&leaking);
+    assert_eq!(error.code, "E3007");
+    assert!(error.message.contains("local"));
+}
+
+#[test]
 fn invalid_enum_variant_does_not_reserve_its_name() {
     let source = "enum Value { Item(f64), Item, Item }\nfn main() -> i64 { return 0; }";
     let mut program = cairn_rs::parser::parse(source, "<test>").unwrap();

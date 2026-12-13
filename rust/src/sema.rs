@@ -1382,7 +1382,9 @@ impl Analyzer {
                 self.forget_binding_cache();
             }
             self.check_block(&mut arm.body, path);
-            self.bindings = saved.clone();
+            // Restore the enclosing scope while reusing the current table's
+            // allocation across arms, including arms with nested matches.
+            self.bindings.clone_from(&saved);
             self.forget_binding_cache();
         }
         let missing: Vec<String> = layout.variants.iter().enumerate()
