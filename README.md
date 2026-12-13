@@ -423,9 +423,10 @@ process spawn, so short rows are noisier than the band implies:
 | isqrt | 5,000,000 integer square roots | 17.33 ms | 19.31 ms | 19.15 ms | 25.65 ms | 136,704 bytes |
 | rotr | 10,000,000 right-rotate rounds with a masked accumulator | 15.12 ms | 15.56 ms | 15.57 ms | 14.18 ms | 136,704 bytes |
 
-The size column is the linked executable's image size. Every program carries the runtime
-(argv arena, 64 KiB stdin state, printers, divide trap) and an 8 MiB stack reserve (ADR-068),
-so most images share the same base size.
+The size column is the historical 86b54cd image size; current images are mostly 4,096-4,608
+bytes (hello and char_stream are 4,096), while recursion and constant-array literals emit more
+(fib30 14,336; farray 2,363,904). Every program still carries the runtime and the 8 MiB stack
+reserve (ADR-068).
 
 `mulhi` is one IMUL plus a move; it led all three baselines in pinned best-of-9 runs.
 
