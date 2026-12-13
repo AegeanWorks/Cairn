@@ -20,6 +20,11 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+# Opt-in smaller compiler binary; keep the default release tuned for throughput.
+[profile.compact]
+inherits = "release"
+opt-level = 2
+
 # Fast incremental test builds (PRINCIPLE-010): no debug info, dependencies
 # optimized, one link target under tests/all.rs. The compiler itself is
 # optimized too: the speed gate measures this binary, and an unoptimized build
