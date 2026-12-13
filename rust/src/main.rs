@@ -793,95 +793,55 @@ fn cli_main() {
         return;
     }
     if arguments.len() == 3 && arguments[1] == "verifyjson" {
-        let path = Path::new(&arguments[2]);
-        match std::fs::read_to_string(path) {
-            Ok(source) => {
-                let normalized = source.trim_start_matches('\u{feff}')
-                    .replace("\r\n", "\n").replace('\r', "\n");
-                let display = arguments[2].replace('/', "\\");
-                print!("{}", cairn_rs::cli::verify_json(&normalized, &display));
-            }
-            Err(error) => {
-                eprintln!("cannot read {}: {}", arguments[2], error);
-                std::process::exit(2);
-            }
-        }
+        let normalized = read_source(&arguments[2]);
+        let display = arguments[2].replace('/', "\\");
+        print!("{}", cairn_rs::cli::verify_json(&normalized, &display));
         return;
     }
     if arguments.len() == 3 && arguments[1] == "listjson" {
-        let path = Path::new(&arguments[2]);
-        match std::fs::read_to_string(path) {
-            Ok(source) => {
-                let normalized = source.trim_start_matches('\u{feff}')
-                    .replace("\r\n", "\n").replace('\r', "\n");
-                let display = arguments[2].replace('/', "\\");
-                print!("{}", cairn_rs::cli::listing_json(&normalized, &display));
-            }
-            Err(error) => {
-                eprintln!("cannot read {}: {}", arguments[2], error);
-                std::process::exit(2);
-            }
-        }
+        let normalized = read_source(&arguments[2]);
+        let display = arguments[2].replace('/', "\\");
+        print!("{}", cairn_rs::cli::listing_json(&normalized, &display));
         return;
     }
     if (arguments.len() == 4 || arguments.len() == 5) && arguments[1] == "buildexe" {
         let optimize = arguments.get(4).map(|flag| flag != "--no-optimize").unwrap_or(true);
-        let source_path = Path::new(&arguments[2]);
-        match std::fs::read_to_string(source_path) {
-            Ok(source) => {
-                let normalized = source.trim_start_matches('\u{feff}')
-                    .replace("\r\n", "\n").replace('\r', "\n");
-                match cairn_rs::builder::compile_source(&normalized, &arguments[2], optimize) {
-                    Ok(build) => {
-                        let destination = Path::new(&arguments[3]);
-                        if let Err(error) =
-                            cairn_rs::builder::write_executable(destination, &build.image) {
-                            eprintln!("cannot write {}: {}", destination.display(), error);
-                            std::process::exit(2);
-                        }
-                    }
-                    Err(error) => {
-                        for diagnostic in &error.diagnostics {
-                            println!("ERROR[{},{},{},{}]", diagnostic.code,
-                                     diagnostic.message, diagnostic.fix,
-                                     diagnostic.span.start);
-                        }
-                        std::process::exit(1);
-                    }
+        let normalized = read_source(&arguments[2]);
+        match cairn_rs::builder::compile_source(&normalized, &arguments[2], optimize) {
+            Ok(build) => {
+                let destination = Path::new(&arguments[3]);
+                if let Err(error) =
+                    cairn_rs::builder::write_executable(destination, &build.image) {
+                    eprintln!("cannot write {}: {}", destination.display(), error);
+                    std::process::exit(2);
                 }
             }
             Err(error) => {
-                eprintln!("cannot read {}: {}", arguments[2], error);
-                std::process::exit(2);
+                for diagnostic in &error.diagnostics {
+                    println!("ERROR[{},{},{},{}]", diagnostic.code,
+                             diagnostic.message, diagnostic.fix,
+                             diagnostic.span.start);
+                }
+                std::process::exit(1);
             }
         }
         return;
     }
     if arguments.len() == 3 && arguments[1] == "buildimage" {
-        let path = Path::new(&arguments[2]);
-        match std::fs::read_to_string(path) {
-            Ok(source) => {
-                let normalized = source.trim_start_matches('\u{feff}')
-                    .replace("\r\n", "\n").replace('\r', "\n");
-                match cairn_rs::builder::compile_source(&normalized, &arguments[2], true) {
-                    Ok(build) => {
-                        let hex = hex_bytes(&build.image);
-                        println!("FOLDED {}", build.folded);
-                        println!("SIZE {}", build.image.len());
-                        println!("IMAGE {}", hex);
-                    }
-                    Err(error) => {
-                        for diagnostic in &error.diagnostics {
-                            println!("ERROR[{},{},{},{}]", diagnostic.code,
-                                     diagnostic.message, diagnostic.fix,
-                                     diagnostic.span.start);
-                        }
-                    }
-                }
+        let normalized = read_source(&arguments[2]);
+        match cairn_rs::builder::compile_source(&normalized, &arguments[2], true) {
+            Ok(build) => {
+                let hex = hex_bytes(&build.image);
+                println!("FOLDED {}", build.folded);
+                println!("SIZE {}", build.image.len());
+                println!("IMAGE {}", hex);
             }
             Err(error) => {
-                eprintln!("cannot read {}: {}", arguments[2], error);
-                std::process::exit(2);
+                for diagnostic in &error.diagnostics {
+                    println!("ERROR[{},{},{},{}]", diagnostic.code,
+                             diagnostic.message, diagnostic.fix,
+                             diagnostic.span.start);
+                }
             }
         }
         return;
@@ -937,7 +897,7 @@ fn cli_main() {
         let path = Path::new(&arguments[2]);
         match std::fs::read_to_string(path) {
             Ok(source) => {
-                let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
+                let normalized = normalize_newlines(source);
                 let program = cairn_rs::parser::parse(&normalized, &arguments[2])
                     .and_then(|parsed| {
                         let mut analysed = parsed;
@@ -966,7 +926,7 @@ fn cli_main() {
         let path = Path::new(&arguments[2]);
         match std::fs::read_to_string(path) {
             Ok(source) => {
-                let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
+                let normalized = normalize_newlines(source);
                 let program = cairn_rs::parser::parse(&normalized, &arguments[2])
                     .and_then(|parsed| {
                         let mut analysed = parsed;
@@ -998,7 +958,7 @@ fn cli_main() {
         let path = Path::new(&arguments[2]);
         match std::fs::read_to_string(path) {
             Ok(source) => {
-                let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
+                let normalized = normalize_newlines(source);
                 let program = cairn_rs::parser::parse(&normalized, &arguments[2])
                     .and_then(|mut parsed| {
                         cairn_rs::sema::analyze(&mut parsed, &arguments[2])?;
@@ -1061,7 +1021,7 @@ fn cli_main() {
         let path = Path::new(&arguments[2]);
         match std::fs::read_to_string(path) {
             Ok(source) => {
-                let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
+                let normalized = normalize_newlines(source);
                 let program = cairn_rs::parser::parse(&normalized, &arguments[2])
                     .and_then(|parsed| {
                         let mut analysed = parsed;
@@ -1105,7 +1065,7 @@ fn cli_main() {
         let path = Path::new(&arguments[2]);
         match std::fs::read_to_string(path) {
             Ok(source) => {
-                let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
+                let normalized = normalize_newlines(source);
                 let program = cairn_rs::parser::parse(&normalized, &arguments[2])
                     .and_then(|parsed| {
                         let mut analysed = parsed;
@@ -1145,7 +1105,7 @@ fn cli_main() {
         let path = Path::new(&arguments[2]);
         match std::fs::read_to_string(path) {
             Ok(source) => {
-                let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
+                let normalized = normalize_newlines(source);
                 let program = cairn_rs::parser::parse(&normalized, &arguments[2])
                     .and_then(|parsed| {
                         let mut analysed = parsed;
@@ -1176,7 +1136,7 @@ fn cli_main() {
         let path = Path::new(&arguments[2]);
         match std::fs::read_to_string(path) {
             Ok(source) => {
-                let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
+                let normalized = normalize_newlines(source);
                 let program = cairn_rs::parser::parse(&normalized, &arguments[2])
                     .and_then(|parsed| {
                         let mut analysed = parsed;
@@ -1209,7 +1169,7 @@ fn cli_main() {
         let path = Path::new(&arguments[2]);
         match std::fs::read_to_string(path) {
             Ok(source) => {
-                let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
+                let normalized = normalize_newlines(source);
                 let program = cairn_rs::parser::parse(&normalized, &arguments[2])
                     .and_then(|parsed| {
                         let mut analysed = parsed;
@@ -1242,7 +1202,7 @@ fn cli_main() {
         let path = Path::new(&arguments[2]);
         match std::fs::read_to_string(path) {
             Ok(source) => {
-                let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
+                let normalized = normalize_newlines(source);
                 let program = cairn_rs::parser::parse(&normalized, &arguments[2])
                     .and_then(|parsed| {
                         let mut analysed = parsed;
@@ -1312,7 +1272,7 @@ fn cli_main() {
             // Python's text-mode read translates CRLF and bare CR to LF; mirror that so spans
             // and offsets match the reference compiler exactly.
             Ok(source) => {
-                let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
+                let normalized = normalize_newlines(source);
                 print!("{}", cairn_rs::dump::dump_source(&normalized, &arguments[2]));
             }
             Err(error) => {
