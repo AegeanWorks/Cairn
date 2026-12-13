@@ -3,24 +3,14 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase4",
-    "lease_until": 1797193384.47282,
+    "lease_until": 1797196277.07434,
     "owner": "commandcode:cairn",
     "started_by": "commandcode:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed-truth",
-    "updated_at": 1797186184.47282
+    "updated_at": 1797189077.07434
   },
   "checkpoints": [
-    {
-      "agent": "opencode:limits-a",
-      "description": "Superseded by 'cairn-limits-b' without --complete or --reset",
-      "phase": "superseded",
-      "phase_num": 4,
-      "status": "superseded",
-      "task_id": "cairn-limits-a",
-      "timestamp": 1797007334.95383,
-      "timestamp_str": "2026-12-11 19:42:14"
-    },
     {
       "agent": "opencode:limits-a",
       "description": "Milestone 1/3 (B1a) complete: slice_trim/find/replace/line/line_count helpers in lib; print_float rounds half away from zero (vectors 1.234568/1.234567/0.000001/-0.000001/18.888889 verified in both pipelines); sqrt/floor/ceil intrinsics (roundsd prefix 66, assembler-verified); audit pin parse_stmt 30883. cargo test 450 passed + audit fixed = 451 green modulo the one pin (rerun full suite next milestone). WSL recovered during this milestone (slice gate ELF half executed). Lib float emission (literals/casts/FBinary/print_float native) deferred to B1b per ADR-611. checklists: failed (arena-budget ratchet pre-existing). Commits d2cf6de 4542afd 60cb089.",
@@ -320,6 +310,18 @@
       "task_id": "cairn-speed-truth",
       "timestamp": 1797186184.47282,
       "timestamp_str": "2026-12-13 21:23:04"
+    },
+    {
+      "agent": "commandcode:cairn",
+      "checklists": "failed:arena-budget,speed-budget",
+      "description": "Negative/paren fill fold landed: fill_literal peels Parens and folds -IntLiteral/-FLit, so [-1; 65536] uses the integer fill loop and [-1.5; N] the float loop. Probe image 1,314,304 -> 4,096 bytes (321x), output -2 identical; farray stays 4,608 / 13107330. Suite 461 passed 1 ignored; gates 7/9 with arena-budget and speed-budget red by design (ADR-548/562). Verifier SHIP; its ADR fixes (const-table E3039 edge, loaded-host timing) and the -0.0 expansion note are recorded. Commits 0e2f13c 3b4209e aa40f9b b83e507 b1ed7b1 ba1c1c7; no push.",
+      "files_affected": [],
+      "phase": "phase4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed-truth",
+      "timestamp": 1797189077.07434,
+      "timestamp_str": "2026-12-13 22:11:17"
     }
   ],
   "version": 1
