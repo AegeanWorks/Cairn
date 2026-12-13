@@ -3,37 +3,14 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase4",
-    "lease_until": 1797182987.58306,
+    "lease_until": 1797185643.15419,
     "owner": "commandcode:cairn",
     "started_by": "commandcode:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed-truth",
-    "updated_at": 1797175787.58306
+    "updated_at": 1797178443.15419
   },
   "checkpoints": [
-    {
-      "agent": "opencode:limits-a",
-      "description": "[4/5] Raise the parameter cap from 8 to 16 in both compilers (MAX_PARAMETERS, E3010/E3042 texts, SPEC, capabilities), gated by a 12-parameter call in the reference and the Cairn-compiled compiler.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "Wider functions without state structs for parameter passing; the cap becomes a sanity bound rather than a daily constraint.",
-        "mitigation": "Failing-first 12-parameter gates in both compilers before the raise; diagnostics for 17 parameters pinned after; ADR-609.",
-        "risks": "contract: E3010/E3042 diagnostic texts and capabilities manifest move (golden); dependency: tests pinning the 9-parameter diagnostic must move to 17; concurrency: none; state: clean at 57da7fd",
-        "why": "E3010 caps functions at eight parameters (SPEC.md:36) even though the register/stack mechanism is already generic on both sides (verified in milestone 3 analysis: Rust outgoing area and library staging loops are count-generic; the 512-byte params header sized in ADR-608 fits 16 rows at stride 24)."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "status": "in_progress",
-      "task_id": "cairn-limits-a",
-      "timestamp": 1797003615.81969,
-      "timestamp_str": "2026-12-11 18:40:15",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:limits-a",
       "description": "Milestone 4/5 complete: MAX_PARAMETERS 8->16 (E3010 and extern E3042 move together), codes/SPEC/LLM_SYSTEM/capabilities texts updated, differential generator spans 1..16 params. Evidence: twelve-parameter gate answers 78 in both compilers; extern and sema pins moved to 17; cargo test 447 passed 1 ignored (three whole-library probes exceeded the 30s run timeout under suite load after milestone 3 scan costs - harness now passes --timeout 120, assertions unchanged; all three pass standalone). Golden: exactly 1 line (capjson). checklists: failed (arena-budget ratchet only, pre-existing red-by-design ADR-562). Commits db2143b 63db238 dcb236a.",
@@ -364,6 +341,18 @@
       "task_id": "cairn-speed-truth",
       "timestamp": 1797175787.58306,
       "timestamp_str": "2026-12-13 18:29:47"
+    },
+    {
+      "agent": "commandcode:cairn",
+      "checklists": "failed:arena-budget,speed-budget",
+      "description": "SIMD probe complete: the full paired sweep (47 cases, 5 rounds, load-disturbed) reads str_chr 0.227x Rust, cmath 0.934x, str_len 0.168x (all Cairn faster), and its farray 3.497x cross-harness divergence against the cycle sweep's 0.998x means the cycle harness stays the C authority. The 4-lane packed path is rejected as memory-bound (farray 0.998x, both twins stream 1 MiB). The safe abs_diff peephole (tail 6->5, body 16->15) was implemented and measured: 1.038/1.040 (21 rounds), 1.108/1.039 (31 rounds), full 1.084/1.032 vs the 1.050/1.036 baseline; it missed the pre-fixed median <=1.02 target, so it is reverted (G-005). ADR-615 records it; README corrected to 35 faster/11 ties/1 loss and the old Rust verdicts superseded. Suite 458 passed 1 ignored; gates 7/9 with arena-budget and speed-budget red by design (ADR-562). No code change lands; nothing pushed.",
+      "files_affected": [],
+      "phase": "phase4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed-truth",
+      "timestamp": 1797178443.15419,
+      "timestamp_str": "2026-12-13 19:14:03"
     }
   ],
   "version": 1
