@@ -93,6 +93,7 @@ fn hex_bytes(bytes: &[u8]) -> String {
 /// Read a source file and normalise it the way the reference compiler did.
 fn read_source(path: &str) -> String {
     match std::fs::read_to_string(path) {
+        Ok(source) if !source.starts_with('\u{feff}') && !source.contains('\r') => source,
         Ok(source) => source.trim_start_matches('\u{feff}')
             .replace("\r\n", "\n").replace('\r', "\n"),
         Err(error) => {

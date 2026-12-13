@@ -26,6 +26,30 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 #[test]
+fn listing_normalizes_bom_and_mixed_line_endings() {
+    let folder = scratch("normalized-source");
+    let file = folder.join("input.crn");
+    let listing = |source: &str| {
+        std::fs::write(&file, source).unwrap();
+        std::process::Command::new(binary()).arg("listing").arg(&file).arg("--json")
+            .output().expect("build the Rust binary before running this test")
+    };
+
+    for (canonical, mixed) in [
+        ("// header\nfn main() -> i64 {\n  return 0;\n}\n", "\u{feff}\u{feff}// header\r\nfn main() -> i64 {\r  return 0;\n}\r"),
+        ("fn main() -> i64 {\n\n  @\n}\n", "fn main() -> i64 {\r\r\n  @\r}\n"),
+        ("\nfn main() -> i64 { return 0; }", "\u{feff}\rfn main() -> i64 { return 0; }"),
+    ] {
+        let expected = listing(canonical);
+        let actual = listing(mixed);
+        assert_eq!(actual.status.code(), expected.status.code());
+        assert_eq!(actual.stdout, expected.stdout);
+        assert_eq!(actual.stderr, expected.stderr);
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
 fn build_writes_a_runnable_executable() {
     let folder = scratch("build");
     let exe = folder.join("hello.exe");
