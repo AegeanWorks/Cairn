@@ -725,7 +725,7 @@ impl Parser {
             self.advance();
             let close = self.expect_symbol("]")?;
             span = Span::join(span, close.span);
-            if count.value > 8 && matches!(first, Expr::IntLiteral { .. }) {
+            if count.value > 8 && matches!(first, Expr::IntLiteral { .. } | Expr::FLit { .. }) {
                 // Codegen emits one uniform-fill loop for large uniform arrays, so keep a
                 // single node instead of cloning the literal once per element.
                 return Ok(Expr::ArrayFill {
