@@ -4,7 +4,7 @@
 //! report a user error. All findings are collected and reported together: an agent repairing a
 //! file sees every problem in one pass instead of one per build.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::borrow::Cow;
 
 use crate::diagnostics::{Diagnostic, DiagnosticError, Span};
@@ -203,6 +203,8 @@ pub struct Analyzer {
     enums: HashMap<Cow<'static, str>, EnumLayout>,
     /// Enum names in declaration order; `Binding::enum_id` indexes this list.
     enum_names: Vec<Cow<'static, str>>,
+    /// Variant name to its enum, for constructor resolution.
+    variant_owners: HashMap<Cow<'static, str>, usize>,
     /// Folded top-level constants: name -> value (ADR-396).
     consts: HashMap<Cow<'static, str>, i128>,
     /// Constant tables placed in `.rodata` (ADR-397).
@@ -236,6 +238,7 @@ impl Analyzer {
             struct_names: Vec::new(),
             enums: HashMap::new(),
             enum_names: Vec::new(),
+            variant_owners: HashMap::new(),
             consts: HashMap::new(),
             const_tables: HashMap::new(),
             externs: HashMap::new(),
@@ -296,15 +299,8 @@ impl Analyzer {
     }
 
     /// The enum that declares a variant name, if any.
-    fn variant_owner(&self, variant: &str) -> Option<(u16, u16)> {
-        for (id, name) in self.enum_names.iter().enumerate() {
-            if let Some(layout) = self.enums.get(name) {
-                if let Some(index) = layout.variants.iter().position(|(v, _)| v == variant) {
-                    return Some((id as u16, index as u16));
-                }
-            }
-        }
-        None
+    fn variant_owner(&self, variant: &str) -> Option<u16> {
+        self.variant_owners.get(variant).map(|&id| id as u16)
     }
 
     /// Fold every `const` in declaration order; later constants may refer to
@@ -421,15 +417,15 @@ impl Analyzer {
                 continue;
             }
             let mut variants: Vec<(Cow<'static, str>, Vec<(u8, bool)>)> = Vec::new();
-            let mut variant_names = HashSet::new();
+            let enum_id = self.enum_names.len();
             let mut payload = 0i64;
             for variant in &declared.variants {
-                if variant_names.contains(variant.name.as_ref()) {
-                    self.report("E3031", &format!("variant '{}' is declared twice", variant.name), "Give each variant a distinct name.", variant.span, path);
-                    continue;
-                }
-                if self.variant_owner(&variant.name).is_some() {
-                    self.report("E3031", &format!("variant '{}' is already used by another enum", variant.name), "Variant constructors share one namespace; rename one.", variant.span, path);
+                if let Some(&owner) = self.variant_owners.get(variant.name.as_ref()) {
+                    if owner == enum_id {
+                        self.report("E3031", &format!("variant '{}' is declared twice", variant.name), "Give each variant a distinct name.", variant.span, path);
+                    } else {
+                        self.report("E3031", &format!("variant '{}' is already used by another enum", variant.name), "Variant constructors share one namespace; rename one.", variant.span, path);
+                    }
                     continue;
                 }
                 if self.arities.contains_key(&variant.name) || is_builtin(&variant.name) {
@@ -448,7 +444,7 @@ impl Analyzer {
                 }
                 if bad { continue; }
                 payload = payload.max(fields.len() as i64);
-                variant_names.insert(variant.name.as_ref());
+                self.variant_owners.insert(variant.name.clone(), enum_id);
                 variants.push((variant.name.clone(), fields));
             }
             self.enum_names.push(declared.name.clone());
@@ -1302,7 +1298,7 @@ impl Analyzer {
                     }
                 }
                 rewrite = Some((*span, callee.clone(), index as u16, std::mem::take(arguments)));
-            } else if let Some((owner, _)) = self.variant_owner(callee) {
+            } else if let Some(owner) = self.variant_owner(callee) {
                 let owner_name = self.enum_names[owner as usize].clone();
                 self.report("E3034", &format!("'{}' is a variant of '{}', not of '{}'", callee, owner_name, enum_name), "Construct the variant of the binding's own enum.", *span, path);
             }

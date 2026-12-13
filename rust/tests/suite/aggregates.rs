@@ -175,6 +175,22 @@ fn invalid_enum_variant_does_not_reserve_its_name() {
 }
 
 #[test]
+fn enum_variant_namespace_preserves_declaration_order_and_rejected_names() {
+    let source = "enum First { Keep, Bad(f64), Local, Local }\n\
+        enum Second { Bad, Keep, Bad }\n\
+        fn main() -> i64 { return 0; }";
+    let mut program = cairn_rs::parser::parse(source, "<test>").unwrap();
+    let error = cairn_rs::sema::analyze(&mut program, "<test>").unwrap_err();
+    let messages: Vec<_> = error.diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(messages, vec![
+        "variant 'Bad' has payload type 'f64'",
+        "variant 'Local' is declared twice",
+        "variant 'Keep' is already used by another enum",
+        "variant 'Bad' is declared twice",
+    ]);
+}
+
+#[test]
 fn enum_variant_of_another_enum_is_refused() {
     let error = diagnostic_of(
         "enum A { One }\n\
