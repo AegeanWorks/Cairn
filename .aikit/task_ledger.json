@@ -3,31 +3,14 @@
     "active_phase": 4,
     "continuations": [],
     "last_phase": "phase4",
-    "lease_until": 1797185643.15419,
+    "lease_until": 1797187432.92964,
     "owner": "commandcode:cairn",
     "started_by": "commandcode:cairn",
     "status": "in_progress",
     "task_id": "cairn-speed-truth",
-    "updated_at": 1797178443.15419
+    "updated_at": 1797180232.92964
   },
   "checkpoints": [
-    {
-      "agent": "opencode:limits-a",
-      "description": "Milestone 4/5 complete: MAX_PARAMETERS 8->16 (E3010 and extern E3042 move together), codes/SPEC/LLM_SYSTEM/capabilities texts updated, differential generator spans 1..16 params. Evidence: twelve-parameter gate answers 78 in both compilers; extern and sema pins moved to 17; cargo test 447 passed 1 ignored (three whole-library probes exceeded the 30s run timeout under suite load after milestone 3 scan costs - harness now passes --timeout 120, assertions unchanged; all three pass standalone). Golden: exactly 1 line (capjson). checklists: failed (arena-budget ratchet only, pre-existing red-by-design ADR-562). Commits db2143b 63db238 dcb236a.",
-      "files_affected": [],
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-limits-a",
-      "timestamp": 1797004439.38657,
-      "timestamp_str": "2026-12-11 18:53:59",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "opencode:limits-a",
       "description": "[5/5] Enums inside modules: parse_mod accepts enum declarations with qualified variant names in the Rust parser; library checker registers qualified variants (mod tracking in collect_signatures); library emitter uppercase-construction branch accepts qualified variant calls. Gated in both compilers including a value returned across the module boundary.",
@@ -353,6 +336,18 @@
       "task_id": "cairn-speed-truth",
       "timestamp": 1797178443.15419,
       "timestamp_str": "2026-12-13 19:14:03"
+    },
+    {
+      "agent": "commandcode:cairn",
+      "checklists": "failed:arena-budget,speed-budget",
+      "description": "Size wave: release compiler stripped 2,018,077 -> 1,722,368 bytes (-14.7%), hello prints 42 and capabilities is green; current images are mostly 4,096-4,608 bytes (fib30 14,336; farray 2,363,904) and the README size paragraph now records that range. Self-compile profile: tokenize negligible, type_check and compile_program dominate (a single loaded-host scratch probe; the gate's whole-workload run reads 761/717 loaded and 316/364 quiet, red by design ADR-548). Commits 86c1597 a1e42ae eefe93d. Suite 458 passed 1 ignored; gates 7/9 with arena-budget and speed-budget red by design (ADR-562). The type_check/compile_program optimization is scoped to the next wave.",
+      "files_affected": [],
+      "phase": "phase4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-speed-truth",
+      "timestamp": 1797180232.92964,
+      "timestamp_str": "2026-12-13 19:43:52"
     }
   ],
   "version": 1
