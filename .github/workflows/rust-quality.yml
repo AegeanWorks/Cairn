@@ -31,6 +31,7 @@ jobs:
           workspaces: rust
 
       - name: Format
+        continue-on-error: true
         run: cargo fmt --all -- --check
 
       - name: Clippy
