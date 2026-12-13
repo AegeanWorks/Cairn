@@ -14,7 +14,7 @@
 - **Total Python Source Lines**: `1929`
 - **Total Rust Types**: `45`
 - **Total Rust Public Functions**: `318`
-- **Total Rust Source Lines**: `26749`
+- **Total Rust Source Lines**: `26764`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`8` module(s)), rust (`79` module(s))
@@ -334,7 +334,7 @@
 - **Types**: `Job`, `Outcome`
 - **Functions**: `run`
 
-### `rust/src/parser.rs` (1427 lines)
+### `rust/src/parser.rs` (1442 lines)
 > Parser: recursive descent over the token list.
 - **Types**: `Parser`
 - **Functions**: `new`, `from_source`, `parse_program`, `parse`
