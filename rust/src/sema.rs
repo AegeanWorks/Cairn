@@ -1280,7 +1280,7 @@ impl Analyzer {
     /// `Variant(a, b)` in an enum binding becomes an `EnumLiteral`, with each
     /// argument checked against the variant's payload (ADR-393).
     fn rewrite_enum_literal(&mut self, value: &mut Expr, type_name: &str, id: u16, path: &str) {
-        let Some(layout) = self.enums.get(type_name).cloned() else { return };
+        let Some(layout) = self.enums.get(type_name) else { return };
         let enum_name = self.enum_names[id as usize].clone();
         let mut rewrite = None;
         if let Expr::Call { name: callee, arguments, span } = value {
