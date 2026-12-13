@@ -1377,7 +1377,8 @@ impl Parser {
     }
 }
 
-/// A deep copy of one expression; fill expansion needs one node per element.
+/// The literal a large `[v; N]` fill repeats, after peeling parentheses
+/// and folding a leading minus into the literal.
 fn fill_literal(expression: &Expr) -> Option<Expr> {
     match expression.unwrap_parens() {
         Expr::IntLiteral { span, value } => Some(Expr::IntLiteral { span: *span, value: *value }),
@@ -1391,6 +1392,7 @@ fn fill_literal(expression: &Expr) -> Option<Expr> {
     }
 }
 
+/// A deep copy of one expression; fill expansion needs one node per element.
 fn clone_expression<F>(expression: &Expr, depth: usize, expected: F) -> Result<Expr, DiagnosticError>
 where
     F: Fn(&str) -> DiagnosticError + Copy,
