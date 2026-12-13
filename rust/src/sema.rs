@@ -1591,12 +1591,11 @@ impl Analyzer {
                     return;
                 }
                 Some(binding) => {
-                    let layout = self.binding_struct(binding).cloned();
-                    let found = layout.and_then(|layout| layout.fields.iter()
+                    let found = self.binding_struct(binding).and_then(|layout| layout.fields.iter()
                         .find(|(field, ..)| *field == field_name.0)
-                        .cloned());
+                        .map(|(_, offset, _, field_float)| (*offset, *field_float)));
                     match found {
-                        Some((_, offset, field_width, field_float)) => {
+                        Some((offset, field_float)) => {
                             *slot = binding.slot + offset;
                             *float = field_float;
                             *elem_size = 8;
@@ -1608,7 +1607,6 @@ impl Analyzer {
                             if !field_float && value_float {
                                 self.report("E3020", &format!("an f64 value is stored into i64 field '{}'", field_name.0), "Cast it: 'p.x = expr as i64;'.", *span, path);
                             }
-                            let _ = field_width;
                         }
                         None => self.report("E3029", &format!("this struct has no field '{}'", field_name.0), "Use a field declared in the struct.", field_name.1, path),
                     }
@@ -1961,12 +1959,11 @@ impl Analyzer {
             let resolved = match operand.as_ref() {
                 Expr::Name { name: base, .. } => match self.lookup_binding(base) {
                     Some(binding) if binding.struct_id != NO_STRUCT => {
-                        let layout = self.binding_struct(binding).cloned();
-                        match layout.and_then(|layout| layout.fields.iter()
+                        match self.binding_struct(binding).and_then(|layout| layout.fields.iter()
                             .find(|(field, ..)| field == name)
-                            .cloned())
+                            .map(|(_, offset, field_width, field_float)| (*offset, *field_width, *field_float)))
                         {
-                            Some((_, offset, field_width, field_float)) =>
+                            Some((offset, field_width, field_float)) =>
                                 Some((binding.slot + offset, field_width, field_float)),
                             None => {
                                 self.report("E3029", &format!("this struct has no field '{}'", name), "Use a field declared in the struct.", *span, path);
