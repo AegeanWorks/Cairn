@@ -6637,6 +6637,23 @@ Some((*slot, *index_slot))
             "min" | "max" | "abs_diff" | "saturating_add" | "saturating_sub"
             if arguments.len() == 2 => {
                 let second = crate::optimize::peel_parens(Some(&arguments[1])).unwrap();
+                // A constant already sitting in a callee-saved home is read in
+                // place instead of being rebound into rcx first: in the abs_diff
+                // benchmark loop that rebind is one dead move of eighteen per
+                // iteration (ADR-629). The destination is written first, so the
+                // home must not be the destination itself.
+                let home_second = match second {
+                    Expr::IntLiteral { value, .. } => self
+                        .hoist_imm
+                        .get(value)
+                        .cloned()
+                        .filter(|home| {
+                            home != destination
+                                && matches!(home.as_str(), "rbx" | "r12" | "r13" | "r14" | "r15")
+                        }),
+                    _ => None,
+                };
+                let second_reg: &str = home_second.as_deref().unwrap_or("rcx");
                 if destination == "rax" {
                     let ok = matches!(second, Expr::Name { .. } | Expr::IntLiteral { .. })
                         || (matches!(second, Expr::Binary { .. }) && leaf_binary_shape(second));
@@ -6660,29 +6677,31 @@ Some((*slot, *index_slot))
                 // rcx; anything else (a division, a nested call) takes the
                 // generic path, which evaluates through rax — safe for a home
                 // destination, refused by the guard for rax.
-                if matches!(second, Expr::Binary { .. })
-                    && !self.emit_leaf_binary_into(second, "rcx", homes) {
-                    self.emit_value_into(&arguments[1], "rcx", homes);
-                } else if !matches!(second, Expr::Binary { .. }) {
-                    self.emit_value_into(&arguments[1], "rcx", homes);
+                if home_second.is_none() {
+                    if matches!(second, Expr::Binary { .. })
+                        && !self.emit_leaf_binary_into(second, "rcx", homes) {
+                        self.emit_value_into(&arguments[1], "rcx", homes);
+                    } else if !matches!(second, Expr::Binary { .. }) {
+                        self.emit_value_into(&arguments[1], "rcx", homes);
+                    }
                 }
                 match name {
                     "min" => {
-                        self.assembler.cmp_reg_reg(destination, "rcx");
-                        self.assembler.cmov("g", destination, "rcx");
+                        self.assembler.cmp_reg_reg(destination, second_reg);
+                        self.assembler.cmov("g", destination, second_reg);
                     }
                     "max" => {
-                        self.assembler.cmp_reg_reg(destination, "rcx");
-                        self.assembler.cmov("l", destination, "rcx");
+                        self.assembler.cmp_reg_reg(destination, second_reg);
+                        self.assembler.cmov("l", destination, second_reg);
                     }
                     "abs_diff" => {
                         self.assembler.mov_reg_reg("r8", destination);
-                        self.assembler.binary(0x29, destination, "rcx");
-                        self.assembler.mov_reg_reg("r9", "rcx");
+                        self.assembler.binary(0x29, destination, second_reg);
+                        self.assembler.mov_reg_reg("r9", second_reg);
                         self.assembler.binary(0x29, "r9", "r8");
                         // The signed compare is the last flag write, so the
                         // CMOV reads a-b's sign, not the subtraction's.
-                        self.assembler.cmp_reg_reg("r8", "rcx");
+                        self.assembler.cmp_reg_reg("r8", second_reg);
                         self.assembler.cmov("l", destination, "r9");
                     }
                     _ => {
@@ -6691,7 +6710,7 @@ Some((*slot, *index_slot))
                         self.assembler.mov_imm64("r9", i64::MAX);
                         self.assembler.binary(0x31, "r8", "r9");
                         let opcode = if name == "saturating_add" { 0x01 } else { 0x29 };
-                        self.assembler.binary(opcode, destination, "rcx");
+                        self.assembler.binary(opcode, destination, second_reg);
                         self.assembler.cmov("o", destination, "r8");
                     }
                 }
@@ -7120,6 +7139,33 @@ Some((*slot, *index_slot))
                 // in 64 unsigned bits, so the wrapping a-b IS |a-b| whenever
                 // a >= b, and b-a takes over otherwise. The signed compare
                 // decides; r8 and r9 are scratch and never a variable home.
+                // A second argument that is a variable homed in a callee-saved
+                // register is used in place: binding it into rcx first is one
+                // dead move per evaluation, and in the benchmark loop that is
+                // one instruction of eighteen (ADR-629).
+                let hoisted = {
+                    let peeled = crate::optimize::peel_parens(Some(&arguments[1])).unwrap();
+                    match peeled {
+                        Expr::IntLiteral { value, .. } => self.hoist_imm.get(value).cloned(),
+                        _ => None,
+                    }
+                };
+                let hoisted = hoisted
+                    .filter(|home| matches!(home.as_str(), "rbx" | "r12" | "r13" | "r14" | "r15"));
+                if let Some(home) = hoisted {
+                    // A constant already sitting in a callee-saved home is read in
+                    // place: rebinding it into rcx first is one dead move per
+                    // evaluation, and in the benchmark loop that is one instruction
+                    // of eighteen (ADR-629).
+                    self.emit_expression(&arguments[0], homes);
+                    self.assembler.mov_reg_reg("r8", "rax");
+                    self.assembler.binary(0x29, "rax", &home);
+                    self.assembler.mov_reg_reg("r9", &home);
+                    self.assembler.binary(0x29, "r9", "r8");
+                    self.assembler.cmp_reg_reg("r8", &home);
+                    self.assembler.cmov("l", "rax", "r9");
+                    return;
+                }
                 if !self.uses_rcx(&arguments[0], homes) {
                     // The base's own lowering never writes rcx, so bind the
                     // second argument in place first and skip the stack park.
