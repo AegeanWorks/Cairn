@@ -709,7 +709,7 @@ fn main() -> i64 {{
     // must stay proportional or the arena traps before the walk finishes.
     let nodes: Buf = nodes_new(32768);
     let types: Buf = types_new(1024);
-    let sigs: Buf = sigs_new(256);
+    let sigs: Buf = sigs_new(512);
     let errors: Buf = errors_new(8192);
     let functions: i64 = type_check(space, tv, nodes, types, sigs, errors, count);
     if functions > 60 {{ print(1); }}
