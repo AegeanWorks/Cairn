@@ -1,70 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797206977.35495,
-    "completed_head": "efabb54811be1889bd53df7dd24c41775258780e",
-    "completed_tree": "3df978638445b409894d81f17936265c30079746",
+    "completed_at": 1797221310.14635,
+    "completed_head": "fcfc2d1e9c88cf5f2ae45a2eedfc7f808ab96f81",
+    "completed_tree": "60de8a87613f38246a6115b7040e5865a7616c44",
     "continuations": [],
     "forced_completion": {
       "agent": "acpRegistry:evren3",
-      "at": 1797206977.35495,
-      "reason": "the wave is measured, documented in ADR-622 and deliberately reverted; arena-budget and speed-budget are red by design (ADR-548/562)"
+      "at": 1797221310.14635,
+      "reason": "arena-budget (tokens over) and speed-budget (walk 151 vs 122) are red by design per ADR-548; compile is now under its budget and every other gate is green"
     },
     "last_phase": "phase4",
-    "lease_until": 1797214171.93515,
+    "lease_until": 1797228504.89809,
     "owner": "acpRegistry:evren3",
     "started_by": "acpRegistry:evren3",
     "status": "completed",
-    "task_id": "cairn-token-compact",
-    "updated_at": 1797206971.93515
+    "task_id": "cairn-native-readers",
+    "updated_at": 1797221304.89809
   },
   "checkpoints": [
-    {
-      "agent": "commandcode:cairn",
-      "continued_from": "antigravity:cairn-lead",
-      "description": "[3/4] B2 take-over by commandcode:cairn (user /goal; lease expired 38.5h, tree stable). State: ADR-613 + multi-DLL PE import implementation and externs tests uncommitted. Next: independent review + full suite + benchmark compare, then close B2.",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 2,
-      "status": "in_progress",
-      "task_id": "cairn-limits-b",
-      "timestamp": 1797171949.19594,
-      "timestamp_str": "2026-12-13 17:25:49",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "commandcode:cairn",
-      "checklists": "failed:arena-budget,speed-budget",
-      "description": "Milestone 3/4 (B2) complete: DLL-qualified externs with grouped PE imports. Commits d162fc3 9d7a954 50c8f7b. Evidence: cargo test 458 passed 1 ignored; extern suite 13 passed including a new module-qualified second-DLL gate; golden moved only capjson so single-DLL images stay byte-identical; cycles hex_io 0.007x C and char_stream 0.054x C; gates 7/9 with arena-budget and speed-budget red by design (ADR-562, host loaded, wall-clock save refused). Delegated review: flint and glyph stalled, Evren-1 partial analysis found no blocker; lead verified the diff, the verify walk, the label aliasing and the module-qualified runtime path.",
-      "files_affected": [],
-      "phase": "phase4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-limits-b",
-      "timestamp": 1797173519.16677,
-      "timestamp_str": "2026-12-13 17:51:59",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "commandcode:cairn",
-      "description": "Task 'cairn-limits-b' suspended: Speed wave: the newest saved wall-clock record (86b54cd) predates the xmm float homes, so the README speed claim is stale. Resume at milestone 4/4 (B3) after the speed wave.",
-      "phase": "suspended",
-      "phase_num": 4,
-      "status": "suspended",
-      "task_id": "cairn-limits-b",
-      "timestamp": 1797174322.30797,
-      "timestamp_str": "2026-12-13 18:05:22"
-    },
     {
       "agent": "commandcode:cairn",
       "description": "[1/3] Refresh the stale performance record and close the largest measured deficit. Establish the current measurement with cycles.py (load-independent; the wall-clock harness refuses loaded windows), correct the README 3.5x mandelbrot_f claim and the table provenance, then pick the largest real deficit vs C/C++/Rust and fix it with a target fixed before the change.",
@@ -300,6 +254,53 @@
       "task_id": "cairn-token-compact",
       "timestamp": 1797206977.35495,
       "timestamp_str": "2026-12-14 03:09:37"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "description": "[1/3] Plan: lower the front end's four hottest library functions in the Rust backend (ADR-618 pattern, at last measured by ADR-622): token_kind/token_a/token_b bodies plus call-site inlining in the ordered path, and str_compare/slice_equal/word_is bodies with one repz cmpsb. Target fixed before the change: walk and compile each at least 8% fewer cycles with byte-identical probe output, measured by interleaved QueryProcessCycleTime A/B. M2 implement and measure; M3 gates, ADR-623, commits.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Call and frame traffic disappears from the parser's per-token path; the slice compares stop bounds-checking every byte; compile moves under its budget.",
+        "mitigation": "Exact guard and trap semantics replicated from the library source; failing-first gate tests pin values, out-of-bounds answers and the overflow trap; full suite, both budget scripts and interleaved A/Bs with identical output before any commit.",
+        "risks": "contract: the special cases are matched by name and signature, so a user function reusing these names must have the library's semantics (the ADR-618 precedent); dependency: none; concurrency: none, single-threaded codegen; state: rdi/rsi are pushed around the rep compares because rdi can be a live home.",
+        "why": "ADR-622 measured that general-body accessors cost 9-11% of walk and compile and named native lowering as the precondition for the four-byte layout. The walk/compile probes are the project's speed truth."
+      },
+      "phase": "planning",
+      "phase_num": 2,
+      "plan_digest": "920b75e47f03c31eeadf634070a8363cb1ced852ec507c32d8265bd1f458a19a",
+      "status": "in_progress",
+      "task_id": "cairn-native-readers",
+      "timestamp": 1797221293.4129,
+      "timestamp_str": "2026-12-14 07:08:13"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "checklists": "failed:arena-budget,speed-budget",
+      "description": "[3/3] Done: four special lowerings landed (token_kind/token_a/token_b bodies and call-site inline, str_compare/slice_equal/word_is bodies). Three interleaved A/Bs: bodies walk 0.768x/compile 0.791x, call-site 0.798x/0.799x, compares 0.784x/0.794x, all far outside the control bands; one direct final A/B against the pre-change compiler reads walk 0.487x and compile 0.506x (-51%/-49% cycles) with byte-identical probe output (244/0, 938617). Suite 472 passed, 1 ignored (two new gate tests). speed_budget: walk 151 ms (budget 122, red), compile 156 ms (budget 211, green); arena_budget unchanged at tokens 680,952 (red, ADR-548). ADR-623 records the evidence, the kind-nibble gdb finding, and the follow-up (the four-byte layout can be re-attempted now).",
+      "files_affected": [],
+      "phase": "phase4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-native-readers",
+      "timestamp": 1797221304.89809,
+      "timestamp_str": "2026-12-14 07:08:24"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-native-readers' completed successfully.",
+      "head": "fcfc2d1e9c88cf5f2ae45a2eedfc7f808ab96f81",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-native-readers",
+      "timestamp": 1797221310.14635,
+      "timestamp_str": "2026-12-14 07:08:30"
     }
   ],
   "version": 1
