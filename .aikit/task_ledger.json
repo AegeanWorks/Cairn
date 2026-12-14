@@ -1,71 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797245347.30579,
-    "completed_head": "e3c1d1701add6d9799ef5fe3111d36ecb4d9de0f",
-    "completed_tree": "6099698ec592fcb14df31f10c237c55ccac54a43",
+    "completed_at": 1797249027.56454,
+    "completed_head": "395dc3709f13c974c7ff9ca768ab25cc05ee3a5e",
+    "completed_tree": "2f9361c9d4b70385db3af4d1181318eccbb046c3",
     "continuations": [],
     "forced_completion": {
       "agent": "acpRegistry:evren3",
-      "at": 1797245347.30579,
-      "reason": "arena-budget is red by design (ADR-548); every other gate green and the change is recorded in ADR-629"
+      "at": 1797249027.56454,
+      "reason": "arena-budget is red by design (ADR-548); the wave is verified by cycle A/B and the wall clock is inflated by external host load"
     },
     "last_phase": "phase4",
-    "lease_until": 1797252547.07385,
+    "lease_until": 1797256227.27808,
     "owner": "acpRegistry:evren3",
     "started_by": "acpRegistry:evren3",
     "status": "completed",
-    "task_id": "cairn-const-operand",
-    "updated_at": 1797245347.07385
+    "task_id": "cairn-native-tokenize",
+    "updated_at": 1797249027.27808
   },
   "checkpoints": [
-    {
-      "agent": "acpRegistry:evren3",
-      "description": "[1/1] Plan: verify and merge the two open PRs (checkout bump, analysis-sharing wave), pull, run every gate, and repair the post-merge guideline drift (README cap + tree, stale map). Verification: build the PR head, run the full suite, and re-run all 508 path-dependent golden entries with main-checkout paths comparing main vs PR stdout/stderr/exit. Merge squashed, pull, run aikit check cairn --all-gates, append ADR-621, commit the docs repair. Done when main is green except the two by-design budget reds (ADR-548/562).",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "The analysis-sharing wave (indexed variant owners, Arc-shared layouts, in-place section assembly, owned-source plumbing) lands behind a verified output-equivalence check; history stays linear.",
-        "mitigation": "Compare main and PR binaries over the same paths; squash-merge with conventional subjects; repair README size/tree and refresh the map in one documented wave (ADR-621).",
-        "risks": "contract: the golden manifest hashes embed absolute paths, so a worktree run cannot pass; dependency: none; concurrency: other agents push to main; state: README cap and tree drift block the guidelines gate after merge.",
-        "why": "Two PRs were open on origin; the user asked to verify, comment, merge, pull and run the gates."
-      },
-      "phase": "planning",
-      "phase_num": 2,
-      "plan_digest": "ec185abc445f51bae0571235a0aad9691423b5cd3875560ddba94d9d34f43fa0",
-      "status": "in_progress",
-      "task_id": "cairn-pr-merge",
-      "timestamp": 1797201505.1093,
-      "timestamp_str": "2026-12-14 01:38:25"
-    },
-    {
-      "agent": "acpRegistry:evren3",
-      "checklists": "failed:arena-budget,speed-budget",
-      "description": "[1/1] Done. PR #2 (actions/checkout 4->7) and PR #3 (17-commit analysis wave) squash-merged as 97ae763 and 176a46a, pulled ff to main. Verification on Windows: PR build clean; suite 470 passed with the single golden-parity failure traced to the absolute path inside the hashed JSON; all 508 path-dependent golden entries re-run with main-checkout paths give 0 frozen mismatches and 0 main-vs-PR stdout/stderr/exit differences. Post-merge repair (ADR-621): removed the AI-generated README block (43,094 chars), added .github and deny.toml to the README tree, dropped untracked .aikit cache/bak entries, refreshed the map. Final gates: 7/9, only arena-budget and speed-budget red by design (ADR-548/562); test, rust-test, parity, differential, hygiene, guidelines, secrets all pass.",
-      "files_affected": [],
-      "phase": "phase4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-pr-merge",
-      "timestamp": 1797201529.55062,
-      "timestamp_str": "2026-12-14 01:38:49"
-    },
-    {
-      "agent": "acpRegistry:evren3",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-pr-merge' completed successfully.",
-      "head": "176a46ad7b70dba8e10261bb26758df60bbf9c6a",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-pr-merge",
-      "timestamp": 1797201537.69406,
-      "timestamp_str": "2026-12-14 01:38:57"
-    },
     {
       "agent": "acpRegistry:evren3",
       "checklists": "failed:arena-budget,speed-budget",
@@ -329,6 +282,53 @@
       "task_id": "cairn-const-operand",
       "timestamp": 1797245347.30579,
       "timestamp_str": "2026-12-14 13:49:07"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "description": "[1/3] Plan: lower tokenize natively as one scan+write pass (gated on the library Token shape). Target: byte-identical token buffers and a materially faster tokenize probe; walk and compile must not regress; measured by hash-diff equivalence over the library plus 51 edge inputs and interleaved A/B. M2 implement + equivalence; M3 gates, ADR-629, commits.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "One frameless pass writes each record as it scans; both walk and compile drop several million cycles.",
+        "mitigation": "Whole-buffer hash equivalence over library plus 51 edge inputs before timing; suite; interleaved A/B with identical probe output.",
+        "risks": "contract: record encoding and padding must match token_record exactly; dependency: none; concurrency: none; state: rdi/rsi saved because either can be a home; the bytes record's next position differs for closed vs unterminated literals.",
+        "why": "The write pass is 8.0M of the tokenize probe and the largest remaining term in walk and compile; it pays two calls and a match per token."
+      },
+      "phase": "planning",
+      "phase_num": 2,
+      "plan_digest": "693d4e863b406058a76d22bb70ede077f852973fd3f01cd5b73dd284d8a9f5a9",
+      "status": "in_progress",
+      "task_id": "cairn-native-tokenize",
+      "timestamp": 1797249000.10319,
+      "timestamp_str": "2026-12-14 14:50:00"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "checklists": "failed:arena-budget",
+      "description": "[3/3] Done. Native tokenize landed; token buffers byte-identical (length + 31-fold hash) over the 362 KB library and 51 edge inputs, and the dotdot double-advance bug was caught by that diff before timing. Interleaved A/B 31 and 61 rounds: tokenize probe 0.717x/0.733x, walk 0.952x/0.940x, compile 0.949x/0.957x, identical outputs. Wall clock is host-loaded (external VM at ~6 cores): budget reads walk 129-202 ms vs 122; the cycle A/B is authoritative. Suite 473 passed, 1 ignored. ADR-629.",
+      "files_affected": [],
+      "phase": "phase4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-native-tokenize",
+      "timestamp": 1797249027.27808,
+      "timestamp_str": "2026-12-14 14:50:27"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-native-tokenize' completed successfully.",
+      "head": "395dc3709f13c974c7ff9ca768ab25cc05ee3a5e",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-native-tokenize",
+      "timestamp": 1797249027.56454,
+      "timestamp_str": "2026-12-14 14:50:27"
     }
   ],
   "version": 1
