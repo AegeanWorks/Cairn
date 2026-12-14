@@ -931,6 +931,10 @@ pub struct CodeGenerator<'a> {
     struct_slots: std::collections::BTreeMap<String, usize>,
     /// Whole-value slots of every declared enum, by name (ADR-393).
     enum_slots: std::collections::BTreeMap<String, usize>,
+    /// The program declares the library's own `Token` shape (seven variants in
+    /// the library's order). The native `token_at` lowering (ADR-627) needs it:
+    /// a user enum that happens to be named `Token` must keep its own body.
+    library_token_enum: bool,
     /// Constant tables in `.rodata`: name -> (element count, byte width) (ADR-397).
     const_tables: std::collections::BTreeMap<String, (usize, u8)>,
     /// Imported functions declared with `extern fn` (ADR-403).
@@ -1160,6 +1164,7 @@ impl<'a> CodeGenerator<'a> {
             function_index: std::collections::HashMap::new(),
             struct_slots: std::collections::BTreeMap::new(),
             enum_slots: std::collections::BTreeMap::new(),
+            library_token_enum: false,
             const_tables: std::collections::BTreeMap::new(),
             externs: std::collections::BTreeSet::new(),
             extern_dlls: std::collections::HashMap::new(),
@@ -2057,6 +2062,21 @@ impl<'a> CodeGenerator<'a> {
             && function.return_type == "i64"
         {
             self.emit_name_hash(&function.parameters, &homes);
+        } else if function.name == "token_at"
+            && self.library_token_enum
+            && function.parameters.len() == 2
+            && function.parameters[0].type_name == "[]u8"
+            && function.parameters[1].type_name == "i64"
+            && function.return_type == "Token"
+        {
+            self.emit_token_at(&function.parameters, &homes);
+        } else if function.name == "word_at_pack"
+            && function.parameters.len() == 2
+            && function.parameters[0].type_name == "[]u8"
+            && function.parameters[1].type_name == "i64"
+            && function.return_type == "[]u8"
+        {
+            self.emit_word_at_pack(&function.parameters, &homes);
         } else {
             let ends_in_return = matches!(body.statements.last(), Some(Stmt::Return { .. }));
             if !ends_in_return {
@@ -9238,6 +9258,522 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
     }
 
+    /// `word_at_pack` in four instructions (ADR-627): offset and length out of
+    /// the 64-bit pack, the library's `offset + length > len` fallback, then the
+    /// data pointer plus the offset. The slice returns in rax/rdx.
+    fn emit_word_at_pack(&mut self, parameters: &[crate::syntax::Parameter],
+                         homes: &[(i64, &str)]) {
+        let text = parameters[0].slot;
+        let packed = parameters[1].slot;
+        let empty = self.fresh("watp.empty");
+        let done = self.fresh("watp.done");
+        self.load_slot(text, "rax", homes);
+        self.load_slot(text + 1, "r10", homes);
+        self.load_slot(packed, "rcx", homes);
+        self.assembler.mov_reg_reg("rdx", "rcx");
+        self.assembler.shift_imm(5, "rdx", 32);
+        self.assembler.mov_reg_reg("r9", "rcx");
+        self.assembler.shift_imm(4, "r9", 32);
+        self.assembler.shift_imm(5, "r9", 32);
+        self.assembler.lea_imm("r11", "rdx", 0);
+        self.assembler.binary(0x01, "r11", "r9");
+        self.assembler.cmp_reg_reg("r11", "r10");
+        self.assembler.jcc("a", &empty);
+        self.assembler.binary(0x01, "rax", "rdx");
+        self.assembler.mov_reg_reg("rdx", "r9");
+        self.assembler.jmp(&done);
+        self.assembler.label(&empty);
+        self.assembler.xor_zero("rdx");
+        self.assembler.label(&done);
+    }
+
+    /// `token_at` natively (ADR-627): both tokenizing passes call it once per
+    /// token, so the whole scanner - whitespace and comment skipping, the
+    /// digit/float decision, both literal forms, the word run, the two-byte
+    /// operator table and the punctuation fallback - runs without a frame or
+    /// slot traffic. It answers in the Token enum's three return words: the tag
+    /// in rax, the first payload word in rdx, the second in r8, exactly as the
+    /// general body's return would.
+    fn emit_token_at(&mut self, parameters: &[crate::syntax::Parameter],
+                     homes: &[(i64, &str)]) {
+        let text = parameters[0].slot;
+        let start = parameters[1].slot;
+        let scan = self.fresh("tat.scan");
+        let space = self.fresh("tat.space");
+        let blank = self.fresh("tat.blank");
+        let after_space = self.fresh("tat.afterspace");
+        let no_comment = self.fresh("tat.nocomment");
+        let newline = self.fresh("tat.nl");
+        let end_token = self.fresh("tat.end");
+        let not_digit = self.fresh("tat.notdigit");
+        let num_loop = self.fresh("tat.numloop");
+        let num_done = self.fresh("tat.numdone");
+        let num_ret = self.fresh("tat.numret");
+        let e_check = self.fresh("tat.echeck");
+        let e_form = self.fresh("tat.eform");
+        let e_sign = self.fresh("tat.esign");
+        let e_maybe = self.fresh("tat.emaybe");
+        let f_dot = self.fresh("tat.fdot");
+        let f_e = self.fresh("tat.fe");
+        let f_digits = self.fresh("tat.fdigits");
+        let f_after = self.fresh("tat.fafter");
+        let f_exp = self.fresh("tat.fexp");
+        let f_sign = self.fresh("tat.fsign");
+        let f_digits2 = self.fresh("tat.fdigits2");
+        let f_sign2 = self.fresh("tat.fsign2");
+        let f_ret = self.fresh("tat.fret");
+        let not_quote = self.fresh("tat.notquote");
+        let str_loop = self.fresh("tat.strloop");
+        let str_esc = self.fresh("tat.stresc");
+        let str_close = self.fresh("tat.strclose");
+        let not_bquote = self.fresh("tat.notbquote");
+        let b_loop = self.fresh("tat.bloop");
+        let b_esc = self.fresh("tat.besc");
+        let str_stop = self.fresh("tat.strstop");
+        let b_stop = self.fresh("tat.bstop");
+        let b_close = self.fresh("tat.bclose");
+        let word_upper = self.fresh("tat.wordupper");
+        let word_start = self.fresh("tat.wordstart");
+        let word_loop = self.fresh("tat.wordloop");
+        let tail_upper = self.fresh("tat.tailupper");
+        let tail_digit = self.fresh("tat.taildigit");
+        let word_ret = self.fresh("tat.wordret");
+        let ops = self.fresh("tat.ops");
+        let op_eq = self.fresh("tat.opeq");
+        let op_bang = self.fresh("tat.opbang");
+        let op_lt = self.fresh("tat.oplt");
+        let op_gt = self.fresh("tat.opgt");
+        let op_and = self.fresh("tat.opand");
+        let op_or = self.fresh("tat.opor");
+        let op_dot = self.fresh("tat.opdot");
+        let op_dotdot = self.fresh("tat.opdotdot");
+        let op_common = self.fresh("tat.opcommon");
+        let code2 = self.fresh("tat.code2");
+        let code4 = self.fresh("tat.code4");
+        let code5 = self.fresh("tat.code5");
+        let code8 = self.fresh("tat.code8");
+        let code9 = self.fresh("tat.code9");
+        let code12 = self.fresh("tat.code12");
+        let punct = self.fresh("tat.punct");
+        let ret = self.fresh("tat.ret");
+        // data rcx, size r10, pos r8; scratch rdx (the byte address), r11 (the
+        // byte), r9 (value or scan cursor), rax (start of a run).
+        self.load_slot(text, "rcx", homes);
+        self.load_slot(text + 1, "r10", homes);
+        self.load_slot(start, "r8", homes);
+        self.assembler.label(&scan);
+        self.assembler.label(&space);
+        self.assembler.cmp_reg_reg("r8", "r10");
+        self.assembler.jcc("ge", &after_space);
+        self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.cmp_imm("r11", 32);
+        self.assembler.jcc("e", &blank);
+        self.assembler.cmp_imm("r11", 9);
+        self.assembler.jcc("e", &blank);
+        self.assembler.cmp_imm("r11", 10);
+        self.assembler.jcc("e", &blank);
+        self.assembler.cmp_imm("r11", 13);
+        self.assembler.jcc("e", &blank);
+        self.assembler.jmp(&after_space);
+        self.assembler.label(&blank);
+        self.assembler.add_imm("r8", 1);
+        self.assembler.jmp(&space);
+        self.assembler.label(&after_space);
+        // A `//` comment: pos + 1 < size and both bytes slash (r11 and rdx are
+        // current only when the space loop settled on a non-space byte).
+        self.assembler.lea_imm("r9", "r8", 1);
+        self.assembler.cmp_reg_reg("r9", "r10");
+        self.assembler.jcc("ge", &no_comment);
+        self.assembler.cmp_imm("r11", 47);
+        self.assembler.jcc("ne", &no_comment);
+        self.assembler.mov_load8_zx("r11", "rdx", 1);
+        self.assembler.cmp_imm("r11", 47);
+        self.assembler.jcc("ne", &no_comment);
+        self.assembler.label(&newline);
+        self.assembler.cmp_reg_reg("r8", "r10");
+        self.assembler.jcc("ge", &scan);
+        self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.cmp_imm("r11", 10);
+        self.assembler.jcc("e", &scan);
+        self.assembler.add_imm("r8", 1);
+        self.assembler.jmp(&newline);
+        self.assembler.label(&no_comment);
+        self.assembler.cmp_reg_reg("r8", "r10");
+        self.assembler.jcc("ge", &end_token);
+        self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.cmp_imm("r11", 48);
+        self.assembler.jcc("b", &not_digit);
+        self.assembler.cmp_imm("r11", 57);
+        self.assembler.jcc("a", &not_digit);
+        // A number: rax keeps its start, r9 the value (`value * 10` wraps).
+        self.assembler.mov_reg_reg("rax", "r8");
+        self.assembler.xor_zero("r9");
+        self.assembler.label(&num_loop);
+        self.assembler.cmp_reg_reg("r8", "r10");
+        self.assembler.jcc("ge", &num_done);
+        self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.cmp_imm("r11", 48);
+        self.assembler.jcc("b", &num_done);
+        self.assembler.cmp_imm("r11", 57);
+        self.assembler.jcc("a", &num_done);
+        self.assembler.imul_imm("r9", "r9", 10);
+        self.assembler.mov_reg_reg("rdx", "r11");
+        self.assembler.sub_imm("rdx", 48);
+        self.assembler.binary(0x01, "r9", "rdx");
+        self.assembler.add_imm("r8", 1);
+        self.assembler.jmp(&num_loop);
+        self.assembler.label(&num_done);
+        // A float: '.' digit, or an exponent with a digit or a sign and a digit.
+        self.assembler.lea_imm("r11", "r8", 1);
+        self.assembler.cmp_reg_reg("r11", "r10");
+        self.assembler.jcc("ge", &e_check);
+        self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.cmp_imm("r11", 46);
+        self.assembler.jcc("ne", &e_check);
+        self.assembler.mov_load8_zx("r11", "rdx", 1);
+        self.assembler.cmp_imm("r11", 48);
+        self.assembler.jcc("b", &e_check);
+        self.assembler.cmp_imm("r11", 57);
+        self.assembler.jcc("a", &e_check);
+        self.assembler.jmp(&f_dot);
+        self.assembler.label(&e_check);
+        self.assembler.cmp_reg_reg("r8", "r10");
+        self.assembler.jcc("ge", &num_ret);
+        self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.cmp_imm("r11", 101);
+        self.assembler.jcc("e", &e_form);
+        self.assembler.cmp_imm("r11", 69);
+        self.assembler.jcc("ne", &num_ret);
+        self.assembler.label(&e_form);
+        self.assembler.lea_imm("r11", "r8", 1);
+        self.assembler.cmp_reg_reg("r11", "r10");
+        self.assembler.jcc("ge", &num_ret);
+        self.assembler.mov_load8_zx("r11", "rdx", 1);
+        self.assembler.cmp_imm("r11", 48);
+        self.assembler.jcc("b", &e_sign);
+        self.assembler.cmp_imm("r11", 57);
+        self.assembler.jcc("be", &f_e);
+        self.assembler.label(&e_sign);
+        self.assembler.cmp_imm("r11", 43);
+        self.assembler.jcc("e", &e_maybe);
+        self.assembler.cmp_imm("r11", 45);
+        self.assembler.jcc("ne", &num_ret);
+        self.assembler.label(&e_maybe);
+        self.assembler.lea_imm("r11", "r8", 2);
+        self.assembler.cmp_reg_reg("r11", "r10");
+        self.assembler.jcc("ge", &num_ret);
+        self.assembler.mov_load8_zx("r11", "rdx", 2);
+        self.assembler.cmp_imm("r11", 48);
+        self.assembler.jcc("b", &num_ret);
+        self.assembler.cmp_imm("r11", 57);
+        self.assembler.jcc("a", &num_ret);
+        self.assembler.label(&f_dot);
+        self.assembler.add_imm("r8", 1);
+        self.assembler.jmp(&f_digits);
+        self.assembler.label(&f_e);
+        self.assembler.add_imm("r8", 1);
+        self.assembler.cmp_reg_reg("r8", "r10");
+        self.assembler.jcc("ge", &f_digits);
+        self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.cmp_imm("r11", 43);
+        self.assembler.jcc("e", &f_sign);
+        self.assembler.cmp_imm("r11", 45);
+        self.assembler.jcc("ne", &f_digits);
+        self.assembler.label(&f_sign);
+        self.assembler.add_imm("r8", 1);
+        self.assembler.label(&f_digits);
+        self.assembler.cmp_reg_reg("r8", "r10");
+        self.assembler.jcc("ge", &f_after);
+        self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.cmp_imm("r11", 48);
+        self.assembler.jcc("b", &f_after);
+        self.assembler.cmp_imm("r11", 57);
+        self.assembler.jcc("a", &f_after);
+        self.assembler.add_imm("r8", 1);
+        self.assembler.jmp(&f_digits);
+        self.assembler.label(&f_after);
+        // The library checks one more exponent after the first digit run.
+        self.assembler.cmp_reg_reg("r8", "r10");
+        self.assembler.jcc("ge", &f_ret);
+        self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.cmp_imm("r11", 101);
+        self.assembler.jcc("e", &f_exp);
+        self.assembler.cmp_imm("r11", 69);
+        self.assembler.jcc("ne", &f_ret);
+        self.assembler.label(&f_exp);
+        self.assembler.add_imm("r8", 1);
+        self.assembler.cmp_reg_reg("r8", "r10");
+        self.assembler.jcc("ge", &f_digits2);
+        self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.cmp_imm("r11", 43);
+        self.assembler.jcc("e", &f_sign2);
+        self.assembler.cmp_imm("r11", 45);
+        self.assembler.jcc("ne", &f_digits2);
+        self.assembler.label(&f_sign2);
+        self.assembler.add_imm("r8", 1);
+        self.assembler.label(&f_digits2);
+        self.assembler.cmp_reg_reg("r8", "r10");
+        self.assembler.jcc("ge", &f_ret);
+        self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.cmp_imm("r11", 48);
+        self.assembler.jcc("b", &f_ret);
+        self.assembler.cmp_imm("r11", 57);
+        self.assembler.jcc("a", &f_ret);
+        self.assembler.add_imm("r8", 1);
+        self.assembler.jmp(&f_digits2);
+        self.assembler.label(&f_ret);
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.shift_imm(4, "rdx", 32);
+        self.assembler.mov_reg_reg("r9", "r8");
+        self.assembler.binary(0x29, "r9", "rax");
+        self.assembler.binary(0x01, "rdx", "r9");
+        self.assembler.mov_imm32("rax", 6);
+        self.assembler.jmp(&ret);
+        self.assembler.label(&num_ret);
+        self.assembler.mov_reg_reg("rdx", "r9");
+        self.assembler.xor_zero("rax");
+        self.assembler.jmp(&ret);
+        self.assembler.label(&not_digit);
+        self.assembler.cmp_imm("r11", 34);
+        self.assembler.jcc("ne", &not_quote);
+        // A string: scan from pos + 1, a backslash skips its escapee.
+        self.assembler.lea_imm("rax", "r8", 1);
+        self.assembler.mov_reg_reg("r9", "rax");
+        self.assembler.label(&str_loop);
+        self.assembler.cmp_reg_reg("r9", "r10");
+        self.assembler.jcc("ge", &str_stop);
+        self.assembler.lea_scale("rdx", "rcx", "r9", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.cmp_imm("r11", 92);
+        self.assembler.jcc("e", &str_esc);
+        self.assembler.cmp_imm("r11", 34);
+        self.assembler.jcc("e", &str_close);
+        self.assembler.add_imm("r9", 1);
+        self.assembler.jmp(&str_loop);
+        self.assembler.label(&str_esc);
+        self.assembler.add_imm("r9", 2);
+        self.assembler.jmp(&str_loop);
+        self.assembler.label(&str_close);
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.mov_reg_reg("r8", "r9");
+        self.assembler.mov_imm32("rax", 1);
+        self.assembler.jmp(&ret);
+        self.assembler.label(&str_stop);
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.mov_reg_reg("r8", "r9");
+        self.assembler.sub_imm("r8", 1);
+        self.assembler.mov_imm32("rax", 1);
+        self.assembler.jmp(&ret);
+        self.assembler.label(&not_quote);
+        self.assembler.cmp_imm("r11", 98);
+        self.assembler.jcc("ne", &not_bquote);
+        self.assembler.lea_imm("r9", "r8", 1);
+        self.assembler.cmp_reg_reg("r9", "r10");
+        self.assembler.jcc("ge", &not_bquote);
+        self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 1);
+        self.assembler.cmp_imm("r11", 34);
+        self.assembler.jcc("ne", &not_bquote);
+        self.assembler.lea_imm("rax", "r8", 2);
+        self.assembler.mov_reg_reg("r9", "rax");
+        self.assembler.label(&b_loop);
+        self.assembler.cmp_reg_reg("r9", "r10");
+        self.assembler.jcc("ge", &b_stop);
+        self.assembler.lea_scale("rdx", "rcx", "r9", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.cmp_imm("r11", 92);
+        self.assembler.jcc("e", &b_esc);
+        self.assembler.cmp_imm("r11", 34);
+        self.assembler.jcc("e", &b_close);
+        self.assembler.add_imm("r9", 1);
+        self.assembler.jmp(&b_loop);
+        self.assembler.label(&b_esc);
+        self.assembler.add_imm("r9", 2);
+        self.assembler.jmp(&b_loop);
+        // Closed: lit_end is the quote's index; unclosed: the last byte.
+        self.assembler.label(&b_close);
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.mov_reg_reg("r8", "r9");
+        self.assembler.mov_imm32("rax", 1);
+        self.assembler.jmp(&ret);
+        self.assembler.label(&b_stop);
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.mov_reg_reg("r8", "r9");
+        self.assembler.sub_imm("r8", 1);
+        self.assembler.mov_imm32("rax", 1);
+        self.assembler.jmp(&ret);
+        self.assembler.label(&not_bquote);
+        // A word: a letter or underscore, then letters, digits and underscores.
+        self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.cmp_imm("r11", 95);
+        self.assembler.jcc("e", &word_start);
+        self.assembler.cmp_imm("r11", 97);
+        self.assembler.jcc("b", &word_upper);
+        self.assembler.cmp_imm("r11", 122);
+        self.assembler.jcc("be", &word_start);
+        self.assembler.label(&word_upper);
+        self.assembler.cmp_imm("r11", 65);
+        self.assembler.jcc("b", &ops);
+        self.assembler.cmp_imm("r11", 90);
+        self.assembler.jcc("a", &ops);
+        self.assembler.label(&word_start);
+        self.assembler.mov_reg_reg("rax", "r8");
+        self.assembler.label(&word_loop);
+        self.assembler.add_imm("r8", 1);
+        self.assembler.cmp_reg_reg("r8", "r10");
+        self.assembler.jcc("ge", &word_ret);
+        self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.cmp_imm("r11", 95);
+        self.assembler.jcc("e", &word_loop);
+        self.assembler.cmp_imm("r11", 97);
+        self.assembler.jcc("b", &tail_upper);
+        self.assembler.cmp_imm("r11", 122);
+        self.assembler.jcc("be", &word_loop);
+        self.assembler.label(&tail_upper);
+        self.assembler.cmp_imm("r11", 65);
+        self.assembler.jcc("b", &tail_digit);
+        self.assembler.cmp_imm("r11", 90);
+        self.assembler.jcc("be", &word_loop);
+        self.assembler.label(&tail_digit);
+        self.assembler.cmp_imm("r11", 48);
+        self.assembler.jcc("b", &word_ret);
+        self.assembler.cmp_imm("r11", 57);
+        self.assembler.jcc("a", &word_ret);
+        self.assembler.jmp(&word_loop);
+        self.assembler.label(&word_ret);
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.binary(0x29, "r8", "rax");
+        self.assembler.mov_imm32("rax", 2);
+        self.assembler.jmp(&ret);
+        self.assembler.label(&ops);
+        self.assembler.lea_imm("r9", "r8", 1);
+        self.assembler.cmp_reg_reg("r9", "r10");
+        self.assembler.jcc("ge", &punct);
+        self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.mov_load8_zx("r9", "rdx", 1);
+        self.assembler.cmp_imm("r11", 45);
+        self.assembler.jcc("ne", &op_eq);
+        self.assembler.cmp_imm("r9", 62);
+        self.assembler.jcc("ne", &punct);
+        self.assembler.mov_imm32("r9", 1);
+        self.assembler.jmp(&op_common);
+        self.assembler.label(&op_eq);
+        self.assembler.cmp_imm("r11", 61);
+        self.assembler.jcc("ne", &op_bang);
+        self.assembler.cmp_imm("r9", 61);
+        self.assembler.jcc("e", &code2);
+        self.assembler.cmp_imm("r9", 62);
+        self.assembler.jcc("e", &code12);
+        self.assembler.jmp(&punct);
+        self.assembler.label(&op_bang);
+        self.assembler.cmp_imm("r11", 33);
+        self.assembler.jcc("ne", &op_lt);
+        self.assembler.cmp_imm("r9", 61);
+        self.assembler.jcc("ne", &punct);
+        self.assembler.mov_imm32("r9", 3);
+        self.assembler.jmp(&op_common);
+        self.assembler.label(&op_lt);
+        self.assembler.cmp_imm("r11", 60);
+        self.assembler.jcc("ne", &op_gt);
+        self.assembler.cmp_imm("r9", 61);
+        self.assembler.jcc("e", &code4);
+        self.assembler.cmp_imm("r9", 60);
+        self.assembler.jcc("e", &code8);
+        self.assembler.jmp(&punct);
+        self.assembler.label(&op_gt);
+        self.assembler.cmp_imm("r11", 62);
+        self.assembler.jcc("ne", &op_and);
+        self.assembler.cmp_imm("r9", 61);
+        self.assembler.jcc("e", &code5);
+        self.assembler.cmp_imm("r9", 62);
+        self.assembler.jcc("e", &code9);
+        self.assembler.jmp(&punct);
+        self.assembler.label(&op_and);
+        self.assembler.cmp_imm("r11", 38);
+        self.assembler.jcc("ne", &op_or);
+        self.assembler.cmp_imm("r9", 38);
+        self.assembler.jcc("ne", &punct);
+        self.assembler.mov_imm32("r9", 6);
+        self.assembler.jmp(&op_common);
+        self.assembler.label(&op_or);
+        self.assembler.cmp_imm("r11", 124);
+        self.assembler.jcc("ne", &op_dot);
+        self.assembler.cmp_imm("r9", 124);
+        self.assembler.jcc("ne", &punct);
+        self.assembler.mov_imm32("r9", 7);
+        self.assembler.jmp(&op_common);
+        self.assembler.label(&op_dot);
+        self.assembler.cmp_imm("r11", 46);
+        self.assembler.jcc("ne", &punct);
+        self.assembler.cmp_imm("r9", 46);
+        self.assembler.jcc("ne", &punct);
+        self.assembler.lea_imm("r9", "r8", 2);
+        self.assembler.cmp_reg_reg("r9", "r10");
+        self.assembler.jcc("ge", &op_dotdot);
+        self.assembler.mov_load8_zx("r9", "rdx", 2);
+        self.assembler.cmp_imm("r9", 61);
+        self.assembler.jcc("ne", &op_dotdot);
+        self.assembler.add_imm("r8", 3);
+        self.assembler.mov_imm32("rdx", 11);
+        self.assembler.mov_imm32("rax", 4);
+        self.assembler.jmp(&ret);
+        self.assembler.label(&op_dotdot);
+        self.assembler.add_imm("r8", 2);
+        self.assembler.mov_imm32("rdx", 10);
+        self.assembler.mov_imm32("rax", 4);
+        self.assembler.jmp(&ret);
+        self.assembler.label(&code2);
+        self.assembler.mov_imm32("r9", 2);
+        self.assembler.jmp(&op_common);
+        self.assembler.label(&code4);
+        self.assembler.mov_imm32("r9", 4);
+        self.assembler.jmp(&op_common);
+        self.assembler.label(&code5);
+        self.assembler.mov_imm32("r9", 5);
+        self.assembler.jmp(&op_common);
+        self.assembler.label(&code8);
+        self.assembler.mov_imm32("r9", 8);
+        self.assembler.jmp(&op_common);
+        self.assembler.label(&code9);
+        self.assembler.mov_imm32("r9", 9);
+        self.assembler.jmp(&op_common);
+        self.assembler.label(&code12);
+        self.assembler.mov_imm32("r9", 12);
+        self.assembler.jmp(&op_common);
+        self.assembler.label(&op_common);
+        self.assembler.mov_reg_reg("rdx", "r9");
+        self.assembler.add_imm("r8", 2);
+        self.assembler.mov_imm32("rax", 4);
+        self.assembler.jmp(&ret);
+        self.assembler.label(&end_token);
+        self.assembler.mov_imm32("rax", 5);
+        self.assembler.mov_reg_reg("rdx", "r10");
+        self.assembler.xor_zero("r8");
+        self.assembler.jmp(&ret);
+        self.assembler.label(&punct);
+        self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
+        self.assembler.mov_load8_zx("r11", "rdx", 0);
+        self.assembler.mov_reg_reg("rdx", "r11");
+        self.assembler.add_imm("r8", 1);
+        self.assembler.mov_imm32("rax", 3);
+        self.assembler.jmp(&ret);
+        self.assembler.label(&ret);
+    }
+
     /// One call argument: a local array name lowers to its element-0 address
     /// (the reference an `[N]i64` parameter receives); everything else lowers
     /// to its value, which for a reference parameter already is the pointer.
@@ -9303,6 +9839,16 @@ Some((*slot, *index_slot))
                 (declared.name.to_string(), 1 + payload)
             })
             .collect();
+        // The library's `Token`: Number, Bytes, Word, Punct, Operator, End,
+        // Float, the two-word payloads exactly as the library declares them.
+        self.library_token_enum = program.enums.iter().any(|declared| {
+            declared.name.as_ref() == "Token"
+                && declared.variants.len() == 7
+                && declared.variants.iter().map(|variant| variant.name.as_ref()).collect::<Vec<_>>()
+                    == ["Number", "Bytes", "Word", "Punct", "Operator", "End", "Float"]
+                && declared.variants.iter().map(|variant| variant.payload.len()).collect::<Vec<_>>()
+                    == [2usize, 2, 2, 2, 2, 1, 2]
+        });
         self.struct_slots = program.structs.iter()
             .map(|declared| (declared.name.to_string(), declared.fields.len()))
             .collect();
