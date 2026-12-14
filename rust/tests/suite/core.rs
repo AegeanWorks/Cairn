@@ -69,6 +69,42 @@ fn core_builds_strings_and_numbers() {
 }
 
 #[test]
+fn buf_reserve_fills_the_rest_and_grows_in_place() {
+    // The native buf_reserve (ADR-628): a size the capacity already covers fills
+    // [len, size) with zeros in one rep stosb, the growth case keeps buf_push's
+    // doubling and copy, and a size at or below the length changes nothing.
+    assert_eq!(
+        run_with_core(
+            "reserve",
+            "fn main() -> i64 {\n\
+                var b: Buf = buf_new(4);\n\
+                b = buf_push(b, 7);\n\
+                b = buf_push(b, 9);\n\
+                let grown: Buf = buf_reserve(b, 20);\n\
+                let v: []u8 = buf_view(grown);\n\
+                print(slice_len(v));\n\
+                print(v[0] as i64);\n\
+                print(v[1] as i64);\n\
+                print(v[2] as i64);\n\
+                print(v[19] as i64);\n\
+                let same: Buf = buf_reserve(grown, 10);\n\
+                print(slice_len(buf_view(same)));\n\
+                var wide: Buf = buf_new(2);\n\
+                wide = buf_push(wide, 65);\n\
+                let long: Buf = buf_reserve(wide, 100);\n\
+                let w: []u8 = buf_view(long);\n\
+                print(slice_len(w));\n\
+                print(w[0] as i64);\n\
+                print(w[1] as i64);\n\
+                print(w[99] as i64);\n\
+                return 0;\n\
+            }",
+        ),
+        "20\n7\n9\n0\n0\n20\n100\n65\n0\n0\n"
+    );
+}
+
+#[test]
 fn core_symbol_table_interns_and_looks_up() {
     assert_eq!(
         run_with_core(
