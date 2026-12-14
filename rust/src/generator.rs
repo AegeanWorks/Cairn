@@ -1986,6 +1986,38 @@ impl<'a> CodeGenerator<'a> {
             && function.return_type == "i64"
         {
             self.emit_read_i64_le(&function.parameters, &homes);
+        } else if (function.name == "token_kind"
+            || function.name == "token_a"
+            || function.name == "token_b")
+            && function.parameters.len() == 2
+            && function.parameters[0].type_name == "[]u8"
+            && function.parameters[1].type_name == "i64"
+            && function.return_type == "i64"
+        {
+            self.emit_token_reader(&function.name, &function.parameters, &homes);
+        } else if function.name == "str_compare"
+            && function.parameters.len() == 2
+            && function.parameters[0].type_name == "[]u8"
+            && function.parameters[1].type_name == "[]u8"
+            && function.return_type == "i64"
+        {
+            self.emit_str_compare(&function.parameters, &homes);
+        } else if function.name == "slice_equal"
+            && function.parameters.len() == 2
+            && function.parameters[0].type_name == "[]u8"
+            && function.parameters[1].type_name == "[]u8"
+            && function.return_type == "i64"
+        {
+            self.emit_slice_equal(&function.parameters, &homes);
+        } else if function.name == "word_is"
+            && function.parameters.len() == 4
+            && function.parameters[0].type_name == "[]u8"
+            && function.parameters[1].type_name == "[]u8"
+            && function.parameters[2].type_name == "i64"
+            && function.parameters[3].type_name == "[]u8"
+            && function.return_type == "i64"
+        {
+            self.emit_word_is(&function.parameters, &homes);
         } else {
             let ends_in_return = matches!(body.statements.last(), Some(Stmt::Return { .. }));
             if !ends_in_return {
@@ -8347,6 +8379,61 @@ Some((*slot, *index_slot))
         self.assembler.label(&ok);
     }
 
+    /// The packed token readers (ADR-623). Each has the library's one guard - a
+    /// negative index, or the wrapped `(index + 1) * 8` past the buffer length,
+    /// compared signed - and then, for `token_kind` and `token_a`, the record
+    /// read inline: `index * 8` behind the same checked one-load `read_i64_le`
+    /// emits (the slice trap, exit 3), then the kind from the top four bits or
+    /// the low sixty. `token_b` never touches memory: it answers `index + 1`.
+    fn emit_token_reader(&mut self, name: &str, parameters: &[crate::syntax::Parameter],
+                         homes: &[(i64, &str)]) {
+        let tokens = parameters[0].slot;
+        let index = parameters[1].slot;
+        let bad = self.fresh("token.bad");
+        let done = self.fresh("token.done");
+        self.load_slot(index, "rax", homes);
+        self.assembler.test("rax");
+        self.assembler.jcc("s", &bad);
+        self.assembler.lea_imm("rcx", "rax", 1);
+        self.assembler.shift_imm(4, "rcx", 3);
+        self.load_slot(tokens + 1, "rdx", homes);
+        self.assembler.cmp_reg_reg("rcx", "rdx");
+        self.assembler.jcc("g", &bad);
+        if name == "token_b" {
+            self.assembler.add_imm("rax", 1);
+            self.assembler.jmp(&done);
+        } else {
+            self.assembler.shift_imm(4, "rax", 3);
+            let trap = self.fresh("token.trap");
+            let ok = self.fresh("token.ok");
+            self.assembler.cmp_imm("rdx", 8);
+            self.assembler.jcc("b", &trap);
+            self.assembler.sub_imm("rdx", 8);
+            self.assembler.cmp_reg_reg("rax", "rdx");
+            self.assembler.jcc("a", &trap);
+            self.load_slot(tokens, "rdx", homes);
+            self.assembler.mov_load_indexed("rax", "rdx", "rax", 0, 0);
+            self.assembler.jmp(&ok);
+            self.assembler.label(&trap);
+            self.emit_arena_trap();
+            self.assembler.label(&ok);
+            if name == "token_kind" {
+                self.assembler.shift_imm(5, "rax", 60);
+            } else {
+                self.assembler.shift_imm(4, "rax", 4);
+                self.assembler.shift_imm(5, "rax", 4);
+            }
+            self.assembler.jmp(&done);
+        }
+        self.assembler.label(&bad);
+        if name == "token_kind" {
+            self.assembler.mov_imm32("rax", 5);
+        } else {
+            self.assembler.xor_zero("rax");
+        }
+        self.assembler.label(&done);
+    }
+
     fn emit_arena_trap(&mut self) {
         // The trap never returns, so aligning rsp here is free and keeps the
         // flush call ABI-correct regardless of what is parked on the stack.
@@ -8727,6 +8814,9 @@ Some((*slot, *index_slot))
             }
         }
         if stack_count == 0 {
+            if self.emit_token_reader_call(name, arguments.len()) {
+                return;
+            }
             if self.try_emit_foreign_inline(name, arguments, homes) {
                 return;
             }
@@ -8741,6 +8831,211 @@ Some((*slot, *index_slot))
             self.assembler.pop(home);
             self.depth -= 8;
         }
+    }
+
+    /// A call to one of the packed-record readers (ADR-623) lowers inline: the
+    /// ordered binding already placed the slice data in rcx, its length in rdx
+    /// and the index in r8, so the guard and the record read run here instead of
+    /// a machine call. The answer lands in rax exactly as the called body left
+    /// it, including the kind-5/zero answers and the slice trap.
+    fn emit_token_reader_call(&mut self, name: &str, arguments: usize) -> bool {
+        let reader = match name {
+            "token_kind" => 1,
+            "token_a" => 2,
+            "token_b" => 3,
+            _ => return false,
+        };
+        if arguments != 2 {
+            return false;
+        }
+        let bad = self.fresh("tokcall.bad");
+        let done = self.fresh("tokcall.done");
+        self.assembler.mov_reg_reg("rax", "r8");
+        self.assembler.test("rax");
+        self.assembler.jcc("s", &bad);
+        self.assembler.lea_imm("r9", "rax", 1);
+        self.assembler.shift_imm(4, "r9", 3);
+        self.assembler.cmp_reg_reg("r9", "rdx");
+        self.assembler.jcc("g", &bad);
+        if reader == 3 {
+            self.assembler.add_imm("rax", 1);
+            self.assembler.jmp(&done);
+        } else {
+            self.assembler.shift_imm(4, "rax", 3);
+            let trap = self.fresh("tokcall.trap");
+            let ok = self.fresh("tokcall.ok");
+            self.assembler.cmp_imm("rdx", 8);
+            self.assembler.jcc("b", &trap);
+            self.assembler.sub_imm("rdx", 8);
+            self.assembler.cmp_reg_reg("rax", "rdx");
+            self.assembler.jcc("a", &trap);
+            self.assembler.mov_load_indexed("rax", "rcx", "rax", 0, 0);
+            self.assembler.jmp(&ok);
+            self.assembler.label(&trap);
+            self.emit_arena_trap();
+            self.assembler.label(&ok);
+            if reader == 1 {
+                self.assembler.shift_imm(5, "rax", 60);
+            } else {
+                self.assembler.shift_imm(4, "rax", 4);
+                self.assembler.shift_imm(5, "rax", 4);
+            }
+            self.assembler.jmp(&done);
+        }
+        self.assembler.label(&bad);
+        if reader == 1 {
+            self.assembler.mov_imm32("rax", 5);
+        } else {
+            self.assembler.xor_zero("rax");
+        }
+        self.assembler.label(&done);
+        true
+    }
+
+    /// Save the two scratch registers a rep-prefixed compare borrows. `rdi` can
+    /// be a live home, so the general-body convension is to push both and pop
+    /// them before the epilogue (the str_eq and str_cmp lowerings do the same).
+    fn push_compare_scratch(&mut self) {
+        self.assembler.push("rdi");
+        self.assembler.push("rsi");
+        self.depth += 16;
+    }
+
+    fn pop_compare_scratch(&mut self) {
+        self.assembler.pop("rsi");
+        self.assembler.pop("rdi");
+        self.depth -= 16;
+    }
+
+    /// The library comparison (ADR-623): the general body walks both slices with
+    /// checked loads even though its bound is their minimum; here the byte
+    /// compare is one `repz cmpsb` and the prefix tie is settled by the lengths.
+    /// Same answers: -1, 0 or 1, unsigned byte order.
+    fn emit_str_compare(&mut self, parameters: &[crate::syntax::Parameter],
+                        homes: &[(i64, &str)]) {
+        let left = parameters[0].slot;
+        let right = parameters[1].slot;
+        let less = self.fresh("strcmp.less");
+        let greater = self.fresh("strcmp.greater");
+        let prefix = self.fresh("strcmp.prefix");
+        let keep = self.fresh("strcmp.keep");
+        let done = self.fresh("strcmp.done");
+        self.push_compare_scratch();
+        self.load_slot(left, "rsi", homes);
+        self.load_slot(left + 1, "r8", homes);
+        self.load_slot(right, "rdi", homes);
+        self.load_slot(right + 1, "r9", homes);
+        self.assembler.mov_reg_reg("rcx", "r8");
+        self.assembler.cmp_reg_reg("r9", "rcx");
+        self.assembler.jcc("ae", &keep);
+        self.assembler.mov_reg_reg("rcx", "r9");
+        self.assembler.label(&keep);
+        self.assembler.test("rcx");
+        self.assembler.jcc("z", &prefix);
+        self.assembler.repz_cmpsb();
+        self.assembler.jcc("e", &prefix);
+        self.assembler.jcc("b", &less);
+        self.assembler.mov_imm32("rax", 1);
+        self.assembler.jmp(&done);
+        self.assembler.label(&less);
+        self.assembler.mov_imm64("rax", -1);
+        self.assembler.jmp(&done);
+        self.assembler.label(&greater);
+        self.assembler.mov_imm32("rax", 1);
+        self.assembler.jmp(&done);
+        self.assembler.label(&prefix);
+        self.assembler.cmp_reg_reg("r8", "r9");
+        self.assembler.jcc("l", &less);
+        self.assembler.jcc("g", &greater);
+        self.assembler.xor_zero("rax");
+        self.assembler.label(&done);
+        self.pop_compare_scratch();
+    }
+
+    /// `slice_equal` is the same walk reduced to equality: the lengths must
+    /// match, then one `repz cmpsb` answers 1 or 0.
+    fn emit_slice_equal(&mut self, parameters: &[crate::syntax::Parameter],
+                        homes: &[(i64, &str)]) {
+        let left = parameters[0].slot;
+        let right = parameters[1].slot;
+        let noteq = self.fresh("sliceeq.noteq");
+        let done = self.fresh("sliceeq.done");
+        self.push_compare_scratch();
+        self.load_slot(left, "rsi", homes);
+        self.load_slot(left + 1, "r8", homes);
+        self.load_slot(right, "rdi", homes);
+        self.load_slot(right + 1, "r9", homes);
+        self.assembler.cmp_reg_reg("r8", "r9");
+        self.assembler.jcc("ne", &noteq);
+        self.assembler.xor_zero("rax");
+        self.assembler.mov_reg_reg("rcx", "r8");
+        self.assembler.repz_cmpsb();
+        self.assembler.setcc("z");
+        self.assembler.jmp(&done);
+        self.assembler.label(&noteq);
+        self.assembler.xor_zero("rax");
+        self.assembler.label(&done);
+        self.pop_compare_scratch();
+    }
+
+    /// `word_is` in one body (ADR-623): the token guard and one record load
+    /// (kind 2 and the packed source offset plus length), then the wanted
+    /// word's length against the token's and one `repz cmpsb`. The two library
+    /// calls the source makes (token_a after token_kind, then slice_equal) read
+    /// the same bytes twice, so the one load answers both.
+    fn emit_word_is(&mut self, parameters: &[crate::syntax::Parameter],
+                    homes: &[(i64, &str)]) {
+        let text = parameters[0].slot;
+        let tokens = parameters[1].slot;
+        let index = parameters[2].slot;
+        let want = parameters[3].slot;
+        let bad = self.fresh("word.bad");
+        let trap = self.fresh("word.trap");
+        let done = self.fresh("word.done");
+        self.push_compare_scratch();
+        self.load_slot(index, "rax", homes);
+        self.assembler.test("rax");
+        self.assembler.jcc("s", &bad);
+        self.assembler.lea_imm("r9", "rax", 1);
+        self.assembler.shift_imm(4, "r9", 3);
+        self.load_slot(tokens + 1, "rdx", homes);
+        self.assembler.cmp_reg_reg("r9", "rdx");
+        self.assembler.jcc("g", &bad);
+        self.assembler.shift_imm(4, "rax", 3);
+        self.assembler.cmp_imm("rdx", 8);
+        self.assembler.jcc("b", &trap);
+        self.assembler.sub_imm("rdx", 8);
+        self.assembler.cmp_reg_reg("rax", "rdx");
+        self.assembler.jcc("a", &trap);
+        self.load_slot(tokens, "r9", homes);
+        self.assembler.mov_load_indexed("rax", "r9", "rax", 0, 0);
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.assembler.shift_imm(5, "rcx", 60);
+        self.assembler.cmp_imm("rcx", 2);
+        self.assembler.jcc("ne", &bad);
+        self.assembler.mov_reg_reg("r9", "rax");
+        self.assembler.shift_imm(4, "r9", 32);
+        self.assembler.shift_imm(5, "r9", 32);
+        self.load_slot(want + 1, "r8", homes);
+        self.assembler.cmp_reg_reg("r9", "r8");
+        self.assembler.jcc("ne", &bad);
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.shift_imm(4, "rdx", 4);
+        self.assembler.shift_imm(5, "rdx", 36);
+        self.load_slot(text, "rsi", homes);
+        self.assembler.lea_scale("rsi", "rsi", "rdx", 0, 0);
+        self.load_slot(want, "rdi", homes);
+        self.assembler.xor_zero("rax");
+        self.assembler.mov_reg_reg("rcx", "r9");
+        self.assembler.repz_cmpsb();
+        self.assembler.setcc("z");
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&bad);
+        self.assembler.xor_zero("rax");
+        self.assembler.label(&done);
+        self.pop_compare_scratch();
     }
 
     /// One call argument: a local array name lowers to its element-0 address
