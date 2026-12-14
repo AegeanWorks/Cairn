@@ -932,7 +932,7 @@ pub struct CodeGenerator<'a> {
     /// Whole-value slots of every declared enum, by name (ADR-393).
     enum_slots: std::collections::BTreeMap<String, usize>,
     /// The program declares the library's own `Token` shape (seven variants in
-    /// the library's order). The native `token_at` lowering (ADR-627) needs it:
+    /// the library's order). The native `token_at` lowering (ADR-625) needs it:
     /// a user enum that happens to be named `Token` must keep its own body.
     library_token_enum: bool,
     /// Constant tables in `.rodata`: name -> (element count, byte width) (ADR-397).
@@ -9258,7 +9258,7 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
     }
 
-    /// `word_at_pack` in four instructions (ADR-627): offset and length out of
+    /// `word_at_pack` in four instructions (ADR-625): offset and length out of
     /// the 64-bit pack, the library's `offset + length > len` fallback, then the
     /// data pointer plus the offset. The slice returns in rax/rdx.
     fn emit_word_at_pack(&mut self, parameters: &[crate::syntax::Parameter],
@@ -9287,7 +9287,7 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
     }
 
-    /// `token_at` natively (ADR-627): both tokenizing passes call it once per
+    /// `token_at` natively (ADR-625): both tokenizing passes call it once per
     /// token, so the whole scanner - whitespace and comment skipping, the
     /// digit/float decision, both literal forms, the word run, the two-byte
     /// operator table and the punctuation fallback - runs without a frame or
