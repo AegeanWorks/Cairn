@@ -70,7 +70,7 @@ fn core_builds_strings_and_numbers() {
 
 #[test]
 fn buf_reserve_fills_the_rest_and_grows_in_place() {
-    // The native buf_reserve (ADR-628): a size the capacity already covers fills
+    // The native buf_reserve (ADR-627): a size the capacity already covers fills
     // [len, size) with zeros in one rep stosb, the growth case keeps buf_push's
     // doubling and copy, and a size at or below the length changes nothing.
     assert_eq!(

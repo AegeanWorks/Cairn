@@ -9301,7 +9301,7 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
     }
 
-    /// `buf_reserve` natively (ADR-628): the library grows its buffer one
+    /// `buf_reserve` natively (ADR-627): the library grows its buffer one
     /// zero byte at a time through `buf_push`, which is a per-byte call - 687,216
     /// of them for the library's token buffer, and the single largest cost left
     /// in `tokens_new`. Here the common case (the capacity already covers the
@@ -9376,7 +9376,7 @@ Some((*slot, *index_slot))
         self.assembler.mov_reg_reg("rdx", "r11");
     }
 
-    /// `token_count` as a skip-only scanner (ADR-628): the same decision tree
+    /// `token_count` as a skip-only scanner (ADR-627): the same decision tree
     /// as the native `token_at`, but it never computes a value, never builds a
     /// Token and never writes a record - it only moves to the next token's
     /// start. `tokens_new` sizes the record buffer with this pass, so every

@@ -1,61 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797233434.22785,
-    "completed_head": "0a24b27aa0d074dfc2667ea3966f176fb45dd89f",
-    "completed_tree": "646cbc02d3befcac6efb89d1d2e00e401119fd09",
+    "completed_at": 1797243671.78817,
+    "completed_head": "b9ec1338e3aaadf6c88697a7e27dfce0d374bb7c",
+    "completed_tree": "cc6cdfa5f8c62b8a27c8c451bcbb0d7e1f81373a",
     "continuations": [],
     "forced_completion": {
       "agent": "acpRegistry:evren3",
-      "at": 1797233434.22785,
+      "at": 1797243671.78817,
       "reason": "arena-budget is red by design (ADR-548); speed-budget passes both rows and every other gate is green"
     },
     "last_phase": "phase4",
-    "lease_until": 1797240634.04348,
+    "lease_until": 1797250871.59803,
     "owner": "acpRegistry:evren3",
     "started_by": "acpRegistry:evren3",
     "status": "completed",
-    "task_id": "cairn-struct-registry",
-    "updated_at": 1797233434.04348
+    "task_id": "cairn-sizing-lowerings",
+    "updated_at": 1797243671.59803
   },
   "checkpoints": [
-    {
-      "agent": "commandcode:cairn",
-      "checklists": "failed:arena-budget,speed-budget",
-      "description": "Float fill landed: the parser turns a large [FLit; N] into ArrayFill, so farray's two 65,536-element fills use the existing loop. farray image 2,363,904 -> 4,608 bytes (513x), fn.main 2,359,365 -> 99 bytes, compile 3612 -> 535 ms (85%), output 13107330 identical; the cycle sweep reads farray 0.847x C (was ~1.0x). Commits 1f358c2 7eced2c c0ea4bf d57b1c8. Suite 460 passed 1 ignored; gates 7/9 with arena-budget and speed-budget red by design (ADR-548/562). Verifier SHIP; follow-up: negative/parenthesised fills ([-1; N]) still expand.",
-      "files_affected": [],
-      "phase": "phase4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed-truth",
-      "timestamp": 1797186184.47282,
-      "timestamp_str": "2026-12-13 21:23:04"
-    },
-    {
-      "agent": "commandcode:cairn",
-      "checklists": "failed:arena-budget,speed-budget",
-      "description": "Negative/paren fill fold landed: fill_literal peels Parens and folds -IntLiteral/-FLit, so [-1; 65536] uses the integer fill loop and [-1.5; N] the float loop. Probe image 1,314,304 -> 4,096 bytes (321x), output -2 identical; farray stays 4,608 / 13107330. Suite 461 passed 1 ignored; gates 7/9 with arena-budget and speed-budget red by design (ADR-548/562). Verifier SHIP; its ADR fixes (const-table E3039 edge, loaded-host timing) and the -0.0 expansion note are recorded. Commits 0e2f13c 3b4209e aa40f9b b83e507 b1ed7b1 ba1c1c7; no push.",
-      "files_affected": [],
-      "phase": "phase4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed-truth",
-      "timestamp": 1797189077.07434,
-      "timestamp_str": "2026-12-13 22:11:17"
-    },
-    {
-      "agent": "acpRegistry:evren3",
-      "checklists": "failed:arena-budget,speed-budget",
-      "continued_from": "commandcode:cairn",
-      "description": "[3/3] Pushed: the fills wave is on origin/main at 231575c (b287ad3..231575c, 12 commits rebased onto the CI commits). Delivery evidence is in the three phase-4 checkpoints: read_i64_le checked one-load (walk 0.515x, compile 0.531x), float fills (farray 2,363,904 -> 4,608 bytes), negative/paren fill fold (1,314,304 -> 4,096). Suite 461 passed 1 ignored; gates 7/9 with arena-budget and speed-budget red by design (ADR-548/562). No files changed in this checkpoint.",
-      "files_affected": [],
-      "phase": "phase4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed-truth",
-      "timestamp": 1797196478.95812,
-      "timestamp_str": "2026-12-14 00:14:38"
-    },
     {
       "agent": "acpRegistry:evren3",
       "delivery": {
@@ -317,6 +280,53 @@
       "task_id": "cairn-struct-registry",
       "timestamp": 1797233434.22785,
       "timestamp_str": "2026-12-14 10:30:34"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "description": "[1/3] Plan: make tokens_new cheap. Lower token_count natively as a skip-only scanner (gated on the library Token shape) and buf_reserve natively (rep stosb fast path when the capacity covers the size, inline buf_push doubling+copy otherwise). Targets fixed first: identical tokenizer counts and reserve semantics, speed-budget rows stay under 122/211 ms, interleaved A/B must not regress walk/compile and should cut the tokenize probe. M2 implement + equivalence; M3 gates, ADR-628, commits.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "The sizing pass stops building values it discards; the 687 KB reservation becomes one fill; every buffer helper in the library inherits the faster reserve.",
+        "mitigation": "Byte-identical count comparisons over the library plus 42 edge sources, a new buf_reserve gate test (fill/grow/no-op), full suite, budget script and interleaved A/Bs.",
+        "risks": "contract: name+signature gates as ADR-623/624; dependency: none; concurrency: none; state: the growth path must keep buf_push's doubling, copy and arena trap exactly; the scanner must count End and mirror every token boundary.",
+        "why": "The tokenize probe is the largest remaining walk term; a split found token_count's per-token call+match and buf_reserve's 687,216 per-byte buf_push calls inside tokens_new."
+      },
+      "phase": "planning",
+      "phase_num": 2,
+      "plan_digest": "8e6156fa04497f60149320e4dd35caf761f234d95e52ed6998cfd077212ca7f9",
+      "status": "in_progress",
+      "task_id": "cairn-sizing-lowerings",
+      "timestamp": 1797243657.67147,
+      "timestamp_str": "2026-12-14 13:20:57"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "checklists": "failed:arena-budget",
+      "description": "[3/3] Done. token_count native (skip-only scanner, gated on the library Token shape; identical count over the library 85894 plus 42 edge sources; the word-loop advance bug was found and fixed before measuring) and buf_reserve native (rep stosb fill when cap covers size, buf_push doubling+copy inline otherwise; new gate test covers fill, growth with preserved bytes, no-op; isolated reserve probe 0.844x). A/B tokenize probe 0.867x (41 rounds) and 0.900x (81 rounds), identical outputs; walk/compile 0.98-1.00 inside wide host bands. Speed budget three runs: walk 73-118 ms, compile 105-136 ms, both under 122/211. Suite 473 passed, 1 ignored. 47-case sweep 29 faster, 16 ties; str_scan 1.050 tie isolated, abs_diff 1.048 (untouched codegen, known marginal). Arena unchanged (red by design, ADR-548). ADR-628.",
+      "files_affected": [],
+      "phase": "phase4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-sizing-lowerings",
+      "timestamp": 1797243671.59803,
+      "timestamp_str": "2026-12-14 13:21:11"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-sizing-lowerings' completed successfully.",
+      "head": "b9ec1338e3aaadf6c88697a7e27dfce0d374bb7c",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-sizing-lowerings",
+      "timestamp": 1797243671.78817,
+      "timestamp_str": "2026-12-14 13:21:11"
     }
   ],
   "version": 1
