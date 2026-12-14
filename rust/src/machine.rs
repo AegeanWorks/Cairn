@@ -1235,6 +1235,16 @@ impl Assembler {
         self.emit([0xF3, 0xA6]);
     }
 
+    /// rep_stosb: fill [rdi] with al for rcx bytes.
+    pub fn rep_stosb(&mut self) {
+        self.emit([0xF3, 0xAA]);
+    }
+
+    /// rep_movsb: copy rcx bytes from [rsi] to [rdi].
+    pub fn rep_movsb(&mut self) {
+        self.emit([0xF3, 0xA4]);
+    }
+
     /// repne_scasb: scan [rdi] for the byte in al, up to rcx bytes.
     pub fn repne_scasb(&mut self) {
         self.emit([0xF2, 0xAE]);
