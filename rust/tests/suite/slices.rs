@@ -305,6 +305,192 @@ fn read_i64_le_special_case_reads_and_traps() {
     assert_eq!(code, Some(3), "a read past the slice traps");
 }
 
+#[test]
+fn token_reader_special_cases_match_the_packed_records() {
+    // The Rust backend lowers these three shapes by name and signature (ADR-623):
+    // the library's guard (negative index, or the wrapped (index + 1) * 8 past the
+    // length), then one checked load with the kind in the top four bits and the
+    // value in the low sixty, or the implied index + 1. The values, the
+    // out-of-bounds answers and the overflow trap are all observable.
+    let build = "fn read_i64_le(view: []u8, at: i64) -> i64 {\n\
+        var value: i64 = 0;\n\
+        var i: i64 = 0;\n\
+        while i < 8 {\n\
+            value = value + ((view[at + i] as i64) << (i * 8));\n\
+            i = i + 1;\n\
+        }\n\
+        return value;\n\
+    }\n\
+    fn token_kind(tokens: []u8, index: i64) -> i64 {\n\
+        if index < 0 || (index + 1) * 8 > slice_len(tokens) {\n\
+            return 5;\n\
+        }\n\
+        return ushr(read_i64_le(tokens, index * 8), 60);\n\
+    }\n\
+    fn token_a(tokens: []u8, index: i64) -> i64 {\n\
+        if index < 0 || (index + 1) * 8 > slice_len(tokens) {\n\
+            return 0;\n\
+        }\n\
+        return read_i64_le(tokens, index * 8) & 1152921504606846975;\n\
+    }\n\
+    fn token_b(tokens: []u8, index: i64) -> i64 {\n\
+        if index < 0 || (index + 1) * 8 > slice_len(tokens) {\n\
+            return 0;\n\
+        }\n\
+        return index + 1;\n\
+    }\n\
+    fn main() -> i64 {\n\
+        var b: Buf = buf_new(16);\n\
+        b = buf_push(b, 7);\n\
+        b = buf_push(b, 0);\n\
+        b = buf_push(b, 0);\n\
+        b = buf_push(b, 0);\n\
+        b = buf_push(b, 0);\n\
+        b = buf_push(b, 0);\n\
+        b = buf_push(b, 0);\n\
+        b = buf_push(b, 48);\n\
+        let v: []u8 = buf_view(b);\n\
+        print(token_kind(v, 0));\n\
+        print(token_a(v, 0));\n\
+        print(token_b(v, 0));\n\
+        print(token_kind(v, 1));\n\
+        print(token_a(v, 1));\n\
+        print(token_b(v, 1));\n\
+        print(token_kind(v, 0 - 1));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("token-readers", build),
+        "3\n7\n1\n5\n0\n0\n5\n"
+    );
+    // index * 8 wraps to -8 past the guard, so the inline load takes the slice
+    // trap exactly as the called read_i64_le did.
+    let trapping = build.replace("print(token_kind(v, 0 - 1));", "print(token_kind(v, 9223372036854775807));");
+    let (code, _, _) = run_output("token-readers-trap", &trapping);
+    assert_eq!(code, Some(3), "a wrapped read past the slice traps");
+}
+
+#[test]
+fn compare_special_cases_match_the_library_semantics() {
+    // The Rust backend lowers str_compare, slice_equal and word_is by name and
+    // signature (ADR-623): one rep-prefixed byte compare behind the same guards.
+    // Prefix ties, empty slices, the wanted-word length check and the token
+    // guard's out-of-bounds answers are all observable here.
+    let build = "fn read_i64_le(view: []u8, at: i64) -> i64 {\n\
+        var value: i64 = 0;\n\
+        var i: i64 = 0;\n\
+        while i < 8 {\n\
+            value = value + ((view[at + i] as i64) << (i * 8));\n\
+            i = i + 1;\n\
+        }\n\
+        return value;\n\
+    }\n\
+    fn token_kind(tokens: []u8, index: i64) -> i64 {\n\
+        if index < 0 || (index + 1) * 8 > slice_len(tokens) {\n\
+            return 5;\n\
+        }\n\
+        return ushr(read_i64_le(tokens, index * 8), 60);\n\
+    }\n\
+    fn token_a(tokens: []u8, index: i64) -> i64 {\n\
+        if index < 0 || (index + 1) * 8 > slice_len(tokens) {\n\
+            return 0;\n\
+        }\n\
+        return read_i64_le(tokens, index * 8) & 1152921504606846975;\n\
+    }\n\
+    fn str_compare(left: []u8, right: []u8) -> i64 {\n\
+        let size_left: i64 = slice_len(left);\n\
+        let size_right: i64 = slice_len(right);\n\
+        var limit: i64 = size_left;\n\
+        if size_right < limit {\n\
+            limit = size_right;\n\
+        }\n\
+        var i: i64 = 0;\n\
+        while i < limit {\n\
+            let a: i64 = left[i] as i64;\n\
+            let b: i64 = right[i] as i64;\n\
+            if a < b {\n\
+                return 0 - 1;\n\
+            }\n\
+            if a > b {\n\
+                return 1;\n\
+            }\n\
+            i = i + 1;\n\
+        }\n\
+        if size_left < size_right {\n\
+            return 0 - 1;\n\
+        }\n\
+        if size_left > size_right {\n\
+            return 1;\n\
+        }\n\
+        return 0;\n\
+    }\n\
+    fn slice_equal(left: []u8, right: []u8) -> i64 {\n\
+        if str_compare(left, right) == 0 {\n\
+            return 1;\n\
+        }\n\
+        return 0;\n\
+    }\n\
+    fn word_is(text: []u8, tokens: []u8, index: i64, want: []u8) -> i64 {\n\
+        if token_kind(tokens, index) != 2 {\n\
+            return 0;\n\
+        }\n\
+        let packed_word: i64 = token_a(tokens, index);\n\
+        let at: i64 = slice_data(text) + ushr(packed_word, 32);\n\
+        let word: []u8 = slice_from(at, packed_word & 4294967295);\n\
+        return slice_equal(word, want);\n\
+    }\n\
+    fn main() -> i64 {\n\
+        print(str_compare(b\"\", b\"\"));\n\
+        print(str_compare(b\"\", b\"a\"));\n\
+        print(str_compare(b\"ab\", b\"a\"));\n\
+        print(str_compare(b\"a\", b\"ab\"));\n\
+        print(str_compare(b\"b\", b\"ab\"));\n\
+        print(str_compare(b\"ab\", b\"ab\"));\n\
+        print(str_compare(b\"~\", b\"a\"));\n\
+        print(slice_equal(b\"\", b\"\"));\n\
+        print(slice_equal(b\"ab\", b\"ab\"));\n\
+        print(slice_equal(b\"ab\", b\"ba\"));\n\
+        var t: Buf = buf_new(16);\n\
+        t = buf_push(t, 2);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 4);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 32);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 32);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
+        let text: []u8 = b\"....fn..\";\n\
+        let tv: []u8 = buf_view(t);\n\
+        print(word_is(text, tv, 0, b\"fn\"));\n\
+        print(word_is(text, tv, 0, b\"fz\"));\n\
+        print(word_is(text, tv, 0, b\"f\"));\n\
+        print(word_is(text, tv, 1, b\"\"));\n\
+        print(word_is(text, tv, 0 - 1, b\"fn\"));\n\
+        print(word_is(text, tv, 5, b\"fn\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("compare-special-cases", build),
+        "0\n-1\n1\n-1\n1\n0\n1\n1\n1\n0\n1\n0\n0\n1\n0\n0\n"
+    );
+}
+
 
 #[test]
 fn float_and_integer_array_fills_agree() {
