@@ -1,66 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797221310.14635,
-    "completed_head": "fcfc2d1e9c88cf5f2ae45a2eedfc7f808ab96f81",
-    "completed_tree": "60de8a87613f38246a6115b7040e5865a7616c44",
+    "completed_at": 1797224301.95307,
+    "completed_head": "7ea3f8d208282cf6a7b75acd692b75b4f8757e62",
+    "completed_tree": "17775181b1401d97135552e91a427a97d3d0f6c7",
     "continuations": [],
     "forced_completion": {
       "agent": "acpRegistry:evren3",
-      "at": 1797221310.14635,
-      "reason": "arena-budget (tokens over) and speed-budget (walk 151 vs 122) are red by design per ADR-548; compile is now under its budget and every other gate is green"
+      "at": 1797224301.95307,
+      "reason": "arena-budget and speed-budget are red by design (ADR-548); every other gate green and the wave is measured and documented in ADR-624"
     },
     "last_phase": "phase4",
-    "lease_until": 1797228504.89809,
+    "lease_until": 1797231501.7344,
     "owner": "acpRegistry:evren3",
     "started_by": "acpRegistry:evren3",
     "status": "completed",
-    "task_id": "cairn-native-readers",
-    "updated_at": 1797221304.89809
+    "task_id": "cairn-write-lowerings",
+    "updated_at": 1797224301.7344
   },
   "checkpoints": [
-    {
-      "agent": "commandcode:cairn",
-      "description": "[1/3] Refresh the stale performance record and close the largest measured deficit. Establish the current measurement with cycles.py (load-independent; the wall-clock harness refuses loaded windows), correct the README 3.5x mandelbrot_f claim and the table provenance, then pick the largest real deficit vs C/C++/Rust and fix it with a target fixed before the change.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "An honest, reproducible speed statement and one real measured deficit closed, with the project's central value (Almost Machine Language Like) backed by current evidence.",
-        "mitigation": "Shorten the stale prose before adding anything; use cycles.py as the authoritative load-independent verdict and cite it explicitly; fix the target before the change, never move it; verify with the full suite, twin parity and the byte-identical corpus.",
-        "risks": "contract: README is 42,488 of 42,500 chars, so any edit must be net-neutral or shorter; moving a benchmark, threshold or corpus is forbidden by G-005; dependency: the wall-clock harness depends on a quiet host and other T3 agents keep it loaded, so cycle evidence may be the only usable measurement; concurrency: other agents run cargo builds on this host; state: clean at 13ffe46",
-        "why": "The README says mandelbrot_f is 3.5x behind C, but the saved record 86b54cd predates the xmm float homes (2822632); cycles.py now reads 1.035x C. The documented speed claim is false and the owner target is to beat every twin per case."
-      },
-      "phase": "planning",
-      "phase_num": 2,
-      "plan_digest": "627ec845106b9707ab5b129676eabf4ba8181fa99cfae4c70497a91a0817c777",
-      "status": "in_progress",
-      "task_id": "cairn-speed-truth",
-      "timestamp": 1797174350.91615,
-      "timestamp_str": "2026-12-13 18:05:50"
-    },
-    {
-      "agent": "commandcode:cairn",
-      "checklists": "failed:arena-budget,speed-budget",
-      "description": "[3/3] Speed truth wave complete: the 47-case cycle sweep is the current authority (36 faster than C at the median, 11 ties, abs_diff 1.050x min / 1.036x median); mandelbrot_f 1.030x min / 1.026x median, a tie after the xmm homes. README's 3.5x claim removed and the 86b54cd row marked historical (42,487 chars); ADR-614 records the stale record and the abs_diff value-numbering gap. Commits 09ed900 0917a5e. Wall-clock --save --compare refused three times on the loaded host. cargo test 458 passed 1 ignored; gates 7/9 with arena-budget and speed-budget red by design (ADR-562). No code, budget, corpus or target changed. Verifier subagent: DOCUMENT.",
-      "files_affected": [],
-      "phase": "phase4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed-truth",
-      "timestamp": 1797175787.58306,
-      "timestamp_str": "2026-12-13 18:29:47"
-    },
-    {
-      "agent": "commandcode:cairn",
-      "checklists": "failed:arena-budget,speed-budget",
-      "description": "SIMD probe complete: the full paired sweep (47 cases, 5 rounds, load-disturbed) reads str_chr 0.227x Rust, cmath 0.934x, str_len 0.168x (all Cairn faster), and its farray 3.497x cross-harness divergence against the cycle sweep's 0.998x means the cycle harness stays the C authority. The 4-lane packed path is rejected as memory-bound (farray 0.998x, both twins stream 1 MiB). The safe abs_diff peephole (tail 6->5, body 16->15) was implemented and measured: 1.038/1.040 (21 rounds), 1.108/1.039 (31 rounds), full 1.084/1.032 vs the 1.050/1.036 baseline; it missed the pre-fixed median <=1.02 target, so it is reverted (G-005). ADR-615 records it; README corrected to 35 faster/11 ties/1 loss and the old Rust verdicts superseded. Suite 458 passed 1 ignored; gates 7/9 with arena-budget and speed-budget red by design (ADR-562). No code change lands; nothing pushed.",
-      "files_affected": [],
-      "phase": "phase4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed-truth",
-      "timestamp": 1797178443.15419,
-      "timestamp_str": "2026-12-13 19:14:03"
-    },
     {
       "agent": "commandcode:cairn",
       "checklists": "failed:arena-budget,speed-budget",
@@ -301,6 +259,53 @@
       "task_id": "cairn-native-readers",
       "timestamp": 1797221310.14635,
       "timestamp_str": "2026-12-14 07:08:30"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "description": "[1/2] Plan: lower the remaining hot writer/reader bodies (buf_set_i64_le, node_alloc with call-site inline, node_set, node_field, name_hash) after ADR-623. Target: no speed regression and a measurable tokenize win (the probe that isolates the record writes), identical output; M2 implement, test, A/B, ADR-624, gates.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "token_record -> buf_set_i64_le collapses to one store; node traffic to one load/store pair; hashing to a tight wrapping loop.",
+        "mitigation": "Failing-first semantics exercised by the full parser/tokenizer suite; interleaved A/B with identical probe output; ADR-624 records the evidence.",
+        "risks": "contract: name+signature special cases keep the ADR-618 precedent; dependency: none; concurrency: none; state: traps replicated (buf/node guards) and the node_field short-circuit order preserved.",
+        "why": "ADR-623 removed the reader overhead; the writers were the next-largest cost in tokenize, parse_block and name hashing."
+      },
+      "phase": "planning",
+      "phase_num": 2,
+      "plan_digest": "06ce39a56d4f2ba04be560c90c0178fecc916b941e5f231e7b987ec8a7f4eee9",
+      "status": "in_progress",
+      "task_id": "cairn-write-lowerings",
+      "timestamp": 1797224255.36513,
+      "timestamp_str": "2026-12-14 07:57:35"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "checklists": "failed:arena-budget,speed-budget",
+      "description": "[2/2] Done: five special lowerings landed (buf_set_i64_le one store, node_alloc load/store plus call-site inline, node_set four checked stores, node_field short-circuit guard plus one load, name_hash tight loop). A/B vs ADR-623 build, output identical: tokenize 0.913/0.913/0.912 in 31/41/81 rounds and 0.910 with the hash; walk 0.892-0.986, compile 0.913-0.934 (medians inside wide same-binary control bands on the IDE-loaded host, direction consistent). Cumulative vs pre-ADR-623: walk 0.459, compile 0.456, tokenize 0.842. Suite 472 passed, 1 ignored. Gates as before: 7/9 with arena-budget and speed-budget red by design (ADR-548); compile stays under its 211 ms budget.",
+      "files_affected": [],
+      "phase": "phase4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-write-lowerings",
+      "timestamp": 1797224301.7344,
+      "timestamp_str": "2026-12-14 07:58:21"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-write-lowerings' completed successfully.",
+      "head": "7ea3f8d208282cf6a7b75acd692b75b4f8757e62",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-write-lowerings",
+      "timestamp": 1797224301.95307,
+      "timestamp_str": "2026-12-14 07:58:21"
     }
   ],
   "version": 1
