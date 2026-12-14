@@ -6640,7 +6640,7 @@ Some((*slot, *index_slot))
                 // A constant already sitting in a callee-saved home is read in
                 // place instead of being rebound into rcx first: in the abs_diff
                 // benchmark loop that rebind is one dead move of eighteen per
-                // iteration (ADR-629). The destination is written first, so the
+                // iteration (ADR-628). The destination is written first, so the
                 // home must not be the destination itself.
                 let home_second = match second {
                     Expr::IntLiteral { value, .. } => self
@@ -7142,7 +7142,7 @@ Some((*slot, *index_slot))
                 // A second argument that is a variable homed in a callee-saved
                 // register is used in place: binding it into rcx first is one
                 // dead move per evaluation, and in the benchmark loop that is
-                // one instruction of eighteen (ADR-629).
+                // one instruction of eighteen (ADR-628).
                 let hoisted = {
                     let peeled = crate::optimize::peel_parens(Some(&arguments[1])).unwrap();
                     match peeled {
@@ -7156,7 +7156,7 @@ Some((*slot, *index_slot))
                     // A constant already sitting in a callee-saved home is read in
                     // place: rebinding it into rcx first is one dead move per
                     // evaluation, and in the benchmark loop that is one instruction
-                    // of eighteen (ADR-629).
+                    // of eighteen (ADR-628).
                     self.emit_expression(&arguments[0], homes);
                     self.assembler.mov_reg_reg("r8", "rax");
                     self.assembler.binary(0x29, "rax", &home);

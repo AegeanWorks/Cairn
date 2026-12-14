@@ -1,69 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797243671.78817,
-    "completed_head": "b9ec1338e3aaadf6c88697a7e27dfce0d374bb7c",
-    "completed_tree": "cc6cdfa5f8c62b8a27c8c451bcbb0d7e1f81373a",
+    "completed_at": 1797245347.30579,
+    "completed_head": "e3c1d1701add6d9799ef5fe3111d36ecb4d9de0f",
+    "completed_tree": "6099698ec592fcb14df31f10c237c55ccac54a43",
     "continuations": [],
     "forced_completion": {
       "agent": "acpRegistry:evren3",
-      "at": 1797243671.78817,
-      "reason": "arena-budget is red by design (ADR-548); speed-budget passes both rows and every other gate is green"
+      "at": 1797245347.30579,
+      "reason": "arena-budget is red by design (ADR-548); every other gate green and the change is recorded in ADR-629"
     },
     "last_phase": "phase4",
-    "lease_until": 1797250871.59803,
+    "lease_until": 1797252547.07385,
     "owner": "acpRegistry:evren3",
     "started_by": "acpRegistry:evren3",
     "status": "completed",
-    "task_id": "cairn-sizing-lowerings",
-    "updated_at": 1797243671.59803
+    "task_id": "cairn-const-operand",
+    "updated_at": 1797245347.07385
   },
   "checkpoints": [
-    {
-      "agent": "acpRegistry:evren3",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-speed-truth' completed successfully.",
-      "head": "231575ceb6d0c4387bc325ec7c4a32271b5113d7",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-speed-truth",
-      "timestamp": 1797196496.64616,
-      "timestamp_str": "2026-12-14 00:14:56"
-    },
-    {
-      "agent": "acpRegistry:evren3",
-      "description": "[1/4] Plan: pack the token record to 4 bytes. Kind in the top 3 bits, a 28-bit payload: inline value for numbers below 2^28 and offsets below 2^19 (9-bit spans), with an exact-counted 8-byte side table for the rare wide token. token_kind/token_a/token_b keep their signatures and pack semantics. Target fixed before the change: the arena token row <= 450,000 bytes (from 680,952) with byte-identical walk/compile probe output and no speed regression outside the control band. M2 implement, M3 update pins and measure, M4 gates/ADR/delivery.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "Token buffer halves to roughly 341 KB (-50%); the self-hosted front end's peak reservations fall about 340 KB (-26%); token reads touch half the memory; every token accessor call site and pack consumer stays unchanged.",
-        "mitigation": "One width predicate shared by token_count and token_record so reservation and writes cannot disagree; wide payloads keep the full 60-bit value in an exact-counted side table; failing-first tests pin the inline/wide boundaries, padding, and out-of-bounds answers in both pipelines; full suite, arena gate and a 21-round interleaved QueryProcessCycleTime A/B with byte-identical output before any commit.",
-        "risks": "contract: token_a must reproduce the exact 60-bit payload and pack (offset<<32|length) semantics, including the long-standing 60-bit truncation and the out-of-bounds kind-5/0 answers; dependency: no new dependency (read_i64_le, buf_set, buf_set_i64_le are native); concurrency: none, single-threaded compiler; state: the token buffer layout changes for every self-hosted compile, and the self-hosted emitter's stale reader-shape matchers must not match the new bodies.",
-        "why": "The arena-budget gate is red by design (ADR-548/562) and ADR-562 records the 4-byte record as the next memory target; the token buffer is 680,952 of the walk's 1,292,537 bytes, and library growth widened the gap to the 450,000-byte token ratchet."
-      },
-      "phase": "planning",
-      "phase_num": 2,
-      "plan_digest": "f38ae4b40b5b2825db4dbbf2de9317e51f6ec2481640ce719e1a6f2cb60d2106",
-      "status": "in_progress",
-      "task_id": "cairn-token-compact",
-      "timestamp": 1797196566.40132,
-      "timestamp_str": "2026-12-14 00:16:06"
-    },
-    {
-      "agent": "acpRegistry:evren3",
-      "description": "Superseded by 'cairn-pr-merge' without --complete or --reset",
-      "phase": "superseded",
-      "phase_num": 2,
-      "status": "superseded",
-      "task_id": "cairn-token-compact",
-      "timestamp": 1797201505.1093,
-      "timestamp_str": "2026-12-14 01:38:25"
-    },
     {
       "agent": "acpRegistry:evren3",
       "description": "[1/1] Plan: verify and merge the two open PRs (checkout bump, analysis-sharing wave), pull, run every gate, and repair the post-merge guideline drift (README cap + tree, stale map). Verification: build the PR head, run the full suite, and re-run all 508 path-dependent golden entries with main-checkout paths comparing main vs PR stdout/stderr/exit. Merge squashed, pull, run aikit check cairn --all-gates, append ADR-621, commit the docs repair. Done when main is green except the two by-design budget reds (ADR-548/562).",
@@ -327,6 +282,53 @@
       "task_id": "cairn-sizing-lowerings",
       "timestamp": 1797243671.78817,
       "timestamp_str": "2026-12-14 13:21:11"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "description": "[1/2] Plan: in the leaf-binary CMOV family, read a hoisted-constant second operand from its callee-saved home instead of rebinding it into rcx. Target: strictly fewer instructions with identical output and a green suite; the abs_diff benchmark ratio is recorded honestly whatever it does. M2 implement, test, measure, ADR-629.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "One instruction less per evaluation for min/max/abs_diff/saturating forms against hoisted constants; no semantic change.",
+        "mitigation": "Skip when home == destination; keep rcx binding for everything else; full suite plus the benchmark measurement recorded in ADR-629.",
+        "risks": "contract: the destination is written before the second operand is read, so the home must not be the destination; dependency: none; concurrency: none; state: only the leaf-binary arm changes.",
+        "why": "The abs_diff benchmark emits mov rcx,r14 per iteration for a constant already homed; one dead instruction of eighteen."
+      },
+      "phase": "planning",
+      "phase_num": 2,
+      "plan_digest": "2e8bdb5ac555889d4d452b7371a9db99b180af9b16d03af408e27efe858ab03f",
+      "status": "in_progress",
+      "task_id": "cairn-const-operand",
+      "timestamp": 1797245346.88651,
+      "timestamp_str": "2026-12-14 13:49:06"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "checklists": "failed:arena-budget",
+      "description": "[2/2] Done: hoisted-constant second operands read in place (home != destination). Loop 51 -> 48 bytes, 18 -> 17 instructions, identical output; suite 473 passed, 1 ignored. abs_diff vs C unchanged at 1.047 median: the loop is latency-bound on the imul chain, and the remaining gap is GCC folding abs_diff(state*K+C, C) to |state*K| (12 vs 17 instructions). ADR-629 records this.",
+      "files_affected": [],
+      "phase": "phase4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-const-operand",
+      "timestamp": 1797245347.07385,
+      "timestamp_str": "2026-12-14 13:49:07"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-const-operand' completed successfully.",
+      "head": "e3c1d1701add6d9799ef5fe3111d36ecb4d9de0f",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-const-operand",
+      "timestamp": 1797245347.30579,
+      "timestamp_str": "2026-12-14 13:49:07"
     }
   ],
   "version": 1
