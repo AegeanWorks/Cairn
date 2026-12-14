@@ -1,59 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797201537.69406,
-    "completed_head": "176a46ad7b70dba8e10261bb26758df60bbf9c6a",
-    "completed_tree": "d1b6e79e0093166204eb719f4e4ee363bad0739c",
+    "completed_at": 1797206977.35495,
+    "completed_head": "efabb54811be1889bd53df7dd24c41775258780e",
+    "completed_tree": "3df978638445b409894d81f17936265c30079746",
     "continuations": [],
     "forced_completion": {
       "agent": "acpRegistry:evren3",
-      "at": 1797201537.69406,
-      "reason": "arena-budget and speed-budget are red by design (ADR-548/562) and were red before the merge; every other gate passes on the merged main"
+      "at": 1797206977.35495,
+      "reason": "the wave is measured, documented in ADR-622 and deliberately reverted; arena-budget and speed-budget are red by design (ADR-548/562)"
     },
     "last_phase": "phase4",
-    "lease_until": 1797208729.55062,
+    "lease_until": 1797214171.93515,
     "owner": "acpRegistry:evren3",
     "started_by": "acpRegistry:evren3",
     "status": "completed",
-    "task_id": "cairn-pr-merge",
-    "updated_at": 1797201529.55062
+    "task_id": "cairn-token-compact",
+    "updated_at": 1797206971.93515
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:cairn-lead",
-      "continued_from": "opencode:muse-ember",
-      "description": "[3/4] take-over by antigravity:cairn-lead (user /goal; owner muse-ember lease expired, tree stable). Plan: quiet-machine aikit check, investigate arena-budget red, delegate B2 to opencode muse-ember via Paseo, verify independently.",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 2,
-      "status": "in_progress",
-      "task_id": "cairn-limits-b",
-      "timestamp": 1797024971.95979,
-      "timestamp_str": "2026-12-12 00:36:11",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:cairn-lead",
-      "description": "[3/4] B2 unblocked: diagnostic (muse-ember, re-verified by lead) shows arena-budget/speed-budget red since 5bed3af ADR-562 by design (budgets set below measurement; tokens 680952, walk ~305ms vs 122), not caused by B1b; functional risk nil. Suite-green requirement is cargo test (453 pass). Budget rebase left to owner. Proceeding to B2 multi-DLL imports via muse-ember, lead verifies.",
-      "files_affected": [],
-      "phase": "in_progress",
-      "phase_num": 2,
-      "status": "in_progress",
-      "task_id": "cairn-limits-b",
-      "timestamp": 1797025928.94664,
-      "timestamp_str": "2026-12-12 00:52:08",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "commandcode:cairn",
       "continued_from": "antigravity:cairn-lead",
@@ -252,6 +217,16 @@
     },
     {
       "agent": "acpRegistry:evren3",
+      "description": "Superseded by 'cairn-pr-merge' without --complete or --reset",
+      "phase": "superseded",
+      "phase_num": 2,
+      "status": "superseded",
+      "task_id": "cairn-token-compact",
+      "timestamp": 1797201505.1093,
+      "timestamp_str": "2026-12-14 01:38:25"
+    },
+    {
+      "agent": "acpRegistry:evren3",
       "description": "[1/1] Plan: verify and merge the two open PRs (checkout bump, analysis-sharing wave), pull, run every gate, and repair the post-merge guideline drift (README cap + tree, stale map). Verification: build the PR head, run the full suite, and re-run all 508 path-dependent golden entries with main-checkout paths comparing main vs PR stdout/stderr/exit. Merge squashed, pull, run aikit check cairn --all-gates, append ADR-621, commit the docs repair. Done when main is green except the two by-design budget reds (ADR-548/562).",
       "files_affected": [],
       "impact_assessment": {
@@ -265,16 +240,6 @@
       "plan_digest": "ec185abc445f51bae0571235a0aad9691423b5cd3875560ddba94d9d34f43fa0",
       "status": "in_progress",
       "task_id": "cairn-pr-merge",
-      "timestamp": 1797201505.1093,
-      "timestamp_str": "2026-12-14 01:38:25"
-    },
-    {
-      "agent": "acpRegistry:evren3",
-      "description": "Superseded by 'cairn-pr-merge' without --complete or --reset",
-      "phase": "superseded",
-      "phase_num": 2,
-      "status": "superseded",
-      "task_id": "cairn-token-compact",
       "timestamp": 1797201505.1093,
       "timestamp_str": "2026-12-14 01:38:25"
     },
@@ -306,6 +271,35 @@
       "task_id": "cairn-pr-merge",
       "timestamp": 1797201537.69406,
       "timestamp_str": "2026-12-14 01:38:57"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "checklists": "failed:arena-budget,speed-budget",
+      "description": "[4/4] Measured and reverted. Built and verified the 4-byte token record end to end (byte-identical self-hosted program text, whole-library walk 246 functions, suite 470 green, every pin updated). Interleaved 41-round A/B on the same input: tokenize 1.066x, walk 0.910x, compile 0.887x with control bands 0.865..1.144 and 0.880..1.105; arena tokens 343,852 (-49.5%) and total 959,312 (-25.8%), 109,312 over the total budget with the token row finally under its 450,000 budget. Rejected because speed outranks memory here and the 9-11% walk/compile cost is structural (token_a's per-call width rebuild). Reverted lib/core.crn and the pins; ADR-622 records the numbers and the next lever (native lowering of token_kind/token_a/token_b, ADR-618 pattern). No source change in this checkpoint beyond the ADR.",
+      "files_affected": [],
+      "phase": "phase4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-token-compact",
+      "timestamp": 1797206971.93515,
+      "timestamp_str": "2026-12-14 03:09:31"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-token-compact' completed successfully.",
+      "head": "efabb54811be1889bd53df7dd24c41775258780e",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-token-compact",
+      "timestamp": 1797206977.35495,
+      "timestamp_str": "2026-12-14 03:09:37"
     }
   ],
   "version": 1
