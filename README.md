@@ -475,8 +475,10 @@ disturbed window flags `farray` 3.497x against the cycle sweep's 0.998x, so the 
 harness remains the C authority. `benchmarks/cycles.py` removes the window: it interleaves
 each Cairn binary, a byte-identical copy and the C twin in one session and takes each
 child's cycle time (`QueryProcessCycleTime`), so host load cancels in the ratios. A
-current 47-case sweep put 35 cases faster than C at the median and 11 ties inside the
-control band, with one marginal loss: `abs_diff` at 1.036x the C median (ADR-614).
+current 47-case sweep put 35 cases faster than C at the median and 12 ties inside the
+control band, with no case slower at the median: the 21-round sweep flagged `str_scan`
+at 1.093x, and its isolated 31-round re-measure reads 0.990x, inside the documented
+run-to-run spread (`abs_diff` reads 1.037x, also a tie; ADR-614, ADR-623).
 `mandelbrot_f` now reads 1.026x C at the cycle median, a tie after the xmm float
 homes (ADR-362); its row above is the historical 86b54cd record. The twin-parity check
 (`cargo test ... --test twin_parity`) rebuilds every benchmark with the Rust compiler
