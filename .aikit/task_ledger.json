@@ -1,60 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797224301.95307,
-    "completed_head": "7ea3f8d208282cf6a7b75acd692b75b4f8757e62",
-    "completed_tree": "17775181b1401d97135552e91a427a97d3d0f6c7",
+    "completed_at": 1797233434.22785,
+    "completed_head": "0a24b27aa0d074dfc2667ea3966f176fb45dd89f",
+    "completed_tree": "646cbc02d3befcac6efb89d1d2e00e401119fd09",
     "continuations": [],
     "forced_completion": {
       "agent": "acpRegistry:evren3",
-      "at": 1797224301.95307,
-      "reason": "arena-budget and speed-budget are red by design (ADR-548); every other gate green and the wave is measured and documented in ADR-624"
+      "at": 1797233434.22785,
+      "reason": "arena-budget is red by design (ADR-548); speed-budget passes both rows and every other gate is green"
     },
     "last_phase": "phase4",
-    "lease_until": 1797231501.7344,
+    "lease_until": 1797240634.04348,
     "owner": "acpRegistry:evren3",
     "started_by": "acpRegistry:evren3",
     "status": "completed",
-    "task_id": "cairn-write-lowerings",
-    "updated_at": 1797224301.7344
+    "task_id": "cairn-struct-registry",
+    "updated_at": 1797233434.04348
   },
   "checkpoints": [
-    {
-      "agent": "commandcode:cairn",
-      "checklists": "failed:arena-budget,speed-budget",
-      "description": "Size wave: release compiler stripped 2,018,077 -> 1,722,368 bytes (-14.7%), hello prints 42 and capabilities is green; current images are mostly 4,096-4,608 bytes (fib30 14,336; farray 2,363,904) and the README size paragraph now records that range. Self-compile profile: tokenize negligible, type_check and compile_program dominate (a single loaded-host scratch probe; the gate's whole-workload run reads 761/717 loaded and 316/364 quiet, red by design ADR-548). Commits 86c1597 a1e42ae eefe93d. Suite 458 passed 1 ignored; gates 7/9 with arena-budget and speed-budget red by design (ADR-562). The type_check/compile_program optimization is scoped to the next wave.",
-      "files_affected": [],
-      "phase": "phase4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed-truth",
-      "timestamp": 1797180232.92964,
-      "timestamp_str": "2026-12-13 19:43:52"
-    },
-    {
-      "agent": "commandcode:cairn",
-      "checklists": "failed:arena-budget,speed-budget",
-      "description": "Compiler probe: the read_i64_le unroll (eight direct reads, same bounds semantics) measured 0.711x the walk median (28.9% fewer cycles) and 0.758x the compile median (24.2%) in an interleaved QueryProcessCycleTime A/B over 21 rounds, with identical probe output (244/0, 938617). It is reverted: it broke the self-hosted compiler's one-load read_i64_le idiom (the bootstrap ratchet) and pushed the parse_bodies page pin from 1 to 2. lib/core.crn is back at the loop and both ratchets pass. The real next step is a checked one-load in the Rust backend (it must preserve the slice trap), target >=8% fixed before the change and re-measured with the same A/B. No code change lands; ADR-617 records the negative result. Gates 7/9 with arena-budget and speed-budget red by design (ADR-548/562).",
-      "files_affected": [],
-      "phase": "phase4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed-truth",
-      "timestamp": 1797181404.54786,
-      "timestamp_str": "2026-12-13 20:03:24"
-    },
-    {
-      "agent": "commandcode:cairn",
-      "checklists": "failed:arena-budget,speed-budget",
-      "description": "Compiler speed landed: the Rust backend's checked one-load for read_i64_le (len>=8, at<=len-8, trap exit 3, one unaligned load) gives walk 0.515x the median (48.5% fewer cycles) and compile 0.531x (46.9%) in a clean 21-round interleaved QueryProcessCycleTime A/B, with identical output (244/0, 938617). The self-hosted one-load idiom, the library source and the parse_bodies page pin are untouched; the new read_i64_le_special_case_reads_and_traps test pins the unaligned value and the exit-3 trap. Commits 639c344 a116743 cb78bdf. Suite 460 passed 1 ignored; gates 7/9 with arena-budget and speed-budget red by design (ADR-548/562; the gate's wall clock was host-loaded, the interleaved A/B is the authority).",
-      "files_affected": [],
-      "phase": "phase4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-speed-truth",
-      "timestamp": 1797183686.65217,
-      "timestamp_str": "2026-12-13 20:41:26"
-    },
     {
       "agent": "commandcode:cairn",
       "checklists": "failed:arena-budget,speed-budget",
@@ -306,6 +270,53 @@
       "task_id": "cairn-write-lowerings",
       "timestamp": 1797224301.95307,
       "timestamp_str": "2026-12-14 07:58:21"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "description": "[1/3] Plan: replace the per-let struct_scan_count full token scan (70% of the walk) with a one-pass registry in the node buffer tail (fingerprint + (hash, field count) pairs, scan fallback for unbuilt buffers). Target: walk and compile both materially faster with identical walk outputs and identical compiled text, measured by interleaved A/B. M2 implement + test; M3 gates, ADR-626, commits.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "One token scan per compile instead of one per struct-typed let; walk and compile become dramatically cheaper.",
+        "mitigation": "Shared struct_field_count for both paths, fingerprint-guarded lookup with scan fallback, full suite plus A/B with identical outputs.",
+        "risks": "contract: the registry must answer exactly the scan's value, including module-qualified hashes and first-match semantics; dependency: none; concurrency: none; state: the registry lives in the node buffer tail, so its fingerprint must guard stale or unbuilt buffers.",
+        "why": "A split measurement showed parse = 81% of the walk and struct_scan_count alone = 70% (136.0M -> 40.7M cycles when stubbed)."
+      },
+      "phase": "planning",
+      "phase_num": 2,
+      "plan_digest": "c043820e77e2283eb4b3947cadef98e92b7a8a17ff7501ccaddaffeb899e64a1",
+      "status": "in_progress",
+      "task_id": "cairn-struct-registry",
+      "timestamp": 1797233063.94196,
+      "timestamp_str": "2026-12-14 10:24:23"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "checklists": "passed",
+      "description": "[3/3] Done: registry landed. A/B 31 rounds: walk 0.318x (39.9M vs 127.1M, band 0.295..0.341) and compile 0.378x (52.6M vs 140.5M, band 0.350..0.419) vs the previous wave; cumulative vs pre-ADR-623: tokenize 0.655x, walk 0.140x, compile 0.169x (bands 0.93..1.08). speed_budget now walk 85 ms (budget 122) and compile 84 ms (budget 211): both green for the first time. Suite 472 passed, 1 ignored (pins: walk-probe sigs 256->512, parse_stmt 30,883->30,973). Arena still red by design (ADR-548). 47-case sweep: 34 faster, 13 ties, abs_diff 1.038x tie in isolation.",
+      "files_affected": [],
+      "phase": "phase4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-struct-registry",
+      "timestamp": 1797233434.04348,
+      "timestamp_str": "2026-12-14 10:30:34"
+    },
+    {
+      "agent": "acpRegistry:evren3",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-struct-registry' completed successfully.",
+      "head": "0a24b27aa0d074dfc2667ea3966f176fb45dd89f",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-struct-registry",
+      "timestamp": 1797233434.22785,
+      "timestamp_str": "2026-12-14 10:30:34"
     }
   ],
   "version": 1
