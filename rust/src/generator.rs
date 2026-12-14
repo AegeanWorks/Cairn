@@ -2018,6 +2018,45 @@ impl<'a> CodeGenerator<'a> {
             && function.return_type == "i64"
         {
             self.emit_word_is(&function.parameters, &homes);
+        } else if function.name == "buf_set_i64_le"
+            && function.parameters.len() == 3
+            && function.parameters[0].type_name == "Buf"
+            && function.parameters[1].type_name == "i64"
+            && function.parameters[2].type_name == "i64"
+            && function.return_type == "Buf"
+        {
+            self.emit_buf_set_i64_le(&function.parameters, &homes);
+        } else if function.name == "node_alloc"
+            && function.parameters.len() == 1
+            && function.parameters[0].type_name == "Buf"
+            && function.return_type == "i64"
+        {
+            self.emit_node_alloc(&function.parameters, &homes);
+        } else if function.name == "node_set"
+            && function.parameters.len() == 6
+            && function.parameters[0].type_name == "Buf"
+            && function.parameters[1].type_name == "i64"
+            && function.parameters[2].type_name == "i64"
+            && function.parameters[3].type_name == "i64"
+            && function.parameters[4].type_name == "i64"
+            && function.parameters[5].type_name == "i64"
+            && function.return_type == "i64"
+        {
+            self.emit_node_set(&function.parameters, &homes);
+        } else if function.name == "node_field"
+            && function.parameters.len() == 3
+            && function.parameters[0].type_name == "Buf"
+            && function.parameters[1].type_name == "i64"
+            && function.parameters[2].type_name == "i64"
+            && function.return_type == "i64"
+        {
+            self.emit_node_field(&function.parameters, &homes);
+        } else if function.name == "name_hash"
+            && function.parameters.len() == 1
+            && function.parameters[0].type_name == "[]u8"
+            && function.return_type == "i64"
+        {
+            self.emit_name_hash(&function.parameters, &homes);
         } else {
             let ends_in_return = matches!(body.statements.last(), Some(Stmt::Return { .. }));
             if !ends_in_return {
@@ -8836,9 +8875,27 @@ Some((*slot, *index_slot))
     /// A call to one of the packed-record readers (ADR-623) lowers inline: the
     /// ordered binding already placed the slice data in rcx, its length in rdx
     /// and the index in r8, so the guard and the record read run here instead of
-    /// a machine call. The answer lands in rax exactly as the called body left
-    /// it, including the kind-5/zero answers and the slice trap.
+    /// a machine call. `node_alloc` (ADR-624) takes the same path with the Buf
+    /// words in rcx/rdx/r8. The answer lands in rax exactly as the called body
+    /// left it, including the kind-5/zero answers and the slice trap.
     fn emit_token_reader_call(&mut self, name: &str, arguments: usize) -> bool {
+        if name == "node_alloc" {
+            if arguments != 1 {
+                return false;
+            }
+            let trap = self.fresh("nalloccall.trap");
+            let done = self.fresh("nalloccall.done");
+            self.assembler.cmp_imm("rdx", 8);
+            self.assembler.jcc("b", &trap);
+            self.assembler.mov_load("rax", "rcx");
+            self.assembler.lea_imm("r9", "rax", 1);
+            self.assembler.mov_store_reg("rcx", "r9");
+            self.assembler.jmp(&done);
+            self.assembler.label(&trap);
+            self.emit_arena_trap();
+            self.assembler.label(&done);
+            return true;
+        }
         let reader = match name {
             "token_kind" => 1,
             "token_a" => 2,
@@ -9036,6 +9093,149 @@ Some((*slot, *index_slot))
         self.assembler.xor_zero("rax");
         self.assembler.label(&done);
         self.pop_compare_scratch();
+    }
+
+    /// `buf_set_i64_le` in one store (ADR-624): the library's eight byte stores
+    /// and their per-byte index rules collapse to one unaligned 8-byte store
+    /// behind the same trap, and the Buf comes back unchanged in the return
+    /// registers.
+    fn emit_buf_set_i64_le(&mut self, parameters: &[crate::syntax::Parameter],
+                           homes: &[(i64, &str)]) {
+        let b = parameters[0].slot;
+        let at = parameters[1].slot;
+        let value = parameters[2].slot;
+        let trap = self.fresh("bset.trap");
+        let done = self.fresh("bset.done");
+        self.load_slot(at, "rax", homes);
+        self.load_slot(b + 1, "rdx", homes);
+        self.assembler.cmp_imm("rdx", 8);
+        self.assembler.jcc("b", &trap);
+        self.assembler.sub_imm("rdx", 8);
+        self.assembler.cmp_reg_reg("rax", "rdx");
+        self.assembler.jcc("a", &trap);
+        self.load_slot(b, "rcx", homes);
+        self.load_slot(value, "r9", homes);
+        self.assembler.mov_store_indexed("rcx", "rax", 0, 0, "r9");
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&done);
+        self.load_slot(b, "rax", homes);
+        self.load_slot(b + 1, "rdx", homes);
+        self.load_slot(b + 2, "r8", homes);
+    }
+
+    /// `node_alloc`: the counter at nodes[0..8] is one load and one store behind
+    /// the slice guard, and the old count is the answer.
+    fn emit_node_alloc(&mut self, parameters: &[crate::syntax::Parameter],
+                       homes: &[(i64, &str)]) {
+        let nodes = parameters[0].slot;
+        let trap = self.fresh("nalloc.trap");
+        let done = self.fresh("nalloc.done");
+        self.load_slot(nodes, "rcx", homes);
+        self.load_slot(nodes + 1, "rdx", homes);
+        self.assembler.cmp_imm("rdx", 8);
+        self.assembler.jcc("b", &trap);
+        self.assembler.mov_load("rax", "rcx");
+        self.assembler.lea_imm("r9", "rax", 1);
+        self.assembler.mov_store_reg("rcx", "r9");
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&done);
+    }
+
+    /// `node_set`: four checked 8-byte field stores at 8 + id * 32 (ADR-624),
+    /// each with the library's own index check; the id returns.
+    fn emit_node_set(&mut self, parameters: &[crate::syntax::Parameter],
+                     homes: &[(i64, &str)]) {
+        let b = parameters[0].slot;
+        let id = parameters[1].slot;
+        let trap = self.fresh("nset.trap");
+        let done = self.fresh("nset.done");
+        self.load_slot(b, "rsi", homes);
+        self.load_slot(b + 1, "rdx", homes);
+        self.assembler.cmp_imm("rdx", 8);
+        self.assembler.jcc("b", &trap);
+        self.assembler.sub_imm("rdx", 8);
+        self.load_slot(id, "r9", homes);
+        self.assembler.shift_imm(4, "r9", 5);
+        self.assembler.add_imm("r9", 8);
+        for index in 0..4i64 {
+            let slot = parameters[(2 + index) as usize].slot;
+            self.assembler.lea_imm("rax", "r9", 8 * index);
+            self.assembler.cmp_reg_reg("rax", "rdx");
+            self.assembler.jcc("a", &trap);
+            self.load_slot(slot, "rcx", homes);
+            self.assembler.mov_store_indexed("rsi", "rax", 0, 0, "rcx");
+        }
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&done);
+        self.load_slot(id, "rax", homes);
+    }
+
+    /// `node_field`: the counter guard (a negative id answers zero without
+    /// touching the buffer, as the source's short-circuit does), then one
+    /// checked 8-byte load at 8 + id * 32 + which * 8 (ADR-624).
+    fn emit_node_field(&mut self, parameters: &[crate::syntax::Parameter],
+                       homes: &[(i64, &str)]) {
+        let b = parameters[0].slot;
+        let id = parameters[1].slot;
+        let which = parameters[2].slot;
+        let bad = self.fresh("nfield.bad");
+        let trap = self.fresh("nfield.trap");
+        let done = self.fresh("nfield.done");
+        self.load_slot(id, "rax", homes);
+        self.assembler.test("rax");
+        self.assembler.jcc("s", &bad);
+        self.load_slot(b, "rcx", homes);
+        self.load_slot(b + 1, "rdx", homes);
+        self.assembler.cmp_imm("rdx", 8);
+        self.assembler.jcc("b", &trap);
+        self.assembler.mov_load("r8", "rcx");
+        self.assembler.cmp_reg_reg("rax", "r8");
+        self.assembler.jcc("ge", &bad);
+        self.assembler.shift_imm(4, "rax", 5);
+        self.assembler.add_imm("rax", 8);
+        self.load_slot(which, "r9", homes);
+        self.assembler.shift_imm(4, "r9", 3);
+        self.assembler.binary(0x01, "rax", "r9");
+        self.assembler.sub_imm("rdx", 8);
+        self.assembler.cmp_reg_reg("rax", "rdx");
+        self.assembler.jcc("a", &trap);
+        self.assembler.mov_load_indexed("r8", "rcx", "rax", 0, 0);
+        self.assembler.mov_reg_reg("rax", "r8");
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&bad);
+        self.assembler.xor_zero("rax");
+        self.assembler.label(&done);
+    }
+
+    /// `name_hash` (djb2 times 33) in a tight loop (ADR-624): one zero-extending
+    /// load and one wrapping multiply per byte, no per-byte length or bounds work
+    /// (the index can never leave the slice), same arithmetic.
+    fn emit_name_hash(&mut self, parameters: &[crate::syntax::Parameter],
+                      homes: &[(i64, &str)]) {
+        let text = parameters[0].slot;
+        let again = self.fresh("hash.loop");
+        let done = self.fresh("hash.done");
+        self.load_slot(text, "rsi", homes);
+        self.load_slot(text + 1, "rdx", homes);
+        self.assembler.mov_imm64("rax", 5381);
+        self.assembler.xor_zero("r8");
+        self.assembler.label(&again);
+        self.assembler.cmp_reg_reg("r8", "rdx");
+        self.assembler.jcc("ge", &done);
+        self.assembler.movzx_load8_sib("rcx", "rsi", "r8");
+        self.assembler.imul_imm("rax", "rax", 33);
+        self.assembler.binary(0x01, "rax", "rcx");
+        self.assembler.add_imm("r8", 1);
+        self.assembler.jmp(&again);
+        self.assembler.label(&done);
     }
 
     /// One call argument: a local array name lowers to its element-0 address
