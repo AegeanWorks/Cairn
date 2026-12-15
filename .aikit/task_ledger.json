@@ -1,71 +1,24 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797249027.56454,
-    "completed_head": "395dc3709f13c974c7ff9ca768ab25cc05ee3a5e",
-    "completed_tree": "2f9361c9d4b70385db3af4d1181318eccbb046c3",
+    "completed_at": 1797316530.16029,
+    "completed_head": "b38b10a5ca5e48b2c7532b9a4a9d5c73905e903e",
+    "completed_tree": "679f5cec49a65d7c2b0646f2cb996187a52757f1",
     "continuations": [],
     "forced_completion": {
-      "agent": "acpRegistry:evren3",
-      "at": 1797249027.56454,
-      "reason": "arena-budget is red by design (ADR-548); the wave is verified by cycle A/B and the wall clock is inflated by external host load"
+      "agent": "acpRegistry:evren1",
+      "at": 1797316530.16029,
+      "reason": "arena-budget is red by design (ADR-548); every other gate green"
     },
     "last_phase": "phase4",
-    "lease_until": 1797256227.27808,
-    "owner": "acpRegistry:evren3",
-    "started_by": "acpRegistry:evren3",
+    "lease_until": 1797323729.70594,
+    "owner": "acpRegistry:evren1",
+    "started_by": "acpRegistry:evren1",
     "status": "completed",
-    "task_id": "cairn-native-tokenize",
-    "updated_at": 1797249027.27808
+    "task_id": "cairn-checker-inlines",
+    "updated_at": 1797316529.70594
   },
   "checkpoints": [
-    {
-      "agent": "acpRegistry:evren3",
-      "checklists": "failed:arena-budget,speed-budget",
-      "description": "[4/4] Measured and reverted. Built and verified the 4-byte token record end to end (byte-identical self-hosted program text, whole-library walk 246 functions, suite 470 green, every pin updated). Interleaved 41-round A/B on the same input: tokenize 1.066x, walk 0.910x, compile 0.887x with control bands 0.865..1.144 and 0.880..1.105; arena tokens 343,852 (-49.5%) and total 959,312 (-25.8%), 109,312 over the total budget with the token row finally under its 450,000 budget. Rejected because speed outranks memory here and the 9-11% walk/compile cost is structural (token_a's per-call width rebuild). Reverted lib/core.crn and the pins; ADR-622 records the numbers and the next lever (native lowering of token_kind/token_a/token_b, ADR-618 pattern). No source change in this checkpoint beyond the ADR.",
-      "files_affected": [],
-      "phase": "phase4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-token-compact",
-      "timestamp": 1797206971.93515,
-      "timestamp_str": "2026-12-14 03:09:31"
-    },
-    {
-      "agent": "acpRegistry:evren3",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-token-compact' completed successfully.",
-      "head": "efabb54811be1889bd53df7dd24c41775258780e",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-token-compact",
-      "timestamp": 1797206977.35495,
-      "timestamp_str": "2026-12-14 03:09:37"
-    },
-    {
-      "agent": "acpRegistry:evren3",
-      "description": "[1/3] Plan: lower the front end's four hottest library functions in the Rust backend (ADR-618 pattern, at last measured by ADR-622): token_kind/token_a/token_b bodies plus call-site inlining in the ordered path, and str_compare/slice_equal/word_is bodies with one repz cmpsb. Target fixed before the change: walk and compile each at least 8% fewer cycles with byte-identical probe output, measured by interleaved QueryProcessCycleTime A/B. M2 implement and measure; M3 gates, ADR-623, commits.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "Call and frame traffic disappears from the parser's per-token path; the slice compares stop bounds-checking every byte; compile moves under its budget.",
-        "mitigation": "Exact guard and trap semantics replicated from the library source; failing-first gate tests pin values, out-of-bounds answers and the overflow trap; full suite, both budget scripts and interleaved A/Bs with identical output before any commit.",
-        "risks": "contract: the special cases are matched by name and signature, so a user function reusing these names must have the library's semantics (the ADR-618 precedent); dependency: none; concurrency: none, single-threaded codegen; state: rdi/rsi are pushed around the rep compares because rdi can be a live home.",
-        "why": "ADR-622 measured that general-body accessors cost 9-11% of walk and compile and named native lowering as the precondition for the four-byte layout. The walk/compile probes are the project's speed truth."
-      },
-      "phase": "planning",
-      "phase_num": 2,
-      "plan_digest": "920b75e47f03c31eeadf634070a8363cb1ced852ec507c32d8265bd1f458a19a",
-      "status": "in_progress",
-      "task_id": "cairn-native-readers",
-      "timestamp": 1797221293.4129,
-      "timestamp_str": "2026-12-14 07:08:13"
-    },
     {
       "agent": "acpRegistry:evren3",
       "checklists": "failed:arena-budget,speed-budget",
@@ -329,6 +282,53 @@
       "task_id": "cairn-native-tokenize",
       "timestamp": 1797249027.56454,
       "timestamp_str": "2026-12-14 14:50:27"
+    },
+    {
+      "agent": "acpRegistry:evren1",
+      "description": "[1/2] Plan: lower node_field and the type/error/node count and type_lookup helpers at their call sites (ADR-630), since node_field's 5-word signature misses the register inline path and the checker makes 6-10 calls per node. Target: no output change (parity gate), walk and compile both faster in an interleaved A/B, budgets stay green. M2 implement + measure + commit.",
+      "files_affected": [],
+      "impact_assessment": {
+        "benefits": "Removes per-visit call and marshaling cost from the type checker; also speeds the single-load count helpers everywhere.",
+        "mitigation": "Parity gate for output identity, full suite, interleaved A/B with identical probe output, budgets.",
+        "risks": "contract: exact node_field guard/trap semantics and first-match lookup; dependency: none; concurrency: none; state: conservative gating falls back to a normal call for non-binding or call-valued arguments.",
+        "why": "type_check is the walk's dominant term; node_field is called 1020 times in the library and 6-10 times per checker visit, each paying a framed ordered call."
+      },
+      "phase": "planning",
+      "phase_num": 2,
+      "plan_digest": "65de0195fd0ad30336bfec0458f2670bf664dc66f0ebc50f32765818dffae25a",
+      "status": "in_progress",
+      "task_id": "cairn-checker-inlines",
+      "timestamp": 1797316514.80508,
+      "timestamp_str": "2026-12-15 09:35:14"
+    },
+    {
+      "agent": "acpRegistry:evren1",
+      "checklists": "failed:arena-budget",
+      "description": "[2/2] Done. node_field (5-word signature missed the register inline) and type_lookup/type_count/error_count/node_count now lower at the call site under a conservative gate. A/B 41 rounds, identical outputs: walk 0.959x (37.3M vs 39.0M), compile 0.931x (48.1M vs 51.7M), tokenize 0.982x. Split evidence: parse-only 53.4M, +check-loop-call 56.3M, full 80.0M, ~575 cycles per node visit. Budgets walk 85/122 ms, compile 89/211 ms; arena unchanged (red by design). Suite 473 passed, 1 ignored including parity hashes. ADR-630.",
+      "files_affected": [],
+      "phase": "phase4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-checker-inlines",
+      "timestamp": 1797316529.70594,
+      "timestamp_str": "2026-12-15 09:35:29"
+    },
+    {
+      "agent": "acpRegistry:evren1",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-checker-inlines' completed successfully.",
+      "head": "b38b10a5ca5e48b2c7532b9a4a9d5c73905e903e",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-checker-inlines",
+      "timestamp": 1797316530.16029,
+      "timestamp_str": "2026-12-15 09:35:30"
     }
   ],
   "version": 1
