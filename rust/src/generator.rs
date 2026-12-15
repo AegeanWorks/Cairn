@@ -8855,6 +8855,12 @@ Some((*slot, *index_slot))
     /// into an outgoing area at `[rsp + 8(k-4)]`, where the callee reads them at
     /// `[rbp + 16 + 8(k-4)]` (SPEC Â§12).
     fn emit_ordered_call(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)]) {
+        if self.emit_node_field_call(name, arguments, homes) {
+            return;
+        }
+        if self.emit_buf_reader_call(name, arguments, homes) {
+            return;
+        }
         let registers = crate::codegen::ARGUMENT_REGISTERS;
         // Word width of each argument: a slice is two words (data, length), a
         // struct or enum one word per slot, a scalar one (ADR-391, ADR-394).
@@ -8958,6 +8964,143 @@ Some((*slot, *index_slot))
             self.assembler.pop(home);
             self.depth -= 8;
         }
+    }
+
+    /// `type_lookup(types, name_hash)` lowered at the call site (ADR-630): four
+    /// argument words fit the registers, so the ordered binding already holds
+    /// data, length and the hash; the body then runs here instead of a call
+    /// with a frame of its own. The scan is the library's - backwards from the
+    /// count, 16-byte entries of (hash, type), the first match wins, and a miss
+    /// answers -1 - and `type_count`/`error_count` are the single-load reads
+    /// the same gate covers.
+    fn emit_buf_reader_call(&mut self, name: &str, arguments: &[Expr],
+                            homes: &[(i64, &str)]) -> bool {
+        if name == "type_count" || name == "error_count" || name == "node_count" {
+            if arguments.len() != 1 {
+                return false;
+            }
+            let Expr::Name { slot, .. } = crate::optimize::peel_parens(Some(&arguments[0])).unwrap()
+            else {
+                return false;
+            };
+            let trap = self.fresh("count.trap");
+            let done = self.fresh("count.done");
+            self.load_slot(*slot + 1, "rdx", homes);
+            self.assembler.cmp_imm("rdx", 8);
+            self.assembler.jcc("b", &trap);
+            self.load_slot(*slot, "rcx", homes);
+            self.assembler.mov_load("rax", "rcx");
+            self.assembler.jmp(&done);
+            self.assembler.label(&trap);
+            self.emit_arena_trap();
+            self.assembler.label(&done);
+            return true;
+        }
+        if name != "type_lookup" || arguments.len() != 2 {
+            return false;
+        }
+        let Expr::Name { slot, .. } = crate::optimize::peel_parens(Some(&arguments[0])).unwrap()
+        else {
+            return false;
+        };
+        if !matches!(crate::optimize::peel_parens(Some(&arguments[1])).unwrap(),
+                     Expr::Name { .. } | Expr::IntLiteral { .. })
+        {
+            return false;
+        }
+        let types = *slot;
+        let trap = self.fresh("tl.trap");
+        let again = self.fresh("tl.loop");
+        let done = self.fresh("tl.done");
+        let miss = self.fresh("tl.miss");
+        // data rcx, length rdx, hash r9, cursor r8.
+        self.load_slot(types + 1, "rdx", homes);
+        self.emit_value_into(&arguments[1], "r9", homes);
+        self.assembler.cmp_imm("rdx", 8);
+        self.assembler.jcc("b", &trap);
+        self.load_slot(types, "rcx", homes);
+        self.assembler.mov_load("r8", "rcx");
+        self.assembler.label(&again);
+        self.assembler.test("r8");
+        self.assembler.jcc("le", &miss);
+        self.assembler.sub_imm("r8", 1);
+        self.assembler.shift_imm(4, "r8", 4);
+        self.assembler.mov_load_indexed("rax", "rcx", "r8", 0, 8);
+        self.assembler.cmp_reg_reg("rax", "r9");
+        let next = self.fresh("tl.next");
+        self.assembler.jcc("ne", &next);
+        self.assembler.mov_load_indexed("rax", "rcx", "r8", 0, 16);
+        self.assembler.jmp(&done);
+        self.assembler.label(&next);
+        self.assembler.shift_imm(5, "r8", 4);
+        self.assembler.jmp(&again);
+        self.assembler.label(&miss);
+        self.assembler.xor_zero("rax");
+        self.assembler.sub_imm("rax", 1);
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&done);
+        true
+    }
+
+    /// `node_field(nodes, id, which)` lowered straight at the call site when all
+    /// three arguments are simple - a Buf binding, and slot values or literals
+    /// that emit no call and therefore cannot clobber the registers the load
+    /// holds. The Buf is three words, so the generic path must marshal five and
+    /// the register-only inline never reaches it; the library makes this call
+    /// 1,020 times and the type checker alone 6 to 10 times per node visit
+    /// (ADR-630). The sequence is the ADR-624 body: a negative id answers zero
+    /// before any load, the length guard and the field offset keep the same
+    /// exit-3 trap, and an id at or past the count answers zero.
+    fn emit_node_field_call(&mut self, name: &str, arguments: &[Expr],
+                            homes: &[(i64, &str)]) -> bool {
+        if name != "node_field" || arguments.len() != 3 {
+            return false;
+        }
+        let Expr::Name { slot, .. } = crate::optimize::peel_parens(Some(&arguments[0])).unwrap()
+        else {
+            return false;
+        };
+        let simple = |expression: &Expr| {
+            matches!(crate::optimize::peel_parens(Some(expression)).unwrap(),
+                     Expr::Name { .. } | Expr::IntLiteral { .. })
+        };
+        if !simple(&arguments[1]) || !simple(&arguments[2]) {
+            return false;
+        }
+        let nodes = *slot;
+        let bad = self.fresh("nf.bad");
+        let trap = self.fresh("nf.trap");
+        let done = self.fresh("nf.done");
+        // data rcx, length rdx, id r8, which r9 - none of these four
+        // evaluations is a call, so no register below is disturbed.
+        self.load_slot(nodes + 1, "rdx", homes);
+        self.emit_value_into(&arguments[1], "r8", homes);
+        self.emit_value_into(&arguments[2], "r9", homes);
+        self.assembler.test("r8");
+        self.assembler.jcc("s", &bad);
+        self.assembler.cmp_imm("rdx", 8);
+        self.assembler.jcc("b", &trap);
+        self.load_slot(nodes, "rcx", homes);
+        self.assembler.mov_load("rax", "rcx");
+        self.assembler.cmp_reg_reg("r8", "rax");
+        self.assembler.jcc("ge", &bad);
+        self.assembler.shift_imm(4, "r8", 5);
+        self.assembler.add_imm("r8", 8);
+        self.assembler.shift_imm(4, "r9", 3);
+        self.assembler.binary(0x01, "r8", "r9");
+        self.assembler.sub_imm("rdx", 8);
+        self.assembler.cmp_reg_reg("r8", "rdx");
+        self.assembler.jcc("a", &trap);
+        self.assembler.mov_load_indexed("rax", "rcx", "r8", 0, 0);
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&bad);
+        self.assembler.xor_zero("rax");
+        self.assembler.label(&done);
+        true
     }
 
     /// A call to one of the packed-record readers (ADR-623) lowers inline: the
