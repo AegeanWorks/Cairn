@@ -2,6 +2,7 @@
 
 > **AUTO-GENERATED & VERIFIED BY `aikit update-kb`**
 > This document catalogues source modules, types, and exported functions. See Map Coverage for any stack it does not index.
+<!-- codebase-map-format: 1 -->
 
 ---
 
@@ -11,14 +12,14 @@
 - **Total Python Classes**: `1`
 - **Total Python Top-Level Functions**: `51`
 - **Total Python Class Methods**: `0`
-- **Total Python Source Lines**: `1929`
+- **Total Python Source Lines**: `1930`
 - **Total Rust Types**: `45`
 - **Total Rust Public Functions**: `323`
-- **Total Rust Source Lines**: `29045`
+- **Total Rust Source Lines**: `30121`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`8` module(s)), rust (`79` module(s))
-- **Not indexed by this map**: cpp (`94` file(s))
+- **Not indexed by this map**: cpp (`94` file(s)), rust test sources (`37` file(s) under `tests/`, skipped by design)
 
 > Only the languages listed under Indexed are catalogued. A language above is reported as not indexed, never as verified by this map.
 
@@ -109,7 +110,7 @@
 ### [`scripts/arena_budget.py`](scripts/arena_budget.py)
 > *Arena budget gate for the Cairn front end.*
 
-**Size**: `149` lines
+**Size**: `150` lines
 
 **Functions:**
 - `def fail(why, fix)`
@@ -294,7 +295,7 @@
 > The canonical formatter (ADR-390, ADR-414): one layout, no options.
 - **Functions**: `format_source`, `normalize`
 
-### `rust/src/generator.rs` (11101 lines)
+### `rust/src/generator.rs` (12065 lines)
 > Code generation, first slice: the entry stub and frameless functions with simple expressions.
 - **Types**: `CodeGenerator`
 - **Functions**: `for_target`, `new`, `generate_size`, `generate`
@@ -349,7 +350,7 @@
 - **Types**: `Stage`, `PipelineFacts`, `StageOutcome`, `Pipeline`
 - **Functions**: `next`, `is_terminal`, `label`, `apply`, `scan`, `new`, `advance`, `run`
 
-### `rust/src/runtime.rs` (891 lines)
+### `rust/src/runtime.rs` (1003 lines)
 > Runtime helpers emitted into every executable.
 - **Functions**: `emit_arg_fill`, `emit_argc`, `emit_arg_byte`, `emit_read_char`, `emit_out_flush`, `emit_out_append`, `emit_out_flush_work_linux`, `emit_div_zero_linux`, `emit_linux_stubs`, `emit_argc_linux`, `emit_arg_byte_linux`, `emit_read_char_linux`, `emit_out_flush_work`, `emit_print_i64`, `emit_print_char`, `emit_print_hex`, `emit_popcount`, `emit_clz`, `emit_print_str`, `emit_str_len`, `emit_str_byte`, `emit_div_zero`, `emit_print_float`, `emit_runtime`, `emit_all`
 
