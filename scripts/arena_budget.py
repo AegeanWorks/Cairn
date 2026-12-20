@@ -14,8 +14,9 @@ purpose (ADR-488): the gate failed until the walk stopped accumulating nodes.
 ADR-548 halved both again on the user's instruction; the packed token record
 reclaimed the token buffer (503,448 bytes), so ADR-562 lowered the budgets a
 third time (the user's instruction) to 450,000 / 850,000 against a measured
-503,448 / 915,696. The gate is red today and blocks work until the token buffer
-and the walk's reservations shrink further.
+503,448 / 915,696. ADR-631..633 shrank the token buffer to 4-byte records and
+the walk's node/type/signature/error reservations; the gate is green at
+847,048 total and 349,264 tokens.
   total  <= 850,000 bytes
   tokens <= 450,000 bytes
 """

@@ -2031,6 +2031,37 @@ impl<'a> CodeGenerator<'a> {
             && function.return_type == "Buf"
         {
             self.emit_buf_set_i64_le(&function.parameters, &homes);
+        } else if function.name == "buf_put_i32_le"
+            && function.parameters.len() == 2
+            && function.parameters[0].type_name == "Buf"
+            && function.parameters[1].type_name == "i64"
+            && function.return_type == "Buf"
+        {
+            self.emit_buf_put_i32_le(&function.parameters, &homes);
+        } else if (function.name == "emit_load_slot" || function.name == "emit_store_slot")
+            && function.parameters.len() == 2
+            && function.parameters[0].type_name == "Buf"
+            && function.parameters[1].type_name == "i64"
+            && function.return_type == "Buf"
+        {
+            let opcode = if function.name == "emit_load_slot" { [72, 139, 133] } else { [72, 137, 133] };
+            self.emit_slot_op_append(&function.parameters, &homes, opcode);
+        } else if function.name == "emit_patch_i32"
+            && function.parameters.len() == 3
+            && function.parameters[0].type_name == "Buf"
+            && function.parameters[1].type_name == "i64"
+            && function.parameters[2].type_name == "i64"
+            && function.return_type == "Buf"
+        {
+            self.emit_patch_i32_body(&function.parameters, &homes);
+        } else if (function.name == "fixup_put" || function.name == "label_put")
+            && function.parameters.len() == 3
+            && function.parameters[0].type_name == "Buf"
+            && function.parameters[1].type_name == "i64"
+            && function.parameters[2].type_name == "i64"
+            && function.return_type == "Buf"
+        {
+            self.emit_table_put_body(&function.parameters, &homes);
         } else if function.name == "node_alloc"
             && function.parameters.len() == 1
             && function.parameters[0].type_name == "Buf"
@@ -8493,10 +8524,10 @@ Some((*slot, *index_slot))
         self.load_slot(view + 1, "rdx", homes);
         let trap = self.fresh("read_i64.trap");
         let ok = self.fresh("read_i64.ok");
-        self.assembler.cmp_imm("rdx", 8);
-        self.assembler.jcc("b", &trap);
-        self.assembler.sub_imm("rdx", 8);
-        self.assembler.cmp_reg_reg("rax", "rdx");
+        self.assembler.test("rax");
+        self.assembler.jcc("s", &trap);
+        self.assembler.lea_imm("rcx", "rax", 8);
+        self.assembler.cmp_reg_reg("rcx", "rdx");
         self.assembler.jcc("a", &trap);
         self.load_slot(view, "rdx", homes);
         self.assembler.mov_load_indexed("rax", "rdx", "rax", 0, 0);
@@ -8506,12 +8537,14 @@ Some((*slot, *index_slot))
         self.assembler.label(&ok);
     }
 
-    /// The packed token readers (ADR-623). Each has the library's one guard - a
-    /// negative index, or the wrapped `(index + 1) * 8` past the buffer length,
-    /// compared signed - and then, for `token_kind` and `token_a`, the record
-    /// read inline: `index * 8` behind the same checked one-load `read_i64_le`
-    /// emits (the slice trap, exit 3), then the kind from the top four bits or
-    /// the low sixty. `token_b` never touches memory: it answers `index + 1`.
+    /// The packed token readers (ADR-623, four-byte records): each has the
+    /// library's one guard - a negative index, or the wrapped `(index + 2) * 4`
+    /// past the buffer length, compared signed - and then, for `token_kind` and
+    /// `token_a`, the record read inline behind the same checked one-load
+    /// `read_i64_le` emits (the slice trap, exit 3). The low three bits are the
+    /// kind; a zero kind with a nonzero payload is a side entry eight bytes from
+    /// the buffer's end; word/bytes/float payloads rebuild their 64-bit pack.
+    /// `token_b` never touches memory: it answers `index + 1`.
     fn emit_token_reader(&mut self, name: &str, parameters: &[crate::syntax::Parameter],
                          homes: &[(i64, &str)]) {
         let tokens = parameters[0].slot;
@@ -8521,36 +8554,91 @@ Some((*slot, *index_slot))
         self.load_slot(index, "rax", homes);
         self.assembler.test("rax");
         self.assembler.jcc("s", &bad);
-        self.assembler.lea_imm("rcx", "rax", 1);
-        self.assembler.shift_imm(4, "rcx", 3);
-        self.load_slot(tokens + 1, "rdx", homes);
-        self.assembler.cmp_reg_reg("rcx", "rdx");
+        self.assembler.lea_index("rcx", "rax", 2, 8);
+        self.load_slot(tokens + 1, "r10", homes);
+        self.assembler.cmp_reg_reg("rcx", "r10");
         self.assembler.jcc("g", &bad);
         if name == "token_b" {
             self.assembler.add_imm("rax", 1);
             self.assembler.jmp(&done);
         } else {
-            self.assembler.shift_imm(4, "rax", 3);
+            self.assembler.shift_imm(4, "rax", 2);
             let trap = self.fresh("token.trap");
             let ok = self.fresh("token.ok");
-            self.assembler.cmp_imm("rdx", 8);
-            self.assembler.jcc("b", &trap);
-            self.assembler.sub_imm("rdx", 8);
-            self.assembler.cmp_reg_reg("rax", "rdx");
-            self.assembler.jcc("a", &trap);
-            self.load_slot(tokens, "rdx", homes);
-            self.assembler.mov_load_indexed("rax", "rdx", "rax", 0, 0);
+            self.assembler.cmp_imm("rcx", 8);
+            self.assembler.jcc("l", &trap);
+            self.load_slot(tokens, "r8", homes);
+            self.assembler.mov_load_indexed("rax", "r8", "rax", 0, 0);
             self.assembler.jmp(&ok);
             self.assembler.label(&trap);
             self.emit_arena_trap();
             self.assembler.label(&ok);
             if name == "token_kind" {
+                let side = self.fresh("tk.side");
+                let ret_five = self.fresh("tk.five");
+                self.assembler.test_imm("rax", 7);
+                self.assembler.jcc("e", &side);
+                self.assembler.arith_imm(4, "rax", 7);
+                self.assembler.jmp(&done);
+                self.assembler.label(&side);
+                self.assembler.shift_imm(4, "rax", 32);
+                self.assembler.shift_imm(5, "rax", 35);
+                self.assembler.test("rax");
+                self.assembler.jcc("e", &ret_five);
+                self.assembler.mov_reg_reg("rcx", "r10");
+                self.assembler.binary(0x29, "rcx", "rax");
+                self.assembler.test("rcx");
+                self.assembler.jcc("s", &ret_five);
+                self.assembler.lea_imm("rdx", "rcx", 8);
+                self.assembler.cmp_reg_reg("rdx", "r10");
+                self.assembler.jcc("g", &ret_five);
+                self.assembler.mov_load_indexed("rax", "r8", "rcx", 0, 0);
                 self.assembler.shift_imm(5, "rax", 60);
+                self.assembler.jmp(&done);
+                self.assembler.label(&ret_five);
+                self.assembler.mov_imm32("rax", 5);
             } else {
+                let side = self.fresh("ta.side");
+                let packed = self.fresh("ta.packed");
+                let ret_zero = self.fresh("ta.zero");
+                self.assembler.test_imm("rax", 7);
+                self.assembler.jcc("e", &side);
+                self.assembler.mov_reg_reg("rcx", "rax");
+                self.assembler.arith_imm(4, "rcx", 7);
+                self.assembler.shift_imm(4, "rax", 32);
+                self.assembler.shift_imm(5, "rax", 35);
+                self.assembler.cmp_imm("rcx", 2);
+                self.assembler.jcc("e", &packed);
+                self.assembler.cmp_imm("rcx", 6);
+                self.assembler.jcc("ge", &packed);
+                self.assembler.jmp(&done);
+                self.assembler.label(&packed);
+                self.assembler.mov_reg_reg("rdx", "rax");
+                self.assembler.shift_imm(5, "rdx", 9);
+                self.assembler.shift_imm(4, "rdx", 32);
+                self.assembler.shift_imm(4, "rax", 55);
+                self.assembler.shift_imm(5, "rax", 55);
+                self.assembler.binary(0x01, "rax", "rdx");
+                self.assembler.jmp(&done);
+                self.assembler.label(&side);
+                self.assembler.shift_imm(4, "rax", 32);
+                self.assembler.shift_imm(5, "rax", 35);
+                self.assembler.test("rax");
+                self.assembler.jcc("e", &ret_zero);
+                self.assembler.mov_reg_reg("r9", "r10");
+                self.assembler.binary(0x29, "r9", "rax");
+                self.assembler.test("r9");
+                self.assembler.jcc("s", &ret_zero);
+                self.assembler.lea_imm("rdx", "r9", 8);
+                self.assembler.cmp_reg_reg("rdx", "r10");
+                self.assembler.jcc("g", &ret_zero);
+                self.assembler.mov_load_indexed("rax", "r8", "r9", 0, 0);
                 self.assembler.shift_imm(4, "rax", 4);
                 self.assembler.shift_imm(5, "rax", 4);
+                self.assembler.jmp(&done);
+                self.assembler.label(&ret_zero);
+                self.assembler.xor_zero("rax");
             }
-            self.assembler.jmp(&done);
         }
         self.assembler.label(&bad);
         if name == "token_kind" {
@@ -8629,56 +8717,26 @@ Some((*slot, *index_slot))
         self.load_slot(slot + 1, "rdx", homes);
         self.load_slot(slot + 2, "r8", homes);
         let in_place = self.fresh("buf.inplace");
-        let have_cap = self.fresh("buf.havecap");
-        let grew = self.fresh("buf.grew");
-        let copy = self.fresh("buf.copy");
-        let copied = self.fresh("buf.copied");
-        let append = self.fresh("buf.append");
-        self.assembler.cmp_reg_reg("rdx", "r8");
-        self.assembler.jcc("b", &in_place);
-        // Full: double the run (or start at eight), copy the old bytes, append.
-        self.assembler.push("rcx");
-        self.depth += 8;
-        self.assembler.push("rdx");
-        self.depth += 8;
-        self.assembler.mov_imm32("rsi", 0);
-        self.assembler.cmp_reg_reg("r8", "rsi");
-        self.assembler.jcc("ne", &have_cap);
-        self.assembler.mov_imm32("rcx", 8);
-        self.assembler.jmp(&grew);
-        self.assembler.label(&have_cap);
-        self.assembler.lea_scale("rcx", "r8", "r8", 0, 0);
-        self.assembler.label(&grew);
-        self.emit_arena_bump();
-        self.assembler.mov_reg_reg("r8", "rcx");
-        self.assembler.pop("rdx");
-        self.depth -= 8;
-        self.assembler.pop("rsi");
-        self.depth -= 8;
-        self.assembler.push("rax");
-        self.depth += 8;
-        self.assembler.xor_zero("rcx");
-        self.assembler.label(&copy);
-        self.assembler.cmp_reg_reg("rcx", "rdx");
-        self.assembler.jcc("ae", &copied);
-        self.assembler.mov_load8_zx("r9", "rsi", 0);
-        self.assembler.mov_store8("rax", 0, "r9");
-        self.assembler.add_imm("rsi", 1);
-        self.assembler.add_imm("rax", 1);
-        self.assembler.add_imm("rcx", 1);
-        self.assembler.jmp(&copy);
-        self.assembler.label(&copied);
-        self.assembler.pop("rax");
-        self.depth -= 8;
-        self.assembler.jmp(&append);
-        self.assembler.label(&in_place);
-        self.assembler.mov_reg_reg("rax", "rcx");
-        self.assembler.label(&append);
+        let done = self.fresh("buf.done");
         self.assembler.pop("r9");
         self.depth -= 8;
+        self.assembler.cmp_reg_reg("rdx", "r8");
+        self.assembler.jcc("b", &in_place);
+        let padding = if self.depth % 16 != 0 { 8 } else { 0 };
+        if padding > 0 {
+            self.assembler.sub_rsp(padding);
+        }
+        self.assembler.call(crate::runtime::BUF_GROW_LABEL);
+        if padding > 0 {
+            self.assembler.add_rsp(padding);
+        }
+        self.assembler.jmp(&done);
+        self.assembler.label(&in_place);
+        self.assembler.mov_reg_reg("rax", "rcx");
         self.assembler.lea_scale("rsi", "rax", "rdx", 0, 0);
         self.assembler.mov_store8("rsi", 0, "r9");
         self.assembler.add_imm("rdx", 1);
+        self.assembler.label(&done);
     }
 
     /// `buf_set(b, index, byte) -> Buf`: a checked random write (ADR-408).
@@ -8861,6 +8919,9 @@ Some((*slot, *index_slot))
         if self.emit_buf_reader_call(name, arguments, homes) {
             return;
         }
+        if self.emit_node_alloc_call(name, arguments, homes) {
+            return;
+        }
         let registers = crate::codegen::ARGUMENT_REGISTERS;
         // Word width of each argument: a slice is two words (data, length), a
         // struct or enum one word per slot, a scalar one (ADR-391, ADR-394).
@@ -8950,11 +9011,100 @@ Some((*slot, *index_slot))
             if self.emit_token_reader_call(name, arguments.len()) {
                 return;
             }
+            if self.emit_trivial_call(name) {
+                return;
+            }
+            if name == "word_at_pack" && arguments.len() == 2
+                && self.call_signature_is("word_at_pack", &["[]u8", "i64"], "[]u8")
+            {
+                self.emit_word_at_pack_call();
+                return;
+            }
+            if name == "slice_equal" && arguments.len() == 2
+                && self.call_signature_is("slice_equal", &["[]u8", "[]u8"], "i64")
+            {
+                self.emit_slice_equal_call();
+                return;
+            }
+            if name == "name_hash" && arguments.len() == 1
+                && self.call_signature_is("name_hash", &["[]u8"], "i64")
+            {
+                self.emit_name_hash_call();
+                return;
+            }
+            if name == "buf_put_i32_le" && arguments.len() == 2
+                && self.call_signature_is("buf_put_i32_le", &["Buf", "i64"], "Buf")
+            {
+                let slow = self.fresh("bp32i.slow");
+                let done = self.fresh("bp32i.done");
+                self.assembler.lea_imm("rax", "rdx", 4);
+                self.assembler.cmp_reg_reg("rax", "r8");
+                self.assembler.jcc("a", &slow);
+                self.assembler.mov_store_indexed("rcx", "rdx", 0, 0, "r9");
+                self.assembler.add_imm("rdx", 4);
+                self.assembler.mov_reg_reg("rax", "rcx");
+                self.assembler.jmp(&done);
+                self.assembler.label(&slow);
+                self.call_site(&function_label("buf_put_i32_le"));
+                self.assembler.label(&done);
+                return;
+            }
+            if arguments.len() == 2 && self.call_signature_is(name, &["Buf", "i64"], "i64") {
+                let slot_scan = match name {
+                    "slot_find" => Some((8, 48)),
+                    "slot_width" => Some((16, 1)),
+                    "slot_type" => Some((24, 0)),
+                    _ => None,
+                };
+                if let Some((offset, default)) = slot_scan {
+                    self.emit_slot_scan_call(offset, default);
+                    return;
+                }
+                if name == "label_find" {
+                    self.emit_label_find_call();
+                    return;
+                }
+                if name == "fixup_site" || name == "fixup_hash" {
+                    let base = if name == "fixup_site" { 8 } else { 16 };
+                    self.emit_fixup_field_call(base);
+                    return;
+                }
+            }
             if self.try_emit_foreign_inline(name, arguments, homes) {
                 return;
             }
             let label = function_label(name);
             self.call_site(&label);
+            return;
+        }
+        if name == "node_set" && arguments.len() == 6
+            && self.call_signature_is("node_set",
+                &["Buf", "i64", "i64", "i64", "i64", "i64"], "i64")
+        {
+            self.emit_node_set_inline();
+            self.assembler.add_rsp(area);
+            self.depth -= area;
+            for home in extras.iter().rev() {
+                self.assembler.pop(home);
+                self.depth -= 8;
+            }
+            return;
+        }
+        if (name == "emit_patch_i32" || name == "fixup_put" || name == "label_put")
+            && arguments.len() == 3
+            && self.call_signature_is(name, &["Buf", "i64", "i64"], "Buf")
+        {
+            if name == "emit_patch_i32" {
+                self.emit_patch_i32_inline();
+            } else {
+                self.emit_table_put_inline();
+            }
+            self.assembler.add_rsp(area);
+            self.depth -= area;
+            for home in extras.iter().rev() {
+                self.assembler.pop(home);
+                self.depth -= 8;
+            }
             return;
         }
         self.assembler.call(&function_label(name));
@@ -8963,6 +9113,388 @@ Some((*slot, *index_slot))
         for home in extras.iter().rev() {
             self.assembler.pop(home);
             self.depth -= 8;
+        }
+    }
+
+    fn call_signature_is(&self, name: &str, parameters: &[&str], result: &str) -> bool {
+        self.functions.iter().any(|function| {
+            function.name.as_ref() == name
+                && function.return_type == result
+                && function.parameters.len() == parameters.len()
+                && function.parameters.iter().zip(parameters).all(|(parameter, wanted)| {
+                    parameter.type_name == *wanted && parameter.array_size.is_none()
+                })
+        })
+    }
+
+    /// `node_alloc(nodes)` at the call site (ADR-634): the parser allocates one
+    /// node per AST cell, so the framed call and its ordered argument marshal
+    /// are paid over forty thousand times per walk. The Buf binding's data and
+    /// length are already in slots; the native body's length guard, counter
+    /// increment and exit-3 trap run here instead.
+    /// `slot_find` / `slot_width` / `slot_type` after the ordered binding
+    /// filled rcx (data), rdx (length), r8 (capacity) and r9 (pack): a backward
+    /// scan of the 32-byte slot rows with direct 8-byte loads; `offset` is the
+    /// answer field from the pack word (8 slot, 16 width, 24 type hash) and
+    /// `default` answers a miss.
+    fn emit_slot_scan_call(&mut self, offset: i64, default: i64) {
+        let trap = self.fresh("slots.trap");
+        let again = self.fresh("slots.again");
+        let next = self.fresh("slots.next");
+        let miss = self.fresh("slots.miss");
+        let done = self.fresh("slots.done");
+        self.assembler.cmp_imm("rdx", 8);
+        self.assembler.jcc("b", &trap);
+        self.assembler.mov_load("r8", "rcx");
+        self.assembler.label(&again);
+        self.assembler.sub_imm("r8", 1);
+        self.assembler.test("r8");
+        self.assembler.jcc("s", &miss);
+        self.assembler.mov_reg_reg("rdx", "r8");
+        self.assembler.shift_imm(4, "rdx", 5);
+        self.assembler.mov_load_indexed("rax", "rcx", "rdx", 0, 8);
+        self.assembler.cmp_reg_reg("rax", "r9");
+        self.assembler.jcc("ne", &next);
+        self.assembler.mov_load_indexed("rax", "rcx", "rdx", 0, 8 + offset);
+        self.assembler.jmp(&done);
+        self.assembler.label(&next);
+        self.assembler.jmp(&again);
+        self.assembler.label(&miss);
+        self.assembler.mov_imm32("rax", default);
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&done);
+    }
+
+    /// `label_find` after the ordered binding: forward scan of 16-byte label
+    /// rows (hash at 8 + i * 16, offset at 16 + i * 16), -1 on a miss.
+    fn emit_label_find_call(&mut self) {
+        let trap = self.fresh("lfind.trap");
+        let again = self.fresh("lfind.again");
+        let next = self.fresh("lfind.next");
+        let miss = self.fresh("lfind.miss");
+        let done = self.fresh("lfind.done");
+        self.assembler.cmp_imm("rdx", 8);
+        self.assembler.jcc("b", &trap);
+        self.assembler.mov_load("r8", "rcx");
+        self.assembler.xor_zero("rdx");
+        self.assembler.label(&again);
+        self.assembler.cmp_reg_reg("rdx", "r8");
+        self.assembler.jcc("ge", &miss);
+        self.assembler.mov_reg_reg("rax", "rdx");
+        self.assembler.shift_imm(4, "rax", 4);
+        self.assembler.mov_load_indexed("rax", "rcx", "rax", 0, 8);
+        self.assembler.cmp_reg_reg("rax", "r9");
+        self.assembler.jcc("ne", &next);
+        self.assembler.mov_reg_reg("rax", "rdx");
+        self.assembler.shift_imm(4, "rax", 4);
+        self.assembler.mov_load_indexed("rax", "rcx", "rax", 0, 16);
+        self.assembler.jmp(&done);
+        self.assembler.label(&next);
+        self.assembler.add_imm("rdx", 1);
+        self.assembler.jmp(&again);
+        self.assembler.label(&miss);
+        self.assembler.mov_imm64("rax", -1);
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&done);
+    }
+
+    /// `fixup_site` / `fixup_hash` after the ordered binding: read the 8-byte
+    /// field at `base + index * 16` with the same negative/overflow trap check
+    /// as `read_i64_le`.
+    fn emit_fixup_field_call(&mut self, base: i64) {
+        let trap = self.fresh("ffld.trap");
+        let done = self.fresh("ffld.done");
+        self.assembler.mov_reg_reg("rax", "r9");
+        self.assembler.shift_imm(4, "rax", 4);
+        if base != 0 {
+            self.assembler.add_imm("rax", base);
+        }
+        self.assembler.test("rax");
+        self.assembler.jcc("s", &trap);
+        self.assembler.lea_imm("r9", "rax", 8);
+        self.assembler.cmp_reg_reg("r9", "rdx");
+        self.assembler.jcc("a", &trap);
+        self.assembler.mov_load_indexed("rax", "rcx", "rax", 0, 0);
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&done);
+    }
+
+    /// `name_hash(text)` after the ordered binding filled rcx (data) and rdx
+    /// (length): djb2 with multiplier 33, in place with rax as the hash and
+    /// r8 the index; scratch r9 holds each zero-extended byte.
+    fn emit_name_hash_call(&mut self) {
+        let again = self.fresh("nhash.loop");
+        let done = self.fresh("nhash.done");
+        self.assembler.mov_imm32("rax", 5381);
+        self.assembler.xor_zero("r8");
+        self.assembler.label(&again);
+        self.assembler.cmp_reg_reg("r8", "rdx");
+        self.assembler.jcc("ae", &done);
+        self.assembler.movzx_load8_sib("r9", "rcx", "r8");
+        self.assembler.imul_imm("rax", "rax", 33);
+        self.assembler.binary(0x01, "rax", "r9");
+        self.assembler.add_imm("r8", 1);
+        self.assembler.jmp(&again);
+        self.assembler.label(&done);
+    }
+
+    /// `slice_equal(left, right)` after the ordered binding filled the two slice
+    /// pairs (rcx/rdx and r8/r9): unequal lengths answer 0 immediately, equal
+    /// lengths compare bytes with one repz cmpsb, preserving the scratch pair.
+    fn emit_slice_equal_call(&mut self) {
+        let noteq = self.fresh("sliceeq.noteq");
+        let done = self.fresh("sliceeq.done");
+        self.assembler.cmp_reg_reg("rdx", "r9");
+        self.assembler.jcc("ne", &noteq);
+        self.push_compare_scratch();
+        self.assembler.mov_reg_reg("rsi", "rcx");
+        self.assembler.mov_reg_reg("rdi", "r8");
+        self.assembler.mov_reg_reg("rcx", "rdx");
+        self.assembler.xor_zero("rax");
+        self.assembler.repz_cmpsb();
+        self.assembler.setcc("z");
+        self.pop_compare_scratch();
+        self.assembler.jmp(&done);
+        self.assembler.label(&noteq);
+        self.assembler.xor_zero("rax");
+        self.assembler.label(&done);
+    }
+
+    /// `word_at_pack(text, packed)` after the ordered binding filled rcx (text
+    /// data), rdx (text length) and r8 (pack): the native body's four moves,
+    /// returning the slice in rax/rdx, without a framed call.
+    fn emit_word_at_pack_call(&mut self) {
+        let empty = self.fresh("watp.empty");
+        let done = self.fresh("watp.done");
+        self.assembler.mov_reg_reg("rax", "r8");
+        self.assembler.shift_imm(5, "rax", 32);
+        self.assembler.mov_reg_reg("r9", "r8");
+        self.assembler.shift_imm(4, "r9", 32);
+        self.assembler.shift_imm(5, "r9", 32);
+        self.assembler.mov_reg_reg("r8", "rax");
+        self.assembler.binary(0x01, "r8", "r9");
+        self.assembler.cmp_reg_reg("r8", "rdx");
+        self.assembler.jcc("a", &empty);
+        self.assembler.binary(0x01, "rax", "rcx");
+        self.assembler.mov_reg_reg("rdx", "r9");
+        self.assembler.jmp(&done);
+        self.assembler.label(&empty);
+        self.assembler.mov_reg_reg("rax", "rcx");
+        self.assembler.xor_zero("rdx");
+        self.assembler.label(&done);
+    }
+
+    /// `emit_patch_i32(out, at, value)` in place after the ordered binding:
+    /// rcx data, rdx length, r8 capacity, r9 at, value at [rsp]. Each of the
+    /// four `buf_set` byte checks collapses into at < len and at + 3 < len,
+    /// then one 32-bit store; the buffer is returned in rax/rdx/r8.
+    fn emit_patch_i32_inline(&mut self) {
+        let trap = self.fresh("patch.trap");
+        let done = self.fresh("patch.done");
+        self.assembler.mov_load_rsp_disp(0, "rsi");
+        self.assembler.cmp_reg_reg("r9", "rdx");
+        self.assembler.jcc("ae", &trap);
+        self.assembler.lea_imm("rax", "r9", 3);
+        self.assembler.cmp_reg_reg("rax", "rdx");
+        self.assembler.jcc("ae", &trap);
+        self.assembler.lea_scale("r11", "rcx", "r9", 0, 0);
+        self.assembler.mov_store32("r11", 0, "rsi");
+        self.assembler.mov_reg_reg("rax", "rcx");
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&done);
+    }
+
+    /// `fixup_put` / `label_put` in place after the ordered binding: rcx data,
+    /// rdx length, r8 capacity, r9 first word, second word at [rsp]. Writes the
+    /// two 8-byte fields at 8 + count * 16 and 16 + count * 16 with the
+    /// library's bounds checks, stores count + 1 in the header and returns the
+    /// buffer in rax/rdx/r8.
+    fn emit_table_put_inline(&mut self) {
+        let trap = self.fresh("tput.trap");
+        let done = self.fresh("tput.done");
+        self.assembler.mov_load_rsp_disp(0, "rsi");
+        self.assembler.cmp_imm("rdx", 8);
+        self.assembler.jcc("b", &trap);
+        self.assembler.mov_load("rax", "rcx");
+        self.assembler.mov_reg_reg("r11", "rax");
+        self.assembler.shift_imm(4, "r11", 4);
+        self.assembler.add_imm("r11", 8);
+        self.assembler.sub_imm("rdx", 8);
+        self.assembler.cmp_reg_reg("r11", "rdx");
+        self.assembler.jcc("a", &trap);
+        self.assembler.mov_store_indexed("rcx", "r11", 0, 0, "r9");
+        self.assembler.add_imm("r11", 8);
+        self.assembler.cmp_reg_reg("r11", "rdx");
+        self.assembler.jcc("a", &trap);
+        self.assembler.mov_store_indexed("rcx", "r11", 0, 0, "rsi");
+        self.assembler.add_imm("rax", 1);
+        self.assembler.mov_store_reg("rcx", "rax");
+        self.assembler.mov_reg_reg("rax", "rcx");
+        self.assembler.add_imm("rdx", 8);
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&done);
+    }
+
+    /// Special body for `emit_patch_i32`: same checks and store, in place.
+    fn emit_patch_i32_body(&mut self, parameters: &[crate::syntax::Parameter],
+                           homes: &[(i64, &str)]) {
+        let b = parameters[0].slot;
+        let at = parameters[1].slot;
+        let value = parameters[2].slot;
+        let trap = self.fresh("patch.trap");
+        let done = self.fresh("patch.done");
+        self.load_slot(b, "rax", homes);
+        self.load_slot(b + 1, "rdx", homes);
+        self.load_slot(b + 2, "r8", homes);
+        self.load_slot(at, "r9", homes);
+        self.load_slot(value, "rsi", homes);
+        self.assembler.cmp_reg_reg("r9", "rdx");
+        self.assembler.jcc("ae", &trap);
+        self.assembler.lea_imm("rcx", "r9", 3);
+        self.assembler.cmp_reg_reg("rcx", "rdx");
+        self.assembler.jcc("ae", &trap);
+        self.assembler.lea_scale("rcx", "rax", "r9", 0, 0);
+        self.assembler.mov_store32("rcx", 0, "rsi");
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&done);
+    }
+
+    /// Special body for `fixup_put` / `label_put`: appends two 8-byte fields
+    /// at 8 + count * 16 and bumps the header count at [0..8].
+    fn emit_table_put_body(&mut self, parameters: &[crate::syntax::Parameter],
+                           homes: &[(i64, &str)]) {
+        let b = parameters[0].slot;
+        let first = parameters[1].slot;
+        let second = parameters[2].slot;
+        let trap = self.fresh("tput.trap");
+        let done = self.fresh("tput.done");
+        self.load_slot(b, "rcx", homes);
+        self.load_slot(b + 1, "rdx", homes);
+        self.assembler.cmp_imm("rdx", 8);
+        self.assembler.jcc("b", &trap);
+        self.assembler.mov_load("rax", "rcx");
+        self.assembler.mov_reg_reg("r8", "rax");
+        self.assembler.shift_imm(4, "r8", 4);
+        self.assembler.add_imm("r8", 8);
+        self.assembler.sub_imm("rdx", 8);
+        self.assembler.cmp_reg_reg("r8", "rdx");
+        self.assembler.jcc("a", &trap);
+        self.load_slot(first, "r9", homes);
+        self.assembler.mov_store_indexed("rcx", "r8", 0, 0, "r9");
+        self.assembler.add_imm("r8", 8);
+        self.assembler.cmp_reg_reg("r8", "rdx");
+        self.assembler.jcc("a", &trap);
+        self.load_slot(second, "rsi", homes);
+        self.assembler.mov_store_indexed("rcx", "r8", 0, 0, "rsi");
+        self.assembler.add_imm("rax", 1);
+        self.assembler.mov_store_reg("rcx", "rax");
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&done);
+        self.load_slot(b, "rax", homes);
+        self.load_slot(b + 1, "rdx", homes);
+        self.load_slot(b + 2, "r8", homes);
+    }
+
+    /// `node_set(nodes, id, kind, value, first, next)` after the ordered
+    /// binding: rcx data, rdx length, r8 capacity, r9 id and the four trailing
+    /// words at [rsp], [rsp+8], [rsp+16], [rsp+24]. The native body's two
+    /// checked stores run here instead of paying the framed call and its stack
+    /// argument marshal for every AST node.
+    fn emit_node_set_inline(&mut self) {
+        let trap = self.fresh("nset.trap");
+        let done = self.fresh("nset.done");
+        self.assembler.cmp_imm("rdx", 8);
+        self.assembler.jcc("b", &trap);
+        self.assembler.sub_imm("rdx", 8);
+        self.assembler.mov_reg_reg("rax", "r9");
+        self.assembler.shift_imm(4, "rax", 4);
+        self.assembler.add_imm("rax", 8);
+        self.assembler.cmp_reg_reg("rax", "rdx");
+        self.assembler.jcc("a", &trap);
+        self.assembler.mov_load_rsp_disp(8, "rsi");
+        self.assembler.mov_store_indexed("rcx", "rax", 0, 0, "rsi");
+        self.assembler.add_imm("rax", 8);
+        self.assembler.cmp_reg_reg("rax", "rdx");
+        self.assembler.jcc("a", &trap);
+        self.assembler.mov_load_rsp_disp(0, "rsi");
+        self.assembler.arith_imm(4, "rsi", 255);
+        self.assembler.mov_load_rsp_disp(16, "r8");
+        self.assembler.shift_imm(4, "r8", 36);
+        self.assembler.shift_imm(5, "r8", 28);
+        self.assembler.binary(0x09, "rsi", "r8");
+        self.assembler.mov_load_rsp_disp(24, "r8");
+        self.assembler.shift_imm(4, "r8", 36);
+        self.assembler.binary(0x09, "rsi", "r8");
+        self.assembler.mov_store_indexed("rcx", "rax", 0, 0, "rsi");
+        self.assembler.mov_reg_reg("rax", "r9");
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&done);
+    }
+
+    fn emit_node_alloc_call(&mut self, name: &str, arguments: &[Expr],
+                            homes: &[(i64, &str)]) -> bool {
+        if name != "node_alloc" || arguments.len() != 1
+            || !self.call_signature_is("node_alloc", &["Buf"], "i64")
+        {
+            return false;
+        }
+        let Expr::Name { slot, .. } = crate::optimize::peel_parens(Some(&arguments[0])).unwrap()
+        else {
+            return false;
+        };
+        let trap = self.fresh("nalloc.trap");
+        let done = self.fresh("nalloc.done");
+        self.load_slot(*slot, "rcx", homes);
+        self.load_slot(*slot + 1, "rdx", homes);
+        self.assembler.cmp_imm("rdx", 8);
+        self.assembler.jcc("b", &trap);
+        self.assembler.mov_load("rax", "rcx");
+        self.assembler.lea_imm("r9", "rax", 1);
+        self.assembler.mov_store_reg("rcx", "r9");
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&done);
+        true
+    }
+
+    /// Tiny library helpers whose argument words are already in the argument
+    /// registers after the ordered binding: `pack(node, next)` is one shift and
+    /// one LEA, `unpack_node` a 32-bit move (zero-extending), `unpack_next` a
+    /// shift. The parser calls them on every expression result and child link.
+    fn emit_trivial_call(&mut self, name: &str) -> bool {
+        match name {
+            "pack" if self.call_signature_is("pack", &["i64", "i64"], "i64") => {
+                self.assembler.shift_imm(4, "rdx", 32);
+                self.assembler.lea_scale("rax", "rcx", "rdx", 0, 0);
+                true
+            }
+            "unpack_node" if self.call_signature_is("unpack_node", &["i64"], "i64") => {
+                self.assembler.mov_reg_reg32("rax", "rcx");
+                true
+            }
+            "unpack_next" if self.call_signature_is("unpack_next", &["i64"], "i64") => {
+                self.assembler.mov_reg_reg("rax", "rcx");
+                self.assembler.shift_imm(5, "rax", 32);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -8975,7 +9507,9 @@ Some((*slot, *index_slot))
     /// the same gate covers.
     fn emit_buf_reader_call(&mut self, name: &str, arguments: &[Expr],
                             homes: &[(i64, &str)]) -> bool {
-        if name == "type_count" || name == "error_count" || name == "node_count" {
+        if name == "type_count" || name == "sig_count" || name == "error_count"
+            || name == "node_count" || name == "fixup_count"
+        {
             if arguments.len() != 1 {
                 return false;
             }
@@ -8996,7 +9530,7 @@ Some((*slot, *index_slot))
             self.assembler.label(&done);
             return true;
         }
-        if name != "type_lookup" || arguments.len() != 2 {
+        if (name != "type_lookup" && name != "sig_lookup") || arguments.len() != 2 {
             return false;
         }
         let Expr::Name { slot, .. } = crate::optimize::peel_parens(Some(&arguments[0])).unwrap()
@@ -9013,26 +9547,27 @@ Some((*slot, *index_slot))
         let again = self.fresh("tl.loop");
         let done = self.fresh("tl.done");
         let miss = self.fresh("tl.miss");
-        // data rcx, length rdx, hash r9, cursor r8.
+        // data rcx, length rdx, hash r9, cursor r8, type-byte base rdx.
         self.load_slot(types + 1, "rdx", homes);
         self.emit_value_into(&arguments[1], "r9", homes);
-        self.assembler.cmp_imm("rdx", 8);
+        self.assembler.cmp_imm("rdx", 16);
         self.assembler.jcc("b", &trap);
         self.load_slot(types, "rcx", homes);
         self.assembler.mov_load("r8", "rcx");
+        self.assembler.mov_load32("rdx", "rcx", 8);
+        self.assembler.shift_imm(4, "rdx", 3);
+        self.assembler.lea_scale("rdx", "rcx", "rdx", 0, 16);
         self.assembler.label(&again);
         self.assembler.test("r8");
         self.assembler.jcc("le", &miss);
         self.assembler.sub_imm("r8", 1);
-        self.assembler.shift_imm(4, "r8", 4);
-        self.assembler.mov_load_indexed("rax", "rcx", "r8", 0, 8);
+        self.assembler.mov_load_indexed("rax", "rcx", "r8", 3, 16);
         self.assembler.cmp_reg_reg("rax", "r9");
         let next = self.fresh("tl.next");
         self.assembler.jcc("ne", &next);
-        self.assembler.mov_load_indexed("rax", "rcx", "r8", 0, 16);
+        self.assembler.movzx_load8_sib("rax", "rdx", "r8");
         self.assembler.jmp(&done);
         self.assembler.label(&next);
-        self.assembler.shift_imm(5, "r8", 4);
         self.assembler.jmp(&again);
         self.assembler.label(&miss);
         self.assembler.xor_zero("rax");
@@ -9069,15 +9604,22 @@ Some((*slot, *index_slot))
         if !simple(&arguments[1]) || !simple(&arguments[2]) {
             return false;
         }
+        let literal_which = match crate::optimize::peel_parens(Some(&arguments[2])).unwrap() {
+            Expr::IntLiteral { value, .. } if *value <= 3 => Some(*value as i64),
+            _ => None,
+        };
         let nodes = *slot;
         let bad = self.fresh("nf.bad");
         let trap = self.fresh("nf.trap");
         let done = self.fresh("nf.done");
-        // data rcx, length rdx, id r8, which r9 - none of these four
-        // evaluations is a call, so no register below is disturbed.
+        // data rcx, length rdx, id r8, which r9, meta rdx - none of these four
+        // evaluations is a call, so no register below is disturbed, and the
+        // extra home registers r10/r11 are left alone.
         self.load_slot(nodes + 1, "rdx", homes);
         self.emit_value_into(&arguments[1], "r8", homes);
-        self.emit_value_into(&arguments[2], "r9", homes);
+        if literal_which.is_none() {
+            self.emit_value_into(&arguments[2], "r9", homes);
+        }
         self.assembler.test("r8");
         self.assembler.jcc("s", &bad);
         self.assembler.cmp_imm("rdx", 8);
@@ -9086,15 +9628,65 @@ Some((*slot, *index_slot))
         self.assembler.mov_load("rax", "rcx");
         self.assembler.cmp_reg_reg("r8", "rax");
         self.assembler.jcc("ge", &bad);
-        self.assembler.shift_imm(4, "r8", 5);
+        self.assembler.shift_imm(4, "r8", 4);
         self.assembler.add_imm("r8", 8);
-        self.assembler.shift_imm(4, "r9", 3);
-        self.assembler.binary(0x01, "r8", "r9");
+        self.assembler.lea_imm("rax", "r8", 8);
         self.assembler.sub_imm("rdx", 8);
-        self.assembler.cmp_reg_reg("r8", "rdx");
+        self.assembler.cmp_reg_reg("rax", "rdx");
         self.assembler.jcc("a", &trap);
-        self.assembler.mov_load_indexed("rax", "rcx", "r8", 0, 0);
-        self.assembler.jmp(&done);
+        if let Some(which) = literal_which {
+            match which {
+                0 => {
+                    self.assembler.mov_load_indexed("rax", "rcx", "r8", 0, 8);
+                    self.assembler.arith_imm(4, "rax", 255);
+                }
+                1 => {
+                    self.assembler.mov_load_indexed("rax", "rcx", "r8", 0, 0);
+                }
+                2 => {
+                    self.assembler.mov_load_indexed("rax", "rcx", "r8", 0, 8);
+                    self.assembler.shift_imm(4, "rax", 28);
+                    self.assembler.shift_imm(7, "rax", 36);
+                }
+                _ => {
+                    self.assembler.mov_load_indexed("rax", "rcx", "r8", 0, 8);
+                    self.assembler.shift_imm(7, "rax", 36);
+                }
+            }
+            self.assembler.jmp(&done);
+        } else {
+            let kind = self.fresh("nf.kind");
+            let value = self.fresh("nf.value");
+            let first = self.fresh("nf.first");
+            let next = self.fresh("nf.next");
+            self.assembler.mov_load_indexed("rdx", "rcx", "r8", 0, 8);
+            self.assembler.cmp_imm("r9", 0);
+            self.assembler.jcc("e", &kind);
+            self.assembler.cmp_imm("r9", 1);
+            self.assembler.jcc("e", &value);
+            self.assembler.cmp_imm("r9", 2);
+            self.assembler.jcc("e", &first);
+            self.assembler.cmp_imm("r9", 3);
+            self.assembler.jcc("e", &next);
+            self.assembler.xor_zero("rax");
+            self.assembler.jmp(&done);
+            self.assembler.label(&kind);
+            self.assembler.mov_reg_reg("rax", "rdx");
+            self.assembler.arith_imm(4, "rax", 255);
+            self.assembler.jmp(&done);
+            self.assembler.label(&value);
+            self.assembler.mov_load_indexed("rax", "rcx", "r8", 0, 0);
+            self.assembler.jmp(&done);
+            self.assembler.label(&first);
+            self.assembler.mov_reg_reg("rax", "rdx");
+            self.assembler.shift_imm(4, "rax", 28);
+            self.assembler.shift_imm(7, "rax", 36);
+            self.assembler.jmp(&done);
+            self.assembler.label(&next);
+            self.assembler.mov_reg_reg("rax", "rdx");
+            self.assembler.shift_imm(7, "rax", 36);
+            self.assembler.jmp(&done);
+        }
         self.assembler.label(&trap);
         self.emit_arena_trap();
         self.assembler.label(&bad);
@@ -9141,34 +9733,91 @@ Some((*slot, *index_slot))
         self.assembler.mov_reg_reg("rax", "r8");
         self.assembler.test("rax");
         self.assembler.jcc("s", &bad);
-        self.assembler.lea_imm("r9", "rax", 1);
-        self.assembler.shift_imm(4, "r9", 3);
+        self.assembler.lea_index("r9", "rax", 2, 8);
         self.assembler.cmp_reg_reg("r9", "rdx");
         self.assembler.jcc("g", &bad);
         if reader == 3 {
             self.assembler.add_imm("rax", 1);
             self.assembler.jmp(&done);
         } else {
-            self.assembler.shift_imm(4, "rax", 3);
+            self.assembler.shift_imm(4, "rax", 2);
             let trap = self.fresh("tokcall.trap");
             let ok = self.fresh("tokcall.ok");
-            self.assembler.cmp_imm("rdx", 8);
-            self.assembler.jcc("b", &trap);
-            self.assembler.sub_imm("rdx", 8);
-            self.assembler.cmp_reg_reg("rax", "rdx");
-            self.assembler.jcc("a", &trap);
+            self.assembler.cmp_imm("r9", 8);
+            self.assembler.jcc("l", &trap);
             self.assembler.mov_load_indexed("rax", "rcx", "rax", 0, 0);
             self.assembler.jmp(&ok);
             self.assembler.label(&trap);
             self.emit_arena_trap();
             self.assembler.label(&ok);
             if reader == 1 {
+                let side = self.fresh("tkcall.side");
+                let ret_five = self.fresh("tkcall.five");
+                self.assembler.test_imm("rax", 7);
+                self.assembler.jcc("e", &side);
+                self.assembler.arith_imm(4, "rax", 7);
+                self.assembler.jmp(&done);
+                self.assembler.label(&side);
+                self.assembler.shift_imm(4, "rax", 32);
+                self.assembler.shift_imm(5, "rax", 35);
+                self.assembler.test("rax");
+                self.assembler.jcc("e", &ret_five);
+                self.assembler.mov_reg_reg("r9", "rdx");
+                self.assembler.binary(0x29, "r9", "rax");
+                self.assembler.test("r9");
+                self.assembler.jcc("s", &ret_five);
+                self.assembler.mov_reg_reg("rax", "r9");
+                self.assembler.add_imm("rax", 8);
+                self.assembler.cmp_reg_reg("rax", "rdx");
+                self.assembler.jcc("g", &ret_five);
+                self.assembler.mov_load_indexed("rax", "rcx", "r9", 0, 0);
                 self.assembler.shift_imm(5, "rax", 60);
+                self.assembler.jmp(&done);
+                self.assembler.label(&ret_five);
+                self.assembler.mov_imm32("rax", 5);
             } else {
+                let side = self.fresh("tacall.side");
+                let packed = self.fresh("tacall.packed");
+                let ret_zero = self.fresh("tacall.zero");
+                self.assembler.test_imm("rax", 7);
+                self.assembler.jcc("e", &side);
+                self.assembler.mov_reg_reg("r9", "rax");
+                self.assembler.arith_imm(4, "r9", 7);
+                self.assembler.shift_imm(4, "rax", 32);
+                self.assembler.shift_imm(5, "rax", 35);
+                self.assembler.cmp_imm("r9", 2);
+                self.assembler.jcc("e", &packed);
+                self.assembler.cmp_imm("r9", 6);
+                self.assembler.jcc("ge", &packed);
+                self.assembler.jmp(&done);
+                self.assembler.label(&packed);
+                self.assembler.mov_reg_reg("r9", "rax");
+                self.assembler.shift_imm(5, "r9", 9);
+                self.assembler.shift_imm(4, "r9", 32);
+                self.assembler.shift_imm(4, "rax", 55);
+                self.assembler.shift_imm(5, "rax", 55);
+                self.assembler.binary(0x01, "rax", "r9");
+                self.assembler.jmp(&done);
+                self.assembler.label(&side);
+                self.assembler.shift_imm(4, "rax", 32);
+                self.assembler.shift_imm(5, "rax", 35);
+                self.assembler.test("rax");
+                self.assembler.jcc("e", &ret_zero);
+                self.assembler.mov_reg_reg("r9", "rdx");
+                self.assembler.binary(0x29, "r9", "rax");
+                self.assembler.test("r9");
+                self.assembler.jcc("s", &ret_zero);
+                self.assembler.mov_reg_reg("rax", "r9");
+                self.assembler.add_imm("rax", 8);
+                self.assembler.cmp_reg_reg("rax", "rdx");
+                self.assembler.jcc("g", &ret_zero);
+                self.assembler.mov_load_indexed("rax", "rcx", "r9", 0, 0);
                 self.assembler.shift_imm(4, "rax", 4);
                 self.assembler.shift_imm(5, "rax", 4);
+                self.assembler.jmp(&done);
+                self.assembler.label(&ret_zero);
+                self.assembler.xor_zero("rax");
             }
-            self.assembler.jmp(&done);
         }
         self.assembler.label(&bad);
         if reader == 1 {
@@ -9279,51 +9928,82 @@ Some((*slot, *index_slot))
         let want = parameters[3].slot;
         let bad = self.fresh("word.bad");
         let trap = self.fresh("word.trap");
+        let side = self.fresh("word.side");
+        let inline = self.fresh("word.inline");
+        let have = self.fresh("word.have");
         let done = self.fresh("word.done");
-        self.push_compare_scratch();
         self.load_slot(index, "rax", homes);
         self.assembler.test("rax");
         self.assembler.jcc("s", &bad);
-        self.assembler.lea_imm("r9", "rax", 1);
-        self.assembler.shift_imm(4, "r9", 3);
+        self.assembler.lea_index("r9", "rax", 2, 8);
         self.load_slot(tokens + 1, "rdx", homes);
         self.assembler.cmp_reg_reg("r9", "rdx");
         self.assembler.jcc("g", &bad);
-        self.assembler.shift_imm(4, "rax", 3);
-        self.assembler.cmp_imm("rdx", 8);
-        self.assembler.jcc("b", &trap);
-        self.assembler.sub_imm("rdx", 8);
-        self.assembler.cmp_reg_reg("rax", "rdx");
-        self.assembler.jcc("a", &trap);
-        self.load_slot(tokens, "r9", homes);
-        self.assembler.mov_load_indexed("rax", "r9", "rax", 0, 0);
+        self.assembler.shift_imm(4, "rax", 2);
+        self.assembler.cmp_imm("r9", 8);
+        self.assembler.jcc("l", &trap);
+        self.load_slot(tokens, "r10", homes);
+        self.assembler.mov_load_indexed("rax", "r10", "rax", 0, 0);
+        self.assembler.test_imm("rax", 7);
+        self.assembler.jcc("e", &side);
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.assembler.arith_imm(4, "rcx", 7);
+        self.assembler.cmp_imm("rcx", 2);
+        self.assembler.jcc("ne", &bad);
+        self.assembler.shift_imm(4, "rax", 32);
+        self.assembler.shift_imm(5, "rax", 35);
+        self.assembler.mov_reg_reg("r11", "rax");
+        self.assembler.jmp(&inline);
+        self.assembler.label(&side);
+        self.assembler.shift_imm(4, "rax", 32);
+        self.assembler.shift_imm(5, "rax", 35);
+        self.assembler.test("rax");
+        self.assembler.jcc("e", &bad);
+        self.assembler.mov_reg_reg("r11", "rax");
+        self.assembler.mov_reg_reg("rax", "rdx");
+        self.assembler.binary(0x29, "rax", "r11");
+        self.assembler.test("rax");
+        self.assembler.jcc("s", &bad);
+        self.assembler.lea_imm("rcx", "rax", 8);
+        self.assembler.cmp_reg_reg("rcx", "rdx");
+        self.assembler.jcc("g", &bad);
+        self.assembler.mov_load_indexed("rax", "r10", "rax", 0, 0);
         self.assembler.mov_reg_reg("rcx", "rax");
         self.assembler.shift_imm(5, "rcx", 60);
         self.assembler.cmp_imm("rcx", 2);
         self.assembler.jcc("ne", &bad);
+        self.assembler.shift_imm(4, "rax", 4);
+        self.assembler.shift_imm(5, "rax", 4);
         self.assembler.mov_reg_reg("r9", "rax");
-        self.assembler.shift_imm(4, "r9", 32);
         self.assembler.shift_imm(5, "r9", 32);
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.assembler.shift_imm(4, "rcx", 32);
+        self.assembler.shift_imm(5, "rcx", 32);
+        self.assembler.jmp(&have);
+        self.assembler.label(&inline);
+        self.assembler.mov_reg_reg("r9", "r11");
+        self.assembler.shift_imm(5, "r9", 9);
+        self.assembler.mov_reg_reg("rcx", "r11");
+        self.assembler.shift_imm(4, "rcx", 55);
+        self.assembler.shift_imm(5, "rcx", 55);
+        self.assembler.label(&have);
         self.load_slot(want + 1, "r8", homes);
-        self.assembler.cmp_reg_reg("r9", "r8");
+        self.assembler.cmp_reg_reg("rcx", "r8");
         self.assembler.jcc("ne", &bad);
-        self.assembler.mov_reg_reg("rdx", "rax");
-        self.assembler.shift_imm(4, "rdx", 4);
-        self.assembler.shift_imm(5, "rdx", 36);
+        self.push_compare_scratch();
         self.load_slot(text, "rsi", homes);
-        self.assembler.lea_scale("rsi", "rsi", "rdx", 0, 0);
+        self.assembler.lea_scale("rsi", "rsi", "r9", 0, 0);
         self.load_slot(want, "rdi", homes);
         self.assembler.xor_zero("rax");
-        self.assembler.mov_reg_reg("rcx", "r9");
         self.assembler.repz_cmpsb();
         self.assembler.setcc("z");
+        self.pop_compare_scratch();
         self.assembler.jmp(&done);
         self.assembler.label(&trap);
         self.emit_arena_trap();
         self.assembler.label(&bad);
         self.assembler.xor_zero("rax");
         self.assembler.label(&done);
-        self.pop_compare_scratch();
     }
 
     /// `buf_set_i64_le` in one store (ADR-624): the library's eight byte stores
@@ -9356,6 +10036,108 @@ Some((*slot, *index_slot))
         self.load_slot(b + 2, "r8", homes);
     }
 
+    /// `buf_put_i32_le` in one fast path (ADR-636): the four `buf_push`
+    /// expansions collapse into a single 32-bit store when `len + 4 <= cap`;
+    /// the slow path keeps the four sequential byte pushes, including the
+    /// library's 8-then-double growth and copy, so capacities match exactly.
+    fn emit_buf_put_i32_le(&mut self, parameters: &[crate::syntax::Parameter],
+                           homes: &[(i64, &str)]) {
+        let b = parameters[0].slot;
+        let value = parameters[1].slot;
+        let slow = self.fresh("bp32.slow");
+        let loop_label = self.fresh("bp32.loop");
+        let have = self.fresh("bp32.have");
+        let grew = self.fresh("bp32.grew");
+        let append = self.fresh("bp32.append");
+        let done = self.fresh("bp32.done");
+        // data rcx, len rdx, cap r8, value r9, outer byte count r11, scratch
+        // rax/rsi/r10 (rdi saved around the copy only).
+        self.load_slot(b, "rcx", homes);
+        self.load_slot(b + 1, "rdx", homes);
+        self.load_slot(b + 2, "r8", homes);
+        self.load_slot(value, "r9", homes);
+        self.assembler.lea_imm("rax", "rdx", 4);
+        self.assembler.cmp_reg_reg("rax", "r8");
+        self.assembler.jcc("a", &slow);
+        self.assembler.lea_scale("rax", "rcx", "rdx", 0, 0);
+        self.assembler.mov_store32("rax", 0, "r9");
+        self.assembler.add_imm("rdx", 4);
+        self.assembler.jmp(&done);
+        self.assembler.label(&slow);
+        self.assembler.mov_imm32("r11", 4);
+        self.assembler.label(&loop_label);
+        self.assembler.cmp_reg_reg("rdx", "r8");
+        self.assembler.jcc("b", &append);
+        self.assembler.push("rcx");
+        self.assembler.push("rdx");
+        self.assembler.mov_imm32("rcx", 8);
+        self.assembler.test("r8");
+        self.assembler.jcc("e", &grew);
+        self.assembler.lea_scale("rcx", "r8", "r8", 0, 0);
+        self.assembler.label(&grew);
+        self.emit_arena_bump();
+        self.assembler.mov_reg_reg("r8", "rcx");
+        self.assembler.pop("rdx");
+        self.assembler.pop("rsi");
+        self.assembler.push("rdi");
+        self.assembler.mov_reg_reg("rdi", "rax");
+        self.assembler.mov_reg_reg("rcx", "rdx");
+        self.assembler.rep_movsb();
+        self.assembler.pop("rdi");
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.assembler.label(&append);
+        self.assembler.lea_scale("r10", "rcx", "rdx", 0, 0);
+        self.assembler.mov_store8("r10", 0, "r9");
+        self.assembler.shift_imm(5, "r9", 8);
+        self.assembler.add_imm("rdx", 1);
+        self.assembler.sub_imm("r11", 1);
+        self.assembler.test("r11");
+        self.assembler.jcc("ne", &loop_label);
+        self.assembler.label(&done);
+        self.assembler.mov_reg_reg("rax", "rcx");
+    }
+
+    /// `emit_load_slot` / `emit_store_slot` (ADR-637): append a three-byte
+    /// modrm prefix and the four-byte negative slot displacement as one 7-byte
+    /// write when it fits, else grow through the runtime `buf_ensure` helper.
+    fn emit_slot_op_append(&mut self, parameters: &[crate::syntax::Parameter],
+                           homes: &[(i64, &str)], opcode: [i64; 3]) {
+        let b = parameters[0].slot;
+        let slot = parameters[1].slot;
+        let slow = self.fresh("sop.slow");
+        let done = self.fresh("sop.done");
+        self.load_slot(b, "rax", homes);
+        self.load_slot(b + 1, "rdx", homes);
+        self.load_slot(b + 2, "r8", homes);
+        self.load_slot(slot, "r9", homes);
+        self.assembler.lea_imm("rcx", "rdx", 7);
+        self.assembler.cmp_reg_reg("rcx", "r8");
+        self.assembler.jcc("a", &slow);
+        self.emit_slot_op_write(opcode);
+        self.assembler.jmp(&done);
+        self.assembler.label(&slow);
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.assembler.lea_imm("r9", "rdx", 7);
+        self.call_site(crate::runtime::BUF_ENSURE_LABEL);
+        self.load_slot(slot, "r9", homes);
+        self.emit_slot_op_write(opcode);
+        self.assembler.label(&done);
+    }
+
+    fn emit_slot_op_write(&mut self, opcode: [i64; 3]) {
+        let ptr = "rsi";
+        let temp = "rcx";
+        self.assembler.lea_scale(ptr, "rax", "rdx", 0, 0);
+        for (index, byte) in opcode.iter().enumerate() {
+            self.assembler.mov_imm32(temp, *byte);
+            self.assembler.mov_store8(ptr, index as i64, temp);
+        }
+        self.assembler.mov_reg_reg(temp, "r9");
+        self.assembler.imul_imm(temp, temp, -8);
+        self.assembler.mov_store32(ptr, 3, temp);
+        self.assembler.add_imm("rdx", 7);
+    }
+
     /// `node_alloc`: the counter at nodes[0..8] is one load and one store behind
     /// the slice guard, and the old count is the answer.
     fn emit_node_alloc(&mut self, parameters: &[crate::syntax::Parameter],
@@ -9376,12 +10158,18 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
     }
 
-    /// `node_set`: four checked 8-byte field stores at 8 + id * 32 (ADR-624),
-    /// each with the library's own index check; the id returns.
+    /// `node_set`: two checked 8-byte stores at 8 + id * 16 (ADR-628): the value
+    /// word and a meta word packing kind (8 bits), first (28-bit signed) and next
+    /// (28-bit signed); each store keeps the library's own index check and the id
+    /// returns.
     fn emit_node_set(&mut self, parameters: &[crate::syntax::Parameter],
                      homes: &[(i64, &str)]) {
         let b = parameters[0].slot;
         let id = parameters[1].slot;
+        let kind = parameters[2].slot;
+        let value = parameters[3].slot;
+        let first = parameters[4].slot;
+        let next = parameters[5].slot;
         let trap = self.fresh("nset.trap");
         let done = self.fresh("nset.done");
         self.load_slot(b, "rsi", homes);
@@ -9390,16 +10178,26 @@ Some((*slot, *index_slot))
         self.assembler.jcc("b", &trap);
         self.assembler.sub_imm("rdx", 8);
         self.load_slot(id, "r9", homes);
-        self.assembler.shift_imm(4, "r9", 5);
+        self.assembler.shift_imm(4, "r9", 4);
         self.assembler.add_imm("r9", 8);
-        for index in 0..4i64 {
-            let slot = parameters[(2 + index) as usize].slot;
-            self.assembler.lea_imm("rax", "r9", 8 * index);
-            self.assembler.cmp_reg_reg("rax", "rdx");
-            self.assembler.jcc("a", &trap);
-            self.load_slot(slot, "rcx", homes);
-            self.assembler.mov_store_indexed("rsi", "rax", 0, 0, "rcx");
-        }
+        self.assembler.mov_reg_reg("rax", "r9");
+        self.assembler.cmp_reg_reg("rax", "rdx");
+        self.assembler.jcc("a", &trap);
+        self.load_slot(value, "rcx", homes);
+        self.assembler.mov_store_indexed("rsi", "rax", 0, 0, "rcx");
+        self.assembler.lea_imm("rax", "r9", 8);
+        self.assembler.cmp_reg_reg("rax", "rdx");
+        self.assembler.jcc("a", &trap);
+        self.load_slot(kind, "rcx", homes);
+        self.assembler.arith_imm(4, "rcx", 255);
+        self.load_slot(first, "r9", homes);
+        self.assembler.shift_imm(4, "r9", 36);
+        self.assembler.shift_imm(5, "r9", 28);
+        self.assembler.binary(0x09, "rcx", "r9");
+        self.load_slot(next, "r9", homes);
+        self.assembler.shift_imm(4, "r9", 36);
+        self.assembler.binary(0x09, "rcx", "r9");
+        self.assembler.mov_store_indexed("rsi", "rax", 0, 0, "rcx");
         self.assembler.jmp(&done);
         self.assembler.label(&trap);
         self.emit_arena_trap();
@@ -9408,8 +10206,8 @@ Some((*slot, *index_slot))
     }
 
     /// `node_field`: the counter guard (a negative id answers zero without
-    /// touching the buffer, as the source's short-circuit does), then one
-    /// checked 8-byte load at 8 + id * 32 + which * 8 (ADR-624).
+    /// touching the buffer, as the source's short-circuit does), then the packed
+    /// 16-byte record: value at 8 + id * 16, meta at 8 + id * 16 + 8.
     fn emit_node_field(&mut self, parameters: &[crate::syntax::Parameter],
                        homes: &[(i64, &str)]) {
         let b = parameters[0].slot;
@@ -9417,6 +10215,10 @@ Some((*slot, *index_slot))
         let which = parameters[2].slot;
         let bad = self.fresh("nfield.bad");
         let trap = self.fresh("nfield.trap");
+        let kind = self.fresh("nfield.kind");
+        let value = self.fresh("nfield.value");
+        let first = self.fresh("nfield.first");
+        let next = self.fresh("nfield.next");
         let done = self.fresh("nfield.done");
         self.load_slot(id, "rax", homes);
         self.assembler.test("rax");
@@ -9428,16 +10230,40 @@ Some((*slot, *index_slot))
         self.assembler.mov_load("r8", "rcx");
         self.assembler.cmp_reg_reg("rax", "r8");
         self.assembler.jcc("ge", &bad);
-        self.assembler.shift_imm(4, "rax", 5);
+        self.assembler.shift_imm(4, "rax", 4);
         self.assembler.add_imm("rax", 8);
-        self.load_slot(which, "r9", homes);
-        self.assembler.shift_imm(4, "r9", 3);
-        self.assembler.binary(0x01, "rax", "r9");
+        self.assembler.mov_reg_reg("r8", "rax");
+        self.assembler.add_imm("r8", 8);
         self.assembler.sub_imm("rdx", 8);
-        self.assembler.cmp_reg_reg("rax", "rdx");
+        self.assembler.cmp_reg_reg("r8", "rdx");
         self.assembler.jcc("a", &trap);
-        self.assembler.mov_load_indexed("r8", "rcx", "rax", 0, 0);
+        self.assembler.mov_load_indexed("r8", "rcx", "rax", 0, 8);
+        self.load_slot(which, "r9", homes);
+        self.assembler.cmp_imm("r9", 0);
+        self.assembler.jcc("e", &kind);
+        self.assembler.cmp_imm("r9", 1);
+        self.assembler.jcc("e", &value);
+        self.assembler.cmp_imm("r9", 2);
+        self.assembler.jcc("e", &first);
+        self.assembler.cmp_imm("r9", 3);
+        self.assembler.jcc("e", &next);
+        self.assembler.xor_zero("rax");
+        self.assembler.jmp(&done);
+        self.assembler.label(&kind);
         self.assembler.mov_reg_reg("rax", "r8");
+        self.assembler.arith_imm(4, "rax", 255);
+        self.assembler.jmp(&done);
+        self.assembler.label(&value);
+        self.assembler.mov_load_indexed("rax", "rcx", "rax", 0, 0);
+        self.assembler.jmp(&done);
+        self.assembler.label(&first);
+        self.assembler.mov_reg_reg("rax", "r8");
+        self.assembler.shift_imm(4, "rax", 28);
+        self.assembler.shift_imm(7, "rax", 36);
+        self.assembler.jmp(&done);
+        self.assembler.label(&next);
+        self.assembler.mov_reg_reg("rax", "r8");
+        self.assembler.shift_imm(7, "rax", 36);
         self.assembler.jmp(&done);
         self.assembler.label(&trap);
         self.emit_arena_trap();
@@ -9651,11 +10477,14 @@ Some((*slot, *index_slot))
         let pad = self.fresh("tz.pad");
         let done = self.fresh("tz.done");
         // data rcx, size r10, pos r8; token data rsi, count rdi, byte r11,
-        // address rdx, run scratch r9/rax.
+        // address rdx, run scratch r9/rax; the token buffer length sits on the
+        // stack for the rare side-entry writes.
         self.load_slot(text, "rcx", homes);
         self.load_slot(text + 1, "r10", homes);
         self.load_slot(tokens, "rsi", homes);
+        self.load_slot(tokens + 1, "rax", homes);
         self.assembler.push("rdi");
+        self.assembler.push("rax");
         self.assembler.xor_zero("rdi");
         self.assembler.xor_zero("r8");
         self.assembler.label(&scan);
@@ -10062,32 +10891,87 @@ Some((*slot, *index_slot))
         self.assembler.label(&end_token);
         self.emit_token_write(5, "r10");
         // Eight kind-5 padding records with a zero payload.
-        self.assembler.xor_zero("r11");
-        self.assembler.mov_imm32("r9", 8);
+        self.assembler.mov_imm32("r8", 8);
         self.assembler.label(&pad);
-        self.assembler.test("r9");
+        self.assembler.test("r8");
         self.assembler.jcc("e", &done);
+        self.assembler.xor_zero("r11");
         self.emit_token_write(5, "r11");
-        self.assembler.sub_imm("r9", 1);
+        self.assembler.sub_imm("r8", 1);
         self.assembler.jmp(&pad);
         self.assembler.label(&done);
         self.assembler.mov_reg_reg("rax", "rdi");
+        self.assembler.pop("rdx");
         self.assembler.pop("rdi");
     }
 
-    /// Write one token record at rdi * 8: kind in the top four bits, the low
-    /// sixty of `value`. Clobbers rax and rdx; never touches r8 (the position),
-    /// rdi (the count) or r11 when `value` is another register.
+    /// Write one 4-byte token record at rdi * 4. Inline: the kind in the low
+    /// three bits and the 29-bit payload (a word/bytes/float pack carries a
+    /// 20-bit source offset and a 9-bit span). A wide number/end size or span
+    /// keeps its full 60-bit pack in an 8-byte side entry written downward from
+    /// the end of the token buffer, with the entry cursor in the last word; the
+    /// record is kind 0 with the end-relative distance times eight. Clobbers
+    /// rax, rdx, r9 and r11; never touches r8 (position) or r10 (text size) and
+    /// advances rdi (the count).
     fn emit_token_write(&mut self, kind: i64, value: &str) {
-        self.assembler.mov_reg_reg("r11", value);
-        self.assembler.shift_imm(4, "r11", 4);
-        self.assembler.shift_imm(5, "r11", 4);
-        self.assembler.mov_imm32("rax", kind);
-        self.assembler.shift_imm(4, "rax", 60);
-        self.assembler.binary(0x09, "r11", "rax");
-        self.assembler.lea_scale("rax", "rsi", "rdi", 3, 0);
-        self.assembler.mov_store_reg("rax", "r11");
+        let wide = self.fresh("tw.wide");
+        let done = self.fresh("tw.done");
+        self.assembler.mov_reg_reg("rax", value);
+        if kind == 1 || kind == 5 {
+            self.assembler.cmp_imm("rax", 536870912);
+            self.assembler.jcc("ge", &wide);
+        } else if kind == 2 || kind == 6 || kind == 7 {
+            self.assembler.mov_reg_reg("rdx", "rax");
+            self.assembler.shift_imm(5, "rdx", 32);
+            self.assembler.cmp_imm("rdx", 1048576);
+            self.assembler.jcc("ge", &wide);
+            self.assembler.mov_reg_reg("rdx", "rax");
+            self.assembler.shift_imm(4, "rdx", 32);
+            self.assembler.shift_imm(5, "rdx", 32);
+            self.assembler.cmp_imm("rdx", 512);
+            self.assembler.jcc("ge", &wide);
+        }
+        if kind == 2 || kind == 6 || kind == 7 {
+            self.assembler.mov_reg_reg("rdx", "rax");
+            self.assembler.shift_imm(5, "rdx", 32);
+            self.assembler.shift_imm(4, "rdx", 12);
+            self.assembler.mov_reg_reg("r11", "rax");
+            self.assembler.shift_imm(4, "r11", 32);
+            self.assembler.shift_imm(5, "r11", 32);
+            self.assembler.shift_imm(4, "r11", 3);
+            self.assembler.binary(0x09, "rdx", "r11");
+            self.assembler.add_imm("rdx", kind);
+        } else {
+            self.assembler.mov_reg_reg("rdx", "rax");
+            self.assembler.shift_imm(4, "rdx", 3);
+            self.assembler.add_imm("rdx", kind);
+        }
+        self.assembler.lea_scale("r11", "rsi", "rdi", 2, 0);
+        self.assembler.mov_store32("r11", 0, "rdx");
         self.assembler.add_imm("rdi", 1);
+        self.assembler.jmp(&done);
+        self.assembler.label(&wide);
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.shift_imm(4, "rdx", 4);
+        self.assembler.shift_imm(5, "rdx", 4);
+        self.assembler.mov_imm64("r11", (kind as i64) << 60);
+        self.assembler.binary(0x09, "rdx", "r11");
+        self.assembler.mov_load_rsp_disp(0, "r11");
+        self.assembler.binary(0x01, "r11", "rsi");
+        self.assembler.lea_imm("r11", "r11", -8);
+        self.assembler.mov_load("rax", "r11");
+        self.assembler.lea_imm("r9", "rax", 1);
+        self.assembler.mov_store_reg("r11", "r9");
+        self.assembler.shift_imm(4, "r9", 3);
+        self.assembler.binary(0x29, "r11", "r9");
+        self.assembler.mov_store_reg("r11", "rdx");
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.shift_imm(4, "rdx", 6);
+        self.assembler.add_imm("rdx", 128);
+        self.assembler.lea_scale("r11", "rsi", "rdi", 2, 0);
+        self.assembler.mov_store32("r11", 0, "rdx");
+        self.assembler.add_imm("rdi", 1);
+        self.assembler.label(&done);
     }
 
     /// `token_count` as a skip-only scanner (ADR-627): the same decision tree
@@ -10148,12 +11032,25 @@ Some((*slot, *index_slot))
         let op_two = self.fresh("tc.optwo");
         let punct = self.fresh("tc.punct");
         let token_done = self.fresh("tc.tokendone");
-        // data rcx, size r10, pos r8, count rax; scratch rdx (byte address),
-        // r11 (byte), r9 (scan cursor).
+        let number_done = self.fresh("tc.numberdone");
+        let float_done = self.fresh("tc.floatdone");
+        let wide_inc = self.fresh("tc.wideinc");
+        let str_check = self.fresh("tc.strcheck");
+        let b_check = self.fresh("tc.bcheck");
+        let word_check = self.fresh("tc.wordcheck");
+        let word_check_shared = self.fresh("tc.wordcheckshared");
+        let end_count = self.fresh("tc.endcount");
+        // data rcx, size r10, pos r8, count rax, wide count rsi, token start
+        // rdi; scratch rdx (byte address), r11 (byte), r9 (value / cursor).
+        // The stack keeps the saved rdi and one scratch cell for the number
+        // value, which the float decision would otherwise clobber.
         self.load_slot(text, "rcx", homes);
         self.load_slot(text + 1, "r10", homes);
+        self.assembler.push("rdi");
+        self.assembler.sub_rsp(8);
         self.assembler.xor_zero("r8");
         self.assembler.xor_zero("rax");
+        self.assembler.xor_zero("rsi");
         self.assembler.label(&scan);
         self.assembler.label(&space);
         self.assembler.cmp_reg_reg("r8", "r10");
@@ -10194,12 +11091,15 @@ Some((*slot, *index_slot))
         self.assembler.label(&no_comment);
         self.assembler.cmp_reg_reg("r8", "r10");
         self.assembler.jcc("ge", &end_token);
+        self.assembler.mov_reg_reg("rdi", "r8");
         self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
         self.assembler.mov_load8_zx("r11", "rdx", 0);
         self.assembler.cmp_imm("r11", 48);
         self.assembler.jcc("b", &not_digit);
         self.assembler.cmp_imm("r11", 57);
         self.assembler.jcc("a", &not_digit);
+        self.assembler.mov_reg_reg("r9", "r11");
+        self.assembler.sub_imm("r9", 48);
         self.assembler.label(&num_loop);
         self.assembler.add_imm("r8", 1);
         self.assembler.cmp_reg_reg("r8", "r10");
@@ -10210,8 +11110,13 @@ Some((*slot, *index_slot))
         self.assembler.jcc("b", &num_done);
         self.assembler.cmp_imm("r11", 57);
         self.assembler.jcc("a", &num_done);
+        self.assembler.imul_imm("r9", "r9", 10);
+        self.assembler.mov_reg_reg("rdx", "r11");
+        self.assembler.sub_imm("rdx", 48);
+        self.assembler.binary(0x01, "r9", "rdx");
         self.assembler.jmp(&num_loop);
         self.assembler.label(&num_done);
+        self.assembler.mov_store_rsp_disp(0, "r9");
         // The dot form needs a digit after the dot; the exponent form needs a
         // digit after the mark, or a sign and then a digit.
         self.assembler.lea_imm("r9", "r8", 1);
@@ -10231,11 +11136,11 @@ Some((*slot, *index_slot))
         self.assembler.cmp_imm("r11", 101);
         self.assembler.jcc("e", &e_form);
         self.assembler.cmp_imm("r11", 69);
-        self.assembler.jcc("ne", &token_done);
+        self.assembler.jcc("ne", &number_done);
         self.assembler.label(&e_form);
         self.assembler.lea_imm("r9", "r8", 1);
         self.assembler.cmp_reg_reg("r9", "r10");
-        self.assembler.jcc("ge", &token_done);
+        self.assembler.jcc("ge", &number_done);
         self.assembler.mov_load8_zx("r9", "rdx", 1);
         self.assembler.cmp_imm("r9", 48);
         self.assembler.jcc("b", &e_sign);
@@ -10245,16 +11150,16 @@ Some((*slot, *index_slot))
         self.assembler.cmp_imm("r9", 43);
         self.assembler.jcc("e", &e_maybe);
         self.assembler.cmp_imm("r9", 45);
-        self.assembler.jcc("ne", &token_done);
+        self.assembler.jcc("ne", &number_done);
         self.assembler.label(&e_maybe);
         self.assembler.lea_imm("r9", "r8", 2);
         self.assembler.cmp_reg_reg("r9", "r10");
-        self.assembler.jcc("ge", &token_done);
+        self.assembler.jcc("ge", &number_done);
         self.assembler.mov_load8_zx("r9", "rdx", 2);
         self.assembler.cmp_imm("r9", 48);
-        self.assembler.jcc("b", &token_done);
+        self.assembler.jcc("b", &number_done);
         self.assembler.cmp_imm("r9", 57);
-        self.assembler.jcc("a", &token_done);
+        self.assembler.jcc("a", &number_done);
         self.assembler.label(&e_yes);
         self.assembler.add_imm("r8", 1);
         self.assembler.jmp(&f_digits);
@@ -10272,15 +11177,15 @@ Some((*slot, *index_slot))
         self.assembler.label(&f_after);
         // One more exponent after the run, as the library checks.
         self.assembler.cmp_reg_reg("r8", "r10");
-        self.assembler.jcc("ge", &token_done);
+        self.assembler.jcc("ge", &float_done);
         self.assembler.cmp_imm("r11", 101);
         self.assembler.jcc("e", &f_exp);
         self.assembler.cmp_imm("r11", 69);
-        self.assembler.jcc("ne", &token_done);
+        self.assembler.jcc("ne", &float_done);
         self.assembler.label(&f_exp);
         self.assembler.add_imm("r8", 1);
         self.assembler.cmp_reg_reg("r8", "r10");
-        self.assembler.jcc("ge", &token_done);
+        self.assembler.jcc("ge", &float_done);
         self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
         self.assembler.mov_load8_zx("r11", "rdx", 0);
         self.assembler.cmp_imm("r11", 43);
@@ -10291,13 +11196,13 @@ Some((*slot, *index_slot))
         self.assembler.add_imm("r8", 1);
         self.assembler.label(&f_digits_final);
         self.assembler.cmp_reg_reg("r8", "r10");
-        self.assembler.jcc("ge", &token_done);
+        self.assembler.jcc("ge", &float_done);
         self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
         self.assembler.mov_load8_zx("r11", "rdx", 0);
         self.assembler.cmp_imm("r11", 48);
-        self.assembler.jcc("b", &token_done);
+        self.assembler.jcc("b", &float_done);
         self.assembler.cmp_imm("r11", 57);
-        self.assembler.jcc("a", &token_done);
+        self.assembler.jcc("a", &float_done);
         self.assembler.add_imm("r8", 1);
         self.assembler.jmp(&f_digits_final);
         self.assembler.label(&not_digit);
@@ -10323,7 +11228,7 @@ Some((*slot, *index_slot))
         self.assembler.label(&str_done);
         // Closed: one past the quote; unclosed: the scan cursor itself.
         self.assembler.mov_reg_reg("r8", "r9");
-        self.assembler.jmp(&token_done);
+        self.assembler.jmp(&str_check);
         self.assembler.label(&not_quote);
         self.assembler.cmp_imm("r11", 98);
         self.assembler.jcc("ne", &not_bquote);
@@ -10353,7 +11258,7 @@ Some((*slot, *index_slot))
         self.assembler.add_imm("r9", 1);
         self.assembler.label(&b_done);
         self.assembler.mov_reg_reg("r8", "r9");
-        self.assembler.jmp(&token_done);
+        self.assembler.jmp(&b_check);
         self.assembler.label(&not_bquote);
         self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
         self.assembler.mov_load8_zx("r11", "rdx", 0);
@@ -10372,7 +11277,7 @@ Some((*slot, *index_slot))
         self.assembler.add_imm("r8", 1);
         self.assembler.label(&word_loop);
         self.assembler.cmp_reg_reg("r8", "r10");
-        self.assembler.jcc("ge", &token_done);
+        self.assembler.jcc("ge", &word_check);
         self.assembler.lea_scale("rdx", "rcx", "r8", 0, 0);
         self.assembler.mov_load8_zx("r11", "rdx", 0);
         self.assembler.cmp_imm("r11", 95);
@@ -10388,9 +11293,9 @@ Some((*slot, *index_slot))
         self.assembler.jcc("be", &word_advance);
         self.assembler.label(&tail_digit);
         self.assembler.cmp_imm("r11", 48);
-        self.assembler.jcc("b", &token_done);
+        self.assembler.jcc("b", &word_check);
         self.assembler.cmp_imm("r11", 57);
-        self.assembler.jcc("a", &token_done);
+        self.assembler.jcc("a", &word_check);
         self.assembler.label(&word_advance);
         self.assembler.add_imm("r8", 1);
         self.assembler.jmp(&word_loop);
@@ -10472,8 +11377,67 @@ Some((*slot, *index_slot))
         self.assembler.label(&token_done);
         self.assembler.add_imm("rax", 1);
         self.assembler.jmp(&scan);
+        self.assembler.label(&wide_inc);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.jmp(&token_done);
+        self.assembler.label(&number_done);
+        self.assembler.mov_load_rsp_disp(0, "r9");
+        self.assembler.cmp_imm("r9", 536870912);
+        self.assembler.jcc("l", &token_done);
+        self.assembler.jmp(&wide_inc);
+        self.assembler.label(&float_done);
+        self.assembler.mov_reg_reg("r9", "r8");
+        self.assembler.binary(0x29, "r9", "rdi");
+        self.assembler.cmp_imm("rdi", 1048576);
+        self.assembler.jcc("ge", &wide_inc);
+        self.assembler.cmp_imm("r9", 512);
+        self.assembler.jcc("l", &token_done);
+        self.assembler.jmp(&wide_inc);
+        self.assembler.label(&str_check);
+        self.assembler.mov_reg_reg("rdx", "rdi");
+        self.assembler.add_imm("rdx", 1);
+        self.assembler.mov_reg_reg("r11", "r8");
+        self.assembler.sub_imm("r11", 1);
+        self.assembler.binary(0x29, "r11", "rdx");
+        self.assembler.shift_imm(4, "rdx", 32);
+        self.assembler.binary(0x01, "rdx", "r11");
+        self.assembler.jmp(&word_check_shared);
+        self.assembler.label(&b_check);
+        self.assembler.mov_reg_reg("rdx", "rdi");
+        self.assembler.add_imm("rdx", 2);
+        self.assembler.mov_reg_reg("r11", "r8");
+        self.assembler.sub_imm("r11", 1);
+        self.assembler.binary(0x29, "r11", "rdx");
+        self.assembler.shift_imm(4, "rdx", 32);
+        self.assembler.binary(0x01, "rdx", "r11");
+        self.assembler.jmp(&word_check_shared);
+        self.assembler.label(&word_check);
+        self.assembler.mov_reg_reg("rdx", "rdi");
+        self.assembler.shift_imm(4, "rdx", 32);
+        self.assembler.mov_reg_reg("r11", "r8");
+        self.assembler.binary(0x29, "r11", "rdi");
+        self.assembler.binary(0x01, "rdx", "r11");
+        self.assembler.label(&word_check_shared);
+        self.assembler.mov_reg_reg("r9", "rdx");
+        self.assembler.shift_imm(5, "r9", 32);
+        self.assembler.cmp_imm("r9", 1048576);
+        self.assembler.jcc("ge", &wide_inc);
+        self.assembler.mov_reg_reg("r9", "rdx");
+        self.assembler.shift_imm(4, "r9", 32);
+        self.assembler.shift_imm(5, "r9", 32);
+        self.assembler.cmp_imm("r9", 512);
+        self.assembler.jcc("ge", &wide_inc);
+        self.assembler.jmp(&token_done);
         self.assembler.label(&end_token);
+        self.assembler.cmp_imm("r10", 536870912);
+        self.assembler.jcc("l", &end_count);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.label(&end_count);
         self.assembler.add_imm("rax", 1);
+        self.assembler.shift_imm(4, "rax", 32);
+        self.assembler.binary(0x01, "rax", "rsi");
+        self.assembler.add_rsp(8);
+        self.assembler.pop("rdi");
     }
 
     /// `token_at` natively (ADR-625): both tokenizing passes call it once per

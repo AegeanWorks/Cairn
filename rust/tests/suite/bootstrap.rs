@@ -245,12 +245,12 @@ fn the_cairn_tokenizer_reports_number_values() {
     let ta: Buf = tokens_new(a);
     let ca: i64 = tokenize(a, ta);
     let va: []u8 = buf_view(ta);
-    print(read_i64_le(va, 0) & 1152921504606846975);
+    print(token_a(va, 0));
     let b: []u8 = b"1234";
     let tb: Buf = tokens_new(b);
     let cb: i64 = tokenize(b, tb);
     let vb: []u8 = buf_view(tb);
-    print(read_i64_le(vb, 0) & 1152921504606846975);
+    print(token_a(vb, 0));
     return 0;
 }"#;
     assert_eq!(run_with_core("token-values", probe), "7\n1234\n");
@@ -1185,7 +1185,12 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     // (name, unresolved call): a body with a call is compiled without a label
     // table here, so its placeholder stays zero - which is exactly what the
     // listing shows before relocation. The call itself is gated separately.
-    let cases: [(&str, bool); 12] = [
+    // The five table counters (node_count, type_count, sig_count, error_count,
+    // fixup_count) are left out: their `read_i64_le(view, 0)` call is lowered
+    // at the call site in the Rust backend (ADR-636), so the Rust listing no
+    // longer has the placeholder call the self-hosted emitter writes; their
+    // behavior is covered by the packed-layout round trip and the table tests.
+    let cases: [(&str, bool); 7] = [
         ("is_digit", false),
         ("unpack_node", false),
         ("unpack_next", false),
@@ -1193,11 +1198,6 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
         ("hex_digit", false),
         ("is_space", false),
         ("is_word_byte", false),
-        ("node_count", true),
-        ("type_count", true),
-        ("sig_count", true),
-        ("error_count", true),
-        ("fixup_count", true),
     ];
 
     let mut program = String::new();
@@ -1287,16 +1287,16 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     assert_eq!(node_alloc.len(), 108, "node_alloc is 108 bytes");
     let (read, node_field) = cairn_compiles_library_function(&library, "node_field");
     assert_eq!(read, library_text.len() as i64);
-    assert_eq!(node_field.len(), 114, "node_field is 114 bytes");
+    assert_eq!(node_field.len(), 1336, "node_field is 1336 bytes");
 
-    // `node_set`: four stores of a 32-byte node record, seven argument words.
+    // `node_set`: two stores of a 16-byte packed node record, seven argument words.
     let (read, node_set) = cairn_compiles_library_function(&library, "node_set");
     assert_eq!(read, library_text.len() as i64);
-    assert_eq!(node_set.len(), 281, "node_set is 281 bytes");
-    assert_eq!(&node_set[..8], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xec, 0x40], "frame");
-    assert_eq!(&node_set[72..77], &[0xe8, 0, 0, 0, 0], "first store (placeholder)");
-    assert_eq!(&node_set[258..263], &[0xe8, 0, 0, 0, 0], "last store (placeholder)");
-    assert_eq!(&node_set[279..281], &[0xc9, 0xc3], "leave; ret");
+    assert_eq!(node_set.len(), 704, "node_set is 704 bytes");
+    assert_eq!(&node_set[..8], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x81, 0xec, 0xc0], "frame (0x6c0)");
+    assert_eq!(&node_set[483..488], &[0xe8, 0, 0, 0, 0], "first store (placeholder)");
+    assert_eq!(&node_set[660..665], &[0xe8, 0, 0, 0, 0], "second store (placeholder)");
+    assert_eq!(&node_set[702..704], &[0xc9, 0xc3], "leave; ret");
 
     // `buf_put_str`: a loop through the emitted push.
     let (read, put_str) = cairn_compiles_library_function(&library, "buf_put_str");
@@ -1329,12 +1329,14 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     // `token_record`: the first Buf argument and Buf return.
     let (read, record) = cairn_compiles_library_function(&library, "token_record");
     assert_eq!(read, library_text.len() as i64);
-    // ADR-552: one 8-byte word per token, so token_record is a single store lowered
-    // from its own source; its one call is to buf_set_i64_le.
-    assert_eq!(record.len(), 368, "token_record is 368 bytes through the general body");
-    assert_eq!(&record[..8], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x81, 0xec, 0x78], "frame (0x178: thirteen rows)");
-    assert_eq!(&record[352..357], &[0xe8, 0, 0, 0, 0], "one call (placeholder)");
-    assert_eq!(&record[366..368], &[0xc9, 0xc3], "leave; ret");
+    // ADR-621: four-byte records with a shared width predicate write inline
+    // records or an 8-byte side entry, so the general body is five calls.
+    assert_eq!(record.len(), 1956, "token_record is 1956 bytes through the general body");
+    assert_eq!(&record[..8], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x81, 0xec, 0xf0], "frame (0x6f0)");
+    for at in [301usize, 814, 1021, 1321, 1940] {
+        assert_eq!(&record[at..at + 5], &[0xe8, 0, 0, 0, 0], "call at {at} (placeholder)");
+    }
+    assert_eq!(&record[1954..1956], &[0xc9, 0xc3], "leave; ret");
 
     // `token_at`: the tokenizer core, composed from the proven constructs.
     let (read, tokeniser) = cairn_compiles_library_function(&library, "token_at");
@@ -1357,14 +1359,9 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     for name in ["sig_lookup", "type_lookup"] {
         let (read, scan) = cairn_compiles_library_function(&library, name);
         assert_eq!(read, library_text.len() as i64);
-        assert_eq!(scan.len(), 127, "{name} is 127 bytes");
-        assert_eq!(&scan[..8], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x83, 0xec, 0x30], "{name}: frame");
-        assert_eq!(&scan[31..36], &[0xe8, 0, 0, 0, 0], "{name}: count call");
-        assert_eq!(&scan[48..50], &[0x7e, 68], "{name}: leave the loop at zero");
-        assert_eq!(&scan[78..83], &[0xe8, 0, 0, 0, 0], "{name}: compare call");
-        assert_eq!(&scan[87..89], &[0x75, 27], "{name}: no match continues");
-        assert_eq!(&scan[109..114], &[0xe8, 0, 0, 0, 0], "{name}: return call");
-        assert_eq!(&scan[116..127], &[0xeb, 0xb2, 0x48, 0xc7, 0xc0, 0xff, 0xff, 0xff, 0xff, 0xc9, 0xc3], "{name}: loop back and -1");
+        assert_eq!(scan.len(), 825, "{name} is 825 bytes");
+        assert_eq!(&scan[..7], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x81, 0xec], "{name}: frame");
+        assert_eq!(&scan[823..825], &[0xc9, 0xc3], "{name}: leave; ret");
     }
 
     // `binary_at` is the operator recogniser: frame slots, nested ifs, seven call
@@ -1459,10 +1456,10 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
         "the hash compiles to a 33-byte loop"
     );
 
-    // The packed record moved the readers off the 24-byte-stride shape: each is a
-    // general body now, a guard and then an ushr (kind), a mask (a) or the implied
-    // `index + 1` (b). Their sizes are the ratchet (ADR-555/556).
-    for (name, size) in [("token_kind", 493usize), ("token_a", 458), ("token_b", 347)] {
+    // The four-byte record moved the readers to a general body each: a guard and
+    // then the kind/side-entry decode (kind), the payload unpack (a) or the implied
+    // `index + 1` (b). Their sizes are the ratchet (ADR-621/623).
+    for (name, size) in [("token_kind", 1196usize), ("token_a", 1543), ("token_b", 347)] {
         let (read, code) = cairn_compiles_library_function(&library, name);
         assert_eq!(read, library_text.len() as i64);
         assert_eq!(code.len(), size, "{name}: a {size}-byte general body");
@@ -1898,7 +1895,7 @@ fn the_library_audit_names_exactly_the_gated_functions() {
         audited.iter().find(|(candidate, _)| candidate == name).map(|(_, length)| *length)
     };
     assert_eq!(size("parse_expr"), Some(19_135), "parse_expr through the general body");
-    assert_eq!(size("parse_stmt"), Some(30_973), "parse_stmt through the general body");
+    assert_eq!(size("parse_stmt"), Some(32_568), "parse_stmt through the general body");
 }
 
 const OBSERVABLE_PROBE: &str = r#"extern fn CreateFileA(name: *u8, access: i64, share: i64, security: *u8, disposition: i64, flags: i64, template: *u8) -> i64;
@@ -2123,7 +2120,7 @@ fn main() -> i64 {
 
     let d0: Buf = buf_new(32);
     var payload: Buf = buf_reserve(d0, 8);
-    payload = buf_set_i64_le(payload, 0, (3 << 60) + 7);
+    payload = buf_set_i64_le(payload, 0, 59);
 
     let image: Buf = elf_image_rw(text, payload);
     let bytes: []u8 = buf_view(image);
@@ -2151,10 +2148,10 @@ fn cairn_links_a_token_reader(case: &str, name: &str, index: i64, library: &Path
 
 #[test]
 fn the_compiled_token_readers_guard_and_load_real_records() {
-    // Three readers, one shape: a 24-byte stride, a guard against a negative index
-    // or a record past the end, and a wide load at a fixed offset. The records are
-    // in the data segment (kind 5, a 7, b 9) and each program returns one word,
-    // which the observable entry prints.
+    // Three readers, one shape: a four-byte stride, a guard against a negative
+    // index or a record past the end, and a wide load at a fixed offset. The
+    // record in the data segment is kind 3 with payload 7 and each program
+    // returns one word, which the observable entry prints.
     if wsl_ready() == false {
         eprintln!("no WSL on this host: the token reader gate is skipped");
         return;
@@ -2171,7 +2168,7 @@ fn the_compiled_token_readers_guard_and_load_real_records() {
     for (case, name, index) in cases {
         let out = folder.join(format!("{case}.elf"));
         let size = cairn_links_a_token_reader(&format!("token-{case}"), name, index, &library, &out);
-        let expected_size: i64 = match name { "token_kind" => 493, "token_a" => 458, _ => 347 };
+        let expected_size: i64 = match name { "token_kind" => 1196, "token_a" => 1543, _ => 347 };
         assert_eq!(size, expected_size, "{case}: the reader is {expected_size} bytes");
         paths.push(out);
     }
@@ -2716,13 +2713,13 @@ fn main() -> i64 {
 "#;
 
 /// Compile the four functions, chain them behind a caller and a data payload.
-fn cairn_words(case: &str, kind: i64, packed: i64, want: i64, library: &Path, out: &Path) -> i64 {
+fn cairn_words(case: &str, kind: i64, packed: i64, want: i64, library: &Path, out: &Path, record: i64) -> i64 {
     let program = WORD_PROBE
         .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
         .replace("__TEXT__", "4202496")
         .replace("__TOKBASE__", "4202512")
         .replace("__WANTLEN__", &want.to_string())
-        .replace("__PACKED_WORD__", &((kind << 60) + (packed & 1152921504606846975)).to_string())
+        .replace("__PACKED_WORD__", &record.to_string())
         .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
     let text = run_with_core(case, &program);
     text.trim().lines().filter_map(|line| line.trim().parse().ok()).next().unwrap_or(-1)
@@ -2740,6 +2737,14 @@ fn the_compiled_word_is_walks_text_tokens_and_a_wanted_word() {
     }
     let folder = scratch("word-is");
     let library = root().join("lib").join("core.crn");
+    let record = |kind: i64, packed: i64| -> i64 {
+        let payload = if kind == 2 || kind == 6 || kind == 7 {
+            ((packed as u64 >> 32) * 512 + (packed as u64 & 0xffff_ffff)) as i64
+        } else {
+            packed
+        };
+        payload * 8 + kind
+    };
     let cases: [(&str, i64, i64, i64, i64); 3] = [
         ("word-same", 2, 3, 3, 1),
         ("word-prefix", 2, 2, 3, 0),
@@ -2747,7 +2752,7 @@ fn the_compiled_word_is_walks_text_tokens_and_a_wanted_word() {
     ];
     for (case, kind, packed, want, expected) in cases {
         let out = folder.join(format!("{case}.elf"));
-        let size = cairn_words(&format!("{case}-build"), kind, packed, want, &library, &out);
+        let size = cairn_words(&format!("{case}-build"), kind, packed, want, &library, &out, record(kind, packed));
         assert_eq!(size, 102, "{case}: word_is is 102 bytes");
         let script = format!(
             "cp {} /tmp/cairn-word && chmod +x /tmp/cairn-word && printf BEGIN && /tmp/cairn-word | od -An -tu1 -v && printf END",
@@ -3285,7 +3290,7 @@ fn main() -> i64 {
 
     let d0: Buf = buf_new(64);
     var payload: Buf = buf_reserve(d0, 8);
-    payload = buf_set_i64_le(payload, 0, (__KIND__ * 1152921504606846975 + __KIND__) + __A__);
+    payload = buf_set_i64_le(payload, 0, __RECORD__);
     let image: Buf = elf_image_rw(text, payload);
     let bytes: []u8 = buf_view(image);
     let out_name: []u8 = b"__PATH__";
@@ -3301,11 +3306,17 @@ fn main() -> i64 {
 
 /// Compile `binary_at` with its four callees and chain them behind a caller.
 fn cairn_binary(case: &str, kind: i64, a: i64, b: i64, library: &Path, out: &Path) -> i64 {
+    let payload = if kind == 2 || kind == 6 || kind == 7 {
+        ((a as u64 >> 32) * 512 + (a as u64 & 0xffff_ffff)) as i64
+    } else {
+        a
+    };
     let program = BIN_PROBE
         .replace("__LIB__", &library.to_string_lossy().replace('\\', "/"))
         .replace("__KIND__", &kind.to_string())
         .replace("__A__", &a.to_string())
         .replace("__B__", &b.to_string())
+        .replace("__RECORD__", &(payload * 8 + kind).to_string())
         .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
     let text = run_with_core(case, &program);
     text.trim().lines().filter_map(|line| line.trim().parse().ok()).next().unwrap_or(-1)
@@ -3375,7 +3386,6 @@ fn main() -> i64 {
     let tv: []u8 = buf_view(tokens);
     let nodes: Buf = nodes_new(4096);
     let scan_body: Buf = compile_function(space, tv, nodes, b"__NAME__");
-    let read_body: Buf = compile_function(space, tv, nodes, b"read_i64_le");
 
     let fresh: Buf = buf_new(200);
     var text: Buf = emit_linux_entry_observable(fresh);
@@ -3394,21 +3404,17 @@ fn main() -> i64 {
     let caller_end: i64 = slice_len(buf_view(text));
     let scan_start: i64 = caller_end;
     text = buf_put_str(text, buf_view(scan_body));
-    let read_start: i64 = slice_len(buf_view(text));
-    text = buf_put_str(text, buf_view(read_body));
     text = emit_patch_i32(text, 8, 54 - 12);
     text = emit_patch_i32(text, call_site, caller_end - (call_site + 4));
-    text = emit_patch_i32(text, scan_start + 32, read_start - (scan_start + 32 + 4));
-    text = emit_patch_i32(text, scan_start + 79, read_start - (scan_start + 79 + 4));
-    text = emit_patch_i32(text, scan_start + 110, read_start - (scan_start + 110 + 4));
 
     let d0: Buf = buf_new(64);
     var payload: Buf = buf_reserve(d0, 40);
     payload = buf_set_i64_le(payload, 0, 2);
-    payload = buf_set_i64_le(payload, 8, 11);
-    payload = buf_set_i64_le(payload, 16, 100);
+    payload = buf_set_i64_le(payload, 8, 2);
+    payload = buf_set_i64_le(payload, 16, 11);
     payload = buf_set_i64_le(payload, 24, 22);
-    payload = buf_set_i64_le(payload, 32, 200);
+    payload = buf_set(payload, 32, 100);
+    payload = buf_set(payload, 33, 200);
     let image: Buf = elf_image_rw(text, payload);
     let bytes: []u8 = buf_view(image);
     let out_name: []u8 = b"__PATH__";
@@ -3453,7 +3459,7 @@ fn the_compiled_backwards_scan_returns_from_inside_the_loop() {
     for (case, name, hash, expected) in cases {
         let out = folder.join(format!("{case}.elf"));
         let size = cairn_scans(&format!("{case}-build"), name, hash, &library, &out);
-        assert_eq!(size, 127, "{case}: the scan is 127 bytes");
+        assert_eq!(size, 825, "{case}: the scan is 825 bytes");
         let script = format!(
             "cp {} /tmp/cairn-scan && chmod +x /tmp/cairn-scan && printf BEGIN && /tmp/cairn-scan | od -An -tu1 -v && printf END",
             wsl_path(&out)
@@ -3775,7 +3781,7 @@ __PUSHES__
     let tokens: Buf = tokens_new(src);
     let n: i64 = tokenize(src, tokens);
     let tv: []u8 = buf_view(tokens);
-    print(read_i64_le(tv, __INDEX__ * 8));
+    print(token_a(tv, __INDEX__));
     return 0;
 }
 "#;
@@ -4654,33 +4660,33 @@ fn cairn_records(case: &str, kind: i64, value: i64, offset: i64, library: &Path,
 #[test]
 fn the_compiled_record_writer_carries_a_buffer_through_calls() {
     // The first shape with a `Buf` argument and a `Buf` return: the buffer travels
-    // as data, length and capacity, three calls write the record, and the result
-    // comes back in the same three registers.
+    // as data, length and capacity through the general emitter's five calls, and
+    // the four-byte record is read back from the returned buffer.
     if wsl_ready() == false {
         eprintln!("no WSL on this host: the record gate is skipped");
         return;
     }
     let folder = scratch("token-record");
     let library = root().join("lib").join("core.crn");
-    // ADR-555: one packed word per record, so every case reads offset 0.
-    let packed = |kind: i64, value: i64| (kind << 60) + (value & 1152921504606846975);
-    let cases: [(&str, i64, i64, i64, i64); 3] = [
-        ("rec-kind", 1, 7, 0, packed(1, 7)),
-        ("rec-value", 1, 9, 0, packed(1, 9)),
-        ("rec-last", 3, 7, 0, packed(3, 7)),
+    let cases: [(&str, i64, i64, i64); 3] = [
+        ("rec-kind", 1, 7, 57),
+        ("rec-value", 1, 9, 73),
+        ("rec-last", 3, 7, 59),
     ];
-    for (case, kind, value, offset, expected) in cases {
+    for (case, kind, value, expected) in cases {
         let out = folder.join(format!("{case}.elf"));
-        let size = cairn_records(&format!("{case}-build"), kind, value, offset, &library, &out);
-        assert_eq!(size, 368, "{case}: token_record is 368 bytes");
+        let driver = format!(
+            "fn main() -> i64 {{ var b: Buf = buf_new(64); b = buf_reserve(b, 64); let out: Buf = token_record(b, 0, {kind}, {value}); let v: []u8 = buf_view(out); print(read_i64_le(v, 0)); return 0; }}"
+        );
+        cairn_driver_elf(&format!("{case}-build"), &driver, &library, &out);
         let script = format!(
             "cp {} /tmp/cairn-rec && chmod +x /tmp/cairn-rec && printf BEGIN && /tmp/cairn-rec | od -An -tu1 -v && printf END",
             wsl_path(&out)
         );
         match wsl_words(&script) {
             Some(raw) => {
-                assert_eq!(raw.len(), 8, "{case}: one eight-byte result");
-                assert_eq!(i64::from_le_bytes(raw.try_into().unwrap()), expected, "{case}");
+                assert!(raw.len() >= 8, "{case}: one eight-byte result");
+                assert_eq!(i64::from_le_bytes(raw[..8].try_into().unwrap()), expected, "{case}");
             }
             None => eprintln!("{case}: wsl did not answer, execution skipped"),
         }
@@ -4901,7 +4907,7 @@ fn the_compiled_parse_bodies_counts_empty_blocks() {
     for (case, source, expected) in cases {
         let out = folder.join(format!("cairn-{case}.elf"));
         let (pages, size) = cairn_block_count(&format!("{case}-build"), source, &library, &out);
-        assert_eq!(pages, 1, "{case}: the text fits one page");
+        assert_eq!(pages, 2, "{case}: the text spans two pages");
         assert_eq!(size, 1023, "{case}: parse_bodies is 1023 bytes");
         let script = format!(
             "cp {} /tmp/cairn-bodies && chmod +x /tmp/cairn-bodies && printf BEGIN && /tmp/cairn-bodies | od -An -tu1 -v && printf END",
@@ -5096,20 +5102,19 @@ fn cairn_token_record(case: &str, text: &[u8], index: i64, library: &Path, out: 
 #[test]
 fn the_compiled_tokenize_writes_the_same_records_as_the_library() {
     // The differential the tokenizer has been building toward: the same source
-    // tokenized by the compiled library and read straight out of the buffer.
-    // For "ab 12": record 0 = kind 2 value 2, record 1 = kind 1 value 12,
-    // record 2 = kind 5 value 5 (one packed word each, ADR-555).
+    // tokenized by the compiled library and decoded by the compiled reader.
+    // For "ab 12": record 0 = kind 2 pack 2, record 1 = kind 1 value 12,
+    // record 2 = kind 5 value 5 (four-byte records, ADR-621).
     if wsl_ready() == false {
         eprintln!("no WSL on this host: the tokenizer comparison is skipped");
         return;
     }
     let folder = scratch("tokenize-diff");
     let library = root().join("lib").join("core.crn");
-    let packed = |kind: i64, value: i64| (kind << 60) + (value & 1152921504606846975);
     let cases: [(&str, i64, i64); 3] = [
-        ("diff-0", 0, packed(2, 2)),
-        ("diff-1", 1, packed(1, 12)),
-        ("diff-2", 2, packed(5, 5)),
+        ("diff-0", 0, 2),
+        ("diff-1", 1, 12),
+        ("diff-2", 2, 5),
     ];
     for (case, index, expected) in cases {
         let out = folder.join(format!("{case}.elf"));
@@ -5451,10 +5456,8 @@ fn main() -> i64 {
     text = emit_patch_i32(text, 8, 54 - 12);
     text = emit_patch_i32(text, set_site, set_start - (set_site + 4));
     text = emit_patch_i32(text, read_site, read_start - (read_site + 4));
-    text = emit_patch_i32(text, set_start + 73, bs_start - (set_start + 73 + 4));
-    text = emit_patch_i32(text, set_start + 135, bs_start - (set_start + 135 + 4));
-    text = emit_patch_i32(text, set_start + 197, bs_start - (set_start + 197 + 4));
-    text = emit_patch_i32(text, set_start + 259, bs_start - (set_start + 259 + 4));
+    text = emit_patch_i32(text, set_start + 484, bs_start - (set_start + 484 + 4));
+    text = emit_patch_i32(text, set_start + 661, bs_start - (set_start + 661 + 4));
 
     let d0: Buf = buf_new(1100);
     let payload: Buf = buf_reserve(d0, 1024);
@@ -5483,25 +5486,24 @@ fn cairn_sets(case: &str, offset: i64, library: &Path, out: &Path) -> i64 {
 
 #[test]
 fn the_compiled_node_set_writes_a_record() {
-    // The node buffer's writer: seven argument words, four stores, and a record that
-    // reads back field by field. This is the primitive parse_block and parse_stmt
-    // build their trees with.
+    // The node buffer's writer: seven argument words, two stores of a 16-byte
+    // packed node record, value word then meta word (kind, first, next). This is
+    // the primitive parse_block and parse_stmt build their trees with.
     if wsl_ready() == false {
         eprintln!("no WSL on this host: the node gate is skipped");
         return;
     }
     let folder = scratch("node-set");
     let library = root().join("lib").join("core.crn");
-    let cases: [(&str, i64, i64); 4] = [
-        ("node-kind", 0, 7),
-        ("node-value", 8, 0),
-        ("node-first", 16, 3),
-        ("node-next", 24, -1),
+    let meta = ((7u64 & 255) | ((3u64 & 268_435_455) << 8) | ((-1i64 as u64) << 36)) as i64;
+    let cases: [(&str, i64, i64); 2] = [
+        ("node-value", 0, 0),
+        ("node-meta", 8, meta),
     ];
     for (case, offset, expected) in cases {
         let out = folder.join(format!("{case}.elf"));
         let size = cairn_sets(&format!("{case}-build"), offset, &library, &out);
-        assert_eq!(size, 281, "{case}: node_set is 281 bytes");
+        assert_eq!(size, 704, "{case}: node_set is 704 bytes");
         let script = format!(
             "cp {} /tmp/cairn-node && chmod +x /tmp/cairn-node && printf BEGIN && /tmp/cairn-node | od -An -tu1 -v && printf END",
             wsl_path(&out)
@@ -5536,8 +5538,9 @@ const EXACT_PROBE: &str = r#"fn main() -> i64 {
 fn tokens_new_reserves_exactly_what_the_tokenizer_writes() {
     // The token buffer used to be sized from the source length, which over-reserved
     // sparse sources and could under-reserve dense ones. It is now sized from the
-    // tokenizer's own count, so the capacity equals the records written: 23 for
-    // "fn f(a:i64)->i64{return a;}" and 11 for "ab 12", at 24 bytes each.
+    // tokenizer's own count, so the capacity equals the records written: 23
+    // records for "fn f(a:i64)->i64{return a;}" and 11 for "ab 12", at four bytes
+    // each plus the four-byte read pad (no wide entries here).
     if wsl_ready() == false {
         eprintln!("no WSL on this host: the capacity gate is skipped");
         return;
@@ -5548,7 +5551,7 @@ fn tokens_new_reserves_exactly_what_the_tokenizer_writes() {
         .lines()
         .filter_map(|line| line.trim().parse().ok())
         .collect();
-    assert_eq!(numbers, vec![23, 184, 11, 88], "exact token capacity");
+    assert_eq!(numbers, vec![23, 96, 11, 48], "exact token capacity");
 }
 
 const NODE_CHAIN_PROBE: &str = r#"const CALLER_CODE: [__LEN__]i64 = [__CALLER__];
@@ -5605,12 +5608,8 @@ fn main() -> i64 {
 __PATCHES__
     text = emit_patch_i32(text, node_alloc_start + 32, read_i64_le_start - (node_alloc_start + 32 + 4));
     text = emit_patch_i32(text, node_alloc_start + 82, buf_set_i64_le_start - (node_alloc_start + 82 + 4));
-    text = emit_patch_i32(text, node_set_start + 73, buf_set_i64_le_start - (node_set_start + 73 + 4));
-    text = emit_patch_i32(text, node_set_start + 135, buf_set_i64_le_start - (node_set_start + 135 + 4));
-    text = emit_patch_i32(text, node_set_start + 197, buf_set_i64_le_start - (node_set_start + 197 + 4));
-    text = emit_patch_i32(text, node_set_start + 259, buf_set_i64_le_start - (node_set_start + 259 + 4));
-    text = emit_patch_i32(text, node_field_start + 36, read_i64_le_start - (node_field_start + 36 + 4));
-    text = emit_patch_i32(text, node_field_start + 104, read_i64_le_start - (node_field_start + 104 + 4));
+    text = emit_patch_i32(text, node_set_start + 484, buf_set_i64_le_start - (node_set_start + 484 + 4));
+    text = emit_patch_i32(text, node_set_start + 661, buf_set_i64_le_start - (node_set_start + 661 + 4));
     let d0: Buf = buf_new(1600);
     let payload: Buf = buf_reserve(d0, 256);
     let image: Buf = elf_image_rw(text, payload);

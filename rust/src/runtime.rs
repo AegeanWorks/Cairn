@@ -47,6 +47,8 @@ pub const STDOUT_HANDLE_LABEL: &str = "cairn.runtime.stdout_handle";
 pub const OUT_FLUSH_LABEL: &str = "cairn.runtime.out_flush";
 pub const OUT_FLUSH_WORK_LABEL: &str = "cairn.runtime.out_flush_work";
 pub const OUT_APPEND_LABEL: &str = "cairn.runtime.out_append";
+pub const BUF_GROW_LABEL: &str = "cairn.runtime.buf_grow";
+pub const BUF_ENSURE_LABEL: &str = "cairn.runtime.buf_ensure";
 pub const NEWLINE_LABEL: &str = "cairn.runtime.newline";
 pub const DIV_ZERO_DATA_LABEL: &str = "cairn.runtime.div_zero_text";
 
@@ -853,6 +855,10 @@ pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &m
     writable.reserve(STDOUT_HANDLE_LABEL, 8);
     emit_out_flush(asm);
     emit_out_append(asm);
+    if needs_arena {
+        emit_buf_grow(asm, target);
+        emit_buf_ensure(asm, target);
+    }
     if target == crate::target::Target::Linux {
         emit_out_flush_work_linux(asm);
     } else {
@@ -879,6 +885,112 @@ pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &m
         emit_arg_byte(asm);
         emit_read_char(asm);
     }
+}
+
+/// The out-of-line slow path of `buf_push` (ADR-636): rcx data, rdx len, r8 cap,
+/// r9 byte. When len == cap, grow the run (8 then double), copy the old bytes,
+/// append the byte and return the Buf in rax/rdx/r8. The push trap flushes and
+/// exits 3 like the inlined trap; rdi is the only callee home touched (saved)
+/// and r10/r11 are left to the caller.
+fn emit_buf_grow(asm: &mut Assembler, target: crate::target::Target) {
+    asm.label(BUF_GROW_LABEL);
+    asm.push("rcx");
+    asm.push("rdx");
+    asm.mov_imm32("rcx", 8);
+    asm.test("r8");
+    let have = "buf_grow.have";
+    asm.jcc("e", have);
+    asm.lea_scale("rcx", "r8", "r8", 0, 0);
+    asm.label(have);
+    asm.mov_load_rip("rax", ARENA_CURSOR_LABEL);
+    asm.lea_scale("rdx", "rax", "rcx", 0, 0);
+    asm.mov_imm32("rsi", ARENA_SIZE);
+    asm.cmp_reg_reg("rdx", "rsi");
+    let ok = "buf_grow.ok";
+    asm.jcc("be", ok);
+    asm.align_rsp();
+    asm.call(OUT_FLUSH_LABEL);
+    if target == crate::target::Target::Linux {
+        asm.mov_imm32("rdi", 3);
+        asm.mov_imm32("rax", 60);
+        asm.syscall();
+    } else {
+        asm.mov_imm32("rcx", 3);
+        asm.call_indirect_iat("ExitProcess");
+    }
+    asm.hlt();
+    asm.label(ok);
+    asm.mov_store_rip("rdx", ARENA_CURSOR_LABEL);
+    asm.lea_rip("rdx", ARENA_LABEL);
+    asm.lea_scale("rax", "rdx", "rax", 0, 0);
+    asm.mov_reg_reg("r8", "rcx");
+    asm.pop("rdx");
+    asm.pop("rsi");
+    asm.push("rdi");
+    asm.mov_reg_reg("rdi", "rax");
+    asm.mov_reg_reg("rcx", "rdx");
+    asm.rep_movsb();
+    asm.pop("rdi");
+    asm.mov_reg_reg("rcx", "rax");
+    asm.binary(0x01, "rax", "rdx");
+    asm.mov_store8("rax", 0, "r9");
+    asm.mov_reg_reg("rax", "rcx");
+    asm.add_imm("rdx", 1);
+    asm.ret();
+}
+
+/// Grow a buffer until it holds `needed` bytes (ADR-637): rcx data, rdx len,
+/// r8 cap, r9 needed. Returns rax data, rdx len, r8 cap. Each step doubles the
+/// run (starting at 8) and copies the current `len` bytes, matching the
+/// capacity sequence and arena consumption of byte-by-byte pushes.
+fn emit_buf_ensure(asm: &mut Assembler, target: crate::target::Target) {
+    asm.label(BUF_ENSURE_LABEL);
+    let again = "buf_ensure.again";
+    let cap_ok = "buf_ensure.cap";
+    let have = "buf_ensure.have";
+    let room = "buf_ensure.room";
+    let trap = "buf_ensure.trap";
+    asm.label(again);
+    asm.cmp_reg_reg("r8", "r9");
+    asm.jcc("ae", &have);
+    asm.mov_imm32("r10", 8);
+    asm.test("r8");
+    asm.jcc("e", &cap_ok);
+    asm.lea_scale("r10", "r8", "r8", 0, 0);
+    asm.label(&cap_ok);
+    asm.mov_load_rip("rax", ARENA_CURSOR_LABEL);
+    asm.lea_scale("r11", "rax", "r10", 0, 0);
+    asm.mov_imm32("rsi", ARENA_SIZE);
+    asm.cmp_reg_reg("r11", "rsi");
+    asm.jcc("be", &room);
+    asm.label(&trap);
+    asm.align_rsp();
+    asm.call(OUT_FLUSH_LABEL);
+    if target == crate::target::Target::Linux {
+        asm.mov_imm32("rdi", 3);
+        asm.mov_imm32("rax", 60);
+        asm.syscall();
+    } else {
+        asm.mov_imm32("rcx", 3);
+        asm.call_indirect_iat("ExitProcess");
+    }
+    asm.hlt();
+    asm.label(&room);
+    asm.mov_store_rip("r11", ARENA_CURSOR_LABEL);
+    asm.lea_rip("r11", ARENA_LABEL);
+    asm.push("rdi");
+    asm.mov_reg_reg("rsi", "rcx");
+    asm.lea_scale("rax", "r11", "rax", 0, 0);
+    asm.mov_reg_reg("rdi", "rax");
+    asm.mov_reg_reg("rcx", "rdx");
+    asm.rep_movsb();
+    asm.pop("rdi");
+    asm.mov_reg_reg("rcx", "rax");
+    asm.mov_reg_reg("r8", "r10");
+    asm.jmp(&again);
+    asm.label(&have);
+    asm.mov_reg_reg("rax", "rcx");
+    asm.ret();
 }
 
 /// A convenience: emit all helpers into a fresh assembler with fresh data blobs.

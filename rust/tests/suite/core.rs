@@ -865,3 +865,126 @@ fn a_slice_index_inside_a_binary_expression_keeps_its_left_operand() {
         "500055\n"
     );
 }
+
+#[test]
+fn packed_tokens_nodes_and_tables_round_trip() {
+    assert_eq!(
+        run_with_core(
+            "packed-layouts",
+            "fn main() -> i64 {\n\
+                let src: []u8 = b\"536870912 7\";\n\
+                let counts: i64 = token_count(src);\n\
+                print(ushr(counts, 32));\n\
+                print(counts & 4294967295);\n\
+                let buf: Buf = tokens_new(src);\n\
+                let view: []u8 = buf_view(buf);\n\
+                print(slice_len(view));\n\
+                let n: i64 = tokenize(src, buf);\n\
+                print(n);\n\
+                print(token_kind(view, 0));\n\
+                print(token_a(view, 0));\n\
+                print(token_kind(view, 1));\n\
+                print(token_a(view, 1));\n\
+                let nodes: Buf = nodes_new(64);\n\
+                let id: i64 = node_alloc(nodes);\n\
+                let ign: i64 = node_set(nodes, id, 7, 42, 5, 0 - 1);\n\
+                var w: i64 = 0;\n\
+                while w < 4 { print(node_field(nodes, id, w)); w = w + 1; }\n\
+                var t: Buf = types_new(8);\n\
+                t = type_push(t, 9223372036854775807, 5);\n\
+                t = type_push(t, 123456789, 2);\n\
+                print(type_lookup(t, 9223372036854775807));\n\
+                print(type_lookup(t, 123456789));\n\
+                print(type_lookup(t, 99));\n\
+                var s: Buf = sigs_new(8);\n\
+                s = sig_push(s, 9223372036854775807, 3);\n\
+                print(sig_lookup(s, 9223372036854775807));\n\
+                var e: Buf = errors_new(8);\n\
+                e = error_add(e, 66560);\n\
+                e = error_add(e, 7);\n\
+                print(error_at(e, 0));\n\
+                print(error_at(e, 1));\n\
+                print(error_count(e));\n\
+                return 0;\n\
+            }",
+        ),
+        "3\n1\n64\n11\n1\n536870912\n1\n7\n7\n42\n5\n-1\n5\n2\n-1\n3\n66560\n7\n2\n"
+    );
+}
+
+#[test]
+fn emitter_helpers_write_slots_labels_fixups_and_slot_tables() {
+    assert_eq!(
+        run_with_core(
+            "emitter-helpers",
+            "fn main() -> i64 {\n\
+                var b: Buf = buf_new(0);\n\
+                b = emit_load_slot(b, 3);\n\
+                b = emit_store_slot(b, 5);\n\
+                print(slice_len(buf_view(b)));\n\
+                print(b.cap);\n\
+                let v: []u8 = buf_view(b);\n\
+                print(v[0]); print(v[3]); print(v[6]); print(v[7]); print(v[10]); print(v[13]);\n\
+                var p0: Buf = buf_new(8);\n\
+                var p: Buf = buf_reserve(p0, 8);\n\
+                p = emit_patch_i32(p, 0, 16909060);\n\
+                let pv: []u8 = buf_view(p);\n\
+                print(pv[0]); print(pv[1]); print(pv[2]); print(pv[3]); print(pv[4]);\n\
+                var l: Buf = labels_new(4);\n\
+                l = label_put(l, 11, 22);\n\
+                l = label_put(l, 33, 44);\n\
+                print(label_find(l, 11));\n\
+                print(label_find(l, 33));\n\
+                print(label_find(l, 99));\n\
+                var f: Buf = fixups_new(4);\n\
+                f = fixup_put(f, 5, 6);\n\
+                f = fixup_put(f, 7, 8);\n\
+                print(fixup_count(f));\n\
+                print(fixup_site(f, 0)); print(fixup_hash(f, 0));\n\
+                print(fixup_site(f, 1)); print(fixup_hash(f, 1));\n\
+                var t0: Buf = buf_new(136);\n\
+                var t: Buf = buf_reserve(t0, 136);\n\
+                let i0: i64 = slot_add_typed(t, 200, 1, 777);\n\
+                let i1: i64 = slot_add_typed(t, 100, 2, 555);\n\
+                let i2: i64 = slot_add(t, 100, 3);\n\
+                print(i0); print(i1); print(i2);\n\
+                print(slot_find(t, 200)); print(slot_width(t, 200)); print(slot_type(t, 200));\n\
+                print(slot_find(t, 100)); print(slot_width(t, 100)); print(slot_type(t, 100));\n\
+                print(slot_find(t, 999)); print(slot_width(t, 999)); print(slot_type(t, 999));\n\
+                return 0;\n\
+            }",
+        ),
+        "14\n16\n72\n232\n255\n72\n216\n255\n4\n3\n2\n1\n0\n22\n44\n-1\n2\n5\n6\n7\n8\n49\n50\n52\n49\n1\n777\n52\n3\n0\n48\n1\n0\n"
+    );
+}
+
+#[test]
+fn buffers_grow_and_put_little_endian_words_exactly() {
+    assert_eq!(
+        run_with_core(
+            "buffer-growth",
+            "fn main() -> i64 {\n\
+                print(name_hash(b\"\"));\n\
+                print(name_hash(b\"fn\"));\n\
+                var grown: Buf = buf_new(0);\n\
+                var i: i64 = 0;\n\
+                while i < 10 { grown = buf_push(grown, i + 1); i = i + 1; }\n\
+                print(grown.len);\n\
+                print(grown.cap);\n\
+                let gv: []u8 = buf_view(grown);\n\
+                print(gv[0] + gv[9]);\n\
+                var packed: Buf = buf_new(2);\n\
+                packed = buf_put_i32_le(packed, 16909060);\n\
+                packed = buf_put_i32_le(packed, 0 - 1);\n\
+                packed = buf_put_i32_le(packed, 3735928559);\n\
+                print(packed.len);\n\
+                print(packed.cap);\n\
+                let pv: []u8 = buf_view(packed);\n\
+                var j: i64 = 0;\n\
+                while j < 12 { print(pv[j]); j = j + 1; }\n\
+                return 0;\n\
+            }",
+        ),
+        "5381\n5863385\n10\n16\n11\n12\n16\n4\n3\n2\n1\n255\n255\n255\n255\n239\n190\n173\n222\n"
+    );
+}

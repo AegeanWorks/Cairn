@@ -669,6 +669,16 @@ fn buf_set_i64_le(b: Buf, at: i64, value: i64) -> Buf {
     return out;
 }
 
+fn buf_set_i32_le(b: Buf, at: i64, value: i64) -> Buf {
+    var out: Buf = b;
+    var i: i64 = 0;
+    while i < 4 {
+        out = buf_set(out, at + i, ushr(value, i * 8) & 255);
+        i = i + 1;
+    }
+    return out;
+}
+
 // A flat node arena: bytes 0..8 hold the next id, then 32-byte nodes of
 // (kind, value, first_child, next_sibling) (ADR-408).
 // Grow a buffer to at least `size` bytes, zero-filled; buf_push doubles the
@@ -682,8 +692,8 @@ fn buf_reserve(b: Buf, size: i64) -> Buf {
 }
 
 fn nodes_new(limit: i64) -> Buf {
-    let fresh: Buf = buf_new(8 + limit * 32);
-    return buf_reserve(fresh, 8 + limit * 32);
+    let fresh: Buf = buf_new(8 + limit * 16);
+    return buf_reserve(fresh, 8 + limit * 16);
 }
 
 fn node_alloc(nodes: Buf) -> i64 {
@@ -693,12 +703,13 @@ fn node_alloc(nodes: Buf) -> i64 {
     return id;
 }
 
+// 16-byte node: value word, then meta (kind 8 bits, first 28-bit signed, next
+// 28-bit signed) (ADR-628).
 fn node_set(nodes: Buf, id: i64, kind: i64, value: i64, first: i64, next: i64) -> i64 {
-    let at: i64 = 8 + id * 32;
-    nodes = buf_set_i64_le(nodes, at, kind);
-    nodes = buf_set_i64_le(nodes, at + 8, value);
-    nodes = buf_set_i64_le(nodes, at + 16, first);
-    nodes = buf_set_i64_le(nodes, at + 24, next);
+    let at: i64 = 8 + id * 16;
+    let meta: i64 = (kind & 255) + ((first & 268435455) << 8) + (next << 36);
+    nodes = buf_set_i64_le(nodes, at, value);
+    nodes = buf_set_i64_le(nodes, at + 8, meta);
     return id;
 }
 
@@ -710,7 +721,29 @@ fn node_field(nodes: Buf, id: i64, which: i64) -> i64 {
     if id < 0 || id >= read_i64_le(view, 0) {
         return 0;
     }
-    return read_i64_le(view, 8 + id * 32 + which * 8);
+    let at: i64 = 8 + id * 16;
+    if which == 1 {
+        return read_i64_le(view, at);
+    }
+    let meta: i64 = read_i64_le(view, at + 8);
+    if which == 0 {
+        return meta & 255;
+    }
+    if which == 2 {
+        let first: i64 = ushr(meta, 8) & 268435455;
+        if first >= 134217728 {
+            return first - 268435456;
+        }
+        return first;
+    }
+    if which == 3 {
+        let next: i64 = ushr(meta, 36);
+        if next >= 134217728 {
+            return next - 268435456;
+        }
+        return next;
+    }
+    return 0;
 }
 
 fn node_count(nodes: Buf) -> i64 {
@@ -731,21 +764,52 @@ fn unpack_next(packed: i64) -> i64 {
 }
 
 fn token_kind(tokens: []u8, index: i64) -> i64 {
-    if index < 0 || (index + 1) * 8 > slice_len(tokens) {
+    if index < 0 || (index + 2) * 4 > slice_len(tokens) {
         return 5;
     }
-    return ushr(read_i64_le(tokens, index * 8), 60);
+    let word: i64 = read_i64_le(tokens, index * 4);
+    let kind: i64 = word & 7;
+    if kind != 0 {
+        return kind;
+    }
+    // A zero word is the four-byte pad after the records (a scan that runs one
+    // past the padding records), so it reads as the end token, not a side entry.
+    let payload: i64 = ushr(word, 3) & 536870911;
+    if payload == 0 {
+        return 5;
+    }
+    let at: i64 = slice_len(tokens) - payload;
+    if at < 0 || at + 8 > slice_len(tokens) {
+        return 5;
+    }
+    return ushr(read_i64_le(tokens, at), 60);
 }
 
 fn token_a(tokens: []u8, index: i64) -> i64 {
-    if index < 0 || (index + 1) * 8 > slice_len(tokens) {
+    if index < 0 || (index + 2) * 4 > slice_len(tokens) {
         return 0;
     }
-    return read_i64_le(tokens, index * 8) & 1152921504606846975;
+    let word: i64 = read_i64_le(tokens, index * 4);
+    let kind: i64 = word & 7;
+    let payload: i64 = ushr(word, 3) & 536870911;
+    if kind == 2 || kind == 6 || kind == 7 {
+        return (ushr(payload, 9) << 32) + (payload & 511);
+    }
+    if kind == 0 {
+        if payload == 0 {
+            return 0;
+        }
+        let at: i64 = slice_len(tokens) - payload;
+        if at < 0 || at + 8 > slice_len(tokens) {
+            return 0;
+        }
+        return read_i64_le(tokens, at) & 1152921504606846975;
+    }
+    return payload;
 }
 
 fn token_b(tokens: []u8, index: i64) -> i64 {
-    if index < 0 || (index + 1) * 8 > slice_len(tokens) {
+    if index < 0 || (index + 2) * 4 > slice_len(tokens) {
         return 0;
     }
     return index + 1;
@@ -1073,7 +1137,14 @@ fn parse_stmt(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
     var arm_body: i64 = 0;
     var first_child: i64 = 0;
     var right: i64 = 0;
-    if word_is(text, tokens, index, b"return") == 1 {
+    var kw_len: i64 = 0;
+    var kw0: i64 = 0;
+    if token_kind(tokens, index) == 2 {
+        let kw_pk: i64 = token_a(tokens, index);
+        kw_len = kw_pk & 4294967295;
+        kw0 = text[ushr(kw_pk, 32)] as i64;
+    }
+    if kw_len == 6 && kw0 == 114 && word_is(text, tokens, index, b"return") == 1 {
         value = parse_expr(text, tokens, nodes, index + 1, 0);
         cursor = unpack_next(value);
         if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 59 { cursor = cursor + 1; }
@@ -1081,7 +1152,7 @@ fn parse_stmt(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
         ignored = node_set(nodes, id, 5, 0, unpack_node(value), 0 - 1);
         return pack(id, cursor);
     }
-    if word_is(text, tokens, index, b"let") == 1 || word_is(text, tokens, index, b"var") == 1 {
+    if (kw_len == 3 && kw0 == 108 && word_is(text, tokens, index, b"let") == 1) || (kw_len == 3 && kw0 == 118 && word_is(text, tokens, index, b"var") == 1) {
         name_pack = token_a(tokens, index + 1);
         cursor = index + 2;
         seeking = 1;
@@ -1139,7 +1210,7 @@ fn parse_stmt(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
         ignored = node_set(nodes, id, 6, name_pack, unpack_node(value), 0 - 1);
         return pack(id, cursor);
     }
-    if word_is(text, tokens, index, b"if") == 1 {
+    if kw_len == 2 && kw0 == 105 && word_is(text, tokens, index, b"if") == 1 {
         condition = parse_expr(text, tokens, nodes, index + 1, 0);
         cursor = unpack_next(condition);
         let then_parsed: i64 = parse_block(text, tokens, nodes, cursor);
@@ -1163,7 +1234,7 @@ fn parse_stmt(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
         ignored = node_set(nodes, id, 12, then_block, unpack_node(condition), 0 - 1);
         return pack(id, cursor);
     }
-    if word_is(text, tokens, index, b"while") == 1 {
+    if kw_len == 5 && kw0 == 119 && word_is(text, tokens, index, b"while") == 1 {
         condition = parse_expr(text, tokens, nodes, index + 1, 0);
         cursor = unpack_next(condition);
         let while_parsed: i64 = parse_block(text, tokens, nodes, cursor);
@@ -1173,7 +1244,7 @@ fn parse_stmt(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
         ignored = node_set(nodes, id, 13, body, unpack_node(condition), 0 - 1);
         return pack(id, cursor);
     }
-    if word_is(text, tokens, index, b"for") == 1 {
+    if kw_len == 3 && kw0 == 102 && word_is(text, tokens, index, b"for") == 1 {
         name_pack = token_a(tokens, index + 1);
         start = parse_expr(text, tokens, nodes, index + 3, 0);
         cursor = unpack_next(start);
@@ -1189,7 +1260,7 @@ fn parse_stmt(text: []u8, tokens: []u8, nodes: Buf, index: i64) -> i64 {
         ignored = node_set(nodes, id, 14, name_pack, unpack_node(start), 0 - 1);
         return pack(id, cursor);
     }
-    if word_is(text, tokens, index, b"match") == 1 {
+    if kw_len == 5 && kw0 == 109 && word_is(text, tokens, index, b"match") == 1 {
         scrutinee = parse_expr(text, tokens, nodes, index + 1, 0);
         cursor = unpack_next(scrutinee);
         if token_kind(tokens, cursor) == 3 && token_a(tokens, cursor) == 123 { cursor = cursor + 1; }
@@ -1318,50 +1389,76 @@ fn parse_bodies(text: []u8, tokens: []u8, nodes: Buf, limit: i64) -> i64 {
     return blocks;
 }
 
-// Token records are 24 bytes: kind, a packed payload, and the next token index.
-// One 8-byte word per token: kind in the top four bits, value in the low sixty,
-// next implied as index + 1 (ADR-551).
+// Four-byte records: kind low 3 bits, 29-bit payload; wide values live in
+// 8-byte side entries addressed end-relative through the last word (ADR-621).
 fn token_record(tokens: Buf, index: i64, kind: i64, value: i64) -> Buf {
-    // `<<` is not lowered by the general emitter, so the kind is scaled instead
-    // of shifted: kind * (2^60 - 1) + kind is kind * 2^60. The constant and the
-    // add are both needed because a token payload is only sixty bits wide, so the
-    // literal 2^60 itself would parse as zero (ADR-555).
-    let packed: i64 = kind * 1152921504606846975 + kind + (value & 1152921504606846975);
-    return buf_set_i64_le(tokens, index * 8, packed);
+    let view: []u8 = buf_view(tokens);
+    let size: i64 = slice_len(view);
+    if token_payload_wide(kind, value) == 1 {
+        let cursor: i64 = read_i64_le(view, size - 8);
+        let packed: i64 = kind * 1152921504606846975 + kind + (value & 1152921504606846975);
+        var out: Buf = buf_set_i64_le(tokens, size - 16 - cursor * 8, packed);
+        out = buf_set_i64_le(out, size - 8, cursor + 1);
+        return buf_set_i32_le(out, index * 4, ((cursor + 1) * 8 + 8) * 8);
+    }
+    var payload: i64 = value;
+    if kind == 2 || kind == 6 || kind == 7 {
+        payload = ushr(value, 32) * 512 + (value & 4294967295);
+    }
+    return buf_set_i32_le(tokens, index * 4, payload * 8 + kind);
 }
 
-// Count the tokens without writing records. `tokenize` writes one 24-byte record
-// per token plus eight padding records, so an exact count turns the token buffer
-// from a per-source-byte guess into the memory the stream actually needs: at
-// 220 KB of library that is 1.26 MB reserved instead of 2.65 MB.
+// Shared width predicate: reservation and writes must agree (ADR-621).
+fn token_payload_wide(kind: i64, value: i64) -> i64 {
+    if kind == 1 || kind == 5 {
+        if value >= 536870912 {
+            return 1;
+        }
+        return 0;
+    }
+    if kind == 2 || kind == 6 || kind == 7 {
+        if ushr(value, 32) >= 1048576 {
+            return 1;
+        }
+        if (value & 4294967295) >= 512 {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// Exact token and wide-entry count, total in the high half, wide in the low.
 fn token_count(text: []u8) -> i64 {
     var count: i64 = 0;
+    var wide: i64 = 0;
     var pos: i64 = 0;
     var done: i64 = 0;
     while done == 0 {
         let tok: Token = token_at(text, pos);
         match tok {
-            Number(value, next) => { pos = next; }
-            Float(pack, next) => { pos = next; }
-            Bytes(lit_start, lit_end) => { pos = lit_end + 1; }
-            Word(start, length) => { pos = start + length; }
+            Number(value, next) => { pos = next; if token_payload_wide(1, value) == 1 { wide = wide + 1; } }
+            Float(pack, next) => { pos = next; if token_payload_wide(7, pack) == 1 { wide = wide + 1; } }
+            Bytes(lit_start, lit_end) => { pos = lit_end + 1; if token_payload_wide(6, (lit_start << 32) + (lit_end - lit_start)) == 1 { wide = wide + 1; } }
+            Word(start, length) => { pos = start + length; if token_payload_wide(2, (start << 32) + length) == 1 { wide = wide + 1; } }
             Punct(byte, next) => { pos = next; }
             Operator(code, next) => { pos = next; }
-            End(size) => { done = 1; }
+            End(size) => { done = 1; if token_payload_wide(5, size) == 1 { wide = wide + 1; } }
         }
         count = count + 1;
     }
-    return count;
+    return count * 4294967296 + wide;
 }
 
 fn tokens_new(text: []u8) -> Buf {
-    // Records are written in place, so the buffer must be reserved up front, and
-    // the reservation is exact: the same tokenizer's own count plus the eight
-    // padding records `tokenize` appends. Nothing is guessed from source size,
-    // so a dense source cannot overrun and a sparse one cannot waste the arena.
-    let room: i64 = token_count(text) + 8;
-    let fresh: Buf = buf_new(room * 8);
-    return buf_reserve(fresh, room * 8);
+    let counts: i64 = token_count(text);
+    let room: i64 = ushr(counts, 32) + 8;
+    let wide: i64 = counts & 4294967295;
+    var size: i64 = 4 + room * 4;
+    if wide > 0 {
+        size = size + 8 + wide * 8;
+    }
+    let fresh: Buf = buf_new(size);
+    return buf_reserve(fresh, size);
 }
 
 fn tokenize(text: []u8, tokens: Buf) -> i64 {
@@ -1424,10 +1521,12 @@ fn word_at_pack(text: []u8, packed: i64) -> []u8 {
     return slice_from(at, length);
 }
 
-// A type stack: 8-byte count header, then 16-byte (name pack, type) records.
+// Types table: header (count, capacity), 8-byte hashes, then one type byte each.
 fn types_new(limit: i64) -> Buf {
-    let fresh: Buf = buf_new(8 + limit * 16);
-    return buf_reserve(fresh, 8 + limit * 16);
+    let fresh: Buf = buf_new(16 + limit * 9);
+    var out: Buf = buf_reserve(fresh, 16 + limit * 9);
+    out = buf_set_i64_le(out, 8, limit);
+    return out;
 }
 
 fn type_count(types: Buf) -> i64 {
@@ -1438,8 +1537,9 @@ fn type_count(types: Buf) -> i64 {
 fn type_push(types: Buf, name_pack: i64, type_code: i64) -> Buf {
     let view: []u8 = buf_view(types);
     let count: i64 = read_i64_le(view, 0);
-    var out: Buf = buf_set_i64_le(types, 8 + count * 16, name_pack);
-    out = buf_set_i64_le(out, 16 + count * 16, type_code);
+    let base: i64 = 16 + read_i64_le(view, 8) * 8;
+    var out: Buf = buf_set_i64_le(types, 16 + count * 8, name_pack);
+    out = buf_set(out, base + count, type_code);
     out = buf_set_i64_le(out, 0, count + 1);
     return out;
 }
@@ -1645,7 +1745,7 @@ fn match_ushr_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     if node_field(nodes, call, 0) != 3 {
         return 0;
     }
-    if name_hash(word_at_pack(text, node_field(nodes, call, 1))) != name_hash(b"ushr") {
+    if name_hash(word_at_pack(text, node_field(nodes, call, 1))) != 6385774311 {
         return 0;
     }
     let a0: i64 = node_field(nodes, call, 2);
@@ -2259,7 +2359,7 @@ fn match_counter_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let init: i64 = node_field(nodes, first, 2);
-    if node_field(nodes, init, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, init, 1))) != name_hash(b"buf_view") {
+    if node_field(nodes, init, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, init, 1))) != 7572216592749884 {
         return 0;
     }
     let view_arg: i64 = node_field(nodes, init, 2);
@@ -2509,7 +2609,7 @@ fn match_token_reader_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let length_call: i64 = node_field(nodes, high, 3);
-    if node_field(nodes, length_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, length_call, 1))) != name_hash(b"slice_len") {
+    if node_field(nodes, length_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, length_call, 1))) != 249906676951702067 {
         return 0;
     }
     let slice_arg: i64 = node_field(nodes, length_call, 2);
@@ -2626,7 +2726,7 @@ fn match_name_hash_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let bound: i64 = node_field(nodes, condition, 3);
-    if node_field(nodes, bound, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, bound, 1))) != name_hash(b"slice_len") {
+    if node_field(nodes, bound, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, bound, 1))) != 249906676951702067 {
         return 0;
     }
     let body: i64 = node_field(nodes, loop_stmt, 1);
@@ -2731,7 +2831,7 @@ fn match_str_compare_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let left_call: i64 = node_field(nodes, s1, 2);
-    if node_field(nodes, left_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, left_call, 1))) != name_hash(b"slice_len") {
+    if node_field(nodes, left_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, left_call, 1))) != 249906676951702067 {
         return 0;
     }
     let s2: i64 = node_field(nodes, s1, 3);
@@ -2739,7 +2839,7 @@ fn match_str_compare_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let right_call: i64 = node_field(nodes, s2, 2);
-    if node_field(nodes, right_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, right_call, 1))) != name_hash(b"slice_len") {
+    if node_field(nodes, right_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, right_call, 1))) != 249906676951702067 {
         return 0;
     }
     let s3: i64 = node_field(nodes, s2, 3);
@@ -2918,7 +3018,7 @@ fn match_word_is_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let packed_call: i64 = node_field(nodes, packed, 2);
-    if node_field(nodes, packed_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, packed_call, 1))) != name_hash(b"token_a") {
+    if node_field(nodes, packed_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, packed_call, 1))) != 229484126618470 {
         return 0;
     }
     let at_stmt: i64 = node_field(nodes, packed, 3);
@@ -2934,7 +3034,7 @@ fn match_word_is_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let shr_call: i64 = node_field(nodes, sum, 3);
-    if node_field(nodes, shr_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, shr_call, 1))) != name_hash(b"ushr") {
+    if node_field(nodes, shr_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, shr_call, 1))) != 6385774311 {
         return 0;
     }
     let word_stmt: i64 = node_field(nodes, at_stmt, 3);
@@ -2983,7 +3083,7 @@ fn match_word_at_pack_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let shr_call: i64 = node_field(nodes, offset_stmt, 2);
-    if node_field(nodes, shr_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, shr_call, 1))) != name_hash(b"ushr") {
+    if node_field(nodes, shr_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, shr_call, 1))) != 6385774311 {
         return 0;
     }
     let length_stmt: i64 = node_field(nodes, offset_stmt, 3);
@@ -3224,7 +3324,7 @@ fn match_word_tail_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let tail_call: i64 = node_field(nodes, ret, 2);
-    if node_field(nodes, tail_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, tail_call, 1))) != name_hash(b"is_digit") {
+    if node_field(nodes, tail_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, tail_call, 1))) != 7572512070427409 {
         return 0;
     }
     return 1;
@@ -3609,7 +3709,7 @@ fn match_sig_lookup_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let view_call: i64 = node_field(nodes, view_stmt, 2);
-    if node_field(nodes, view_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, view_call, 1))) != name_hash(b"buf_view") {
+    if node_field(nodes, view_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, view_call, 1))) != 7572216592749884 {
         return 0;
     }
     let count_stmt: i64 = node_field(nodes, view_stmt, 3);
@@ -3774,7 +3874,7 @@ fn match_token_at_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let size_call: i64 = node_field(nodes, size_stmt, 2);
-    if node_field(nodes, size_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, size_call, 1))) != name_hash(b"slice_len") {
+    if node_field(nodes, size_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, size_call, 1))) != 249906676951702067 {
         return 0;
     }
     let pos_stmt: i64 = node_field(nodes, size_stmt, 3);
@@ -3894,7 +3994,7 @@ fn match_tokenize_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let tok_call: i64 = node_field(nodes, tok_stmt, 2);
-    if node_field(nodes, tok_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, tok_call, 1))) != name_hash(b"token_at") {
+    if node_field(nodes, tok_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, tok_call, 1))) != 7572976178409626 {
         return 0;
     }
     let pad_stmt: i64 = node_field(nodes, cursor, 3);
@@ -3956,7 +4056,7 @@ fn match_buf_set_i64_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let set_call: i64 = node_field(nodes, node_field(nodes, step, 2), 3);
-    if node_field(nodes, set_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, set_call, 1))) != name_hash(b"buf_set") {
+    if node_field(nodes, set_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, set_call, 1))) != 229461108867821 {
         return 0;
     }
     if node_field(nodes, step, 3) < 0 {
@@ -3985,7 +4085,7 @@ fn match_buf_put_char_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let call: i64 = node_field(nodes, ret, 2);
-    if node_field(nodes, call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, call, 1))) != name_hash(b"buf_push") {
+    if node_field(nodes, call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, call, 1))) != 7572216592547777 {
         return 0;
     }
     // The pushed byte must be the function's variable argument: `emit_ret` is
@@ -4033,7 +4133,7 @@ fn match_buf_put_str_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let bound: i64 = node_field(nodes, condition, 3);
-    if node_field(nodes, bound, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, bound, 1))) != name_hash(b"slice_len") {
+    if node_field(nodes, bound, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, bound, 1))) != 249906676951702067 {
         return 0;
     }
     let body: i64 = node_field(nodes, loop, 1);
@@ -4042,7 +4142,7 @@ fn match_buf_put_str_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let push_call: i64 = node_field(nodes, node_field(nodes, step, 2), 3);
-    if node_field(nodes, push_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, push_call, 1))) != name_hash(b"buf_push") {
+    if node_field(nodes, push_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, push_call, 1))) != 7572216592547777 {
         return 0;
     }
     let ret: i64 = node_field(nodes, loop, 3);
@@ -4121,7 +4221,7 @@ fn match_node_alloc_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     let view_stmt: i64 = node_field(nodes, block, 2);
     if view_stmt < 0 || node_field(nodes, view_stmt, 0) != 6 { return 0; }
     let view_call: i64 = node_field(nodes, view_stmt, 2);
-    if node_field(nodes, view_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, view_call, 1))) != name_hash(b"buf_view") { return 0; }
+    if node_field(nodes, view_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, view_call, 1))) != 7572216592749884 { return 0; }
     let id_stmt: i64 = node_field(nodes, view_stmt, 3);
     if id_stmt < 0 || node_field(nodes, id_stmt, 0) != 6 { return 0; }
     let id_call: i64 = node_field(nodes, id_stmt, 2);
@@ -4152,7 +4252,7 @@ fn match_node_field_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     let view_stmt: i64 = node_field(nodes, block, 2);
     if view_stmt < 0 || node_field(nodes, view_stmt, 0) != 6 { return 0; }
     let view_call: i64 = node_field(nodes, view_stmt, 2);
-    if node_field(nodes, view_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, view_call, 1))) != name_hash(b"buf_view") { return 0; }
+    if node_field(nodes, view_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, view_call, 1))) != 7572216592749884 { return 0; }
     let guard: i64 = node_field(nodes, view_stmt, 3);
     if guard < 0 || node_field(nodes, guard, 0) != 12 { return 0; }
     if node_field(nodes, node_field(nodes, guard, 2), 0) != 4 { return 0; }
@@ -4183,7 +4283,7 @@ fn match_parse_block_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let start_left: i64 = node_field(nodes, start_sum, 2);
-    if node_field(nodes, start_left, 0) != 2 || name_hash(word_at_pack(text, node_field(nodes, start_left, 1))) != name_hash(b"index") {
+    if node_field(nodes, start_left, 0) != 2 || name_hash(word_at_pack(text, node_field(nodes, start_left, 1))) != 210716136861 {
         return 0;
     }
     var stmt: i64 = first_stmt;
@@ -4200,7 +4300,7 @@ fn match_parse_block_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let ret_call: i64 = node_field(nodes, last, 2);
-    if node_field(nodes, ret_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, ret_call, 1))) != name_hash(b"pack") {
+    if node_field(nodes, ret_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, ret_call, 1))) != 6385574852 {
         return 0;
     }
     return 1;
@@ -4376,25 +4476,35 @@ fn struct_scan_count(text: []u8, tokens: []u8, want_hash: i64) -> i64 {
     var pending: i64 = 0;
     var depth: i64 = 0;
     var mod_depth: i64 = 0 - 1;
-    while token_kind(tokens, pos) != 5 {
-        if token_kind(tokens, pos) == 3 && token_a(tokens, pos) == 123 {
-            depth = depth + 1;
-            if pending == 1 { mod_depth = depth; pending = 0; }
-        } else if token_kind(tokens, pos) == 3 && token_a(tokens, pos) == 125 {
-            depth = depth - 1;
-            if mod_depth >= 0 && depth < mod_depth { mod_pack = 0 - 1; mod_depth = 0 - 1; }
-        } else if word_is(text, tokens, pos, b"mod") == 1 && token_kind(tokens, pos + 1) == 2 {
-            mod_pack = token_a(tokens, pos + 1);
-            pending = 1;
-        } else if word_is(text, tokens, pos, b"struct") == 1 && token_kind(tokens, pos + 1) == 2 {
-            let spack: i64 = token_a(tokens, pos + 1);
-            var shash: i64 = name_hash(word_at_pack(text, spack));
-            if mod_pack >= 0 { shash = hash_qualified(text, mod_pack, spack); }
-            if shash == want_hash {
-                return struct_field_count(tokens, pos + 2);
+    var kind: i64 = token_kind(tokens, pos);
+    while kind != 5 {
+        if kind == 3 {
+            let a: i64 = token_a(tokens, pos);
+            if a == 123 {
+                depth = depth + 1;
+                if pending == 1 { mod_depth = depth; pending = 0; }
+            } else if a == 125 {
+                depth = depth - 1;
+                if mod_depth >= 0 && depth < mod_depth { mod_pack = 0 - 1; mod_depth = 0 - 1; }
+            }
+        } else if kind == 2 {
+            let pk: i64 = token_a(tokens, pos);
+            let wl: i64 = pk & 4294967295;
+            let w0: i64 = text[ushr(pk, 32)] as i64;
+            if wl == 3 && w0 == 109 && word_is(text, tokens, pos, b"mod") == 1 && token_kind(tokens, pos + 1) == 2 {
+                mod_pack = token_a(tokens, pos + 1);
+                pending = 1;
+            } else if wl == 6 && w0 == 115 && word_is(text, tokens, pos, b"struct") == 1 && token_kind(tokens, pos + 1) == 2 {
+                let spack: i64 = token_a(tokens, pos + 1);
+                var shash: i64 = name_hash(word_at_pack(text, spack));
+                if mod_pack >= 0 { shash = hash_qualified(text, mod_pack, spack); }
+                if shash == want_hash {
+                    return struct_field_count(tokens, pos + 2);
+                }
             }
         }
         pos = pos + 1;
+        kind = token_kind(tokens, pos);
     }
     return 0;
 }
@@ -4447,30 +4557,40 @@ fn struct_registry_build(text: []u8, tokens: []u8, nodes: Buf) -> Buf {
     var pending: i64 = 0;
     var depth: i64 = 0;
     var mod_depth: i64 = 0 - 1;
-    while token_kind(tokens, pos) != 5 {
-        if token_kind(tokens, pos) == 3 && token_a(tokens, pos) == 123 {
-            depth = depth + 1;
-            if pending == 1 { mod_depth = depth; pending = 0; }
-        } else if token_kind(tokens, pos) == 3 && token_a(tokens, pos) == 125 {
-            depth = depth - 1;
-            if mod_depth >= 0 && depth < mod_depth { mod_pack = 0 - 1; mod_depth = 0 - 1; }
-        } else if word_is(text, tokens, pos, b"mod") == 1 && token_kind(tokens, pos + 1) == 2 {
-            mod_pack = token_a(tokens, pos + 1);
-            pending = 1;
-        } else if word_is(text, tokens, pos, b"struct") == 1 && token_kind(tokens, pos + 1) == 2 {
-            let spack: i64 = token_a(tokens, pos + 1);
-            var shash: i64 = name_hash(word_at_pack(text, spack));
-            if mod_pack >= 0 { shash = hash_qualified(text, mod_pack, spack); }
-            if count < 120 {
-                out = buf_set_i64_le(out, capacity - 24 - count * 16, shash);
-                out = buf_set_i64_le(out, capacity - 16 - count * 16, struct_field_count(tokens, pos + 2));
-                count = count + 1;
-                out = buf_set_i64_le(out, capacity - 8, count);
-            } else {
-                overflow = 1;
+    var kind: i64 = token_kind(tokens, pos);
+    while kind != 5 {
+        if kind == 3 {
+            let a: i64 = token_a(tokens, pos);
+            if a == 123 {
+                depth = depth + 1;
+                if pending == 1 { mod_depth = depth; pending = 0; }
+            } else if a == 125 {
+                depth = depth - 1;
+                if mod_depth >= 0 && depth < mod_depth { mod_pack = 0 - 1; mod_depth = 0 - 1; }
+            }
+        } else if kind == 2 {
+            let pk: i64 = token_a(tokens, pos);
+            let wl: i64 = pk & 4294967295;
+            let w0: i64 = text[ushr(pk, 32)] as i64;
+            if wl == 3 && w0 == 109 && word_is(text, tokens, pos, b"mod") == 1 && token_kind(tokens, pos + 1) == 2 {
+                mod_pack = token_a(tokens, pos + 1);
+                pending = 1;
+            } else if wl == 6 && w0 == 115 && word_is(text, tokens, pos, b"struct") == 1 && token_kind(tokens, pos + 1) == 2 {
+                let spack: i64 = token_a(tokens, pos + 1);
+                var shash: i64 = name_hash(word_at_pack(text, spack));
+                if mod_pack >= 0 { shash = hash_qualified(text, mod_pack, spack); }
+                if count < 120 {
+                    out = buf_set_i64_le(out, capacity - 24 - count * 16, shash);
+                    out = buf_set_i64_le(out, capacity - 16 - count * 16, struct_field_count(tokens, pos + 2));
+                    count = count + 1;
+                    out = buf_set_i64_le(out, capacity - 8, count);
+                } else {
+                    overflow = 1;
+                }
             }
         }
         pos = pos + 1;
+        kind = token_kind(tokens, pos);
     }
     if overflow == 1 {
         out = buf_set_i64_le(out, capacity - 8, 0 - 1);
@@ -4540,13 +4660,13 @@ fn expr_width(text: []u8, nodes: Buf, node: i64, table: Buf) -> i64 {
         let regv_w: []u8 = slice_from(slice_data(buf_view(table)) + slot_table_bytes(), 4096);
         let struct_at: i64 = struct_find_at(regv_w, 0, called);
         if struct_at >= 0 { return struct_count_at(regv_w, struct_at); }
-        if called == name_hash(b"map_new") || called == name_hash(b"map_set") {
+        if called == 229474544161388 || called == 229474544166830 {
             return 4;
         }
-        if called == name_hash(b"buf_at") || called == name_hash(b"buf_new") || called == name_hash(b"buf_reserve") || called == name_hash(b"buf_set") || called == name_hash(b"buf_set_i64_le") || called == name_hash(b"buf_put_str") || called == name_hash(b"buf_push") || called == name_hash(b"buf_put_i32_le") {
+        if called == 6953366934806 || called == 229461108862379 || called == name_hash(b"buf_reserve") || called == 229461108867821 || called == name_hash(b"buf_set_i64_le") || called == name_hash(b"buf_put_str") || called == 7572216592547777 || called == name_hash(b"buf_put_i32_le") {
             return 3;
         }
-        if called == name_hash(b"buf_view") || called == name_hash(b"slice_from") || called == name_hash(b"word_at_pack") {
+        if called == 7572216592749884 || called == name_hash(b"slice_from") || called == name_hash(b"word_at_pack") {
             return 2;
         }
         return 1;
@@ -5064,7 +5184,7 @@ fn expr_is_float(text: []u8, nodes: Buf, node: i64, table: Buf) -> i64 {
     }
     if kind == 3 {
         let called: i64 = name_hash(word_at_pack(text, node_field(nodes, node, 1)));
-        if called == name_hash(b"sqrt") || called == name_hash(b"floor") || called == name_hash(b"ceil") || called == name_hash(b"f64_from_bits") { return 1; }
+        if called == 6385700591 || called == 210712519527 || called == 6385112226 || called == name_hash(b"f64_from_bits") { return 1; }
         return 0;
     }
     return 0;
@@ -5217,17 +5337,17 @@ fn emit_general_float(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf
     if kind == 3 {
         let called: i64 = name_hash(word_at_pack(text, node_field(nodes, node, 1)));
         let arg0: i64 = node_field(nodes, node, 2);
-        if called == name_hash(b"sqrt") {
+        if called == 6385700591 {
             out = emit_general_float(text, nodes, arg0, table, fixups, base, depth + 1, out);
             out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 81); out = buf_push(out, 192);
             return out;
         }
-        if called == name_hash(b"floor") {
+        if called == 210712519527 {
             out = emit_general_float(text, nodes, arg0, table, fixups, base, depth + 1, out);
             out = buf_push(out, 102); out = buf_push(out, 15); out = buf_push(out, 58); out = buf_push(out, 11); out = buf_push(out, 192); out = buf_push(out, 1);
             return out;
         }
-        if called == name_hash(b"ceil") {
+        if called == 6385112226 {
             out = emit_general_float(text, nodes, arg0, table, fixups, base, depth + 1, out);
             out = buf_push(out, 102); out = buf_push(out, 15); out = buf_push(out, 58); out = buf_push(out, 11); out = buf_push(out, 192); out = buf_push(out, 2);
             return out;
@@ -5424,9 +5544,9 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             }
             return out;
         }
-        if field_hash == name_hash(b"len") {
+        if field_hash == 193498052 {
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 208);
-        } else if field_hash == name_hash(b"cap") {
+        } else if field_hash == 193488121 {
             out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 192);
         }
         return out;
@@ -5554,10 +5674,10 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             out = emit_print_float_native(out);
             return out;
         }
-        if called == name_hash(b"sqrt") || called == name_hash(b"floor") || called == name_hash(b"ceil") {
+        if called == 6385700591 || called == 210712519527 || called == 6385112226 {
             return emit_general_float(text, nodes, node, table, fixups, base, depth, out);
         }
-        if called == name_hash(b"f64_bits") {
+        if called == 7572303746551846 {
             let argb: i64 = node_field(nodes, node, 2);
             out = emit_general_float(text, nodes, argb, table, fixups, base, depth + 1, out);
             out = buf_push(out, 102); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 126); out = buf_push(out, 192);
@@ -5732,7 +5852,7 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         if called == name_hash(b"slice_data") {
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
             native = 1;
-        } else if called == name_hash(b"buf_set") {
+        } else if called == 229461108867821 {
             // A byte store at [pointer + at]; the buffer itself is returned
             // unchanged in rax/rdx/r8 (ADR-569).
             // The byte argument is the call's fourth word; the staging area puts it at
@@ -5741,13 +5861,13 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             out = buf_push(out, 78); out = buf_push(out, 136); out = buf_push(out, 28); out = buf_push(out, 9);
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
             native = 1;
-        } else if called == name_hash(b"slice_len") {
+        } else if called == 249906676951702067 {
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 208);
             native = 1;
-        } else if called == name_hash(b"buf_view") {
+        } else if called == 7572216592749884 {
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
             native = 1;
-        } else if called == name_hash(b"buf_new") {
+        } else if called == 229461108862379 {
             // The arena lives in the data segment: the cursor is one absolute
             // word that the ELF writer patches in, and the allocation is a bump.
             // rax = cursor; rdx = cursor + n; [cursor] = rdx; rax = old cursor;
@@ -5765,21 +5885,21 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             out = buf_push(out, 72); out = buf_push(out, 49); out = buf_push(out, 210);
             out = buf_push(out, 73); out = buf_push(out, 137); out = buf_push(out, 200);
             native = 1;
-        } else if called == name_hash(b"buf_push") {
+        } else if called == 7572216592547777 {
             // A byte store at [ptr + len], then len + 1; the buffer was reserved
             // up front, so this path never has to grow (ADR-560).
             out = buf_push(out, 68); out = buf_push(out, 136); out = buf_push(out, 12); out = buf_push(out, 17);
             out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 82); out = buf_push(out, 1);
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
             native = 1;
-        } else if called == name_hash(b"buf_at") {
+        } else if called == 6953366934806 {
             // A buffer over existing words: the pointer is the first argument and
             // the capacity is the length, so a driver can hand a compiled function
             // a pre-made token stream or node area (ADR-569).
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
             out = buf_push(out, 73); out = buf_push(out, 137); out = buf_push(out, 208);
             native = 1;
-        } else if called == name_hash(b"syscall") {
+        } else if called == 229483235906208 {
             // Linux syscall: number in rax, args in rdi/rsi/rdx; the kernel
             // result stays in rax (ADR-607).
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
@@ -5798,12 +5918,12 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             // load (little-endian): mov rax, [rcx + r8] (ADR-555).
             out = buf_push(out, 74); out = buf_push(out, 139); out = buf_push(out, 4); out = buf_push(out, 1);
             native = 1;
-        } else if called == name_hash(b"ushr") {
+        } else if called == 6385774311 {
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
             out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 209);
             out = buf_push(out, 72); out = buf_push(out, 211); out = buf_push(out, 232);
             native = 1;
-        } else if called == name_hash(b"print") {
+        } else if called == 210724587794 {
             // A compiled program has no libc, so `print` is the write syscall on
             // the value's own eight bytes: stage them under the staging area,
             // write fd 1, and leave rax zero. Without this a finished program
@@ -5818,17 +5938,17 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 196); out = buf_push(out, 8);
             out = buf_push(out, 72); out = buf_push(out, 49); out = buf_push(out, 192);
             native = 1;
-        } else if called == name_hash(b"map_new") {
+        } else if called == 229474544161388 {
             // Two arena arrays of cap words: (keys, values, 0, cap) (ADR-598).
             out = emit_map_new_native(out);
             native = 1;
-        } else if called == name_hash(b"map_get") {
+        } else if called == 229474544153762 {
             out = emit_map_get_native(out, 0);
             native = 1;
-        } else if called == name_hash(b"map_has") {
+        } else if called == 229474544154718 {
             out = emit_map_get_native(out, 1);
             native = 1;
-        } else if called == name_hash(b"map_set") {
+        } else if called == 229474544166830 {
             out = emit_map_set_native(out);
             native = 1;
         }
@@ -5967,7 +6087,7 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
         } else {
             block_code = emit_patch_i32(block_code, 100, bt0 - (base + 100 + 4));
         }
-        let bh1: i64 = name_hash(b"token_a");
+        let bh1: i64 = 229484126618470;
         let bt1: i64 = label_find(labels, bh1);
         if bt1 < 0 {
             fixups = fixup_put(fixups, base + 144, bh1);
@@ -6016,7 +6136,7 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
         } else {
             block_code = emit_patch_i32(block_code, 460, bt7 - (base + 460 + 4));
         }
-        let bh8: i64 = name_hash(b"node_set");
+        let bh8: i64 = 7572720193286870;
         let bt8: i64 = label_find(labels, bh8);
         if bt8 < 0 {
             fixups = fixup_put(fixups, base + 541, bh8);
@@ -6030,14 +6150,14 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
         } else {
             block_code = emit_patch_i32(block_code, 579, bt9 - (base + 579 + 4));
         }
-        let bh10: i64 = name_hash(b"node_set");
+        let bh10: i64 = 7572720193286870;
         let bt10: i64 = label_find(labels, bh10);
         if bt10 < 0 {
             fixups = fixup_put(fixups, base + 644, bh10);
         } else {
             block_code = emit_patch_i32(block_code, 644, bt10 - (base + 644 + 4));
         }
-        let bh11: i64 = name_hash(b"pack");
+        let bh11: i64 = 6385574852;
         let bt11: i64 = label_find(labels, bh11);
         if bt11 < 0 {
             fixups = fixup_put(fixups, base + 665, bh11);
@@ -6120,7 +6240,7 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // Append a slice: a loop through the emitted push.
     if match_buf_put_str_shape(text, nodes, block) == 1 {
         var str_code: Buf = emit_buf_put_str_shape(code);
-        let s_push_hash: i64 = name_hash(b"buf_push");
+        let s_push_hash: i64 = 7572216592547777;
         let s_push_at: i64 = label_find(labels, s_push_hash);
         if s_push_at < 0 {
             fixups = fixup_put(fixups, base + 85, s_push_hash);
@@ -6132,7 +6252,7 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // A tail call: `buf_put_char` jumps to the runtime's push.
     if match_buf_put_char_shape(text, nodes, block) == 1 {
         var put_code: Buf = emit_buf_put_char_shape(code);
-        let push_hash: i64 = name_hash(b"buf_push");
+        let push_hash: i64 = 7572216592547777;
         let push_at: i64 = label_find(labels, push_hash);
         if push_at < 0 {
             fixups = fixup_put(fixups, base + 1, push_hash);
@@ -6148,7 +6268,7 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The tokenizer loop: five cases around the compiled token_at.
     if match_tokenize_shape(text, nodes, block) == 2 {
         var tokz_code: Buf = emit_tokenize_shape(code);
-        let zh80: i64 = name_hash(b"token_at");
+        let zh80: i64 = 7572976178409626;
         let zt80: i64 = label_find(labels, zh80);
         if zt80 < 0 {
             fixups = fixup_put(fixups, base + 80, zh80);
@@ -6228,21 +6348,21 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The tokenizer core, composed from the proven constructs.
     if match_token_at_shape(text, nodes, block) == 2 {
         var tok_code: Buf = emit_token_at_shape(code);
-        let th73: i64 = name_hash(b"is_space");
+        let th73: i64 = 7572512088461036;
         let tt73: i64 = label_find(labels, th73);
         if tt73 < 0 {
             fixups = fixup_put(fixups, base + 73, th73);
         } else {
             tok_code = emit_patch_i32(tok_code, 73, tt73 - (base + 73 + 4));
         }
-        let th252: i64 = name_hash(b"is_digit");
+        let th252: i64 = 7572512070427409;
         let tt252: i64 = label_find(labels, th252);
         if tt252 < 0 {
             fixups = fixup_put(fixups, base + 252, th252);
         } else {
             tok_code = emit_patch_i32(tok_code, 252, tt252 - (base + 252 + 4));
         }
-        let th300: i64 = name_hash(b"is_digit");
+        let th300: i64 = 7572512070427409;
         let tt300: i64 = label_find(labels, th300);
         if tt300 < 0 {
             fixups = fixup_put(fixups, base + 300, th300);
@@ -6305,42 +6425,42 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
         } else {
             bin_code = emit_patch_i32(bin_code, 33, t33 - (base + 33 + 4));
         }
-        let h60: i64 = name_hash(b"token_a");
+        let h60: i64 = 229484126618470;
         let t60: i64 = label_find(labels, h60);
         if t60 < 0 {
             fixups = fixup_put(fixups, base + 60, h60);
         } else {
             bin_code = emit_patch_i32(bin_code, 60, t60 - (base + 60 + 4));
         }
-        let h72: i64 = name_hash(b"precedence_of");
+        let h72: i64 = (0 - 520592995512066361);
         let t72: i64 = label_find(labels, h72);
         if t72 < 0 {
             fixups = fixup_put(fixups, base + 72, h72);
         } else {
             bin_code = emit_patch_i32(bin_code, 72, t72 - (base + 72 + 4));
         }
-        let h94: i64 = name_hash(b"token_b");
+        let h94: i64 = 229484126618471;
         let t94: i64 = label_find(labels, h94);
         if t94 < 0 {
             fixups = fixup_put(fixups, base + 94, h94);
         } else {
             bin_code = emit_patch_i32(bin_code, 94, t94 - (base + 94 + 4));
         }
-        let h149: i64 = name_hash(b"token_a");
+        let h149: i64 = 229484126618470;
         let t149: i64 = label_find(labels, h149);
         if t149 < 0 {
             fixups = fixup_put(fixups, base + 149, h149);
         } else {
             bin_code = emit_patch_i32(bin_code, 149, t149 - (base + 149 + 4));
         }
-        let h167: i64 = name_hash(b"precedence_of");
+        let h167: i64 = (0 - 520592995512066361);
         let t167: i64 = label_find(labels, h167);
         if t167 < 0 {
             fixups = fixup_put(fixups, base + 167, h167);
         } else {
             bin_code = emit_patch_i32(bin_code, 167, t167 - (base + 167 + 4));
         }
-        let h189: i64 = name_hash(b"token_b");
+        let h189: i64 = 229484126618471;
         let t189: i64 = label_find(labels, h189);
         if t189 < 0 {
             fixups = fixup_put(fixups, base + 189, h189);
@@ -6366,7 +6486,7 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
         } else {
             tail_code = emit_patch_i32(tail_code, 9, first_at - (base + 9 + 4));
         }
-        let second_hash: i64 = name_hash(b"is_digit");
+        let second_hash: i64 = 7572512070427409;
         let second_at: i64 = label_find(labels, second_hash);
         if second_at < 0 {
             fixups = fixup_put(fixups, base + 34, second_hash);
@@ -6407,7 +6527,7 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
         } else {
             word_code = emit_patch_i32(word_code, 33, kind_at - (base + 33 + 4));
         }
-        let a_hash: i64 = name_hash(b"token_a");
+        let a_hash: i64 = 229484126618470;
         let a_at: i64 = label_find(labels, a_hash);
         if a_at < 0 {
             fixups = fixup_put(fixups, base + 56, a_hash);
@@ -6652,9 +6772,9 @@ fn signature_params(text: []u8, tokens: []u8, brace: i64, scratch: Buf, labels: 
             } else if token_kind(tokens, t) == 2 {
                 if name_hash(word_at_pack(text, token_a(tokens, t))) == name_hash(b"f64") {
                     typehash = float_type_hash();
-                } else if name_hash(word_at_pack(text, token_a(tokens, t))) == name_hash(b"Buf") {
+                } else if name_hash(word_at_pack(text, token_a(tokens, t))) == 193452834 {
                     width = 3;
-                } else if name_hash(word_at_pack(text, token_a(tokens, t))) == name_hash(b"Map") {
+                } else if name_hash(word_at_pack(text, token_a(tokens, t))) == 193464163 {
                     width = 4;
                 } else {
                     let phash2: i64 = name_hash(word_at_pack(text, token_a(tokens, t)));
@@ -6991,11 +7111,11 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
     var pf: i64 = 0;
     let pcount2: i64 = fixup_count(fixups);
     while pf < pcount2 {
-        if fixup_hash(fixups, pf) == name_hash(b"buf_push") { push_needed = 1; }
+        if fixup_hash(fixups, pf) == 7572216592547777 { push_needed = 1; }
         pf = pf + 1;
     }
-    if push_needed == 1 && label_find(labels, name_hash(b"buf_push")) < 0 {
-        labels = label_put(labels, name_hash(b"buf_push"), slice_len(buf_view(out)));
+    if push_needed == 1 && label_find(labels, 7572216592547777) < 0 {
+        labels = label_put(labels, 7572216592547777, slice_len(buf_view(out)));
         out = buf_push(out, 68); out = buf_push(out, 136); out = buf_push(out, 12); out = buf_push(out, 17);
         out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 82); out = buf_push(out, 1);
         out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
@@ -7556,20 +7676,21 @@ fn type_keep(types: Buf, keep: i64) -> Buf {
 fn type_lookup(types: Buf, name_pack: i64) -> i64 {
     let view: []u8 = buf_view(types);
     let count: i64 = read_i64_le(view, 0);
+    let base: i64 = 16 + read_i64_le(view, 8) * 8;
     var i: i64 = count;
     while i > 0 {
         i = i - 1;
-        if read_i64_le(view, 8 + i * 16) == name_pack {
-            return read_i64_le(view, 16 + i * 16);
+        if read_i64_le(view, 16 + i * 8) == name_pack {
+            return view[base + i] as i64;
         }
     }
     return 0 - 1;
 }
 
-// Diagnostics: 8-byte count header, then the node id of each finding.
+// Diagnostics: count header, then one 3-byte node id per finding.
 fn errors_new(limit: i64) -> Buf {
-    let fresh: Buf = buf_new(8 + limit * 8);
-    return buf_reserve(fresh, 8 + limit * 8);
+    let fresh: Buf = buf_new(8 + limit * 3);
+    return buf_reserve(fresh, 8 + limit * 3);
 }
 
 fn error_count(errors: Buf) -> i64 {
@@ -7580,14 +7701,18 @@ fn error_count(errors: Buf) -> i64 {
 fn error_add(errors: Buf, node: i64) -> Buf {
     let view: []u8 = buf_view(errors);
     let count: i64 = read_i64_le(view, 0);
-    var out: Buf = buf_set_i64_le(errors, 8 + count * 8, node);
+    let at: i64 = 8 + count * 3;
+    var out: Buf = buf_set(errors, at, node & 255);
+    out = buf_set(out, at + 1, ushr(node, 8) & 255);
+    out = buf_set(out, at + 2, ushr(node, 16) & 255);
     out = buf_set_i64_le(out, 0, count + 1);
     return out;
 }
 
 fn error_at(errors: Buf, index: i64) -> i64 {
     let view: []u8 = buf_view(errors);
-    return read_i64_le(view, 8 + index * 8);
+    let at: i64 = 8 + index * 3;
+    return (view[at] as i64) + ((view[at + 1] as i64) << 8) + ((view[at + 2] as i64) << 16);
 }
 
 // One parameter is `name: Type`; a bracketed or pointer type is unknown (6).
@@ -7848,47 +7973,56 @@ fn collect_signatures(text: []u8, tokens: []u8, sigs: Buf, count: i64) -> Buf {
     var brace_depth_c: i64 = 0;
     var pending_c: i64 = 0;
     while index < count {
-        if token_kind(tokens, index) == 3 && token_a(tokens, index) == 123 {
-            brace_depth_c = brace_depth_c + 1;
-            if pending_c == 1 { mod_depth_c = brace_depth_c; pending_c = 0; }
-        } else if token_kind(tokens, index) == 3 && token_a(tokens, index) == 125 {
-            brace_depth_c = brace_depth_c - 1;
-            if mod_depth_c >= 0 && brace_depth_c < mod_depth_c { mod_pack_c = 0 - 1; mod_depth_c = 0 - 1; }
-        } else if word_is(text, tokens, index, b"mod") == 1 && token_kind(tokens, index + 1) == 2 {
-            mod_pack_c = token_a(tokens, index + 1);
-            pending_c = 1;
-        }
-        if word_is(text, tokens, index, b"fn") == 1 {
-            let declared: []u8 = word_at_pack(text, token_a(tokens, index + 1));
-            var fhash_c: i64 = name_hash(declared);
-            if mod_pack_c >= 0 { fhash_c = hash_qualified(text, mod_pack_c, token_a(tokens, index + 1)); }
-            out = sig_push(out, fhash_c, fn_return_type(text, tokens, index + 1));
-        }
-        // An enum variant is used like a constructor call, so it needs a signature
-        // too; its payload type is unknown to this checker.
-        if word_is(text, tokens, index, b"enum") == 1 {
-            j = index + 2;
-            if token_kind(tokens, j) == 3 && token_a(tokens, j) == 123 {
-                j = j + 1;
+        let kind_c: i64 = token_kind(tokens, index);
+        if kind_c == 3 {
+            let brace_c: i64 = token_a(tokens, index);
+            if brace_c == 123 {
+                brace_depth_c = brace_depth_c + 1;
+                if pending_c == 1 { mod_depth_c = brace_depth_c; pending_c = 0; }
+            } else if brace_c == 125 {
+                brace_depth_c = brace_depth_c - 1;
+                if mod_depth_c >= 0 && brace_depth_c < mod_depth_c { mod_pack_c = 0 - 1; mod_depth_c = 0 - 1; }
             }
-            while token_kind(tokens, j) == 2 {
-                var vhash_c: i64 = name_hash(word_at_pack(text, token_a(tokens, j)));
-                if mod_pack_c >= 0 { vhash_c = hash_qualified(text, mod_pack_c, token_a(tokens, j)); }
-                out = sig_push(out, vhash_c, 6);
-                j = j + 1;
-                if token_kind(tokens, j) == 3 && token_a(tokens, j) == 40 {
-                    while token_kind(tokens, j) != 5 {
-                        if token_kind(tokens, j) == 3 && token_a(tokens, j) == 41 {
-                            j = j + 1;
-                            j = j + 1000000;
-                        } else {
-                            j = j + 1;
-                        }
-                    }
-                    j = j - 1000000;
-                }
-                if token_kind(tokens, j) == 3 && token_a(tokens, j) == 44 {
+        } else if kind_c == 2 {
+            let pk_c: i64 = token_a(tokens, index);
+            let wl_c: i64 = pk_c & 4294967295;
+            let w0_c: i64 = text[ushr(pk_c, 32)] as i64;
+            if wl_c == 3 && w0_c == 109 && word_is(text, tokens, index, b"mod") == 1 && token_kind(tokens, index + 1) == 2 {
+                mod_pack_c = token_a(tokens, index + 1);
+                pending_c = 1;
+            }
+            if wl_c == 2 && w0_c == 102 && word_is(text, tokens, index, b"fn") == 1 {
+                let declared: []u8 = word_at_pack(text, token_a(tokens, index + 1));
+                var fhash_c: i64 = name_hash(declared);
+                if mod_pack_c >= 0 { fhash_c = hash_qualified(text, mod_pack_c, token_a(tokens, index + 1)); }
+                out = sig_push(out, fhash_c, fn_return_type(text, tokens, index + 1));
+            }
+            // An enum variant is used like a constructor call, so it needs a signature
+            // too; its payload type is unknown to this checker.
+            if wl_c == 4 && w0_c == 101 && word_is(text, tokens, index, b"enum") == 1 {
+                j = index + 2;
+                if token_kind(tokens, j) == 3 && token_a(tokens, j) == 123 {
                     j = j + 1;
+                }
+                while token_kind(tokens, j) == 2 {
+                    var vhash_c: i64 = name_hash(word_at_pack(text, token_a(tokens, j)));
+                    if mod_pack_c >= 0 { vhash_c = hash_qualified(text, mod_pack_c, token_a(tokens, j)); }
+                    out = sig_push(out, vhash_c, 6);
+                    j = j + 1;
+                    if token_kind(tokens, j) == 3 && token_a(tokens, j) == 40 {
+                        while token_kind(tokens, j) != 5 {
+                            if token_kind(tokens, j) == 3 && token_a(tokens, j) == 41 {
+                                j = j + 1;
+                                j = j + 1000000;
+                            } else {
+                                j = j + 1;
+                            }
+                        }
+                        j = j - 1000000;
+                    }
+                    if token_kind(tokens, j) == 3 && token_a(tokens, j) == 44 {
+                        j = j + 1;
+                    }
                 }
             }
         }
@@ -7903,9 +8037,12 @@ fn seed_consts(text: []u8, tokens: []u8, types: Buf, count: i64) -> Buf {
     var out: Buf = types;
     var i: i64 = 0;
     while i < count {
-        if word_is(text, tokens, i, b"const") == 1 && token_kind(tokens, i + 1) == 2 {
-            let name: []u8 = word_at_pack(text, token_a(tokens, i + 1));
-            out = type_push(out, name_hash(name), 6);
+        if token_kind(tokens, i) == 2 {
+            let pk_i: i64 = token_a(tokens, i);
+            if (pk_i & 4294967295) == 5 && (text[ushr(pk_i, 32)] as i64) == 99 && word_is(text, tokens, i, b"const") == 1 && token_kind(tokens, i + 1) == 2 {
+                let name: []u8 = word_at_pack(text, token_a(tokens, i + 1));
+                out = type_push(out, name_hash(name), 6);
+            }
         }
         i = i + 1;
     }
@@ -7927,7 +8064,7 @@ fn type_check(text: []u8, tokens: []u8, nodes: Buf, types: Buf, sigs: Buf, error
     while running == 1 {
         if index >= count {
             running = 0;
-        } else if word_is(text, tokens, index, b"fn") == 1 {
+        } else if token_kind(tokens, index) == 2 && (token_a(tokens, index) & 4294967295) == 2 && (text[ushr(token_a(tokens, index), 32)] as i64) == 102 && word_is(text, tokens, index, b"fn") == 1 {
             base = type_count(types);
             types = seed_params(text, tokens, types, index + 1);
             let expected: i64 = fn_return_type(text, tokens, index + 1);
@@ -7960,8 +8097,10 @@ fn type_check(text: []u8, tokens: []u8, nodes: Buf, types: Buf, sigs: Buf, error
 }
 // Call signatures: 8-byte count header, then 16-byte (name hash, return type).
 fn sigs_new(limit: i64) -> Buf {
-    let fresh: Buf = buf_new(8 + limit * 16);
-    return buf_reserve(fresh, 8 + limit * 16);
+    let fresh: Buf = buf_new(16 + limit * 9);
+    var out: Buf = buf_reserve(fresh, 16 + limit * 9);
+    out = buf_set_i64_le(out, 8, limit);
+    return out;
 }
 
 fn sig_count(sigs: Buf) -> i64 {
@@ -7972,8 +8111,9 @@ fn sig_count(sigs: Buf) -> i64 {
 fn sig_push(sigs: Buf, name_hash: i64, return_type: i64) -> Buf {
     let view: []u8 = buf_view(sigs);
     let count: i64 = read_i64_le(view, 0);
-    var out: Buf = buf_set_i64_le(sigs, 8 + count * 16, name_hash);
-    out = buf_set_i64_le(out, 16 + count * 16, return_type);
+    let base: i64 = 16 + read_i64_le(view, 8) * 8;
+    var out: Buf = buf_set_i64_le(sigs, 16 + count * 8, name_hash);
+    out = buf_set(out, base + count, return_type);
     out = buf_set_i64_le(out, 0, count + 1);
     return out;
 }
@@ -7981,11 +8121,12 @@ fn sig_push(sigs: Buf, name_hash: i64, return_type: i64) -> Buf {
 fn sig_lookup(sigs: Buf, name_hash: i64) -> i64 {
     let view: []u8 = buf_view(sigs);
     let count: i64 = read_i64_le(view, 0);
+    let base: i64 = 16 + read_i64_le(view, 8) * 8;
     var i: i64 = count;
     while i > 0 {
         i = i - 1;
-        if read_i64_le(view, 8 + i * 16) == name_hash {
-            return read_i64_le(view, 16 + i * 16);
+        if read_i64_le(view, 16 + i * 8) == name_hash {
+            return view[base + i] as i64;
         }
     }
     return 0 - 1;
@@ -7995,91 +8136,91 @@ fn sig_lookup(sigs: Buf, name_hash: i64) -> i64 {
 // slices) are unknown to this checker; everything else the language publishes
 // returns i64, and slice_data returns usize.
 fn builtin_return_type(name_hash: i64) -> i64 {
-    if name_hash == name_hash(b"print") {
+    if name_hash == 210724587794 {
         return 0;
     }
     if name_hash == name_hash(b"print_char") {
         return 0;
     }
-    if name_hash == name_hash(b"print_hex") {
+    if name_hash == 249902713884778998 {
         return 0;
     }
-    if name_hash == name_hash(b"argc") {
+    if name_hash == 6385054434 {
         return 0;
     }
-    if name_hash == name_hash(b"arg_byte") {
+    if name_hash == 7572170138337554 {
         return 0;
     }
-    if name_hash == name_hash(b"read_char") {
+    if name_hash == 249904961914398366 {
         return 0;
     }
-    if name_hash == name_hash(b"exit") {
+    if name_hash == 6385204799 {
         return 6;
     }
-    if name_hash == name_hash(b"print_str") {
+    if name_hash == 249902713884791466 {
         return 0;
     }
-    if name_hash == name_hash(b"str_len") {
+    if name_hash == 229483038911324 {
         return 0;
     }
-    if name_hash == name_hash(b"str_byte") {
+    if name_hash == 7572940283736401 {
         return 0;
     }
-    if name_hash == name_hash(b"flush") {
+    if name_hash == 210712526183 {
         return 0;
     }
-    if name_hash == name_hash(b"popcount") {
+    if name_hash == 7572805898003165 {
         return 0;
     }
-    if name_hash == name_hash(b"clz") {
+    if name_hash == 193488494 {
         return 0;
     }
-    if name_hash == name_hash(b"ctz") {
+    if name_hash == 193488758 {
         return 0;
     }
-    if name_hash == name_hash(b"bswap") {
+    if name_hash == 210708035650 {
         return 0;
     }
-    if name_hash == name_hash(b"rotl") {
+    if name_hash == 6385662534 {
         return 0;
     }
-    if name_hash == name_hash(b"mulhi") {
+    if name_hash == 210721140900 {
         return 0;
     }
-    if name_hash == name_hash(b"abs") {
+    if name_hash == 193485979 {
         return 0;
     }
-    if name_hash == name_hash(b"sign") {
+    if name_hash == 6385691510 {
         return 0;
     }
-    if name_hash == name_hash(b"min") {
+    if name_hash == 193499273 {
         return 0;
     }
-    if name_hash == name_hash(b"max") {
+    if name_hash == 193499019 {
         return 0;
     }
-    if name_hash == name_hash(b"clamp") {
+    if name_hash == 210708946450 {
         return 0;
     }
-    if name_hash == name_hash(b"pow") {
+    if name_hash == 193502747 {
         return 0;
     }
-    if name_hash == name_hash(b"gcd") {
+    if name_hash == 193492531 {
         return 0;
     }
-    if name_hash == name_hash(b"lcm") {
+    if name_hash == 193497985 {
         return 0;
     }
-    if name_hash == name_hash(b"isqrt") {
+    if name_hash == 210716331128 {
         return 0;
     }
-    if name_hash == name_hash(b"rotr") {
+    if name_hash == 6385662540 {
         return 0;
     }
-    if name_hash == name_hash(b"str_eq") {
+    if name_hash == 6954031481939 {
         return 0;
     }
-    if name_hash == name_hash(b"str_cmp") {
+    if name_hash == 229483038901789 {
         return 0;
     }
     if name_hash == name_hash(b"saturating_add") {
@@ -8094,19 +8235,19 @@ fn builtin_return_type(name_hash: i64) -> i64 {
     if name_hash == name_hash(b"saturating_abs") {
         return 0;
     }
-    if name_hash == name_hash(b"abs_diff") {
+    if name_hash == 7572149944528755 {
         return 0;
     }
     if name_hash == name_hash(b"saturating_div") {
         return 0;
     }
-    if name_hash == name_hash(b"str_chr") {
+    if name_hash == 229483038901626 {
         return 0;
     }
-    if name_hash == name_hash(b"str_str") {
+    if name_hash == 229483038919446 {
         return 0;
     }
-    if name_hash == name_hash(b"str_rchr") {
+    if name_hash == 7572940284287052 {
         return 0;
     }
     if name_hash == name_hash(b"str_starts_with") {
@@ -8118,28 +8259,28 @@ fn builtin_return_type(name_hash: i64) -> i64 {
     if name_hash == name_hash(b"print_float") {
         return 0;
     }
-    if name_hash == name_hash(b"ucmp_lt") {
+    if name_hash == 229484951212985 {
         return 0;
     }
-    if name_hash == name_hash(b"ucmp_le") {
+    if name_hash == 229484951212970 {
         return 0;
     }
-    if name_hash == name_hash(b"ucmp_gt") {
+    if name_hash == 229484951212820 {
         return 0;
     }
-    if name_hash == name_hash(b"ucmp_ge") {
+    if name_hash == 229484951212805 {
         return 0;
     }
-    if name_hash == name_hash(b"udiv") {
+    if name_hash == 6385758013 {
         return 0;
     }
-    if name_hash == name_hash(b"umod") {
+    if name_hash == 6385767994 {
         return 0;
     }
-    if name_hash == name_hash(b"ushr") {
+    if name_hash == 6385774311 {
         return 0;
     }
-    if name_hash == name_hash(b"slice_len") {
+    if name_hash == 249906676951702067 {
         return 0;
     }
     if name_hash == name_hash(b"slice_data") {
@@ -8151,40 +8292,40 @@ fn builtin_return_type(name_hash: i64) -> i64 {
     if name_hash == name_hash(b"slice_from") {
         return 6;
     }
-    if name_hash == name_hash(b"buf_new") {
+    if name_hash == 229461108862379 {
         return 6;
     }
-    if name_hash == name_hash(b"buf_at") {
+    if name_hash == 6953366934806 {
         return 6;
     }
-    if name_hash == name_hash(b"syscall") {
+    if name_hash == 229483235906208 {
         return 0;
     }
-    if name_hash == name_hash(b"sqrt") || name_hash == name_hash(b"floor") || name_hash == name_hash(b"ceil") || name_hash == name_hash(b"f64_from_bits") {
+    if name_hash == 6385700591 || name_hash == 210712519527 || name_hash == 6385112226 || name_hash == name_hash(b"f64_from_bits") {
         return 1;
     }
-    if name_hash == name_hash(b"f64_bits") {
+    if name_hash == 7572303746551846 {
         return 0;
     }
-    if name_hash == name_hash(b"buf_push") {
+    if name_hash == 7572216592547777 {
         return 6;
     }
-    if name_hash == name_hash(b"buf_view") {
+    if name_hash == 7572216592749884 {
         return 6;
     }
-    if name_hash == name_hash(b"buf_set") {
+    if name_hash == 229461108867821 {
         return 6;
     }
-    if name_hash == name_hash(b"map_new") {
+    if name_hash == 229474544161388 {
         return 6;
     }
-    if name_hash == name_hash(b"map_set") {
+    if name_hash == 229474544166830 {
         return 6;
     }
-    if name_hash == name_hash(b"map_get") {
+    if name_hash == 229474544153762 {
         return 0;
     }
-    if name_hash == name_hash(b"map_has") {
+    if name_hash == 229474544154718 {
         return 0;
     }
     return 0 - 1;

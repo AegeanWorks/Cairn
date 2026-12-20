@@ -322,33 +322,62 @@ fn token_reader_special_cases_match_the_packed_records() {
         return value;\n\
     }\n\
     fn token_kind(tokens: []u8, index: i64) -> i64 {\n\
-        if index < 0 || (index + 1) * 8 > slice_len(tokens) {\n\
+        if index < 0 || (index + 2) * 4 > slice_len(tokens) {\n\
             return 5;\n\
         }\n\
-        return ushr(read_i64_le(tokens, index * 8), 60);\n\
+        let word: i64 = read_i64_le(tokens, index * 4);\n\
+        let kind: i64 = word & 7;\n\
+        if kind != 0 {\n\
+            return kind;\n\
+        }\n\
+        let payload: i64 = ushr(word, 3) & 536870911;\n\
+        if payload == 0 {\n\
+            return 5;\n\
+        }\n\
+        let at: i64 = slice_len(tokens) - payload;\n\
+        if at < 0 || at + 8 > slice_len(tokens) {\n\
+            return 5;\n\
+        }\n\
+        return ushr(read_i64_le(tokens, at), 60);\n\
     }\n\
     fn token_a(tokens: []u8, index: i64) -> i64 {\n\
-        if index < 0 || (index + 1) * 8 > slice_len(tokens) {\n\
+        if index < 0 || (index + 2) * 4 > slice_len(tokens) {\n\
             return 0;\n\
         }\n\
-        return read_i64_le(tokens, index * 8) & 1152921504606846975;\n\
+        let word: i64 = read_i64_le(tokens, index * 4);\n\
+        let kind: i64 = word & 7;\n\
+        let payload: i64 = ushr(word, 3) & 536870911;\n\
+        if kind == 2 || kind == 6 || kind == 7 {\n\
+            return (ushr(payload, 9) << 32) + (payload & 511);\n\
+        }\n\
+        if kind == 0 {\n\
+            if payload == 0 {\n\
+                return 0;\n\
+            }\n\
+            let at: i64 = slice_len(tokens) - payload;\n\
+            if at < 0 || at + 8 > slice_len(tokens) {\n\
+                return 0;\n\
+            }\n\
+            return read_i64_le(tokens, at) & 1152921504606846975;\n\
+        }\n\
+        return payload;\n\
     }\n\
     fn token_b(tokens: []u8, index: i64) -> i64 {\n\
-        if index < 0 || (index + 1) * 8 > slice_len(tokens) {\n\
+        if index < 0 || (index + 2) * 4 > slice_len(tokens) {\n\
             return 0;\n\
         }\n\
         return index + 1;\n\
     }\n\
     fn main() -> i64 {\n\
         var b: Buf = buf_new(16);\n\
-        b = buf_push(b, 7);\n\
+        b = buf_push(b, 59);\n\
         b = buf_push(b, 0);\n\
         b = buf_push(b, 0);\n\
         b = buf_push(b, 0);\n\
         b = buf_push(b, 0);\n\
         b = buf_push(b, 0);\n\
         b = buf_push(b, 0);\n\
-        b = buf_push(b, 48);\n\
+        b = buf_push(b, 0);\n\
         let v: []u8 = buf_view(b);\n\
         print(token_kind(v, 0));\n\
         print(token_a(v, 0));\n\
@@ -386,16 +415,45 @@ fn compare_special_cases_match_the_library_semantics() {
         return value;\n\
     }\n\
     fn token_kind(tokens: []u8, index: i64) -> i64 {\n\
-        if index < 0 || (index + 1) * 8 > slice_len(tokens) {\n\
+        if index < 0 || (index + 2) * 4 > slice_len(tokens) {\n\
             return 5;\n\
         }\n\
-        return ushr(read_i64_le(tokens, index * 8), 60);\n\
+        let word: i64 = read_i64_le(tokens, index * 4);\n\
+        let kind: i64 = word & 7;\n\
+        if kind != 0 {\n\
+            return kind;\n\
+        }\n\
+        let payload: i64 = ushr(word, 3) & 536870911;\n\
+        if payload == 0 {\n\
+            return 5;\n\
+        }\n\
+        let at: i64 = slice_len(tokens) - payload;\n\
+        if at < 0 || at + 8 > slice_len(tokens) {\n\
+            return 5;\n\
+        }\n\
+        return ushr(read_i64_le(tokens, at), 60);\n\
     }\n\
     fn token_a(tokens: []u8, index: i64) -> i64 {\n\
-        if index < 0 || (index + 1) * 8 > slice_len(tokens) {\n\
+        if index < 0 || (index + 2) * 4 > slice_len(tokens) {\n\
             return 0;\n\
         }\n\
-        return read_i64_le(tokens, index * 8) & 1152921504606846975;\n\
+        let word: i64 = read_i64_le(tokens, index * 4);\n\
+        let kind: i64 = word & 7;\n\
+        let payload: i64 = ushr(word, 3) & 536870911;\n\
+        if kind == 2 || kind == 6 || kind == 7 {\n\
+            return (ushr(payload, 9) << 32) + (payload & 511);\n\
+        }\n\
+        if kind == 0 {\n\
+            if payload == 0 {\n\
+                return 0;\n\
+            }\n\
+            let at: i64 = slice_len(tokens) - payload;\n\
+            if at < 0 || at + 8 > slice_len(tokens) {\n\
+                return 0;\n\
+            }\n\
+            return read_i64_le(tokens, at) & 1152921504606846975;\n\
+        }\n\
+        return payload;\n\
     }\n\
     fn str_compare(left: []u8, right: []u8) -> i64 {\n\
         let size_left: i64 = slice_len(left);\n\
@@ -451,23 +509,11 @@ fn compare_special_cases_match_the_library_semantics() {
         print(slice_equal(b\"ab\", b\"ab\"));\n\
         print(slice_equal(b\"ab\", b\"ba\"));\n\
         var t: Buf = buf_new(16);\n\
+        t = buf_push(t, 18);\n\
+        t = buf_push(t, 64);\n\
+        t = buf_push(t, 0);\n\
+        t = buf_push(t, 0);\n\
         t = buf_push(t, 2);\n\
-        t = buf_push(t, 0);\n\
-        t = buf_push(t, 0);\n\
-        t = buf_push(t, 0);\n\
-        t = buf_push(t, 4);\n\
-        t = buf_push(t, 0);\n\
-        t = buf_push(t, 0);\n\
-        t = buf_push(t, 32);\n\
-        t = buf_push(t, 0);\n\
-        t = buf_push(t, 0);\n\
-        t = buf_push(t, 0);\n\
-        t = buf_push(t, 0);\n\
-        t = buf_push(t, 0);\n\
-        t = buf_push(t, 0);\n\
-        t = buf_push(t, 0);\n\
-        t = buf_push(t, 32);\n\
-        t = buf_push(t, 0);\n\
         t = buf_push(t, 0);\n\
         t = buf_push(t, 0);\n\
         t = buf_push(t, 0);\n\
