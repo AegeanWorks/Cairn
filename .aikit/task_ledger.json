@@ -1,71 +1,25 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797316530.16029,
-    "completed_head": "b38b10a5ca5e48b2c7532b9a4a9d5c73905e903e",
-    "completed_tree": "679f5cec49a65d7c2b0646f2cb996187a52757f1",
+    "completed_at": 1797805120.49045,
+    "completed_head": "3e93ba52f214feee8861e622a762dcf14588e0db",
+    "completed_tree": "9ed326de5319c090538d820fae5b8b5fc32c949a",
     "continuations": [],
-    "forced_completion": {
-      "agent": "acpRegistry:evren1",
-      "at": 1797316530.16029,
-      "reason": "arena-budget is red by design (ADR-548); every other gate green"
-    },
-    "last_phase": "phase4",
-    "lease_until": 1797323729.70594,
-    "owner": "acpRegistry:evren1",
-    "started_by": "acpRegistry:evren1",
+    "last_phase": "phase 4",
+    "lease_until": 1797812319.59539,
+    "owner": "acpRegistry:t3",
+    "started_by": "acpRegistry:t3",
     "status": "completed",
-    "task_id": "cairn-checker-inlines",
-    "updated_at": 1797316529.70594
+    "task_id": "cairn-throughput-wave",
+    "updated_at": 1797805119.59539,
+    "workspaces": [
+      {
+        "name": "cairn",
+        "path": "projects/cairn"
+      }
+    ]
   },
   "checkpoints": [
-    {
-      "agent": "acpRegistry:evren3",
-      "checklists": "failed:arena-budget,speed-budget",
-      "description": "[3/3] Done: four special lowerings landed (token_kind/token_a/token_b bodies and call-site inline, str_compare/slice_equal/word_is bodies). Three interleaved A/Bs: bodies walk 0.768x/compile 0.791x, call-site 0.798x/0.799x, compares 0.784x/0.794x, all far outside the control bands; one direct final A/B against the pre-change compiler reads walk 0.487x and compile 0.506x (-51%/-49% cycles) with byte-identical probe output (244/0, 938617). Suite 472 passed, 1 ignored (two new gate tests). speed_budget: walk 151 ms (budget 122, red), compile 156 ms (budget 211, green); arena_budget unchanged at tokens 680,952 (red, ADR-548). ADR-623 records the evidence, the kind-nibble gdb finding, and the follow-up (the four-byte layout can be re-attempted now).",
-      "files_affected": [],
-      "phase": "phase4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-native-readers",
-      "timestamp": 1797221304.89809,
-      "timestamp_str": "2026-12-14 07:08:24"
-    },
-    {
-      "agent": "acpRegistry:evren3",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-native-readers' completed successfully.",
-      "head": "fcfc2d1e9c88cf5f2ae45a2eedfc7f808ab96f81",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-native-readers",
-      "timestamp": 1797221310.14635,
-      "timestamp_str": "2026-12-14 07:08:30"
-    },
-    {
-      "agent": "acpRegistry:evren3",
-      "description": "[1/2] Plan: lower the remaining hot writer/reader bodies (buf_set_i64_le, node_alloc with call-site inline, node_set, node_field, name_hash) after ADR-623. Target: no speed regression and a measurable tokenize win (the probe that isolates the record writes), identical output; M2 implement, test, A/B, ADR-624, gates.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "token_record -> buf_set_i64_le collapses to one store; node traffic to one load/store pair; hashing to a tight wrapping loop.",
-        "mitigation": "Failing-first semantics exercised by the full parser/tokenizer suite; interleaved A/B with identical probe output; ADR-624 records the evidence.",
-        "risks": "contract: name+signature special cases keep the ADR-618 precedent; dependency: none; concurrency: none; state: traps replicated (buf/node guards) and the node_field short-circuit order preserved.",
-        "why": "ADR-623 removed the reader overhead; the writers were the next-largest cost in tokenize, parse_block and name hashing."
-      },
-      "phase": "planning",
-      "phase_num": 2,
-      "plan_digest": "06ce39a56d4f2ba04be560c90c0178fecc916b941e5f231e7b987ec8a7f4eee9",
-      "status": "in_progress",
-      "task_id": "cairn-write-lowerings",
-      "timestamp": 1797224255.36513,
-      "timestamp_str": "2026-12-14 07:57:35"
-    },
     {
       "agent": "acpRegistry:evren3",
       "checklists": "failed:arena-budget,speed-budget",
@@ -329,6 +283,67 @@
       "task_id": "cairn-checker-inlines",
       "timestamp": 1797316530.16029,
       "timestamp_str": "2026-12-15 09:35:30"
+    },
+    {
+      "agent": "acpRegistry:t3",
+      "description": "[1/2] Plan: land the ADR-638..641 compiler-throughput wave: lower both speed budgets to 100 ms on the user's instruction (ADR-638), inline the remaining ordered-call helper shapes and gate compile-pass keyword tests, drop the stale shape tables and fold adjacent buf_push runs into push2/push3/push4 (ADR-639), make WritableData sparse and move compiler maps to FNV-1a with interned label names and byte-wise lexer scans (ADR-640/641). Target: faster walk and compile with byte-identical output and every gate green; M2 implement and measure, M3 gates, ADR, commits.",
+      "files_affected": [],
+      "head": "17cdcf32a537b8aa17d1828a5e37fc5499229dbb",
+      "impact_assessment": {
+        "benefits": "Walk and compile read 45-51 ms against the 100/100 budgets; the library is 235 functions and 307,250 bytes; arena total 699,418 bytes with 150,582 bytes headroom and 269,240 token bytes; compiler binaries are 2.99 MB debug, 2.00 MB release and 1.33 MB compact.",
+        "mitigation": "Full suite, 591 frozen golden parity hashes, arena and speed budgets, parse-stmt differential, the G-004 sweep recorded in ADR-642, and the regenerated ADR index and codebase map.",
+        "risks": "contract: call-site inlines are gated on exact library helper signatures and the 591 frozen golden parity hashes pin generated output; dependency: none; concurrency: none; state: WritableData's logical size drives PE/ELF virtual sizes and the CLI output remains unchanged.",
+        "why": "After ADR-631..637 the arena and speed gates were green with headroom, but the compile probe still spent most of its time in generate and link and in ordered-call helpers; the user lowered both speed budgets to 100 ms so this wave closes the remaining compiler throughput gap."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "02bb008a926de6b50f1f0d0ede00a9c08e5a7c47d808784e1ba2a8d0775bf684",
+      "status": "in_progress",
+      "task_id": "cairn-throughput-wave",
+      "timestamp": 1797805050.02022,
+      "timestamp_str": "2026-12-21 01:17:30",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "acpRegistry:t3",
+      "checklists": "passed",
+      "description": "[2/2] Done. ADR-638..641 landed on top of ADR-631..637: both speed budgets lowered to 100 ms on the user's instruction (ADR-638), ordered-call inlines for emit_load_slot/emit_store_slot, word_is and push2/3/4, and compile-pass keyword gates; stale shape tables removed, adjacent buf_push runs folded into push2/3/4, compact profile opt-level z with fat LTO and dev/test stripped (ADR-639); WritableData logical size with sparse BSS, FNV-1a compiler maps, interned Rc<str> label names and byte-wise lexer scans (ADR-640/641). Evidence: 9/9 gates (hygiene, guidelines, secrets, test, rust-test, arena-budget, front-end-parity, parse-stmt-differential, speed-budget), 476 passed and 1 ignored, 591 frozen golden parity hashes, arena 699,418 total / 269,240 tokens, walk and compile 45-51 ms against 100/100, library 235 functions and 307,250 bytes. G-004 wall-clock sweep recorded in ADR-642: the saved window had C baselines up 11-43 percent on the flagged cases, so the record was deleted and 86b54cd stays the reference; the wave leaves generated benchmark code untouched.",
+      "files_affected": [],
+      "head": "3e93ba52f214feee8861e622a762dcf14588e0db",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-throughput-wave",
+      "timestamp": 1797805119.59539,
+      "timestamp_str": "2026-12-21 01:18:39",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "acpRegistry:t3",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-throughput-wave' completed successfully.",
+      "head": "3e93ba52f214feee8861e622a762dcf14588e0db",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-throughput-wave",
+      "timestamp": 1797805120.49045,
+      "timestamp_str": "2026-12-21 01:18:40"
     }
   ],
   "version": 1
