@@ -18,14 +18,17 @@ fn rows(chunk: &[u8], start: usize) -> Vec<String> {
 
 /// Every label with its offset and the bytes up to the next label.
 pub fn render_listing(artifact: &Artifact) -> Result<String, String> {
-    let mut ordered: Vec<(&String, usize)> = if artifact.text_label_order.is_empty() {
-        artifact.text_labels.iter().map(|(name, offset)| (name, *offset)).collect()
+    let mut ordered: Vec<(&str, usize)> = if artifact.text_label_order.is_empty() {
+        let mut entries: Vec<(&str, usize)> =
+            artifact.text_labels.iter().map(|(name, offset)| (name.as_ref(), *offset)).collect();
+        entries.sort_by(|left, right| left.0.cmp(right.0));
+        entries
     } else {
         artifact
             .text_label_order
             .iter()
-            .filter_map(|name| artifact.text_labels.get_key_value(name))
-            .map(|(name, offset)| (name, *offset))
+            .filter_map(|name| artifact.text_labels.get_key_value(name.as_ref()))
+            .map(|(name, offset)| (name.as_ref(), *offset))
             .collect()
     };
     ordered.sort_by_key(|(_, offset)| *offset);

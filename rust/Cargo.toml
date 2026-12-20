@@ -21,9 +21,12 @@ panic = "abort"
 strip = true
 
 # Opt-in smaller compiler binary; keep the default release tuned for throughput.
+# ADR-639: size-optimized code with a full LTO pass shrank the binary from
+# 1,780,224 to 1,319,936 bytes.
 [profile.compact]
 inherits = "release"
-opt-level = 2
+opt-level = "z"
+lto = "fat"
 
 # Fast incremental test builds (PRINCIPLE-010): no debug info, dependencies
 # optimized, one link target under tests/all.rs. The compiler itself is
@@ -33,9 +36,11 @@ opt-level = 2
 [profile.dev]
 debug = 0
 opt-level = 2
+strip = "symbols"
 
 [profile.test]
 debug = 0
+strip = "symbols"
 
 [profile.dev.package."*"]
 opt-level = 2

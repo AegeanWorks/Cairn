@@ -679,6 +679,27 @@ fn buf_set_i32_le(b: Buf, at: i64, value: i64) -> Buf {
     return out;
 }
 
+// Batched byte pushes for the emitter hot paths: one call for 2-4 adjacent
+// pushes keeps both the library source and the emitted library text small.
+fn push2(b: Buf, a: i64, c: i64) -> Buf {
+    b = buf_push(b, a);
+    b = buf_push(b, c);
+    return b;
+}
+fn push3(b: Buf, a: i64, c: i64, d: i64) -> Buf {
+    b = buf_push(b, a);
+    b = buf_push(b, c);
+    b = buf_push(b, d);
+    return b;
+}
+fn push4(b: Buf, a: i64, c: i64, d: i64, e: i64) -> Buf {
+    b = buf_push(b, a);
+    b = buf_push(b, c);
+    b = buf_push(b, d);
+    b = buf_push(b, e);
+    return b;
+}
+
 // A flat node arena: bytes 0..8 hold the next id, then 32-byte nodes of
 // (kind, value, first_child, next_sibling) (ADR-408).
 // Grow a buffer to at least `size` bytes, zero-filled; buf_push doubles the
@@ -1673,15 +1694,9 @@ fn match_is_digit_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // `return value & <literal>`: the home register, the mask in rax, one AND.
 fn emit_mask_shape(out: Buf, value: i64) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 83);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 203);
+    b = push4(b, 83, 72, 137, 203);
     b = emit_mov_rax_imm64(b, value);
-    b = buf_push(b, 72);
-    b = buf_push(b, 33);
-    b = buf_push(b, 216);
-    b = buf_push(b, 91);
+    b = push4(b, 72, 33, 216, 91);
     return emit_ret(b);
 }
 
@@ -1712,23 +1727,9 @@ fn match_mask_shape(nodes: Buf, block: i64) -> i64 {
 // the amount, then shifts.
 fn emit_ushr_shape(out: Buf, amount: i64) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 83);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 203);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 216);
-    b = buf_push(b, 80);
+    b = push4(b, 83, 72, 137, 203); b = push4(b, 72, 137, 216, 80);
     b = emit_mov_rax_imm64(b, amount);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 193);
-    b = buf_push(b, 88);
-    b = buf_push(b, 72);
-    b = buf_push(b, 211);
-    b = buf_push(b, 232);
-    b = buf_push(b, 91);
+    b = push4(b, 72, 137, 193, 88); b = push4(b, 72, 211, 232, 91);
     return emit_ret(b);
 }
 
@@ -1766,28 +1767,7 @@ fn match_ushr_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // r12, the shift is rax, and the sum is one add.
 fn emit_pack_shape(out: Buf, amount: i64) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 83);
-    b = buf_push(b, 65);
-    b = buf_push(b, 84);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 203);
-    b = buf_push(b, 73);
-    b = buf_push(b, 137);
-    b = buf_push(b, 212);
-    b = buf_push(b, 76);
-    b = buf_push(b, 137);
-    b = buf_push(b, 224);
-    b = buf_push(b, 72);
-    b = buf_push(b, 193);
-    b = buf_push(b, 224);
-    b = buf_push(b, amount & 255);
-    b = buf_push(b, 72);
-    b = buf_push(b, 1);
-    b = buf_push(b, 216);
-    b = buf_push(b, 65);
-    b = buf_push(b, 92);
-    b = buf_push(b, 91);
+    b = push4(b, 83, 65, 84, 72); b = push4(b, 137, 203, 73, 137); b = push4(b, 212, 76, 137, 224); b = push4(b, 72, 193, 224, amount & 255); b = push4(b, 72, 1, 216, 65); b = push2(b, 92, 91);
     return emit_ret(b);
 }
 
@@ -1824,30 +1804,16 @@ fn match_pack_shape(nodes: Buf, block: i64) -> i64 {
 // to the arm's start, the arm's own exit a rel32 to the epilogue.
 fn emit_hex_shape(out: Buf, bound: i64, then_value: i64, else_value: i64) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 83);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 203);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 251);
-    b = buf_push(b, bound & 255);
-    b = buf_push(b, 15);
-    b = buf_push(b, 141);
+    b = push4(b, 83, 72, 137, 203); b = push4(b, 72, 131, 251, bound & 255); b = push2(b, 15, 141);
     let jge_site: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, 0);
     b = emit_mov_rax_imm64(b, then_value);
-    b = buf_push(b, 72);
-    b = buf_push(b, 1);
-    b = buf_push(b, 216);
-    b = buf_push(b, 233);
+    b = push4(b, 72, 1, 216, 233);
     let jmp_site: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, 0);
     let else_at: i64 = slice_len(buf_view(b));
     b = emit_mov_rax_imm64(b, else_value);
-    b = buf_push(b, 72);
-    b = buf_push(b, 1);
-    b = buf_push(b, 216);
+    b = push3(b, 72, 1, 216);
     let end_at: i64 = slice_len(buf_view(b));
     b = buf_push(b, 91);
     var patched: Buf = emit_patch_i32(b, jge_site, else_at - (jge_site + 4));
@@ -1981,13 +1947,7 @@ fn emit_call_local_shape(out: Buf, value: i64, target: i64, base: i64) -> Buf {
     var b: Buf = out;
     b = buf_push(b, 83);
     b = emit_mov_rax_imm64(b, value);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 195);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 217);
-    b = buf_push(b, 232);
+    b = push4(b, 72, 137, 195, 72); b = push3(b, 137, 217, 232);
     let site: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, target - (base + site + 4));
     b = buf_push(b, 91);
@@ -2033,20 +1993,15 @@ fn count_eq_tests(nodes: Buf, expr: i64) -> i64 {
 
 fn emit_one_eq(out: Buf, value: i64, index: i64, count: i64) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 251);
-    b = buf_push(b, value & 255);
+    b = push4(b, 72, 131, 251, value & 255);
     let arm_at: i64 = 4 + 10 * count;
     let else_at: i64 = arm_at + 15;
     if index == count - 1 {
-        b = buf_push(b, 15);
-        b = buf_push(b, 133);
+        b = push2(b, 15, 133);
         let last_site: i64 = slice_len(buf_view(b));
         b = buf_put_i32_le(b, else_at - (last_site + 4));
     } else {
-        b = buf_push(b, 15);
-        b = buf_push(b, 132);
+        b = push2(b, 15, 132);
         let site: i64 = slice_len(buf_view(b));
         b = buf_put_i32_le(b, arm_at - (site + 4));
     }
@@ -2070,10 +2025,7 @@ fn emit_eq_tests(out: Buf, nodes: Buf, expr: i64, at: i64, count: i64) -> Buf {
 fn emit_eq_chain_shape(out: Buf, nodes: Buf, expr: i64) -> Buf {
     let count: i64 = count_eq_tests(nodes, expr);
     var b: Buf = out;
-    b = buf_push(b, 83);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 203);
+    b = push4(b, 83, 72, 137, 203);
     b = emit_eq_tests(b, nodes, expr, 0, count);
     b = emit_mov_rax_imm64(b, 1);
     b = buf_push(b, 233);
@@ -2160,20 +2112,10 @@ fn emit_range_test(out: Buf, nodes: Buf, condition: i64, at: i64) -> Buf {
     let low_byte: i64 = low & 255;
     let high_byte: i64 = high & 255;
     var b: Buf = out;
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 251);
-    b = buf_push(b, low_byte);
-    b = buf_push(b, 15);
-    b = buf_push(b, 140);
+    b = push4(b, 72, 131, 251, low_byte); b = push2(b, 15, 140);
     let low_site: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, (at + 35) - (low_site + 4));
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 251);
-    b = buf_push(b, high_byte);
-    b = buf_push(b, 15);
-    b = buf_push(b, 143);
+    b = push4(b, 72, 131, 251, high_byte); b = push2(b, 15, 143);
     let high_site: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, (at + 35) - (high_site + 4));
     return b;
@@ -2182,12 +2124,7 @@ fn emit_range_test(out: Buf, nodes: Buf, condition: i64, at: i64) -> Buf {
 fn emit_single_test(out: Buf, nodes: Buf, condition: i64, at: i64) -> Buf {
     let value: i64 = node_field(nodes, node_field(nodes, condition, 3), 1);
     var b: Buf = out;
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 251);
-    b = buf_push(b, value & 255);
-    b = buf_push(b, 15);
-    b = buf_push(b, 133);
+    b = push4(b, 72, 131, 251, value & 255); b = push2(b, 15, 133);
     let site: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, (at + 25) - (site + 4));
     return b;
@@ -2206,10 +2143,7 @@ fn emit_word_byte_shape(out: Buf, nodes: Buf, first: i64) -> Buf {
     }
     let epilogue: i64 = 4 + total + 10;
     var b: Buf = out;
-    b = buf_push(b, 83);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 203);
+    b = push4(b, 83, 72, 137, 203);
     var stmt: i64 = first;
     var at: i64 = 4;
     while node_field(nodes, stmt, 0) == 12 {
@@ -2393,15 +2327,7 @@ fn match_counter_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // arrives as data in rcx and length in rdx, and `at` in r8.
 fn emit_read_i64_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 83);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 203);
-    b = buf_push(b, 74);
-    b = buf_push(b, 139);
-    b = buf_push(b, 4);
-    b = buf_push(b, 3);
-    b = buf_push(b, 91);
+    b = push4(b, 83, 72, 137, 203); b = push4(b, 74, 139, 4, 3); b = buf_push(b, 91);
     return emit_ret(b);
 }
 
@@ -2527,176 +2453,14 @@ fn match_read_i64_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
-// The index expression of a token reader: `index * 24` or `index * 24 + k`.
-fn reader_index_name(nodes: Buf, expr: i64) -> i64 {
-    if node_field(nodes, expr, 0) == 4 && node_field(nodes, expr, 1) == 43 {
-        return reader_index_name(nodes, node_field(nodes, expr, 2));
-    }
-    return node_field(nodes, node_field(nodes, expr, 2), 1);
-}
-
-// `token_kind`/`token_a`/`token_b`: a guarded 24-byte-stride load. The guard is
-// `index < 0 || (index + 1) * 24 > slice_len(tokens)`, the default differs per
-// reader (5 for the kind, 0 for the payload words), and the load sits at a fixed
-// offset inside the record.
-fn emit_token_reader_shape(out: Buf, default_value: i64, offset: i64) -> Buf {
-    var b: Buf = out;
-    b = buf_push(b, 73);
-    b = buf_push(b, 107);
-    b = buf_push(b, 192);
-    b = buf_push(b, 24);
-    b = buf_push(b, 76);
-    b = buf_push(b, 141);
-    b = buf_push(b, 72);
-    b = buf_push(b, 24);
-    b = buf_push(b, 73);
-    b = buf_push(b, 131);
-    b = buf_push(b, 248);
-    b = buf_push(b, 0);
-    b = buf_push(b, 124);
-    b = buf_push(b, 16);
-    b = buf_push(b, 76);
-    b = buf_push(b, 57);
-    b = buf_push(b, 202);
-    b = buf_push(b, 124);
-    b = buf_push(b, 11);
-    b = buf_push(b, 72);
-    b = buf_push(b, 5);
-    b = buf_put_i32_le(b, offset);
-    b = buf_push(b, 72);
-    b = buf_push(b, 139);
-    b = buf_push(b, 4);
-    b = buf_push(b, 1);
-    b = buf_push(b, 195);
-    b = buf_push(b, 72);
-    b = buf_push(b, 184);
-    b = buf_put_i32_le(b, default_value);
-    b = buf_put_i32_le(b, 0);
-    return emit_ret(b);
-}
-
-// A call argument that is a binary expression arrives as a kind-21 cell whose
-// field 2 is the expression (ADR-511). Matchers see through the cell.
-fn arg_at(nodes: Buf, id: i64) -> i64 {
-    if id >= 0 && node_field(nodes, id, 0) == 21 {
-        return node_field(nodes, id, 2);
-    }
-    return id;
-}
-
-fn match_token_reader_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
-    let stmt: i64 = node_field(nodes, block, 2);
-    if node_field(nodes, stmt, 0) != 12 {
-        return 0;
-    }
-    let guard: i64 = node_field(nodes, stmt, 2);
-    if node_field(nodes, guard, 0) != 4 || node_field(nodes, guard, 1) != 107 {
-        return 0;
-    }
-    let low: i64 = node_field(nodes, guard, 2);
-    if node_field(nodes, low, 0) != 4 || node_field(nodes, low, 1) != 60 {
-        return 0;
-    }
-    let index_name_node: i64 = node_field(nodes, low, 2);
-    if node_field(nodes, index_name_node, 0) != 2 {
-        return 0;
-    }
-    if node_field(nodes, node_field(nodes, low, 3), 0) != 1 || node_field(nodes, node_field(nodes, low, 3), 1) != 0 {
-        return 0;
-    }
-    let high: i64 = node_field(nodes, guard, 3);
-    if node_field(nodes, high, 0) != 4 || node_field(nodes, high, 1) != 62 {
-        return 0;
-    }
-    let length_call: i64 = node_field(nodes, high, 3);
-    if node_field(nodes, length_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, length_call, 1))) != 249906676951702067 {
-        return 0;
-    }
-    let slice_arg: i64 = node_field(nodes, length_call, 2);
-    if node_field(nodes, slice_arg, 0) != 2 {
-        return 0;
-    }
-    let then_block: i64 = node_field(nodes, stmt, 1);
-    if node_field(nodes, then_block, 0) != 7 || node_field(nodes, then_block, 3) >= 0 {
-        return 0;
-    }
-    let guard_ret: i64 = node_field(nodes, then_block, 2);
-    if node_field(nodes, guard_ret, 0) != 5 || node_field(nodes, guard_ret, 3) >= 0 {
-        return 0;
-    }
-    if node_field(nodes, node_field(nodes, guard_ret, 2), 0) != 1 {
-        return 0;
-    }
-    let ret: i64 = node_field(nodes, stmt, 3);
-    if node_field(nodes, ret, 0) != 5 || node_field(nodes, ret, 3) >= 0 {
-        return 0;
-    }
-    let load: i64 = node_field(nodes, ret, 2);
-    if node_field(nodes, load, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, load, 1))) != name_hash(b"read_i64_le") {
-        return 0;
-    }
-    let load_slice: i64 = node_field(nodes, load, 2);
-    if node_field(nodes, load_slice, 0) != 2 {
-        return 0;
-    }
-    if name_hash(word_at_pack(text, node_field(nodes, load_slice, 1))) != name_hash(word_at_pack(text, node_field(nodes, slice_arg, 1))) {
-        return 0;
-    }
-    let index_arg: i64 = arg_at(nodes, node_field(nodes, load_slice, 3));
-    if node_field(nodes, index_arg, 0) != 4 {
-        return 0;
-    }
-    var scale_expr: i64 = index_arg;
-    if node_field(nodes, index_arg, 1) == 43 {
-        scale_expr = node_field(nodes, index_arg, 2);
-    }
-    if node_field(nodes, scale_expr, 0) != 4 || node_field(nodes, scale_expr, 1) != 42 {
-        return 0;
-    }
-    if node_field(nodes, node_field(nodes, scale_expr, 3), 0) != 1 || node_field(nodes, node_field(nodes, scale_expr, 3), 1) != 24 {
-        return 0;
-    }
-
-    if name_hash(word_at_pack(text, reader_index_name(nodes, index_arg))) != name_hash(word_at_pack(text, node_field(nodes, index_name_node, 1))) {
-        return 0;
-    }
-    return 1;
-}
-
 // `name_hash`: the tokenizer's interning hash - 5381, then `h = h * 33 + byte`
 // over the slice. The first loop the compiler emits at runtime: the bound is the
 // slice length word, the body indexes the data word by the counter.
 fn emit_name_hash_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 72);
-    b = buf_push(b, 199);
-    b = buf_push(b, 192);
+    b = push3(b, 72, 199, 192);
     b = buf_put_i32_le(b, 5381);
-    b = buf_push(b, 77);
-    b = buf_push(b, 49);
-    b = buf_push(b, 192);
-    b = buf_push(b, 73);
-    b = buf_push(b, 57);
-    b = buf_push(b, 208);
-    b = buf_push(b, 125);
-    b = buf_push(b, 17);
-    b = buf_push(b, 70);
-    b = buf_push(b, 15);
-    b = buf_push(b, 182);
-    b = buf_push(b, 12);
-    b = buf_push(b, 1);
-    b = buf_push(b, 72);
-    b = buf_push(b, 107);
-    b = buf_push(b, 192);
-    b = buf_push(b, 33);
-    b = buf_push(b, 76);
-    b = buf_push(b, 1);
-    b = buf_push(b, 200);
-    b = buf_push(b, 73);
-    b = buf_push(b, 255);
-    b = buf_push(b, 192);
-    b = buf_push(b, 235);
-    b = buf_push(b, 234);
+    b = push4(b, 77, 49, 192, 73); b = push4(b, 57, 208, 125, 17); b = push4(b, 70, 15, 182, 12); b = push4(b, 1, 72, 107, 192); b = push4(b, 33, 76, 1, 200); b = push4(b, 73, 255, 192, 235); b = buf_push(b, 234);
     return emit_ret(b);
 }
 
@@ -2798,29 +2562,9 @@ fn branch_has_op(nodes: Buf, stmt: i64, op: i64) -> i64 {
 // argument words are the two slices, so no frame is needed.
 fn emit_str_compare_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 73); b = buf_push(b, 137); b = buf_push(b, 210);
-    b = buf_push(b, 77); b = buf_push(b, 57); b = buf_push(b, 209);
-    b = buf_push(b, 125); b = buf_push(b, 3);
-    b = buf_push(b, 77); b = buf_push(b, 137); b = buf_push(b, 202);
-    b = buf_push(b, 77); b = buf_push(b, 49); b = buf_push(b, 219);
-    b = buf_push(b, 77); b = buf_push(b, 57); b = buf_push(b, 211);
-    b = buf_push(b, 125); b = buf_push(b, 21);
-    b = buf_push(b, 66); b = buf_push(b, 15); b = buf_push(b, 182); b = buf_push(b, 4); b = buf_push(b, 25);
-    b = buf_push(b, 67); b = buf_push(b, 15); b = buf_push(b, 182); b = buf_push(b, 52); b = buf_push(b, 24);
-    b = buf_push(b, 57); b = buf_push(b, 240);
-    b = buf_push(b, 124); b = buf_push(b, 17);
-    b = buf_push(b, 127); b = buf_push(b, 23);
-    b = buf_push(b, 73); b = buf_push(b, 255); b = buf_push(b, 195);
-    b = buf_push(b, 235); b = buf_push(b, 230);
-    b = buf_push(b, 76); b = buf_push(b, 57); b = buf_push(b, 202);
-    b = buf_push(b, 124); b = buf_push(b, 5);
-    b = buf_push(b, 127); b = buf_push(b, 11);
-    b = buf_push(b, 49); b = buf_push(b, 192);
-    b = buf_push(b, 195);
-    b = buf_push(b, 72); b = buf_push(b, 199); b = buf_push(b, 192);
+    b = push4(b, 73, 137, 210, 77); b = push4(b, 57, 209, 125, 3); b = push4(b, 77, 137, 202, 77); b = push4(b, 49, 219, 77, 57); b = push4(b, 211, 125, 21, 66); b = push4(b, 15, 182, 4, 25); b = push4(b, 67, 15, 182, 52); b = push4(b, 24, 57, 240, 124); b = push4(b, 17, 127, 23, 73); b = push4(b, 255, 195, 235, 230); b = push4(b, 76, 57, 202, 124); b = push4(b, 5, 127, 11, 49); b = push4(b, 192, 195, 72, 199); b = buf_push(b, 192);
     b = buf_put_i32_le(b, 4294967295);
-    b = buf_push(b, 195);
-    b = buf_push(b, 184); b = buf_put_i32_le(b, 1);
+    b = push2(b, 195, 184); b = buf_put_i32_le(b, 1);
     b = emit_ret(b);
     return b;
 }
@@ -2907,15 +2651,10 @@ fn match_str_compare_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // `slice_equal`: one call to the comparison, then 1 when it answered 0.
 fn emit_slice_equal_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 236); b = buf_push(b, 8);
-    b = buf_push(b, 232);
+    b = push4(b, 72, 131, 236, 8); b = buf_push(b, 232);
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 196); b = buf_push(b, 8);
-    b = buf_push(b, 72); b = buf_push(b, 133); b = buf_push(b, 192);
-    b = buf_push(b, 117); b = buf_push(b, 6);
-    b = buf_push(b, 184); b = buf_put_i32_le(b, 1);
-    b = buf_push(b, 195);
-    b = buf_push(b, 49); b = buf_push(b, 192);
+    b = push4(b, 72, 131, 196, 8); b = push4(b, 72, 133, 192, 117); b = push2(b, 6, 184); b = buf_put_i32_le(b, 1);
+    b = push3(b, 195, 49, 192);
     return emit_ret(b);
 }
 
@@ -2962,38 +2701,14 @@ fn match_slice_equal_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // the sliced word and asks slice_equal.
 fn emit_word_is_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 85);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 229);
-    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 236); b = buf_push(b, 48);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 77); b = buf_push(b, 232);
-    b = buf_push(b, 76); b = buf_push(b, 137); b = buf_push(b, 69); b = buf_push(b, 248);
-    b = buf_push(b, 76); b = buf_push(b, 137); b = buf_push(b, 77); b = buf_push(b, 240);
-    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 77); b = buf_push(b, 248);
-    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 85); b = buf_push(b, 240);
-    b = buf_push(b, 76); b = buf_push(b, 139); b = buf_push(b, 69); b = buf_push(b, 16);
-    b = buf_push(b, 232);
+    b = push4(b, 85, 72, 137, 229); b = push4(b, 72, 131, 236, 48); b = push4(b, 72, 137, 77, 232); b = push4(b, 76, 137, 69, 248); b = push4(b, 76, 137, 77, 240); b = push4(b, 72, 139, 77, 248); b = push4(b, 72, 139, 85, 240); b = push4(b, 76, 139, 69, 16); b = buf_push(b, 232);
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 248); b = buf_push(b, 2);
-    b = buf_push(b, 117); b = buf_push(b, 55);
-    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 77); b = buf_push(b, 248);
-    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 85); b = buf_push(b, 240);
-    b = buf_push(b, 76); b = buf_push(b, 139); b = buf_push(b, 69); b = buf_push(b, 16);
-    b = buf_push(b, 232);
+    b = push4(b, 72, 131, 248, 2); b = push4(b, 117, 55, 72, 139); b = push4(b, 77, 248, 72, 139); b = push4(b, 85, 240, 76, 139); b = push3(b, 69, 16, 232);
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 193);
-    b = buf_push(b, 72); b = buf_push(b, 193); b = buf_push(b, 233); b = buf_push(b, 32);
-    b = buf_push(b, 72); b = buf_push(b, 3); b = buf_push(b, 77); b = buf_push(b, 232);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 194);
-    b = buf_push(b, 65); b = buf_push(b, 185); b = buf_put_i32_le(b, 4294967295);
-    b = buf_push(b, 76); b = buf_push(b, 33); b = buf_push(b, 202);
-    b = buf_push(b, 76); b = buf_push(b, 139); b = buf_push(b, 69); b = buf_push(b, 24);
-    b = buf_push(b, 76); b = buf_push(b, 139); b = buf_push(b, 77); b = buf_push(b, 32);
-    b = buf_push(b, 232);
+    b = push4(b, 72, 137, 193, 72); b = push4(b, 193, 233, 32, 72); b = push4(b, 3, 77, 232, 72); b = push4(b, 137, 194, 65, 185); b = buf_put_i32_le(b, 4294967295);
+    b = push4(b, 76, 33, 202, 76); b = push4(b, 139, 69, 24, 76); b = push4(b, 139, 77, 32, 232);
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 201);
-    b = buf_push(b, 195);
-    b = buf_push(b, 49); b = buf_push(b, 192);
-    b = buf_push(b, 201);
+    b = push4(b, 201, 195, 49, 192); b = buf_push(b, 201);
     return emit_ret(b);
 }
 
@@ -3061,19 +2776,8 @@ fn match_word_is_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // (data) and rdx (length) - the ABI the reference uses for a slice value.
 fn emit_word_at_pack_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 77); b = buf_push(b, 137); b = buf_push(b, 193);
-    b = buf_push(b, 73); b = buf_push(b, 193); b = buf_push(b, 233); b = buf_push(b, 32);
-    b = buf_push(b, 77); b = buf_push(b, 137); b = buf_push(b, 194);
-    b = buf_push(b, 65); b = buf_push(b, 187); b = buf_put_i32_le(b, 4294967295);
-    b = buf_push(b, 77); b = buf_push(b, 33); b = buf_push(b, 218);
-    b = buf_push(b, 75); b = buf_push(b, 141); b = buf_push(b, 4); b = buf_push(b, 17);
-    b = buf_push(b, 72); b = buf_push(b, 57); b = buf_push(b, 208);
-    b = buf_push(b, 127); b = buf_push(b, 8);
-    b = buf_push(b, 74); b = buf_push(b, 141); b = buf_push(b, 4); b = buf_push(b, 9);
-    b = buf_push(b, 76); b = buf_push(b, 137); b = buf_push(b, 210);
-    b = buf_push(b, 195);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 200);
-    b = buf_push(b, 49); b = buf_push(b, 210);
+    b = push4(b, 77, 137, 193, 73); b = push4(b, 193, 233, 32, 77); b = push4(b, 137, 194, 65, 187); b = buf_put_i32_le(b, 4294967295);
+    b = push4(b, 77, 33, 218, 75); b = push4(b, 141, 4, 17, 72); b = push4(b, 57, 208, 127, 8); b = push4(b, 74, 141, 4, 9); b = push4(b, 76, 137, 210, 195); b = push4(b, 72, 137, 200, 49); b = buf_push(b, 210);
     return emit_ret(b);
 }
 
@@ -3145,14 +2849,10 @@ fn match_word_at_pack_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // every aggregate of up to three slots.
 fn emit_enum_make_shape(out: Buf, discriminant: i64, first: i64, second: i64, other: i64) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 249); b = buf_push(b, discriminant & 255);
-    b = buf_push(b, 117); b = buf_push(b, 17);
-    b = buf_push(b, 49); b = buf_push(b, 192);
-    b = buf_push(b, 72); b = buf_push(b, 199); b = buf_push(b, 194); b = buf_put_i32_le(b, first);
-    b = buf_push(b, 73); b = buf_push(b, 199); b = buf_push(b, 192); b = buf_put_i32_le(b, second);
-    b = buf_push(b, 195);
-    b = buf_push(b, 72); b = buf_push(b, 199); b = buf_push(b, 192); b = buf_put_i32_le(b, 1);
-    b = buf_push(b, 72); b = buf_push(b, 199); b = buf_push(b, 194); b = buf_put_i32_le(b, other);
+    b = push4(b, 72, 131, 249, discriminant & 255); b = push4(b, 117, 17, 49, 192); b = push3(b, 72, 199, 194); b = buf_put_i32_le(b, first);
+    b = push3(b, 73, 199, 192); b = buf_put_i32_le(b, second);
+    b = push4(b, 195, 72, 199, 192); b = buf_put_i32_le(b, 1);
+    b = push3(b, 72, 199, 194); b = buf_put_i32_le(b, other);
     return emit_ret(b);
 }
 
@@ -3161,11 +2861,7 @@ fn emit_enum_make_shape(out: Buf, discriminant: i64, first: i64, second: i64, ot
 // bind is rdx.
 fn emit_enum_use_shape(out: Buf, discriminant: i64) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 249); b = buf_push(b, discriminant & 255);
-    b = buf_push(b, 117); b = buf_push(b, 5);
-    b = buf_push(b, 73); b = buf_push(b, 141); b = buf_push(b, 4); b = buf_push(b, 16);
-    b = buf_push(b, 195);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 208);
+    b = push4(b, 72, 131, 249, discriminant & 255); b = push4(b, 117, 5, 73, 141); b = push4(b, 4, 16, 195, 72); b = push2(b, 137, 208);
     return emit_ret(b);
 }
 
@@ -3276,19 +2972,12 @@ fn match_enum_use_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
 // parked on the stack because the first call is free to clobber rcx.
 fn emit_word_tail_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 236); b = buf_push(b, 24);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 12); b = buf_push(b, 36);
-    b = buf_push(b, 232);
+    b = push4(b, 72, 131, 236, 24); b = push4(b, 72, 137, 12, 36); b = buf_push(b, 232);
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 12); b = buf_push(b, 36);
-    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 248); b = buf_push(b, 1);
-    b = buf_push(b, 117); b = buf_push(b, 10);
-    b = buf_push(b, 184); b = buf_put_i32_le(b, 1);
-    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 196); b = buf_push(b, 24);
-    b = buf_push(b, 195);
-    b = buf_push(b, 232);
+    b = push4(b, 72, 139, 12, 36); b = push4(b, 72, 131, 248, 1); b = push3(b, 117, 10, 184); b = buf_put_i32_le(b, 1);
+    b = push4(b, 72, 131, 196, 24); b = push2(b, 195, 232);
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 196); b = buf_push(b, 24);
+    b = push4(b, 72, 131, 196, 24);
     return emit_ret(b);
 }
 
@@ -3389,35 +3078,10 @@ fn disjunction_jump(nodes: Buf, expr: i64) -> i64 {
 
 fn emit_ladder_cmp(out: Buf, sites: Buf, slot: i64, reg: i64, jump: i64, value: i64) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, reg);
-    b = buf_push(b, value & 255);
-    b = buf_push(b, 15);
-    b = buf_push(b, jump);
+    b = push4(b, 72, 131, reg, value & 255); b = push2(b, 15, jump);
     let site: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, 0);
     sites = buf_set_i64_le(sites, slot * 8, site);
-    return b;
-}
-
-// A disjunction of comparisons on one register, all jumping to the same arm.
-fn emit_ladder_disjunction(out: Buf, nodes: Buf, expr: i64, reg: i64, jump: i64, sites: Buf, slot: i64) -> Buf {
-    var b: Buf = out;
-    var node: i64 = expr;
-    var slot2: i64 = slot;
-    while node_field(nodes, node, 0) == 4 && node_field(nodes, node, 1) == 107 {
-        node = node_field(nodes, node, 2);
-    }
-    // Left-nested chains: emit the leftmost first, then each right operand.
-    b = emit_ladder_cmp(b, sites, slot2, reg, jump, node_field(nodes, node_field(nodes, node, 3), 1));
-    slot2 = slot2 + 1;
-    var outer: i64 = expr;
-    while node_field(nodes, outer, 0) == 4 && node_field(nodes, outer, 1) == 107 {
-        b = emit_ladder_cmp(b, sites, slot2, reg, jump, node_field(nodes, node_field(nodes, outer, 3), 1));
-        slot2 = slot2 + 1;
-        outer = node_field(nodes, outer, 2);
-    }
     return b;
 }
 
@@ -3467,8 +3131,7 @@ fn emit_precedence_ladder(out: Buf, nodes: Buf, block: i64) -> Buf {
         if node_field(nodes, body, 0) == 6 {
             let code_sum: i64 = node_field(nodes, body, 2);
             let sub_lit: i64 = node_field(nodes, node_field(nodes, code_sum, 3), 1);
-            b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 202);
-            b = buf_push(b, 72); b = buf_push(b, 131); b = buf_push(b, 234); b = buf_push(b, sub_lit & 255);
+            b = push4(b, 72, 137, 202, 72); b = push3(b, 131, 234, sub_lit & 255);
             var inner_stmt: i64 = node_field(nodes, body, 3);
             var inner_index: i64 = 0;
             var inner_slot: i64 = 0;
@@ -3508,7 +3171,7 @@ fn emit_precedence_ladder(out: Buf, nodes: Buf, block: i64) -> Buf {
     }
 
     let last: i64 = slice_len(buf_view(b));
-    b = buf_push(b, 72); b = buf_push(b, 199); b = buf_push(b, 192);
+    b = push3(b, 72, 199, 192);
     b = buf_put_i32_le(b, 4294967295);
     b = buf_push(b, 195);
 
@@ -3688,93 +3351,6 @@ fn match_binary_at_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
-// `sig_lookup` and `type_lookup`: a backwards scan with an early return. The table
-// is a Buf, so its three words are data, length and capacity in rcx, rdx and r8,
-// and the searched hash follows in r9. The counter lives in a frame slot because
-// every iteration calls read_i64_le.
-const EMIT_SIG_LOOKUP_SHAPE_CODE: [127]i64 = [85, 72, 137, 229, 72, 131, 236, 48, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 77, 232, 72, 139, 77, 248, 72, 139, 85, 240, 69, 49, 192, 232, 0, 0, 0, 0, 72, 137, 69, 216, 72, 139, 77, 216, 72, 131, 249, 0, 126, 68, 72, 131, 233, 1, 72, 137, 77, 216, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 216, 73, 193, 224, 4, 73, 131, 192, 8, 232, 0, 0, 0, 0, 72, 59, 69, 232, 117, 27, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 216, 73, 193, 224, 4, 73, 131, 192, 16, 232, 0, 0, 0, 0, 201, 195, 235, 178, 72, 199, 192, 255, 255, 255, 255, 201, 195];
-fn emit_sig_lookup_shape(out: Buf) -> Buf {
-    var b: Buf = out;
-    var i: i64 = 0;
-    while i < 127 {
-        b = buf_push(b, EMIT_SIG_LOOKUP_SHAPE_CODE[i]);
-        i = i + 1;
-    }
-    return b;
-}
-
-fn match_sig_lookup_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
-    let view_stmt: i64 = node_field(nodes, block, 2);
-    if view_stmt < 0 || node_field(nodes, view_stmt, 0) != 6 {
-        return 0;
-    }
-    let view_call: i64 = node_field(nodes, view_stmt, 2);
-    if node_field(nodes, view_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, view_call, 1))) != 7572216592749884 {
-        return 0;
-    }
-    let count_stmt: i64 = node_field(nodes, view_stmt, 3);
-    if count_stmt < 0 || node_field(nodes, count_stmt, 0) != 6 {
-        return 0;
-    }
-    let count_call: i64 = node_field(nodes, count_stmt, 2);
-    if node_field(nodes, count_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, count_call, 1))) != name_hash(b"read_i64_le") {
-        return 0;
-    }
-    let index_stmt: i64 = node_field(nodes, count_stmt, 3);
-    if index_stmt < 0 || node_field(nodes, index_stmt, 0) != 6 || node_field(nodes, node_field(nodes, index_stmt, 2), 0) != 2 {
-        return 0;
-    }
-    let loop_stmt: i64 = node_field(nodes, index_stmt, 3);
-    if loop_stmt < 0 || node_field(nodes, loop_stmt, 0) != 13 {
-        return 0;
-    }
-    let condition: i64 = node_field(nodes, loop_stmt, 2);
-    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 62 {
-        return 0;
-    }
-    if node_field(nodes, node_field(nodes, condition, 3), 0) != 1 || node_field(nodes, node_field(nodes, condition, 3), 1) != 0 {
-        return 0;
-    }
-    let loop_body: i64 = node_field(nodes, loop_stmt, 1);
-    let step: i64 = node_field(nodes, loop_body, 2);
-    if step < 0 || node_field(nodes, step, 0) != 15 {
-        return 0;
-    }
-    let probe: i64 = node_field(nodes, step, 3);
-    if probe < 0 || node_field(nodes, probe, 0) != 12 {
-        return 0;
-    }
-    let probe_cond: i64 = node_field(nodes, probe, 2);
-    if node_field(nodes, probe_cond, 0) != 4 || node_field(nodes, probe_cond, 1) != 102 {
-        return 0;
-    }
-    let probe_call: i64 = node_field(nodes, probe_cond, 2);
-    if node_field(nodes, probe_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, probe_call, 1))) != name_hash(b"read_i64_le") {
-        return 0;
-    }
-    let arm: i64 = node_field(nodes, probe, 1);
-    if node_field(nodes, arm, 0) != 7 || node_field(nodes, arm, 3) >= 0 {
-        return 0;
-    }
-    let arm_ret: i64 = node_field(nodes, arm, 2);
-    if node_field(nodes, arm_ret, 0) != 5 {
-        return 0;
-    }
-    let arm_call: i64 = node_field(nodes, arm_ret, 2);
-    if node_field(nodes, arm_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, arm_call, 1))) != name_hash(b"read_i64_le") {
-        return 0;
-    }
-    let tail: i64 = node_field(nodes, loop_stmt, 3);
-    if tail < 0 || node_field(nodes, tail, 0) != 5 || node_field(nodes, tail, 3) >= 0 {
-        return 0;
-    }
-    let tail_expr: i64 = node_field(nodes, tail, 2);
-    if node_field(nodes, tail_expr, 0) != 4 || node_field(nodes, tail_expr, 1) != 45 {
-        return 0;
-    }
-    return 1;
-}
-
 // `record_field`: a fixed eight-byte field assembled from a record, byte by byte.
 // The working set - the data word, the base offset, the value and the counter -
 // lives in frame slots because the loop shifts by a variable amount and the shift
@@ -3846,166 +3422,6 @@ fn match_record_field_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
         return 0;
     }
     let ret: i64 = node_field(nodes, loop_stmt, 3);
-    if ret < 0 || node_field(nodes, ret, 0) != 5 || node_field(nodes, ret, 3) >= 0 {
-        return 0;
-    }
-    return 1;
-}
-
-// `token_at` composed from the constructs proven one at a time: frame slots for
-// data, size, position, the scanning flag, the byte, the running value and the
-// scan cursor; the skip and comment loops; the End return; the digit, string,
-// bytes and word scans; the two-character operator ladder; and the punctuation
-// fallback. The instruction stream lives in a table.
-const TOKEN_AT_CODE: [1365]i64 = [85, 72, 137, 229, 72, 131, 236, 96, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 199, 69, 224, 1, 0, 0, 0, 72, 131, 125, 224, 1, 15, 133, 168, 0, 0, 0, 72, 199, 69, 224, 0, 0, 0, 0, 72, 139, 77, 232, 72, 59, 77, 240, 15, 141, 36, 0, 0, 0, 72, 139, 69, 248, 15, 182, 52, 8, 72, 137, 241, 232, 0, 0, 0, 0, 72, 131, 248, 1, 15, 133, 10, 0, 0, 0, 72, 131, 69, 232, 1, 233, 206, 255, 255, 255, 72, 139, 77, 232, 72, 131, 193, 1, 72, 59, 77, 240, 15, 141, 87, 0, 0, 0, 72, 139, 69, 248, 72, 139, 85, 232, 15, 182, 52, 16, 72, 131, 254, 47, 15, 133, 65, 0, 0, 0, 15, 182, 116, 16, 1, 72, 131, 254, 47, 15, 133, 50, 0, 0, 0, 72, 139, 77, 232, 72, 59, 77, 240, 15, 141, 28, 0, 0, 0, 72, 139, 69, 248, 15, 182, 52, 8, 72, 131, 254, 10, 15, 132, 10, 0, 0, 0, 72, 131, 69, 232, 1, 233, 214, 255, 255, 255, 72, 199, 69, 224, 1, 0, 0, 0, 233, 77, 255, 255, 255, 72, 139, 77, 232, 72, 59, 77, 240, 15, 140, 11, 0, 0, 0, 184, 4, 0, 0, 0, 72, 139, 85, 240, 201, 195, 72, 139, 69, 248, 72, 139, 77, 232, 15, 182, 52, 8, 72, 137, 117, 216, 72, 137, 241, 232, 0, 0, 0, 0, 72, 131, 248, 1, 15, 133, 89, 0, 0, 0, 72, 199, 69, 208, 0, 0, 0, 0, 72, 139, 77, 232, 72, 59, 77, 240, 15, 141, 55, 0, 0, 0, 72, 139, 69, 248, 15, 182, 52, 8, 72, 137, 241, 232, 0, 0, 0, 0, 72, 131, 248, 1, 15, 133, 29, 0, 0, 0, 72, 139, 69, 208, 72, 107, 192, 10, 72, 131, 238, 48, 72, 1, 240, 72, 137, 69, 208, 72, 131, 69, 232, 1, 233, 187, 255, 255, 255, 49, 192, 72, 139, 85, 208, 76, 139, 69, 232, 201, 195, 72, 139, 117, 216, 72, 131, 254, 34, 15, 133, 126, 0, 0, 0, 72, 139, 69, 232, 72, 131, 192, 1, 72, 137, 69, 200, 72, 199, 69, 192, 0, 0, 0, 0, 72, 131, 125, 192, 0, 15, 133, 80, 0, 0, 0, 72, 139, 77, 200, 72, 59, 77, 240, 15, 141, 66, 0, 0, 0, 72, 139, 69, 248, 15, 182, 52, 8, 72, 131, 254, 92, 15, 133, 10, 0, 0, 0, 72, 131, 69, 200, 2, 233, 203, 255, 255, 255, 72, 131, 254, 34, 15, 133, 18, 0, 0, 0, 72, 131, 69, 200, 1, 72, 199, 69, 192, 1, 0, 0, 0, 233, 175, 255, 255, 255, 72, 131, 69, 200, 1, 233, 165, 255, 255, 255, 49, 192, 72, 199, 194, 0, 0, 0, 0, 76, 139, 69, 200, 201, 195, 72, 139, 117, 216, 72, 131, 254, 98, 15, 133, 167, 0, 0, 0, 72, 139, 77, 232, 72, 131, 193, 1, 72, 59, 77, 240, 15, 141, 149, 0, 0, 0, 72, 139, 69, 248, 72, 139, 85, 232, 15, 182, 116, 16, 1, 72, 131, 254, 34, 15, 133, 126, 0, 0, 0, 72, 139, 69, 232, 72, 131, 192, 2, 72, 137, 69, 200, 72, 199, 69, 192, 0, 0, 0, 0, 72, 131, 125, 192, 0, 15, 133, 80, 0, 0, 0, 72, 139, 77, 200, 72, 59, 77, 240, 15, 141, 66, 0, 0, 0, 72, 139, 69, 248, 15, 182, 52, 8, 72, 131, 254, 92, 15, 133, 10, 0, 0, 0, 72, 131, 69, 200, 2, 233, 203, 255, 255, 255, 72, 131, 254, 34, 15, 133, 18, 0, 0, 0, 72, 131, 69, 200, 1, 72, 199, 69, 192, 1, 0, 0, 0, 233, 175, 255, 255, 255, 72, 131, 69, 200, 1, 233, 165, 255, 255, 255, 49, 192, 72, 199, 194, 0, 0, 0, 0, 76, 139, 69, 200, 201, 195, 72, 139, 117, 216, 72, 137, 241, 232, 0, 0, 0, 0, 72, 131, 248, 1, 15, 133, 77, 0, 0, 0, 72, 139, 69, 232, 72, 137, 69, 184, 72, 139, 77, 232, 72, 59, 77, 240, 15, 141, 36, 0, 0, 0, 72, 139, 69, 248, 15, 182, 52, 8, 72, 137, 241, 232, 0, 0, 0, 0, 72, 131, 248, 1, 15, 133, 10, 0, 0, 0, 72, 131, 69, 232, 1, 233, 206, 255, 255, 255, 76, 139, 69, 232, 76, 43, 69, 184, 72, 139, 85, 184, 184, 1, 0, 0, 0, 201, 195, 72, 139, 77, 232, 72, 131, 193, 1, 72, 59, 77, 240, 15, 141, 41, 2, 0, 0, 72, 139, 69, 248, 72, 139, 85, 232, 15, 182, 116, 16, 1, 72, 137, 117, 176, 72, 139, 117, 216, 72, 137, 247, 72, 139, 117, 176, 72, 131, 255, 45, 15, 133, 32, 0, 0, 0, 72, 131, 254, 62, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 1, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 61, 15, 133, 32, 0, 0, 0, 72, 131, 254, 61, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 2, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 33, 15, 133, 32, 0, 0, 0, 72, 131, 254, 61, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 3, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 60, 15, 133, 32, 0, 0, 0, 72, 131, 254, 61, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 4, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 62, 15, 133, 32, 0, 0, 0, 72, 131, 254, 61, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 5, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 38, 15, 133, 32, 0, 0, 0, 72, 131, 254, 38, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 6, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 124, 15, 133, 32, 0, 0, 0, 72, 131, 254, 124, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 7, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 60, 15, 133, 32, 0, 0, 0, 72, 131, 254, 60, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 8, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 62, 15, 133, 32, 0, 0, 0, 72, 131, 254, 62, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 9, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 61, 15, 133, 32, 0, 0, 0, 72, 131, 254, 62, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 12, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 72, 131, 255, 46, 15, 133, 95, 0, 0, 0, 72, 131, 254, 46, 15, 133, 85, 0, 0, 0, 72, 139, 77, 232, 72, 131, 193, 2, 72, 59, 77, 240, 15, 141, 45, 0, 0, 0, 72, 139, 69, 248, 72, 139, 85, 232, 15, 182, 68, 16, 2, 72, 131, 248, 61, 15, 133, 22, 0, 0, 0, 184, 3, 0, 0, 0, 72, 199, 194, 11, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 3, 201, 195, 184, 3, 0, 0, 0, 72, 199, 194, 10, 0, 0, 0, 76, 139, 69, 232, 73, 131, 192, 2, 201, 195, 184, 2, 0, 0, 0, 72, 139, 85, 216, 76, 139, 69, 232, 73, 131, 192, 1, 201, 195];
-fn emit_token_at_shape(out: Buf) -> Buf {
-    var b: Buf = out;
-    var i: i64 = 0;
-    while i < 1365 {
-        b = buf_push(b, TOKEN_AT_CODE[i]);
-        i = i + 1;
-    }
-    return b;
-}
-
-fn match_token_at_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
-    let size_stmt: i64 = node_field(nodes, block, 2);
-    if size_stmt < 0 || node_field(nodes, size_stmt, 0) != 6 {
-        return 0;
-    }
-    let size_call: i64 = node_field(nodes, size_stmt, 2);
-    if node_field(nodes, size_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, size_call, 1))) != 249906676951702067 {
-        return 0;
-    }
-    let pos_stmt: i64 = node_field(nodes, size_stmt, 3);
-    if pos_stmt < 0 || node_field(nodes, pos_stmt, 0) != 6 || node_field(nodes, node_field(nodes, pos_stmt, 2), 0) != 2 {
-        return 0;
-    }
-    let scanning_stmt: i64 = node_field(nodes, pos_stmt, 3);
-    if scanning_stmt < 0 || node_field(nodes, scanning_stmt, 0) != 6 {
-        return 0;
-    }
-    if node_field(nodes, node_field(nodes, scanning_stmt, 2), 0) != 1 || node_field(nodes, node_field(nodes, scanning_stmt, 2), 1) != 1 {
-        return 0;
-    }
-    let loop: i64 = node_field(nodes, scanning_stmt, 3);
-    if loop < 0 || node_field(nodes, loop, 0) != 13 {
-        return 0;
-    }
-    let end_branch: i64 = node_field(nodes, loop, 3);
-    if end_branch < 0 || node_field(nodes, end_branch, 0) != 12 {
-        return 0;
-    }
-    return 1;
-}
-
-// `token_record`: three `buf_set_i64_le` calls carry the record into the token
-// buffer. This is the first shape with a `Buf` argument and a `Buf` return: the
-// buffer travels as data, length and capacity in rcx, rdx and r8, and comes back
-// in rax, rdx and r8.
-const EMIT_TOKEN_RECORD_SHAPE_CODE: [185]i64 = [85, 72, 137, 229, 72, 131, 236, 64, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 76, 137, 77, 224, 72, 139, 69, 224, 72, 107, 192, 24, 72, 137, 69, 216, 72, 131, 236, 8, 72, 139, 69, 16, 72, 137, 4, 36, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 72, 139, 77, 216, 232, 0, 0, 0, 0, 72, 131, 196, 8, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 131, 236, 8, 72, 139, 69, 24, 72, 137, 4, 36, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 72, 139, 77, 216, 72, 131, 193, 8, 232, 0, 0, 0, 0, 72, 131, 196, 8, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 131, 236, 8, 72, 139, 69, 224, 72, 131, 192, 1, 72, 137, 4, 36, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 72, 139, 77, 216, 72, 131, 193, 16, 232, 0, 0, 0, 0, 72, 131, 196, 8, 201, 195];
-fn emit_token_record_shape(out: Buf) -> Buf {
-    var b: Buf = out;
-    var i: i64 = 0;
-    while i < 185 {
-        b = buf_push(b, EMIT_TOKEN_RECORD_SHAPE_CODE[i]);
-        i = i + 1;
-    }
-    return b;
-}
-
-fn match_token_record_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
-    let at_stmt: i64 = node_field(nodes, block, 2);
-    if at_stmt < 0 || node_field(nodes, at_stmt, 0) != 6 {
-        return 0;
-    }
-    let product: i64 = node_field(nodes, at_stmt, 2);
-    if node_field(nodes, product, 0) != 4 || node_field(nodes, product, 1) != 42 {
-        return 0;
-    }
-    if node_field(nodes, node_field(nodes, product, 3), 0) != 1 || node_field(nodes, node_field(nodes, product, 3), 1) != 24 {
-        return 0;
-    }
-    var stmt: i64 = node_field(nodes, at_stmt, 3);
-    var calls: i64 = 0;
-    while calls < 3 {
-        let kind_of: i64 = node_field(nodes, stmt, 0);
-        var call: i64 = 0 - 1;
-        if kind_of == 6 {
-            call = node_field(nodes, stmt, 2);
-        } else if kind_of == 15 {
-            call = node_field(nodes, node_field(nodes, stmt, 2), 3);
-        } else {
-            return 0;
-        }
-        if node_field(nodes, call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, call, 1))) != name_hash(b"buf_set_i64_le") {
-            return 0;
-        }
-        stmt = node_field(nodes, stmt, 3);
-        calls = calls + 1;
-    }
-    if stmt < 0 || node_field(nodes, stmt, 0) != 5 || node_field(nodes, stmt, 3) >= 0 {
-        return 0;
-    }
-    return 1;
-}
-
-// `tokenize` is a loop around the compiled `token_at`: five tag cases feed
-// `token_record` with the record's kind and value, then eight End records pad the
-// token buffer. The table holds the instruction stream.
-const TOKENIZE_CODE: [602]i64 = [85, 72, 137, 229, 72, 131, 236, 96, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 76, 137, 77, 224, 72, 139, 69, 16, 72, 137, 69, 216, 72, 199, 69, 208, 0, 0, 0, 0, 72, 199, 69, 200, 0, 0, 0, 0, 72, 199, 69, 192, 0, 0, 0, 0, 72, 131, 125, 192, 0, 15, 133, 181, 1, 0, 0, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 200, 232, 0, 0, 0, 0, 72, 137, 85, 184, 76, 137, 69, 176, 72, 131, 248, 0, 15, 133, 71, 0, 0, 0, 72, 139, 69, 176, 72, 137, 69, 200, 72, 131, 236, 16, 72, 199, 4, 36, 1, 0, 0, 0, 72, 139, 69, 184, 72, 137, 68, 36, 8, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 216, 76, 139, 77, 208, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 232, 72, 137, 85, 224, 76, 137, 69, 216, 233, 65, 1, 0, 0, 72, 131, 248, 1, 15, 133, 83, 0, 0, 0, 72, 139, 69, 184, 72, 3, 69, 176, 72, 137, 69, 200, 72, 139, 69, 184, 72, 193, 224, 32, 72, 3, 69, 176, 72, 131, 236, 16, 72, 199, 4, 36, 2, 0, 0, 0, 72, 137, 68, 36, 8, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 216, 76, 139, 77, 208, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 232, 72, 137, 85, 224, 76, 137, 69, 216, 233, 228, 0, 0, 0, 72, 131, 248, 2, 15, 133, 71, 0, 0, 0, 72, 139, 69, 176, 72, 137, 69, 200, 72, 131, 236, 16, 72, 199, 4, 36, 3, 0, 0, 0, 72, 139, 69, 184, 72, 137, 68, 36, 8, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 216, 76, 139, 77, 208, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 232, 72, 137, 85, 224, 76, 137, 69, 216, 233, 147, 0, 0, 0, 72, 131, 248, 3, 15, 133, 71, 0, 0, 0, 72, 139, 69, 176, 72, 137, 69, 200, 72, 131, 236, 16, 72, 199, 4, 36, 4, 0, 0, 0, 72, 139, 69, 184, 72, 137, 68, 36, 8, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 216, 76, 139, 77, 208, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 232, 72, 137, 85, 224, 76, 137, 69, 216, 233, 66, 0, 0, 0, 72, 199, 69, 192, 1, 0, 0, 0, 72, 131, 236, 16, 72, 199, 4, 36, 5, 0, 0, 0, 72, 139, 69, 184, 72, 137, 68, 36, 8, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 216, 76, 139, 77, 208, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 232, 72, 137, 85, 224, 76, 137, 69, 216, 72, 131, 69, 208, 1, 233, 64, 254, 255, 255, 72, 199, 69, 168, 0, 0, 0, 0, 72, 131, 125, 168, 8, 15, 141, 73, 0, 0, 0, 72, 131, 236, 16, 72, 199, 4, 36, 5, 0, 0, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 72, 139, 77, 232, 72, 139, 85, 224, 76, 139, 69, 216, 76, 139, 77, 208, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 232, 72, 137, 85, 224, 76, 137, 69, 216, 72, 131, 69, 208, 1, 72, 131, 69, 168, 1, 233, 172, 255, 255, 255, 72, 139, 69, 208, 201, 195];
-fn emit_tokenize_shape(out: Buf) -> Buf {
-    var b: Buf = out;
-    var i: i64 = 0;
-    while i < 602 {
-        b = buf_push(b, TOKENIZE_CODE[i]);
-        i = i + 1;
-    }
-    return b;
-}
-
-fn match_tokenize_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
-    let buf_stmt: i64 = node_field(nodes, block, 2);
-    if buf_stmt < 0 || node_field(nodes, buf_stmt, 0) != 6 || node_field(nodes, node_field(nodes, buf_stmt, 2), 0) != 2 {
-        return 0;
-    }
-    var cursor: i64 = node_field(nodes, buf_stmt, 3);
-    var zeros: i64 = 0;
-    while zeros < 3 {
-        if cursor < 0 || node_field(nodes, cursor, 0) != 6 {
-            return 0;
-        }
-        if node_field(nodes, node_field(nodes, cursor, 2), 0) != 1 || node_field(nodes, node_field(nodes, cursor, 2), 1) != 0 {
-            return 0;
-        }
-        cursor = node_field(nodes, cursor, 3);
-        zeros = zeros + 1;
-    }
-    if cursor < 0 || node_field(nodes, cursor, 0) != 13 {
-        return 0;
-    }
-    let condition: i64 = node_field(nodes, cursor, 2);
-    if node_field(nodes, condition, 0) != 4 || node_field(nodes, condition, 1) != 102 {
-        return 0;
-    }
-    let body: i64 = node_field(nodes, cursor, 1);
-    let tok_stmt: i64 = node_field(nodes, body, 2);
-    if tok_stmt < 0 || node_field(nodes, tok_stmt, 0) != 6 {
-        return 0;
-    }
-    let tok_call: i64 = node_field(nodes, tok_stmt, 2);
-    if node_field(nodes, tok_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, tok_call, 1))) != 7572976178409626 {
-        return 0;
-    }
-    let pad_stmt: i64 = node_field(nodes, cursor, 3);
-    if pad_stmt < 0 || node_field(nodes, pad_stmt, 0) != 6 {
-        return 0;
-    }
-    let pad_loop: i64 = node_field(nodes, pad_stmt, 3);
-    if pad_loop < 0 || node_field(nodes, pad_loop, 0) != 13 {
-        return 0;
-    }
-    let ret: i64 = node_field(nodes, pad_loop, 3);
     if ret < 0 || node_field(nodes, ret, 0) != 5 || node_field(nodes, ret, 3) >= 0 {
         return 0;
     }
@@ -4152,58 +3568,6 @@ fn match_buf_put_str_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     return 1;
 }
 
-// `node_set` writes one 32-byte node record from seven argument words; the table
-// is the instruction stream, with a zero operand where each of the four stores
-// calls the byte writer.
-const NODE_SET_CODE: [281]i64 = [85, 72, 137, 229, 72, 131, 236, 64, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 76, 137, 200, 72, 193, 224, 5, 72, 131, 192, 8, 72, 137, 69, 224, 72, 131, 236, 16, 72, 139, 69, 16, 72, 137, 4, 36, 72, 199, 68, 36, 8, 0, 0, 0, 0, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 76, 139, 77, 224, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 131, 236, 16, 72, 139, 69, 24, 72, 137, 4, 36, 72, 199, 68, 36, 8, 0, 0, 0, 0, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 76, 139, 77, 224, 73, 131, 193, 8, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 131, 236, 16, 72, 139, 69, 32, 72, 137, 4, 36, 72, 199, 68, 36, 8, 0, 0, 0, 0, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 76, 139, 77, 224, 73, 131, 193, 16, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 131, 236, 16, 72, 139, 69, 40, 72, 137, 4, 36, 72, 199, 68, 36, 8, 0, 0, 0, 0, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 76, 139, 77, 224, 73, 131, 193, 24, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 201, 195];
-fn emit_node_set_shape(out: Buf) -> Buf {
-    var b: Buf = out;
-    var i: i64 = 0;
-    while i < 281 {
-        b = buf_push(b, NODE_SET_CODE[i]);
-        i = i + 1;
-    }
-    return b;
-}
-
-fn match_node_set_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
-    let at_stmt: i64 = node_field(nodes, block, 2);
-    if at_stmt < 0 || node_field(nodes, at_stmt, 0) != 6 {
-        return 0;
-    }
-    let sum: i64 = node_field(nodes, at_stmt, 2);
-    if node_field(nodes, sum, 0) != 4 || node_field(nodes, sum, 1) != 43 {
-        return 0;
-    }
-    if node_field(nodes, node_field(nodes, sum, 2), 0) != 1 {
-        return 0;
-    }
-    let product: i64 = node_field(nodes, sum, 3);
-    if node_field(nodes, product, 0) != 4 || node_field(nodes, product, 1) != 42 {
-        return 0;
-    }
-    if node_field(nodes, node_field(nodes, product, 3), 0) != 1 || node_field(nodes, node_field(nodes, product, 3), 1) != 32 {
-        return 0;
-    }
-    var stmt: i64 = node_field(nodes, at_stmt, 3);
-    var sets: i64 = 0;
-    while sets < 4 {
-        if stmt < 0 || node_field(nodes, stmt, 0) != 15 {
-            return 0;
-        }
-        let call: i64 = node_field(nodes, node_field(nodes, stmt, 2), 3);
-        if node_field(nodes, call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, call, 1))) != name_hash(b"buf_set_i64_le") {
-            return 0;
-        }
-        stmt = node_field(nodes, stmt, 3);
-        sets = sets + 1;
-    }
-    if stmt < 0 || node_field(nodes, stmt, 0) != 5 || node_field(nodes, stmt, 3) >= 0 {
-        return 0;
-    }
-    return 1;
-}
-
 // `buf_view` is the buffer's own two words, so `node_alloc` inlines it: read the
 // count, bump it through the compiled byte store, return the old count.
 const NODE_ALLOC_CODE: [108]i64 = [85, 72, 137, 229, 72, 131, 236, 80, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 139, 77, 248, 72, 139, 85, 240, 69, 49, 192, 232, 0, 0, 0, 0, 72, 137, 69, 208, 72, 139, 77, 248, 72, 139, 85, 240, 76, 139, 69, 232, 69, 49, 201, 76, 139, 85, 208, 73, 131, 194, 1, 72, 131, 236, 16, 76, 137, 84, 36, 0, 72, 199, 68, 36, 8, 0, 0, 0, 0, 232, 0, 0, 0, 0, 72, 131, 196, 16, 72, 137, 69, 248, 72, 137, 85, 240, 76, 137, 69, 232, 72, 139, 69, 208, 201, 195];
@@ -4232,34 +3596,6 @@ fn match_node_alloc_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
     if node_field(nodes, set_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, set_call, 1))) != name_hash(b"buf_set_i64_le") { return 0; }
     let ret_stmt: i64 = node_field(nodes, set_stmt, 3);
     if ret_stmt < 0 || node_field(nodes, ret_stmt, 0) != 5 || node_field(nodes, ret_stmt, 3) >= 0 { return 0; }
-    return 1;
-}
-
-// `node_field` reads the count, rejects ids outside it, then reads one 8-byte
-// field: three loads for the offset, one call for the read.
-const NODE_FIELD_CODE: [114]i64 = [85, 72, 137, 229, 72, 131, 236, 96, 72, 137, 77, 248, 72, 137, 85, 240, 76, 137, 69, 232, 76, 137, 77, 224, 72, 139, 77, 248, 72, 139, 85, 240, 69, 49, 192, 232, 0, 0, 0, 0, 72, 137, 69, 216, 72, 131, 125, 224, 0, 15, 140, 55, 0, 0, 0, 72, 139, 69, 224, 72, 59, 69, 216, 15, 141, 41, 0, 0, 0, 72, 139, 69, 224, 72, 193, 224, 5, 72, 131, 192, 8, 72, 139, 77, 16, 72, 193, 225, 3, 72, 1, 200, 73, 137, 192, 72, 139, 77, 248, 72, 139, 85, 240, 232, 0, 0, 0, 0, 201, 195, 49, 192, 201, 195];
-fn emit_node_field_shape(out: Buf) -> Buf {
-    var b: Buf = out;
-    var i: i64 = 0;
-    while i < 114 {
-        b = buf_push(b, NODE_FIELD_CODE[i]);
-        i = i + 1;
-    }
-    return b;
-}
-
-fn match_node_field_shape(text: []u8, nodes: Buf, block: i64) -> i64 {
-    let view_stmt: i64 = node_field(nodes, block, 2);
-    if view_stmt < 0 || node_field(nodes, view_stmt, 0) != 6 { return 0; }
-    let view_call: i64 = node_field(nodes, view_stmt, 2);
-    if node_field(nodes, view_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, view_call, 1))) != 7572216592749884 { return 0; }
-    let guard: i64 = node_field(nodes, view_stmt, 3);
-    if guard < 0 || node_field(nodes, guard, 0) != 12 { return 0; }
-    if node_field(nodes, node_field(nodes, guard, 2), 0) != 4 { return 0; }
-    let ret_stmt: i64 = node_field(nodes, guard, 3);
-    if ret_stmt < 0 || node_field(nodes, ret_stmt, 0) != 5 { return 0; }
-    let ret_call: i64 = node_field(nodes, ret_stmt, 2);
-    if node_field(nodes, ret_call, 0) != 3 || name_hash(word_at_pack(text, node_field(nodes, ret_call, 1))) != name_hash(b"read_i64_le") { return 0; }
     return 1;
 }
 
@@ -4384,32 +3720,32 @@ fn slot_type(table: Buf, pack: i64) -> i64 {
 
 fn emit_load_slot(out: Buf, slot: i64) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 133);
+    b = push3(b, 72, 139, 133);
     b = buf_put_i32_le(b, (0 - 8 * slot) & 4294967295);
     return b;
 }
 
 fn emit_store_wide(out: Buf, slot: i64, width: i64) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 133);
+    b = push3(b, 72, 137, 133);
     b = buf_put_i32_le(b, (0 - 8 * slot) & 4294967295);
     if width > 1 {
-        b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 149);
+        b = push3(b, 72, 137, 149);
         b = buf_put_i32_le(b, (0 - 8 * (slot + 1)) & 4294967295);
     }
     if width > 2 {
-        b = buf_push(b, 76); b = buf_push(b, 137); b = buf_push(b, 133);
+        b = push3(b, 76, 137, 133);
         b = buf_put_i32_le(b, (0 - 8 * (slot + 2)) & 4294967295);
     }
     if width > 3 {
-        b = buf_push(b, 76); b = buf_push(b, 137); b = buf_push(b, 141);
+        b = push3(b, 76, 137, 141);
         b = buf_put_i32_le(b, (0 - 8 * (slot + 3)) & 4294967295);
     }
     var wk: i64 = 4;
     while wk < width {
-        b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 133);
+        b = push3(b, 72, 139, 133);
         b = buf_put_i32_le(b, (0 - 8 * (29 + wk)) & 4294967295);
-        b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 133);
+        b = push3(b, 72, 137, 133);
         b = buf_put_i32_le(b, (0 - 8 * (slot + wk)) & 4294967295);
         wk = wk + 1;
     }
@@ -4676,7 +4012,7 @@ fn expr_width(text: []u8, nodes: Buf, node: i64, table: Buf) -> i64 {
 
 fn emit_store_slot(out: Buf, slot: i64) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 133);
+    b = push3(b, 72, 137, 133);
     b = buf_put_i32_le(b, (0 - 8 * slot) & 4294967295);
     return b;
 }
@@ -4733,7 +4069,7 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
         }
         if expr_is_float(text, nodes, init, table) == 1 {
             out = emit_general_float(text, nodes, init, table, fixups, base, 0, out);
-            out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 17); out = buf_push(out, 133);
+            out = push4(out, 242, 15, 17, 133);
             out = buf_put_i32_le(out, (0 - 8 * slot) & 4294967295);
             return out;
         }
@@ -4765,12 +4101,10 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
             let pattern: i64 = node_field(nodes, arm, 1);
             let tag: i64 = name_hash(word_at_pack(text, pattern));
             out = emit_load_slot(out, parked);
-            out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 0);
-            out = buf_push(out, 72); out = buf_push(out, 185);
+            out = push4(out, 72, 139, 0, 72); out = buf_push(out, 185);
             out = buf_put_i32_le(out, tag & 4294967295);
             out = buf_put_i32_le(out, (tag >> 32) & 4294967295);
-            out = buf_push(out, 72); out = buf_push(out, 57); out = buf_push(out, 200);
-            out = buf_push(out, 15); out = buf_push(out, 133);
+            out = push4(out, 72, 57, 200, 15); out = buf_push(out, 133);
             let miss: i64 = slice_len(buf_view(out));
             out = buf_put_i32_le(out, 0);
             let child: i64 = node_field(nodes, arm, 2);
@@ -4782,10 +4116,7 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
                     let binding_name: i64 = node_field(nodes, binding, 1);
                     let binding_slot: i64 = slot_add(table, name_hash(word_at_pack(text, binding_name)), 1);
                     out = emit_load_slot(out, parked);
-                    out = buf_push(out, 72);
-                    out = buf_push(out, 139);
-                    out = buf_push(out, 64);
-                    out = buf_push(out, 8 + 8 * binding_index);
+                    out = push4(out, 72, 139, 64, 8 + 8 * binding_index);
                     out = emit_store_slot(out, binding_slot);
                     binding_index = binding_index + 1;
                     binding = node_field(nodes, binding, 3);
@@ -4828,15 +4159,14 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
                 // `array[i] = v`: park the value, evaluate the index (the base
                 // node's field 3), then store through the frame base (ADR-597).
                 out = emit_general_expr(text, nodes, node_field(nodes, target, 3), table, fixups, base, 0, out);
-                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 133);
+                out = push3(out, 72, 137, 133);
                 out = buf_put_i32_le(out, (0 - 8 * 31) & 4294967295);
                 out = emit_general_expr(text, nodes, node_field(nodes, base_node, 3), table, fixups, base, 0, out);
-                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 193);
-                out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 133);
+                out = push4(out, 72, 137, 193, 72); out = push2(out, 141, 133);
                 out = buf_put_i32_le(out, (0 - 8 * base_slot15) & 4294967295);
-                out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 149);
+                out = push3(out, 72, 139, 149);
                 out = buf_put_i32_le(out, (0 - 8 * 31) & 4294967295);
-                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 20); out = buf_push(out, 200);
+                out = push4(out, 72, 137, 20, 200);
                 return out;
             }
         }
@@ -4851,7 +4181,7 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
             // lib-compiled code (float_bits_of itself, caught by the
             // self-compile fixed-point gate).
             out = emit_general_float(text, nodes, node_field(nodes, target, 3), table, fixups, base, 0, out);
-            out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 17); out = buf_push(out, 133);
+            out = push4(out, 242, 15, 17, 133);
             out = buf_put_i32_le(out, (0 - 8 * target_slot) & 4294967295);
             return out;
         }
@@ -4861,8 +4191,7 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
     }
     if kind == 12 {
         out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, fixups, base, 0, out);
-        out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
-        out = buf_push(out, 15); out = buf_push(out, 132);
+        out = push4(out, 72, 133, 192, 15); out = buf_push(out, 132);
         let skip: i64 = slice_len(buf_view(out));
         out = buf_put_i32_le(out, 0);
         let then_block: i64 = node_field(nodes, stmt, 1);
@@ -4894,8 +4223,7 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
     if kind == 13 {
         let start: i64 = slice_len(buf_view(out));
         out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, fixups, base, 0, out);
-        out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
-        out = buf_push(out, 15); out = buf_push(out, 132);
+        out = push4(out, 72, 133, 192, 15); out = buf_push(out, 132);
         let leave: i64 = slice_len(buf_view(out));
         out = buf_put_i32_le(out, 0);
         out = emit_general_block(text, nodes, node_field(nodes, stmt, 1), table, labels, fixups, base, out);
@@ -4909,7 +4237,7 @@ fn emit_general_stmt(text: []u8, nodes: Buf, stmt: i64, table: Buf, labels: Buf,
     }
     if kind == 5 {
         out = emit_general_expr(text, nodes, node_field(nodes, stmt, 2), table, fixups, base, 0, out);
-        out = buf_push(out, 201); out = buf_push(out, 195);
+        out = push2(out, 201, 195);
         return out;
     }
     // A bare expression statement (`print(x);`, a call for its effect):
@@ -4961,11 +4289,9 @@ fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Bu
     let rows: i64 = decls + pcount + 8;
     let frame: i64 = rows * 24 + 320 + 1024;
     let bytes: i64 = 8 + rows * 24;
-    out = buf_push(out, 85);
-    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 229);
-    out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 236);
+    out = push4(out, 85, 72, 137, 229); out = push3(out, 72, 129, 236);
     out = buf_put_i32_le(out, frame);
-    out = buf_push(out, 72); out = buf_push(out, 199); out = buf_push(out, 133);
+    out = push3(out, 72, 199, 133);
     out = buf_put_i32_le(out, (0 - frame) & 4294967295);
     out = buf_put_i32_le(out, 0);
 
@@ -5014,21 +4340,21 @@ fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Bu
             // disp32, not the old disp8 forms: locals now start at slot 33, so
             // a parameter's displacement no longer fits in a byte (ADR-596).
             if w == 0 {
-                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 141);
+                out = push3(out, 72, 137, 141);
                 out = buf_put_i32_le(out, disp & 4294967295);
             } else if w == 1 {
-                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 149);
+                out = push3(out, 72, 137, 149);
                 out = buf_put_i32_le(out, disp & 4294967295);
             } else if w == 2 {
-                out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 133);
+                out = push3(out, 76, 137, 133);
                 out = buf_put_i32_le(out, disp & 4294967295);
             } else if w == 3 {
-                out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 141);
+                out = push3(out, 76, 137, 141);
                 out = buf_put_i32_le(out, disp & 4294967295);
             } else {
-                out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 133);
+                out = push3(out, 72, 139, 133);
                 out = buf_put_i32_le(out, (16 + 8 * (w - 4)) & 4294967295);
-                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 133);
+                out = push3(out, 72, 137, 133);
                 out = buf_put_i32_le(out, disp & 4294967295);
             }
             pk = pk + 1;
@@ -5041,18 +4367,15 @@ fn emit_general_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Bu
         out = emit_general_stmt(text, nodes, stmt, table, labels, fixups, base, out);
         stmt = node_field(nodes, stmt, 3);
     }
-    out = buf_push(out, 201); out = buf_push(out, 195);
+    out = push2(out, 201, 195);
     return out;
 }
 // One arena bump with the size in rcx: rax = old cursor, cursor advanced.
 fn emit_arena_bump_native(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 72); b = buf_push(b, 161);
+    b = push2(b, 72, 161);
     b = buf_put_i32_le(b, 667664299); b = buf_put_i32_le(b, 12636075);
-    b = buf_push(b, 72); b = buf_push(b, 141); b = buf_push(b, 20); b = buf_push(b, 8);
-    b = buf_push(b, 80);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 208);
-    b = buf_push(b, 72); b = buf_push(b, 163);
+    b = push4(b, 72, 141, 20, 8); b = push4(b, 80, 72, 137, 208); b = push2(b, 72, 163);
     b = buf_put_i32_le(b, 667664299); b = buf_put_i32_le(b, 12636075);
     b = buf_push(b, 88);
     return b;
@@ -5061,15 +4384,11 @@ fn emit_arena_bump_native(out: Buf) -> Buf {
 // `map_new(cap)`: two arena arrays of cap words; (keys, values, 0, cap).
 fn emit_map_new_native(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 81);
-    b = buf_push(b, 72); b = buf_push(b, 193); b = buf_push(b, 225); b = buf_push(b, 3);
+    b = push4(b, 81, 72, 193, 225); b = buf_push(b, 3);
     b = emit_arena_bump_native(b);
     b = buf_push(b, 80);
     b = emit_arena_bump_native(b);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 194);
-    b = buf_push(b, 88);
-    b = buf_push(b, 65); b = buf_push(b, 89);
-    b = buf_push(b, 77); b = buf_push(b, 49); b = buf_push(b, 192);
+    b = push4(b, 72, 137, 194, 88); b = push4(b, 65, 89, 77, 49); b = buf_push(b, 192);
     return b;
 }
 
@@ -5077,35 +4396,30 @@ fn emit_map_new_native(out: Buf) -> Buf {
 // keys array; the key word waits at [rsp] in the staging area.
 fn emit_map_get_native(out: Buf, present: i64) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 76); b = buf_push(b, 139); b = buf_push(b, 28); b = buf_push(b, 36);
-    b = buf_push(b, 49); b = buf_push(b, 246);
+    b = push4(b, 76, 139, 28, 36); b = push2(b, 49, 246);
     let scan: i64 = slice_len(buf_view(b));
-    b = buf_push(b, 76); b = buf_push(b, 57); b = buf_push(b, 198);
-    b = buf_push(b, 15); b = buf_push(b, 131);
+    b = push4(b, 76, 57, 198, 15); b = buf_push(b, 131);
     let miss1: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 4); b = buf_push(b, 241);
-    b = buf_push(b, 76); b = buf_push(b, 57); b = buf_push(b, 216);
-    b = buf_push(b, 15); b = buf_push(b, 132);
+    b = push4(b, 72, 139, 4, 241); b = push4(b, 76, 57, 216, 15); b = buf_push(b, 132);
     let hit1: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72); b = buf_push(b, 255); b = buf_push(b, 198);
-    b = buf_push(b, 233);
+    b = push4(b, 72, 255, 198, 233);
     let back: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, scan - (back + 4));
     let hit_at: i64 = slice_len(buf_view(b));
     b = emit_patch_i32(b, hit1, hit_at - (hit1 + 4));
     if present == 1 {
-        b = buf_push(b, 184); b = buf_push(b, 1); b = buf_push(b, 0); b = buf_push(b, 0); b = buf_push(b, 0);
+        b = push4(b, 184, 1, 0, 0); b = buf_push(b, 0);
     } else {
-        b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 4); b = buf_push(b, 242);
+        b = push4(b, 72, 139, 4, 242);
     }
     b = buf_push(b, 233);
     let done1: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, 0);
     let miss_at: i64 = slice_len(buf_view(b));
     b = emit_patch_i32(b, miss1, miss_at - (miss1 + 4));
-    b = buf_push(b, 72); b = buf_push(b, 49); b = buf_push(b, 192);
+    b = push3(b, 72, 49, 192);
     let done_at: i64 = slice_len(buf_view(b));
     b = emit_patch_i32(b, done1, done_at - (done1 + 4));
     return b;
@@ -5115,51 +4429,37 @@ fn emit_map_get_native(out: Buf, present: i64) -> Buf {
 // Key at [rsp], value at [rsp+8] in the staging area.
 fn emit_map_set_native(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 76); b = buf_push(b, 139); b = buf_push(b, 28); b = buf_push(b, 36);
-    b = buf_push(b, 49); b = buf_push(b, 246);
+    b = push4(b, 76, 139, 28, 36); b = push2(b, 49, 246);
     let scan: i64 = slice_len(buf_view(b));
-    b = buf_push(b, 76); b = buf_push(b, 57); b = buf_push(b, 198);
-    b = buf_push(b, 15); b = buf_push(b, 131);
+    b = push4(b, 76, 57, 198, 15); b = buf_push(b, 131);
     let miss1: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 4); b = buf_push(b, 241);
-    b = buf_push(b, 76); b = buf_push(b, 57); b = buf_push(b, 216);
-    b = buf_push(b, 15); b = buf_push(b, 132);
+    b = push4(b, 72, 139, 4, 241); b = push4(b, 76, 57, 216, 15); b = buf_push(b, 132);
     let hit1: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72); b = buf_push(b, 255); b = buf_push(b, 198);
-    b = buf_push(b, 233);
+    b = push4(b, 72, 255, 198, 233);
     let back: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, scan - (back + 4));
     let hit_at: i64 = slice_len(buf_view(b));
     b = emit_patch_i32(b, hit1, hit_at - (hit1 + 4));
-    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 68); b = buf_push(b, 36); b = buf_push(b, 8);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 4); b = buf_push(b, 242);
-    b = buf_push(b, 233);
+    b = push4(b, 72, 139, 68, 36); b = push4(b, 8, 72, 137, 4); b = push2(b, 242, 233);
     let done1: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, 0);
     let miss_at: i64 = slice_len(buf_view(b));
     b = emit_patch_i32(b, miss1, miss_at - (miss1 + 4));
-    b = buf_push(b, 77); b = buf_push(b, 57); b = buf_push(b, 200);
-    b = buf_push(b, 15); b = buf_push(b, 131);
+    b = push4(b, 77, 57, 200, 15); b = buf_push(b, 131);
     let full1: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 76); b = buf_push(b, 137); b = buf_push(b, 28); b = buf_push(b, 241);
-    b = buf_push(b, 72); b = buf_push(b, 139); b = buf_push(b, 68); b = buf_push(b, 36); b = buf_push(b, 8);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 4); b = buf_push(b, 242);
-    b = buf_push(b, 73); b = buf_push(b, 255); b = buf_push(b, 192);
-    b = buf_push(b, 233);
+    b = push4(b, 76, 137, 28, 241); b = push4(b, 72, 139, 68, 36); b = push4(b, 8, 72, 137, 4); b = push4(b, 242, 73, 255, 192); b = buf_push(b, 233);
     let done2: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, 0);
     let full_at: i64 = slice_len(buf_view(b));
     b = emit_patch_i32(b, full1, full_at - (full1 + 4));
-    b = buf_push(b, 184); b = buf_push(b, 60); b = buf_push(b, 0); b = buf_push(b, 0); b = buf_push(b, 0);
-    b = buf_push(b, 191); b = buf_push(b, 3); b = buf_push(b, 0); b = buf_push(b, 0); b = buf_push(b, 0);
-    b = buf_push(b, 15); b = buf_push(b, 5);
+    b = push4(b, 184, 60, 0, 0); b = push4(b, 0, 191, 3, 0); b = push4(b, 0, 0, 15, 5);
     let done_at: i64 = slice_len(buf_view(b));
     b = emit_patch_i32(b, done1, done_at - (done1 + 4));
     b = emit_patch_i32(b, done2, done_at - (done2 + 4));
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 200);
+    b = push3(b, 72, 137, 200);
     return b;
 }
 
@@ -5198,109 +4498,63 @@ fn expr_is_float(text: []u8, nodes: Buf, node: i64, table: Buf) -> i64 {
 // Slots: [rsp] sign, [rsp+8] integer part, [rsp+16] fraction remainder.
 fn emit_print_float_native(out_in: Buf) -> Buf {
     var out: Buf = out_in;
-    out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 236); out = buf_push(out, 64);
-    out = buf_push(out, 72); out = buf_push(out, 184); out = buf_put_i64_le(out, 4696837146684686336);
-    out = buf_push(out, 102); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 110); out = buf_push(out, 200);
-    out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 89); out = buf_push(out, 193);
-    out = buf_push(out, 242); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 44); out = buf_push(out, 192);
-    out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 16); out = buf_push(out, 200);
-    out = buf_push(out, 242); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 42); out = buf_push(out, 208);
-    out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 92); out = buf_push(out, 202);
-    out = buf_push(out, 73); out = buf_push(out, 186); out = buf_put_i64_le(out, 4602678819172646912);
-    out = buf_push(out, 102); out = buf_push(out, 73); out = buf_push(out, 15); out = buf_push(out, 110); out = buf_push(out, 210);
-    out = buf_push(out, 102); out = buf_push(out, 15); out = buf_push(out, 47); out = buf_push(out, 202);
-    out = buf_push(out, 15); out = buf_push(out, 131);
+    out = push4(out, 72, 131, 236, 64); out = push2(out, 72, 184); out = buf_put_i64_le(out, 4696837146684686336);
+    out = push4(out, 102, 72, 15, 110); out = push4(out, 200, 242, 15, 89); out = push4(out, 193, 242, 72, 15); out = push4(out, 44, 192, 242, 15); out = push4(out, 16, 200, 242, 72); out = push4(out, 15, 42, 208, 242); out = push4(out, 15, 92, 202, 73); out = buf_push(out, 186); out = buf_put_i64_le(out, 4602678819172646912);
+    out = push4(out, 102, 73, 15, 110); out = push4(out, 210, 102, 15, 47); out = push3(out, 202, 15, 131);
     let up_site: i64 = slice_len(buf_view(out)); out = buf_put_i32_le(out, 0);
-    out = buf_push(out, 73); out = buf_push(out, 186); out = buf_put_i64_le(out, -4620693217682128896);
-    out = buf_push(out, 102); out = buf_push(out, 73); out = buf_push(out, 15); out = buf_push(out, 110); out = buf_push(out, 210);
-    out = buf_push(out, 102); out = buf_push(out, 15); out = buf_push(out, 47); out = buf_push(out, 202);
-    out = buf_push(out, 15); out = buf_push(out, 134);
+    out = push2(out, 73, 186); out = buf_put_i64_le(out, -4620693217682128896);
+    out = push4(out, 102, 73, 15, 110); out = push4(out, 210, 102, 15, 47); out = push3(out, 202, 15, 134);
     let down_site: i64 = slice_len(buf_view(out)); out = buf_put_i32_le(out, 0);
     out = buf_push(out, 233);
     let over_site: i64 = slice_len(buf_view(out)); out = buf_put_i32_le(out, 0);
     let up_at: i64 = slice_len(buf_view(out));
     out = emit_patch_i32(out, up_site, up_at - (up_site + 4));
-    out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 192); out = buf_push(out, 1);
-    out = buf_push(out, 233);
+    out = push4(out, 72, 131, 192, 1); out = buf_push(out, 233);
     let over2_site: i64 = slice_len(buf_view(out)); out = buf_put_i32_le(out, 0);
     let down_at: i64 = slice_len(buf_view(out));
     out = emit_patch_i32(out, down_site, down_at - (down_site + 4));
-    out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 232); out = buf_push(out, 1);
+    out = push4(out, 72, 131, 232, 1);
     let rounded_at: i64 = slice_len(buf_view(out));
     out = emit_patch_i32(out, over_site, rounded_at - (over_site + 4));
     out = emit_patch_i32(out, over2_site, rounded_at - (over2_site + 4));
 
-    out = buf_push(out, 72); out = buf_push(out, 199); out = buf_push(out, 4); out = buf_push(out, 36); out = buf_put_i32_le(out, 0);
-    out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
-    out = buf_push(out, 15); out = buf_push(out, 137);
+    out = push4(out, 72, 199, 4, 36); out = buf_put_i32_le(out, 0);
+    out = push4(out, 72, 133, 192, 15); out = buf_push(out, 137);
     let pos_site: i64 = slice_len(buf_view(out)); out = buf_put_i32_le(out, 0);
-    out = buf_push(out, 72); out = buf_push(out, 199); out = buf_push(out, 4); out = buf_push(out, 36); out = buf_put_i32_le(out, 1);
-    out = buf_push(out, 72); out = buf_push(out, 247); out = buf_push(out, 216);
+    out = push4(out, 72, 199, 4, 36); out = buf_put_i32_le(out, 1);
+    out = push3(out, 72, 247, 216);
     let pos_at: i64 = slice_len(buf_view(out));
     out = emit_patch_i32(out, pos_site, pos_at - (pos_site + 4));
 
-    out = buf_push(out, 72); out = buf_push(out, 190); out = buf_put_i64_le(out, 1000000);
-    out = buf_push(out, 72); out = buf_push(out, 49); out = buf_push(out, 210);
-    out = buf_push(out, 72); out = buf_push(out, 247); out = buf_push(out, 246);
+    out = push2(out, 72, 190); out = buf_put_i64_le(out, 1000000);
+    out = push4(out, 72, 49, 210, 72); out = push4(out, 247, 246, 72, 137); out = push2(out, 148, 36); out = buf_put_i32_le(out, 16);
+    out = push4(out, 72, 137, 132, 36); out = buf_put_i32_le(out, 8);
 
-    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 148); out = buf_push(out, 36); out = buf_put_i32_le(out, 16);
-    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36); out = buf_put_i32_le(out, 8);
-
-    out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 140); out = buf_push(out, 36); out = buf_put_i32_le(out, 64);
-    out = buf_push(out, 77); out = buf_push(out, 49); out = buf_push(out, 219);
-    out = buf_push(out, 65); out = buf_push(out, 186); out = buf_put_i32_le(out, 10);
-    out = buf_push(out, 65); out = buf_push(out, 184); out = buf_put_i32_le(out, 6);
-    out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 132); out = buf_push(out, 36); out = buf_put_i32_le(out, 16);
+    out = push4(out, 72, 141, 140, 36); out = buf_put_i32_le(out, 64);
+    out = push4(out, 77, 49, 219, 65); out = buf_push(out, 186); out = buf_put_i32_le(out, 10);
+    out = push2(out, 65, 184); out = buf_put_i32_le(out, 6);
+    out = push4(out, 72, 139, 132, 36); out = buf_put_i32_le(out, 16);
     let frac_at: i64 = slice_len(buf_view(out));
-    out = buf_push(out, 72); out = buf_push(out, 49); out = buf_push(out, 210);
-    out = buf_push(out, 73); out = buf_push(out, 247); out = buf_push(out, 242);
-    out = buf_push(out, 128); out = buf_push(out, 194); out = buf_push(out, 48);
-    out = buf_push(out, 72); out = buf_push(out, 255); out = buf_push(out, 201);
-    out = buf_push(out, 136); out = buf_push(out, 17);
-    out = buf_push(out, 73); out = buf_push(out, 255); out = buf_push(out, 195);
-    out = buf_push(out, 73); out = buf_push(out, 255); out = buf_push(out, 200);
-    out = buf_push(out, 77); out = buf_push(out, 133); out = buf_push(out, 192);
-    out = buf_push(out, 15); out = buf_push(out, 133);
+    out = push4(out, 72, 49, 210, 73); out = push4(out, 247, 242, 128, 194); out = push4(out, 48, 72, 255, 201); out = push4(out, 136, 17, 73, 255); out = push4(out, 195, 73, 255, 200); out = push4(out, 77, 133, 192, 15); out = buf_push(out, 133);
     let frac_jnz: i64 = slice_len(buf_view(out)); out = buf_put_i32_le(out, 0);
     out = emit_patch_i32(out, frac_jnz, frac_at - (frac_jnz + 4));
-    out = buf_push(out, 72); out = buf_push(out, 255); out = buf_push(out, 201);
-    out = buf_push(out, 198); out = buf_push(out, 1); out = buf_push(out, 46);
-    out = buf_push(out, 73); out = buf_push(out, 255); out = buf_push(out, 195);
-    out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 132); out = buf_push(out, 36); out = buf_put_i32_le(out, 8);
+    out = push4(out, 72, 255, 201, 198); out = push4(out, 1, 46, 73, 255); out = push4(out, 195, 72, 139, 132); out = buf_push(out, 36); out = buf_put_i32_le(out, 8);
     let int_at: i64 = slice_len(buf_view(out));
-    out = buf_push(out, 72); out = buf_push(out, 49); out = buf_push(out, 210);
-    out = buf_push(out, 73); out = buf_push(out, 247); out = buf_push(out, 242);
-    out = buf_push(out, 128); out = buf_push(out, 194); out = buf_push(out, 48);
-    out = buf_push(out, 72); out = buf_push(out, 255); out = buf_push(out, 201);
-    out = buf_push(out, 136); out = buf_push(out, 17);
-    out = buf_push(out, 73); out = buf_push(out, 255); out = buf_push(out, 195);
-    out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
-    out = buf_push(out, 15); out = buf_push(out, 133);
+    out = push4(out, 72, 49, 210, 73); out = push4(out, 247, 242, 128, 194); out = push4(out, 48, 72, 255, 201); out = push4(out, 136, 17, 73, 255); out = push4(out, 195, 72, 133, 192); out = push2(out, 15, 133);
     let int_jnz: i64 = slice_len(buf_view(out)); out = buf_put_i32_le(out, 0);
     out = emit_patch_i32(out, int_jnz, int_at - (int_jnz + 4));
-    out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 132); out = buf_push(out, 36); out = buf_put_i32_le(out, 0);
-    out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
-    out = buf_push(out, 15); out = buf_push(out, 132);
+    out = push4(out, 72, 139, 132, 36); out = buf_put_i32_le(out, 0);
+    out = push4(out, 72, 133, 192, 15); out = buf_push(out, 132);
     let write_site: i64 = slice_len(buf_view(out)); out = buf_put_i32_le(out, 0);
-    out = buf_push(out, 72); out = buf_push(out, 255); out = buf_push(out, 201);
-    out = buf_push(out, 198); out = buf_push(out, 1); out = buf_push(out, 45);
-    out = buf_push(out, 73); out = buf_push(out, 255); out = buf_push(out, 195);
+    out = push4(out, 72, 255, 201, 198); out = push4(out, 1, 45, 73, 255); out = buf_push(out, 195);
     let write_at: i64 = slice_len(buf_view(out));
     out = emit_patch_i32(out, write_site, write_at - (write_site + 4));
     out = buf_push(out, 191); out = buf_put_i32_le(out, 1);
-    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 206);
-    out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 218);
-    out = buf_push(out, 184); out = buf_put_i32_le(out, 1);
-    out = buf_push(out, 15); out = buf_push(out, 5);
-    out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 236); out = buf_push(out, 8);
-    out = buf_push(out, 198); out = buf_push(out, 4); out = buf_push(out, 36); out = buf_push(out, 10);
-    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 230);
-    out = buf_push(out, 191); out = buf_put_i32_le(out, 1);
+    out = push4(out, 72, 137, 206, 76); out = push3(out, 137, 218, 184); out = buf_put_i32_le(out, 1);
+    out = push4(out, 15, 5, 72, 131); out = push4(out, 236, 8, 198, 4); out = push4(out, 36, 10, 72, 137); out = push2(out, 230, 191); out = buf_put_i32_le(out, 1);
     out = buf_push(out, 186); out = buf_put_i32_le(out, 1);
     out = buf_push(out, 184); out = buf_put_i32_le(out, 1);
-    out = buf_push(out, 15); out = buf_push(out, 5);
-    out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 196); out = buf_push(out, 8);
-    out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 196); out = buf_push(out, 64);
+    out = push4(out, 15, 5, 72, 131); out = push4(out, 196, 8, 72, 131); out = push2(out, 196, 64);
     return out;
 }
 fn emit_general_float(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf, base: i64, depth: i64, code: Buf) -> Buf {
@@ -5310,28 +4564,28 @@ fn emit_general_float(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf
     if kind == 25 { return emit_general_expr(text, nodes, node, table, fixups, base, depth, out); }
     if kind == 2 {
         let slot: i64 = slot_find(table, name_hash(word_at_pack(text, node_field(nodes, node, 1))));
-        out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 16); out = buf_push(out, 133);
+        out = push4(out, 242, 15, 16, 133);
         out = buf_put_i32_le(out, (0 - 8 * slot) & 4294967295);
         return out;
     }
     if kind == 19 {
         out = emit_general_expr(text, nodes, node_field(nodes, node, 2), table, fixups, base, depth + 1, out);
-        out = buf_push(out, 242); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 42); out = buf_push(out, 192);
+        out = push4(out, 242, 72, 15, 42); out = buf_push(out, 192);
         return out;
     }
     if kind == 4 {
         let op: i64 = node_field(nodes, node, 1);
         out = emit_general_float(text, nodes, node_field(nodes, node, 2), table, fixups, base, depth + 1, out);
-        out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 17); out = buf_push(out, 133);
+        out = push4(out, 242, 15, 17, 133);
         out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
         out = emit_general_float(text, nodes, node_field(nodes, node, 3), table, fixups, base, depth + 1, out);
-        out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 16); out = buf_push(out, 141);
+        out = push4(out, 242, 15, 16, 141);
         out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
-        if op == 43 { out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 88); out = buf_push(out, 200); }
-        else if op == 45 { out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 92); out = buf_push(out, 200); }
-        else if op == 42 { out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 89); out = buf_push(out, 200); }
-        else if op == 47 { out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 94); out = buf_push(out, 200); }
-        out = buf_push(out, 102); out = buf_push(out, 15); out = buf_push(out, 40); out = buf_push(out, 193);
+        if op == 43 { out = push4(out, 242, 15, 88, 200); }
+        else if op == 45 { out = push4(out, 242, 15, 92, 200); }
+        else if op == 42 { out = push4(out, 242, 15, 89, 200); }
+        else if op == 47 { out = push4(out, 242, 15, 94, 200); }
+        out = push4(out, 102, 15, 40, 193);
         return out;
     }
     if kind == 3 {
@@ -5339,22 +4593,22 @@ fn emit_general_float(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf
         let arg0: i64 = node_field(nodes, node, 2);
         if called == 6385700591 {
             out = emit_general_float(text, nodes, arg0, table, fixups, base, depth + 1, out);
-            out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 81); out = buf_push(out, 192);
+            out = push4(out, 242, 15, 81, 192);
             return out;
         }
         if called == 210712519527 {
             out = emit_general_float(text, nodes, arg0, table, fixups, base, depth + 1, out);
-            out = buf_push(out, 102); out = buf_push(out, 15); out = buf_push(out, 58); out = buf_push(out, 11); out = buf_push(out, 192); out = buf_push(out, 1);
+            out = push4(out, 102, 15, 58, 11); out = push2(out, 192, 1);
             return out;
         }
         if called == 6385112226 {
             out = emit_general_float(text, nodes, arg0, table, fixups, base, depth + 1, out);
-            out = buf_push(out, 102); out = buf_push(out, 15); out = buf_push(out, 58); out = buf_push(out, 11); out = buf_push(out, 192); out = buf_push(out, 2);
+            out = push4(out, 102, 15, 58, 11); out = push2(out, 192, 2);
             return out;
         }
         if called == name_hash(b"f64_from_bits") {
             out = emit_general_expr(text, nodes, arg0, table, fixups, base, depth + 1, out);
-            out = buf_push(out, 102); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 110); out = buf_push(out, 192);
+            out = push4(out, 102, 72, 15, 110); out = buf_push(out, 192);
             return out;
         }
         return emit_general_expr(text, nodes, node, table, fixups, base, depth, out);
@@ -5367,8 +4621,7 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
 
     if kind == 1 {
         let value: i64 = node_field(nodes, node, 1);
-        out = buf_push(out, 72);
-        out = buf_push(out, 184);
+        out = push2(out, 72, 184);
         out = buf_put_i32_le(out, value & 4294967295);
         out = buf_put_i32_le(out, (value >> 32) & 4294967295);
         return out;
@@ -5376,11 +4629,11 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
     if kind == 25 {
         // A float literal: jump over the 8-byte bit pattern, point rax back
         // at it, and load xmm0 from it (the kind24 shape, ADR-612).
-        out = buf_push(out, 235); out = buf_push(out, 8);
+        out = push2(out, 235, 8);
         out = buf_put_i64_le(out, node_field(nodes, node, 1));
-        out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 5);
+        out = push3(out, 72, 141, 5);
         out = buf_put_i32_le(out, 0 - 15);
-        out = buf_push(out, 242); out = buf_push(out, 15); out = buf_push(out, 16); out = buf_push(out, 0);
+        out = push4(out, 242, 15, 16, 0);
         return out;
     }
     if kind == 24 {
@@ -5391,13 +4644,13 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         let start: i64 = node_field(nodes, node, 1);
         let length: i64 = node_field(nodes, node, 2);
         if length <= 120 {
-            out = buf_push(out, 235); out = buf_push(out, length);
+            out = push2(out, 235, length);
             var li: i64 = 0;
             while li < length {
                 out = buf_push(out, text[start + li] as i64);
                 li = li + 1;
             }
-            out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 5);
+            out = push3(out, 72, 141, 5);
             out = buf_put_i32_le(out, (0 - 7 - length) & 4294967295);
         } else {
             out = buf_push(out, 233); out = buf_put_i32_le(out, length);
@@ -5406,7 +4659,7 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
                 out = buf_push(out, text[start + lj] as i64);
                 lj = lj + 1;
             }
-            out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 5);
+            out = push3(out, 72, 141, 5);
             out = buf_put_i32_le(out, (0 - 12 - length) & 4294967295);
         }
         out = buf_push(out, 186);
@@ -5426,20 +4679,20 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
                 // load one word at base + index*8 (ADR-597).
                 let index_expr10: i64 = node_field(nodes, base_node10, 3);
                 if base_slot10 == 48 {
-                    out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 5);
+                    out = push3(out, 72, 141, 5);
                     let csite: i64 = slice_len(buf_view(out));
                     out = buf_put_i32_le(out, 0);
                     fixups = fixup_put(fixups, base + csite, base_hash10);
                 } else {
-                    out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 133);
+                    out = push3(out, 72, 141, 133);
                     out = buf_put_i32_le(out, (0 - 8 * base_slot10) & 4294967295);
                 }
-                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 133);
+                out = push3(out, 72, 137, 133);
                 out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
                 out = emit_general_expr(text, nodes, index_expr10, table, fixups, base, depth + 1, out);
-                out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 141);
+                out = push3(out, 72, 139, 141);
                 out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
-                out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 4); out = buf_push(out, 193);
+                out = push4(out, 72, 139, 4, 193);
                 return out;
             }
         }
@@ -5450,12 +4703,12 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         let target_expr: i64 = node_field(nodes, node, 2);
         let index_expr: i64 = node_field(nodes, target_expr, 3);
         out = emit_general_expr(text, nodes, target_expr, table, fixups, base, depth + 1, out);
-        out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 133);
+        out = push3(out, 72, 137, 133);
         out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
         out = emit_general_expr(text, nodes, index_expr, table, fixups, base, depth + 1, out);
-        out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 141);
+        out = push3(out, 72, 139, 141);
         out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
-        out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 4); out = buf_push(out, 1);
+        out = push4(out, 72, 15, 182, 4); out = buf_push(out, 1);
         return out;
     }
     if kind == 19 {
@@ -5464,19 +4717,19 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         let cast_code: i64 = node_field(nodes, node, 1);
         if cast_code == 1 {
             out = emit_general_expr(text, nodes, node_field(nodes, node, 2), table, fixups, base, depth + 1, out);
-            out = buf_push(out, 242); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 42); out = buf_push(out, 192);
+            out = push4(out, 242, 72, 15, 42); out = buf_push(out, 192);
             return out;
         }
         if expr_is_float(text, nodes, node_field(nodes, node, 2), table) == 1 {
             out = emit_general_float(text, nodes, node_field(nodes, node, 2), table, fixups, base, depth + 1, out);
-            out = buf_push(out, 242); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 44); out = buf_push(out, 192);
+            out = push4(out, 242, 72, 15, 44); out = buf_push(out, 192);
         } else {
             out = emit_general_expr(text, nodes, node_field(nodes, node, 2), table, fixups, base, depth + 1, out);
         }
         if cast_code == 3 {
-            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
+            out = push4(out, 72, 15, 182, 192);
         } else if cast_code == 2 || cast_code == 4 {
-            out = buf_push(out, 137); out = buf_push(out, 192);
+            out = push2(out, 137, 192);
         }
         return out;
     }
@@ -5514,14 +4767,14 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             struct_idx20 = struct_field_for_width_at(regv20, 0, base_width20, field_hash);
         }
         if node_field(nodes, base_node, 0) == 2 {
-            out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 133);
+            out = push3(out, 72, 139, 133);
             out = buf_put_i32_le(out, (0 - 8 * base_slot20) & 4294967295);
-            out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 149);
+            out = push3(out, 72, 139, 149);
             out = buf_put_i32_le(out, (0 - 8 * (base_slot20 + 1)) & 4294967295);
-            out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 133);
+            out = push3(out, 76, 139, 133);
             out = buf_put_i32_le(out, (0 - 8 * (base_slot20 + 2)) & 4294967295);
             if struct_idx20 == 3 {
-                out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 141);
+                out = push3(out, 76, 139, 141);
                 out = buf_put_i32_le(out, (0 - 8 * (base_slot20 + 3)) & 4294967295);
             }
         } else {
@@ -5529,25 +4782,25 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         }
         if struct_idx20 >= 0 {
             if struct_idx20 == 1 {
-                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 208);
+                out = push3(out, 72, 137, 208);
             } else if struct_idx20 == 2 {
-                out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 192);
+                out = push3(out, 76, 137, 192);
             } else if struct_idx20 == 3 {
-                out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 200);
+                out = push3(out, 76, 137, 200);
             } else if struct_idx20 > 3 {
                 if node_field(nodes, base_node, 0) == 2 {
                     out = emit_load_slot(out, base_slot20 + struct_idx20);
                 } else {
-                    out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 133);
+                    out = push3(out, 72, 139, 133);
                     out = buf_put_i32_le(out, (0 - 8 * (29 + struct_idx20)) & 4294967295);
                 }
             }
             return out;
         }
         if field_hash == 193498052 {
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 208);
+            out = push3(out, 72, 137, 208);
         } else if field_hash == 193488121 {
-            out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 192);
+            out = push3(out, 76, 137, 192);
         }
         return out;
     }
@@ -5562,21 +4815,21 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         let var_width: i64 = slot_width(table, key);
         out = emit_load_slot(out, slot);
         if var_width > 1 {
-            out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 149);
+            out = push3(out, 72, 139, 149);
             out = buf_put_i32_le(out, (0 - 8 * (slot + 1)) & 4294967295);
         }
         if var_width > 2 {
-            out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 133);
+            out = push3(out, 76, 139, 133);
             out = buf_put_i32_le(out, (0 - 8 * (slot + 2)) & 4294967295);
         }
         if var_width > 3 {
-            out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 141);
+            out = push3(out, 76, 139, 141);
             out = buf_put_i32_le(out, (0 - 8 * (slot + 3)) & 4294967295);
         }
         var ak2: i64 = 4;
         while ak2 < var_width {
             out = emit_load_slot(out, slot + ak2);
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 133);
+            out = push3(out, 72, 137, 133);
             out = buf_put_i32_le(out, (0 - 8 * (29 + ak2)) & 4294967295);
             ak2 = ak2 + 1;
         }
@@ -5603,7 +4856,7 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             }
             let cframe: i64 = total_words3 * 8 + 32;
             if total_words3 > 0 {
-                out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 236);
+                out = push3(out, 72, 129, 236);
                 out = buf_put_i32_le(out, cframe);
             }
             var carg: i64 = node_field(nodes, node, 2);
@@ -5618,9 +4871,9 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
                     let cwid: i64 = slot_width(table, ch);
                     var ck: i64 = 0;
                     while ck < cwid {
-                        out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 133);
+                        out = push3(out, 72, 139, 133);
                         out = buf_put_i32_le(out, (0 - 8 * (cslot + ck)) & 4294967295);
-                        out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36);
+                        out = push4(out, 72, 137, 132, 36);
                         out = buf_put_i32_le(out, (cword + ck) * 8);
                         ck = ck + 1;
                     }
@@ -5628,14 +4881,14 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
                 } else {
                     let cwid2: i64 = expr_width(text, nodes, cexpr, table);
                     out = emit_general_expr(text, nodes, cexpr, table, fixups, base, depth + 1, out);
-                    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36);
+                    out = push4(out, 72, 137, 132, 36);
                     out = buf_put_i32_le(out, cword * 8);
                     if cwid2 > 1 {
-                        out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 148); out = buf_push(out, 36);
+                        out = push4(out, 72, 137, 148, 36);
                         out = buf_put_i32_le(out, (cword + 1) * 8);
                     }
                     if cwid2 > 2 {
-                        out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36);
+                        out = push4(out, 76, 137, 132, 36);
                         out = buf_put_i32_le(out, (cword + 2) * 8);
                     }
                     cword = cword + cwid2;
@@ -5644,26 +4897,26 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             }
             if total_words3 > 0 {
                 if total_words3 > 4 {
-                    out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 132); out = buf_push(out, 36);
+                    out = push4(out, 72, 139, 132, 36);
                     out = buf_put_i32_le(out, 0);
                 }
-                out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 148); out = buf_push(out, 36);
+                out = push4(out, 72, 139, 148, 36);
                 out = buf_put_i32_le(out, 8);
-                out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 132); out = buf_push(out, 36);
+                out = push4(out, 76, 139, 132, 36);
                 out = buf_put_i32_le(out, 16);
-                out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 140); out = buf_push(out, 36);
+                out = push4(out, 76, 139, 140, 36);
                 out = buf_put_i32_le(out, 24);
                 var aw3: i64 = 4;
                 while aw3 < total_words3 {
-                    out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 132); out = buf_push(out, 36);
+                    out = push4(out, 72, 139, 132, 36);
                     out = buf_put_i32_le(out, aw3 * 8);
-                    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 133);
+                    out = push3(out, 72, 137, 133);
                     out = buf_put_i32_le(out, (0 - 8 * (29 + aw3)) & 4294967295);
                     aw3 = aw3 + 1;
                 }
-                out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 132); out = buf_push(out, 36);
+                out = push4(out, 72, 139, 132, 36);
                 out = buf_put_i32_le(out, 0);
-                out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 196);
+                out = push3(out, 72, 129, 196);
                 out = buf_put_i32_le(out, cframe);
             }
             return out;
@@ -5680,13 +4933,13 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         if called == 7572303746551846 {
             let argb: i64 = node_field(nodes, node, 2);
             out = emit_general_float(text, nodes, argb, table, fixups, base, depth + 1, out);
-            out = buf_push(out, 102); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 126); out = buf_push(out, 192);
+            out = push4(out, 102, 72, 15, 126); out = buf_push(out, 192);
             return out;
         }
         if called == name_hash(b"f64_from_bits") {
             let argb2: i64 = node_field(nodes, node, 2);
             out = emit_general_expr(text, nodes, argb2, table, fixups, base, depth + 1, out);
-            out = buf_push(out, 102); out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 110); out = buf_push(out, 192);
+            out = push4(out, 102, 72, 15, 110); out = buf_push(out, 192);
             return out;
         }
         var is_variant3: i64 = 0;
@@ -5697,7 +4950,7 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             vs3 = vs3 + 1;
         }
         if is_variant3 == 1 {
-            out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 236);
+            out = push3(out, 72, 129, 236);
             out = buf_put_i32_le(out, 24);
             var slot_i: i64 = 0;
             var arg_i: i64 = node_field(nodes, node, 2);
@@ -5707,28 +4960,21 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
                     arg_expr_i = node_field(nodes, arg_i, 2);
                 }
                 out = emit_general_expr(text, nodes, arg_expr_i, table, fixups, base, depth + 1, out);
-                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36);
+                out = push4(out, 72, 137, 132, 36);
                 out = buf_put_i32_le(out, slot_i * 8);
                 slot_i = slot_i + 1;
                 arg_i = node_field(nodes, arg_i, 3);
             }
             out = buf_push(out, 185); out = buf_put_i32_le(out, 24);
-            out = buf_push(out, 72); out = buf_push(out, 161);
+            out = push2(out, 72, 161);
             out = buf_put_i32_le(out, 667664299); out = buf_put_i32_le(out, 12636075);
-            out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 20); out = buf_push(out, 8);
-            out = buf_push(out, 80);
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 208);
-            out = buf_push(out, 72); out = buf_push(out, 163);
+            out = push4(out, 72, 141, 20, 8); out = push4(out, 80, 72, 137, 208); out = push2(out, 72, 163);
             out = buf_put_i32_le(out, 667664299); out = buf_put_i32_le(out, 12636075);
-            out = buf_push(out, 88);
-            out = buf_push(out, 72); out = buf_push(out, 185);
+            out = push3(out, 88, 72, 185);
             out = buf_put_i32_le(out, called & 4294967295); out = buf_put_i32_le(out, (called >> 32) & 4294967295);
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 8);
-            out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 148); out = buf_push(out, 36); out = buf_put_i32_le(out, 0);
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 80); out = buf_push(out, 8);
-            out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 132); out = buf_push(out, 36); out = buf_put_i32_le(out, 8);
-            out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 64); out = buf_push(out, 16);
-            out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 196); out = buf_put_i32_le(out, 24);
+            out = push4(out, 72, 137, 8, 72); out = push3(out, 139, 148, 36); out = buf_put_i32_le(out, 0);
+            out = push4(out, 72, 137, 80, 8); out = push4(out, 76, 139, 132, 36); out = buf_put_i32_le(out, 8);
+            out = push4(out, 76, 137, 64, 16); out = push3(out, 72, 129, 196); out = buf_put_i32_le(out, 24);
             return out;
         }
         var total: i64 = 0;
@@ -5750,7 +4996,7 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
         // instead of the buffer pointer (ADR-513).
         let frame: i64 = spill * 8 + 32;
         if total > 0 {
-            out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 236);
+            out = push3(out, 72, 129, 236);
             out = buf_put_i32_le(out, frame);
         }
         var arg: i64 = node_field(nodes, node, 2);
@@ -5769,9 +5015,9 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
                 let awidth: i64 = slot_width(table, ah);
                 var ak: i64 = 0;
                 while ak < awidth {
-                    out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 133);
+                    out = push3(out, 72, 139, 133);
                     out = buf_put_i32_le(out, (0 - 8 * (aslot + ak)) & 4294967295);
-                    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36);
+                    out = push4(out, 72, 137, 132, 36);
                     if word < 4 {
                         out = buf_put_i32_le(out, spill * 8 + word * 8);
                     } else {
@@ -5785,14 +5031,14 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
                 // buffer's capacity are part of the argument the callee reads.
                 let width: i64 = expr_width(text, nodes, arg_expr, table);
                 out = emit_general_expr(text, nodes, arg_expr, table, fixups, base, depth + 1, out);
-                out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36);
+                out = push4(out, 72, 137, 132, 36);
                 if word < 4 {
                     out = buf_put_i32_le(out, spill * 8 + word * 8);
                 } else {
                     out = buf_put_i32_le(out, (word - 4) * 8);
                 }
                 if width > 1 {
-                    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 148); out = buf_push(out, 36);
+                    out = push4(out, 72, 137, 148, 36);
                     if word + 1 < 4 {
                         out = buf_put_i32_le(out, spill * 8 + (word + 1) * 8);
                     } else {
@@ -5800,7 +5046,7 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
                     }
                 }
                 if width > 2 {
-                    out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36);
+                    out = push4(out, 76, 137, 132, 36);
                     if word + 2 < 4 {
                         out = buf_put_i32_le(out, spill * 8 + (word + 2) * 8);
                     } else {
@@ -5808,7 +5054,7 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
                     }
                 }
                 if width > 3 {
-                    out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36);
+                    out = push4(out, 76, 137, 132, 36);
                     if word + 3 < 4 {
                         out = buf_put_i32_le(out, spill * 8 + (word + 3) * 8);
                     } else {
@@ -5818,7 +5064,7 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
                 var ak7: i64 = 4;
                 while ak7 < width {
                     out = emit_load_slot(out, 29 + ak7);
-                    out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 132); out = buf_push(out, 36);
+                    out = push4(out, 72, 137, 132, 36);
                     if word + ak7 < 4 {
                         out = buf_put_i32_le(out, spill * 8 + (word + ak7) * 8);
                     } else {
@@ -5831,112 +5077,88 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             arg = node_field(nodes, arg, 3);
         }
         if total > 0 {
-            out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 140); out = buf_push(out, 36);
+            out = push4(out, 72, 139, 140, 36);
             out = buf_put_i32_le(out, spill * 8);
         }
         if total > 1 {
-            out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 148); out = buf_push(out, 36);
+            out = push4(out, 72, 139, 148, 36);
             out = buf_put_i32_le(out, spill * 8 + 8);
         }
         if total > 2 {
-            out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 132); out = buf_push(out, 36);
+            out = push4(out, 76, 139, 132, 36);
             out = buf_put_i32_le(out, spill * 8 + 16);
         }
         if total > 3 {
-            out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 140); out = buf_push(out, 36);
+            out = push4(out, 76, 139, 140, 36);
             out = buf_put_i32_le(out, spill * 8 + 24);
         }
         // A few builtins have no body to call: they are one instruction each
         // (ADR-554). Without these the call became an unresolved fixup.
         var native: i64 = 0;
         if called == name_hash(b"slice_data") {
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
+            out = push3(out, 72, 137, 200);
             native = 1;
         } else if called == 229461108867821 {
             // A byte store at [pointer + at]; the buffer itself is returned
             // unchanged in rax/rdx/r8 (ADR-569).
             // The byte argument is the call's fourth word; the staging area puts it at
             // [rsp+0], not at the [rsp+16] the abandoned padded layout used (ADR-581).
-            out = buf_push(out, 76); out = buf_push(out, 139); out = buf_push(out, 92); out = buf_push(out, 36); out = buf_push(out, 0);
-            out = buf_push(out, 78); out = buf_push(out, 136); out = buf_push(out, 28); out = buf_push(out, 9);
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
+            out = push4(out, 76, 139, 92, 36); out = push4(out, 0, 78, 136, 28); out = push4(out, 9, 72, 137, 200);
             native = 1;
         } else if called == 249906676951702067 {
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 208);
+            out = push3(out, 72, 137, 208);
             native = 1;
         } else if called == 7572216592749884 {
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
+            out = push3(out, 72, 137, 200);
             native = 1;
         } else if called == 229461108862379 {
             // The arena lives in the data segment: the cursor is one absolute
             // word that the ELF writer patches in, and the allocation is a bump.
             // rax = cursor; rdx = cursor + n; [cursor] = rdx; rax = old cursor;
             // rdx = 0 (length); r8 = n (capacity) (ADR-560).
-            out = buf_push(out, 72); out = buf_push(out, 161);
+            out = push2(out, 72, 161);
             out = buf_put_i32_le(out, 667664299);
             out = buf_put_i32_le(out, 12636075);
-            out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 20); out = buf_push(out, 8);
-            out = buf_push(out, 80);
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 208);
-            out = buf_push(out, 72); out = buf_push(out, 163);
+            out = push4(out, 72, 141, 20, 8); out = push4(out, 80, 72, 137, 208); out = push2(out, 72, 163);
             out = buf_put_i32_le(out, 667664299);
             out = buf_put_i32_le(out, 12636075);
-            out = buf_push(out, 88);
-            out = buf_push(out, 72); out = buf_push(out, 49); out = buf_push(out, 210);
-            out = buf_push(out, 73); out = buf_push(out, 137); out = buf_push(out, 200);
+            out = push4(out, 88, 72, 49, 210); out = push3(out, 73, 137, 200);
             native = 1;
         } else if called == 7572216592547777 {
             // A byte store at [ptr + len], then len + 1; the buffer was reserved
             // up front, so this path never has to grow (ADR-560).
-            out = buf_push(out, 68); out = buf_push(out, 136); out = buf_push(out, 12); out = buf_push(out, 17);
-            out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 82); out = buf_push(out, 1);
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
+            out = push4(out, 68, 136, 12, 17); out = push4(out, 72, 141, 82, 1); out = push3(out, 72, 137, 200);
             native = 1;
         } else if called == 6953366934806 {
             // A buffer over existing words: the pointer is the first argument and
             // the capacity is the length, so a driver can hand a compiled function
             // a pre-made token stream or node area (ADR-569).
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
-            out = buf_push(out, 73); out = buf_push(out, 137); out = buf_push(out, 208);
+            out = push4(out, 72, 137, 200, 73); out = push2(out, 137, 208);
             native = 1;
         } else if called == 229483235906208 {
             // Linux syscall: number in rax, args in rdi/rsi/rdx; the kernel
             // result stays in rax (ADR-607).
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 215);
-            out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 198);
-            out = buf_push(out, 76); out = buf_push(out, 137); out = buf_push(out, 202);
-            out = buf_push(out, 15); out = buf_push(out, 5);
+            out = push4(out, 72, 137, 200, 72); out = push4(out, 137, 215, 76, 137); out = push4(out, 198, 76, 137, 202); out = push2(out, 15, 5);
             native = 1;
         } else if called == name_hash(b"slice_from") {
             // A slice is already (pointer, length): the first argument word is the
             // pointer and the second is already in rdx (ADR-557).
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
+            out = push3(out, 72, 137, 200);
             native = 1;
         } else if called == name_hash(b"read_i64_le") {
             // The library's body is a byte loop with a shift; the machine has the
             // load (little-endian): mov rax, [rcx + r8] (ADR-555).
-            out = buf_push(out, 74); out = buf_push(out, 139); out = buf_push(out, 4); out = buf_push(out, 1);
+            out = push4(out, 74, 139, 4, 1);
             native = 1;
         } else if called == 6385774311 {
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 209);
-            out = buf_push(out, 72); out = buf_push(out, 211); out = buf_push(out, 232);
+            out = push4(out, 72, 137, 200, 72); out = push4(out, 137, 209, 72, 211); out = buf_push(out, 232);
             native = 1;
         } else if called == 210724587794 {
             // A compiled program has no libc, so `print` is the write syscall on
             // the value's own eight bytes: stage them under the staging area,
             // write fd 1, and leave rax zero. Without this a finished program
             // could only ever report its exit code (ADR-588).
-            out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 236); out = buf_push(out, 8);
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 12); out = buf_push(out, 36);
-            out = buf_push(out, 184); out = buf_push(out, 1); out = buf_push(out, 0); out = buf_push(out, 0); out = buf_push(out, 0);
-            out = buf_push(out, 191); out = buf_push(out, 1); out = buf_push(out, 0); out = buf_push(out, 0); out = buf_push(out, 0);
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 230);
-            out = buf_push(out, 186); out = buf_push(out, 8); out = buf_push(out, 0); out = buf_push(out, 0); out = buf_push(out, 0);
-            out = buf_push(out, 15); out = buf_push(out, 5);
-            out = buf_push(out, 72); out = buf_push(out, 131); out = buf_push(out, 196); out = buf_push(out, 8);
-            out = buf_push(out, 72); out = buf_push(out, 49); out = buf_push(out, 192);
+            out = push4(out, 72, 131, 236, 8); out = push4(out, 72, 137, 12, 36); out = push4(out, 184, 1, 0, 0); out = push4(out, 0, 191, 1, 0); out = push4(out, 0, 0, 72, 137); out = push4(out, 230, 186, 8, 0); out = push4(out, 0, 0, 15, 5); out = push4(out, 72, 131, 196, 8); out = push3(out, 72, 49, 192);
             native = 1;
         } else if called == 229474544161388 {
             // Two arena arrays of cap words: (keys, values, 0, cap) (ADR-598).
@@ -5959,7 +5181,7 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             fixups = fixup_put(fixups, base + site, called);
         }
         if total > 0 {
-            out = buf_push(out, 72); out = buf_push(out, 129); out = buf_push(out, 196);
+            out = push3(out, 72, 129, 196);
             out = buf_put_i32_le(out, frame);
         }
         return out;
@@ -5969,77 +5191,51 @@ fn emit_general_expr(text: []u8, nodes: Buf, node: i64, table: Buf, fixups: Buf,
             return emit_general_float(text, nodes, node, table, fixups, base, depth, out);
         }
         out = emit_general_expr(text, nodes, node_field(nodes, node, 2), table, fixups, base, depth + 1, out);
-        out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 133); out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
+        out = push3(out, 72, 137, 133); out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
         out = emit_general_expr(text, nodes, node_field(nodes, node, 3), table, fixups, base, depth + 1, out);
-        out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 193);
-        out = buf_push(out, 72); out = buf_push(out, 139); out = buf_push(out, 133); out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
+        out = push4(out, 72, 137, 193, 72); out = push2(out, 139, 133); out = buf_put_i32_le(out, (0 - 8 * (31 - depth)) & 4294967295);
         let op: i64 = node_field(nodes, node, 1);
         if op == 43 {
-            out = buf_push(out, 72); out = buf_push(out, 1); out = buf_push(out, 200);
+            out = push3(out, 72, 1, 200);
         } else if op == 45 {
-            out = buf_push(out, 72); out = buf_push(out, 41); out = buf_push(out, 200);
+            out = push3(out, 72, 41, 200);
         } else if op == 42 {
-            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 175); out = buf_push(out, 193);
+            out = push4(out, 72, 15, 175, 193);
         } else if op == 38 {
-            out = buf_push(out, 72); out = buf_push(out, 33); out = buf_push(out, 200);
+            out = push3(out, 72, 33, 200);
         } else if op == 107 {
-            out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
-            out = buf_push(out, 15); out = buf_push(out, 149); out = buf_push(out, 192);
-            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
-            out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 201);
-            out = buf_push(out, 15); out = buf_push(out, 149); out = buf_push(out, 201);
-            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 201);
-            out = buf_push(out, 72); out = buf_push(out, 9); out = buf_push(out, 200);
+            out = push4(out, 72, 133, 192, 15); out = push4(out, 149, 192, 72, 15); out = push4(out, 182, 192, 72, 133); out = push4(out, 201, 15, 149, 201); out = push4(out, 72, 15, 182, 201); out = push3(out, 72, 9, 200);
         } else if op == 124 {
-            out = buf_push(out, 72); out = buf_push(out, 9); out = buf_push(out, 200);
+            out = push3(out, 72, 9, 200);
         } else if op == 102 {
-            out = buf_push(out, 72); out = buf_push(out, 57); out = buf_push(out, 200);
-            out = buf_push(out, 15); out = buf_push(out, 148); out = buf_push(out, 192);
-            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
+            out = push4(out, 72, 57, 200, 15); out = push4(out, 148, 192, 72, 15); out = push2(out, 182, 192);
         } else if op == 60 {
-            out = buf_push(out, 72); out = buf_push(out, 57); out = buf_push(out, 200);
-            out = buf_push(out, 15); out = buf_push(out, 156); out = buf_push(out, 192);
-            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
+            out = push4(out, 72, 57, 200, 15); out = push4(out, 156, 192, 72, 15); out = push2(out, 182, 192);
         } else if op == 62 {
-            out = buf_push(out, 72); out = buf_push(out, 57); out = buf_push(out, 200);
-            out = buf_push(out, 15); out = buf_push(out, 159); out = buf_push(out, 192);
-            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
+            out = push4(out, 72, 57, 200, 15); out = push4(out, 159, 192, 72, 15); out = push2(out, 182, 192);
         } else if op == 103 {
-            out = buf_push(out, 72); out = buf_push(out, 57); out = buf_push(out, 200);
-            out = buf_push(out, 15); out = buf_push(out, 149); out = buf_push(out, 192);
-            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
+            out = push4(out, 72, 57, 200, 15); out = push4(out, 149, 192, 72, 15); out = push2(out, 182, 192);
         } else if op == 104 {
-            out = buf_push(out, 72); out = buf_push(out, 57); out = buf_push(out, 200);
-            out = buf_push(out, 15); out = buf_push(out, 158); out = buf_push(out, 192);
-            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
+            out = push4(out, 72, 57, 200, 15); out = push4(out, 158, 192, 72, 15); out = push2(out, 182, 192);
         } else if op == 105 {
-            out = buf_push(out, 72); out = buf_push(out, 57); out = buf_push(out, 200);
-            out = buf_push(out, 15); out = buf_push(out, 157); out = buf_push(out, 192);
-            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
+            out = push4(out, 72, 57, 200, 15); out = push4(out, 157, 192, 72, 15); out = push2(out, 182, 192);
         } else if op == 106 {
-            out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 192);
-            out = buf_push(out, 15); out = buf_push(out, 149); out = buf_push(out, 192);
-            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 192);
-            out = buf_push(out, 72); out = buf_push(out, 133); out = buf_push(out, 201);
-            out = buf_push(out, 15); out = buf_push(out, 149); out = buf_push(out, 201);
-            out = buf_push(out, 72); out = buf_push(out, 15); out = buf_push(out, 182); out = buf_push(out, 201);
-            out = buf_push(out, 72); out = buf_push(out, 33); out = buf_push(out, 200);
+            out = push4(out, 72, 133, 192, 15); out = push4(out, 149, 192, 72, 15); out = push4(out, 182, 192, 72, 133); out = push4(out, 201, 15, 149, 201); out = push4(out, 72, 15, 182, 201); out = push3(out, 72, 33, 200);
         } else if op == 94 {
             // `^`: xor rax, rcx.
-            out = buf_push(out, 72); out = buf_push(out, 49); out = buf_push(out, 200);
+            out = push3(out, 72, 49, 200);
         } else if op == 47 {
             // `/`: cqo; idiv rcx.
-            out = buf_push(out, 72); out = buf_push(out, 153); out = buf_push(out, 72); out = buf_push(out, 247); out = buf_push(out, 249);
+            out = push4(out, 72, 153, 72, 247); out = buf_push(out, 249);
         } else if op == 37 {
             // `%`: cqo; idiv rcx; mov rax, rdx.
-            out = buf_push(out, 72); out = buf_push(out, 153); out = buf_push(out, 72); out = buf_push(out, 247); out = buf_push(out, 249);
-            out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 208);
+            out = push4(out, 72, 153, 72, 247); out = push4(out, 249, 72, 137, 208);
         } else if op == 108 {
             // `<<`: shl rax, cl (the count is already in rcx).
-            out = buf_push(out, 72); out = buf_push(out, 211); out = buf_push(out, 224);
+            out = push3(out, 72, 211, 224);
         } else if op == 109 {
             // `>>`: sar rax, cl (arithmetic, matching the reference backend).
-            out = buf_push(out, 72); out = buf_push(out, 211); out = buf_push(out, 248);
+            out = push3(out, 72, 211, 248);
         }
         return out;
     }
@@ -6186,57 +5382,7 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
         return alloc_code;
     }
     // One node field, with the bounds check the source spells out.
-    if match_node_field_shape(text, nodes, block) == 1 {
-        var field_code: Buf = emit_node_field_shape(code);
-        let fh36: i64 = name_hash(b"read_i64_le");
-        let ft36: i64 = label_find(labels, fh36);
-        if ft36 < 0 {
-            fixups = fixup_put(fixups, base + 36, fh36);
-        } else {
-            field_code = emit_patch_i32(field_code, 36, ft36 - (base + 36 + 4));
-        }
-        let fh104: i64 = name_hash(b"read_i64_le");
-        let ft104: i64 = label_find(labels, fh104);
-        if ft104 < 0 {
-            fixups = fixup_put(fixups, base + 104, fh104);
-        } else {
-            field_code = emit_patch_i32(field_code, 104, ft104 - (base + 104 + 4));
-        }
-        return field_code;
-    }
     // A node record: four stores of 32-byte fields.
-    if match_node_set_shape(text, nodes, block) == 1 {
-        var set_code: Buf = emit_node_set_shape(code);
-        let nh73: i64 = name_hash(b"buf_set_i64_le");
-        let nt73: i64 = label_find(labels, nh73);
-        if nt73 < 0 {
-            fixups = fixup_put(fixups, base + 73, nh73);
-        } else {
-            set_code = emit_patch_i32(set_code, 73, nt73 - (base + 73 + 4));
-        }
-        let nh135: i64 = name_hash(b"buf_set_i64_le");
-        let nt135: i64 = label_find(labels, nh135);
-        if nt135 < 0 {
-            fixups = fixup_put(fixups, base + 135, nh135);
-        } else {
-            set_code = emit_patch_i32(set_code, 135, nt135 - (base + 135 + 4));
-        }
-        let nh197: i64 = name_hash(b"buf_set_i64_le");
-        let nt197: i64 = label_find(labels, nh197);
-        if nt197 < 0 {
-            fixups = fixup_put(fixups, base + 197, nh197);
-        } else {
-            set_code = emit_patch_i32(set_code, 197, nt197 - (base + 197 + 4));
-        }
-        let nh259: i64 = name_hash(b"buf_set_i64_le");
-        let nt259: i64 = label_find(labels, nh259);
-        if nt259 < 0 {
-            fixups = fixup_put(fixups, base + 259, nh259);
-        } else {
-            set_code = emit_patch_i32(set_code, 259, nt259 - (base + 259 + 4));
-        }
-        return set_code;
-    }
     // Append a slice: a loop through the emitted push.
     if match_buf_put_str_shape(text, nodes, block) == 1 {
         var str_code: Buf = emit_buf_put_str_shape(code);
@@ -6266,155 +5412,13 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
         return emit_buf_set_i64_shape(code);
     }
     // The tokenizer loop: five cases around the compiled token_at.
-    if match_tokenize_shape(text, nodes, block) == 2 {
-        var tokz_code: Buf = emit_tokenize_shape(code);
-        let zh80: i64 = 7572976178409626;
-        let zt80: i64 = label_find(labels, zh80);
-        if zt80 < 0 {
-            fixups = fixup_put(fixups, base + 80, zh80);
-        } else {
-            tokz_code = emit_patch_i32(tokz_code, 80, zt80 - (base + 80 + 4));
-        }
-        let zh148: i64 = name_hash(b"token_record");
-        let zt148: i64 = label_find(labels, zh148);
-        if zt148 < 0 {
-            fixups = fixup_put(fixups, base + 148, zh148);
-        } else {
-            tokz_code = emit_patch_i32(tokz_code, 148, zt148 - (base + 148 + 4));
-        }
-        let zh241: i64 = name_hash(b"token_record");
-        let zt241: i64 = label_find(labels, zh241);
-        if zt241 < 0 {
-            fixups = fixup_put(fixups, base + 241, zh241);
-        } else {
-            tokz_code = emit_patch_i32(tokz_code, 241, zt241 - (base + 241 + 4));
-        }
-        let zh322: i64 = name_hash(b"token_record");
-        let zt322: i64 = label_find(labels, zh322);
-        if zt322 < 0 {
-            fixups = fixup_put(fixups, base + 322, zh322);
-        } else {
-            tokz_code = emit_patch_i32(tokz_code, 322, zt322 - (base + 322 + 4));
-        }
-        let zh403: i64 = name_hash(b"token_record");
-        let zt403: i64 = label_find(labels, zh403);
-        if zt403 < 0 {
-            fixups = fixup_put(fixups, base + 403, zh403);
-        } else {
-            tokz_code = emit_patch_i32(tokz_code, 403, zt403 - (base + 403 + 4));
-        }
-        let zh474: i64 = name_hash(b"token_record");
-        let zt474: i64 = label_find(labels, zh474);
-        if zt474 < 0 {
-            fixups = fixup_put(fixups, base + 474, zh474);
-        } else {
-            tokz_code = emit_patch_i32(tokz_code, 474, zt474 - (base + 474 + 4));
-        }
-        let zh561: i64 = name_hash(b"token_record");
-        let zt561: i64 = label_find(labels, zh561);
-        if zt561 < 0 {
-            fixups = fixup_put(fixups, base + 561, zh561);
-        } else {
-            tokz_code = emit_patch_i32(tokz_code, 561, zt561 - (base + 561 + 4));
-        }
-        return tokz_code;
-    }
     // A token record: the first Buf argument and Buf return.
-    if match_token_record_shape(text, nodes, block) == 2 {
-        var rec_code: Buf = emit_token_record_shape(code);
-        let rh65: i64 = name_hash(b"buf_set_i64_le");
-        let rt65: i64 = label_find(labels, rh65);
-        if rt65 < 0 {
-            fixups = fixup_put(fixups, base + 65, rh65);
-        } else {
-            rec_code = emit_patch_i32(rec_code, 65, rt65 - (base + 65 + 4));
-        }
-        let rh118: i64 = name_hash(b"buf_set_i64_le");
-        let rt118: i64 = label_find(labels, rh118);
-        if rt118 < 0 {
-            fixups = fixup_put(fixups, base + 118, rh118);
-        } else {
-            rec_code = emit_patch_i32(rec_code, 118, rt118 - (base + 118 + 4));
-        }
-        let rh175: i64 = name_hash(b"buf_set_i64_le");
-        let rt175: i64 = label_find(labels, rh175);
-        if rt175 < 0 {
-            fixups = fixup_put(fixups, base + 175, rh175);
-        } else {
-            rec_code = emit_patch_i32(rec_code, 175, rt175 - (base + 175 + 4));
-        }
-        return rec_code;
-    }
     // The tokenizer core, composed from the proven constructs.
-    if match_token_at_shape(text, nodes, block) == 2 {
-        var tok_code: Buf = emit_token_at_shape(code);
-        let th73: i64 = 7572512088461036;
-        let tt73: i64 = label_find(labels, th73);
-        if tt73 < 0 {
-            fixups = fixup_put(fixups, base + 73, th73);
-        } else {
-            tok_code = emit_patch_i32(tok_code, 73, tt73 - (base + 73 + 4));
-        }
-        let th252: i64 = 7572512070427409;
-        let tt252: i64 = label_find(labels, th252);
-        if tt252 < 0 {
-            fixups = fixup_put(fixups, base + 252, th252);
-        } else {
-            tok_code = emit_patch_i32(tok_code, 252, tt252 - (base + 252 + 4));
-        }
-        let th300: i64 = 7572512070427409;
-        let tt300: i64 = label_find(labels, th300);
-        if tt300 < 0 {
-            fixups = fixup_put(fixups, base + 300, th300);
-        } else {
-            tok_code = emit_patch_i32(tok_code, 300, tt300 - (base + 300 + 4));
-        }
-        let th684: i64 = name_hash(b"is_word_byte");
-        let tt684: i64 = label_find(labels, th684);
-        if tt684 < 0 {
-            fixups = fixup_put(fixups, base + 684, th684);
-        } else {
-            tok_code = emit_patch_i32(tok_code, 684, tt684 - (base + 684 + 4));
-        }
-        let th732: i64 = name_hash(b"is_word_tail");
-        let tt732: i64 = label_find(labels, th732);
-        if tt732 < 0 {
-            fixups = fixup_put(fixups, base + 732, th732);
-        } else {
-            tok_code = emit_patch_i32(tok_code, 732, tt732 - (base + 732 + 4));
-        }
-        return tok_code;
-    }
     // A record field: a fixed eight-byte loop with a variable shift.
     if match_record_field_shape(text, nodes, block) == 1 {
         return emit_record_field_shape(code);
     }
     // The backwards scan: a loop with an early return.
-    if match_sig_lookup_shape(text, nodes, block) == 1 {
-        var scan_code: Buf = emit_sig_lookup_shape(code);
-        let sh32: i64 = name_hash(b"read_i64_le");
-        let st32: i64 = label_find(labels, sh32);
-        if st32 < 0 {
-            fixups = fixup_put(fixups, base + 32, sh32);
-        } else {
-            scan_code = emit_patch_i32(scan_code, 32, st32 - (base + 32 + 4));
-        }
-        let sh79: i64 = name_hash(b"read_i64_le");
-        let st79: i64 = label_find(labels, sh79);
-        if st79 < 0 {
-            fixups = fixup_put(fixups, base + 79, sh79);
-        } else {
-            scan_code = emit_patch_i32(scan_code, 79, st79 - (base + 79 + 4));
-        }
-        let sh110: i64 = name_hash(b"read_i64_le");
-        let st110: i64 = label_find(labels, sh110);
-        if st110 < 0 {
-            fixups = fixup_put(fixups, base + 110, sh110);
-        } else {
-            scan_code = emit_patch_i32(scan_code, 110, st110 - (base + 110 + 4));
-        }
-        return scan_code;
-    }
     // `binary_at`: the operator recogniser, seven call sites and three exits.
     if match_binary_at_shape(text, nodes, block) == 1 {
         var bin_code: Buf = emit_binary_at_shape(code);
@@ -6558,18 +5562,6 @@ fn compile_body(text: []u8, nodes: Buf, block: i64, labels: Buf, fixups: Buf, ba
     // The interning hash: a real loop over the slice.
     if match_name_hash_shape(text, nodes, block) == 1 {
         return emit_name_hash_shape(code);
-    }
-    // The token readers: a guarded 24-byte-stride load.
-    if match_token_reader_shape(text, nodes, block) == 1 {
-        let guard_ret: i64 = node_field(nodes, node_field(nodes, stmt, 1), 2);
-        let default_value: i64 = node_field(nodes, node_field(nodes, guard_ret, 2), 1);
-        let load: i64 = node_field(nodes, node_field(nodes, stmt, 3), 2);
-        let index_arg: i64 = arg_at(nodes, node_field(nodes, node_field(nodes, load, 2), 3));
-        var offset: i64 = 0;
-        if node_field(nodes, index_arg, 1) == 43 {
-            offset = node_field(nodes, node_field(nodes, index_arg, 3), 1);
-        }
-        return emit_token_reader_shape(code, default_value, offset);
     }
     // The counters: `let view = buf_view(x); return read_i64_le(view, 0);`.
     if match_counter_shape(text, nodes, block) == 1 {
@@ -6855,27 +5847,22 @@ fn emit_linux_entry_observable(out: Buf) -> Buf {
     // movabs operand at offset 14 once the text size is known. The call stays at
     // offset 7 so the hand-written probes keep patching its rel32 at offset 8.
     var b: Buf = out;
-    b = buf_push(b, 72); b = buf_push(b, 129); b = buf_push(b, 236);
+    b = push3(b, 72, 129, 236);
     b = buf_put_i32_le(b, 40);
     b = buf_push(b, 232);
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72); b = buf_push(b, 187);
+    b = push2(b, 72, 187);
     b = buf_put_i32_le(b, 4202496);
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 3);
-    b = buf_push(b, 191);
+    b = push4(b, 72, 137, 3, 191);
     b = buf_put_i32_le(b, 1);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 222);
-    b = buf_push(b, 186);
+    b = push4(b, 72, 137, 222, 186);
     b = buf_put_i32_le(b, 8);
     b = buf_push(b, 184);
     b = buf_put_i32_le(b, 1);
-    b = buf_push(b, 15); b = buf_push(b, 5);
-    b = buf_push(b, 184);
+    b = push3(b, 15, 5, 184);
     b = buf_put_i32_le(b, 60);
-    b = buf_push(b, 49); b = buf_push(b, 255);
-    b = buf_push(b, 15); b = buf_push(b, 5);
-    b = buf_push(b, 244);
+    b = push4(b, 49, 255, 15, 5); b = buf_push(b, 244);
     return b;
 }
 
@@ -6933,10 +5920,10 @@ fn scan_struct_registry(text: []u8, tokens: []u8, labels_in: Buf) -> Buf {
         } else if token_kind(tokens, ps_i) == 3 && token_a(tokens, ps_i) == 125 {
             ps_depth = ps_depth - 1;
             if ps_mod_depth >= 0 && ps_depth < ps_mod_depth { ps_mod_pack = 0 - 1; ps_mod_depth = 0 - 1; }
-        } else if word_is(text, tokens, ps_i, b"mod") == 1 && token_kind(tokens, ps_i + 1) == 2 {
+        } else if token_kind(tokens, ps_i) == 2 && word_is(text, tokens, ps_i, b"mod") == 1 && token_kind(tokens, ps_i + 1) == 2 {
             ps_mod_pack = token_a(tokens, ps_i + 1);
             ps_pending = 1;
-        } else if word_is(text, tokens, ps_i, b"struct") == 1 && token_kind(tokens, ps_i + 1) == 2 {
+        } else if token_kind(tokens, ps_i) == 2 && word_is(text, tokens, ps_i, b"struct") == 1 && token_kind(tokens, ps_i + 1) == 2 {
             let spack2: i64 = token_a(tokens, ps_i + 1);
             var shash2: i64 = name_hash(word_at_pack(text, spack2));
             if ps_mod_pack >= 0 { shash2 = hash_qualified(text, ps_mod_pack, spack2); }
@@ -7000,16 +5987,17 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
         // Brace depth over visited tokens: function bodies are walked token by
         // token between declarations too, so depth returns exactly at a mod's
         // closing brace (ADR-602).
-        if token_kind(tokens, index) == 3 && token_a(tokens, index) == 123 {
+        let kind: i64 = token_kind(tokens, index);
+        if kind == 3 && token_a(tokens, index) == 123 {
             brace_depth = brace_depth + 1;
             if pending_mod == 1 { mod_depth = brace_depth; pending_mod = 0; }
-        } else if token_kind(tokens, index) == 3 && token_a(tokens, index) == 125 {
+        } else if kind == 3 && token_a(tokens, index) == 125 {
             brace_depth = brace_depth - 1;
             if mod_depth >= 0 && brace_depth < mod_depth { mod_pack = 0 - 1; mod_depth = 0 - 1; }
         }
-        if token_kind(tokens, index) == 5 {
+        if kind == 5 {
             running = 0;
-        } else if word_is(text, tokens, index, b"extern") == 1 {
+        } else if kind == 2 && word_is(text, tokens, index, b"extern") == 1 {
             var skipping: i64 = 1;
             while skipping == 1 {
                 if token_kind(tokens, index) == 5 {
@@ -7021,7 +6009,7 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
                     index = index + 1;
                 }
             }
-        } else if word_is(text, tokens, index, b"const") == 1 && token_kind(tokens, index + 1) == 2 {
+        } else if kind == 2 && word_is(text, tokens, index, b"const") == 1 && token_kind(tokens, index + 1) == 2 {
             let cname: []u8 = word_at_pack(text, token_a(tokens, index + 1));
             var cpos: i64 = index + 2;
             var seeking_eq: i64 = 1;
@@ -7061,11 +6049,11 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
             }
             if token_kind(tokens, cpos) == 3 && token_a(tokens, cpos) == 59 { cpos = cpos + 1; }
             index = cpos;
-        } else if word_is(text, tokens, index, b"mod") == 1 && token_kind(tokens, index + 1) == 2 {
+        } else if kind == 2 && word_is(text, tokens, index, b"mod") == 1 && token_kind(tokens, index + 1) == 2 {
             mod_pack = token_a(tokens, index + 1);
             pending_mod = 1;
             index = index + 2;
-        } else if word_is(text, tokens, index, b"fn") == 1 && token_kind(tokens, index + 1) == 2 {
+        } else if kind == 2 && word_is(text, tokens, index, b"fn") == 1 && token_kind(tokens, index + 1) == 2 {
             let name_pack: i64 = token_a(tokens, index + 1);
             let name: []u8 = word_at_pack(text, name_pack);
             let at: i64 = slice_len(buf_view(out));
@@ -7116,10 +6104,7 @@ fn compile_program_into(text: []u8, tokens: []u8, nodes: Buf, entry: Buf) -> Buf
     }
     if push_needed == 1 && label_find(labels, 7572216592547777) < 0 {
         labels = label_put(labels, 7572216592547777, slice_len(buf_view(out)));
-        out = buf_push(out, 68); out = buf_push(out, 136); out = buf_push(out, 12); out = buf_push(out, 17);
-        out = buf_push(out, 72); out = buf_push(out, 141); out = buf_push(out, 82); out = buf_push(out, 1);
-        out = buf_push(out, 72); out = buf_push(out, 137); out = buf_push(out, 200);
-        out = buf_push(out, 195);
+        out = push4(out, 68, 136, 12, 17); out = push4(out, 72, 141, 82, 1); out = push4(out, 72, 137, 200, 195);
     }
     if read_i64_le(buf_view(consts), 0) > 0 {
         let pool_at: i64 = slice_len(buf_view(out));
@@ -7196,72 +6181,11 @@ fn elf_put64(b: Buf, at: i64, value: i64) -> Buf {
     out = elf_put32(out, at + 4, ushr(value, 32));
     return out;
 }
-
-// An entry that hands `main` a source slice, a token buffer and a node buffer
-// from the data segment, so a driver needs no wide local to hold them. The
-// pointers are placeholders the ELF writer patches; the lengths are constants
-// (ADR-565).
-fn emit_linux_entry_args(out: Buf, src_len: i64, tok_len: i64, nodes_len: i64) -> Buf {
-    var b: Buf = out;
-    b = buf_push(b, 72); b = buf_push(b, 129); b = buf_push(b, 236); b = buf_put_i32_le(b, 32);
-    // rcx = source pointer
-    b = buf_push(b, 72); b = buf_push(b, 185); b = buf_put_i32_le(b, 667664298); b = buf_put_i32_le(b, 12636075);
-    // rdx = source length
-    b = buf_push(b, 72); b = buf_push(b, 186); b = buf_put_i32_le(b, src_len);
-    // r8 = token pointer
-    b = buf_push(b, 73); b = buf_push(b, 184); b = buf_put_i32_le(b, 667664299); b = buf_put_i32_le(b, 12636075);
-    // r9 = token length
-    b = buf_push(b, 73); b = buf_push(b, 185); b = buf_put_i32_le(b, tok_len); b = buf_put_i32_le(b, 0);
-    // [rsp] = token capacity
-    b = buf_push(b, 72); b = buf_push(b, 184); b = buf_put_i32_le(b, tok_len); b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 4); b = buf_push(b, 36);
-    // [rsp+8] = node pointer
-    b = buf_push(b, 72); b = buf_push(b, 184); b = buf_put_i32_le(b, 667664300); b = buf_put_i32_le(b, 12636075);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 68); b = buf_push(b, 36); b = buf_push(b, 8);
-    // [rsp+16] = node length
-    b = buf_push(b, 72); b = buf_push(b, 184); b = buf_put_i32_le(b, nodes_len); b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 68); b = buf_push(b, 36); b = buf_push(b, 16);
-    // [rsp+24] = node capacity
-    b = buf_push(b, 72); b = buf_push(b, 184); b = buf_put_i32_le(b, nodes_len); b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 68); b = buf_push(b, 36); b = buf_push(b, 24);
-    // call main
-    b = buf_push(b, 232); b = buf_put_i32_le(b, 0);
-    // store the result at the data segment and write eight bytes
-    b = buf_push(b, 72); b = buf_push(b, 187); b = buf_put_i32_le(b, 667664298); b = buf_put_i32_le(b, 12636075);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 3);
-    b = buf_push(b, 191); b = buf_put_i32_le(b, 1);
-    b = buf_push(b, 72); b = buf_push(b, 137); b = buf_push(b, 222);
-    b = buf_push(b, 186); b = buf_put_i32_le(b, 8);
-    b = buf_push(b, 184); b = buf_put_i32_le(b, 1);
-    b = buf_push(b, 15); b = buf_push(b, 5);
-    b = buf_push(b, 184); b = buf_put_i32_le(b, 60);
-    b = buf_push(b, 49); b = buf_push(b, 255);
-    b = buf_push(b, 15); b = buf_push(b, 5);
-    b = buf_push(b, 244);
-    return b;
-}
 fn emit_linux_entry(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 72);
-    b = buf_push(b, 129);
-    b = buf_push(b, 236);
-    b = buf_push(b, 40);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 232);
+    b = push4(b, 72, 129, 236, 40); b = push4(b, 0, 0, 0, 232);
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 199);
-    b = buf_push(b, 184);
-    b = buf_push(b, 60);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 15);
-    b = buf_push(b, 5);
-    b = buf_push(b, 244);
+    b = push4(b, 72, 137, 199, 184); b = push4(b, 60, 0, 0, 0); b = push3(b, 15, 5, 244);
     return b;
 }
 
@@ -7305,15 +6229,7 @@ fn elf_image(text: Buf) -> Buf {
 
 fn emit_linux_write(out: Buf, address: i64, length: i64) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 72);
-    b = buf_push(b, 129);
-    b = buf_push(b, 236);
-    b = buf_push(b, 8);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 190);
+    b = push4(b, 72, 129, 236, 8); b = push4(b, 0, 0, 0, 72); b = buf_push(b, 190);
     b = buf_put_i32_le(b, address & 4294967295);
     b = buf_put_i32_le(b, ushr(address, 32));
     b = buf_push(b, 186);
@@ -7322,17 +6238,7 @@ fn emit_linux_write(out: Buf, address: i64, length: i64) -> Buf {
     b = buf_put_i32_le(b, 1);
     b = buf_push(b, 184);
     b = buf_put_i32_le(b, 1);
-    b = buf_push(b, 15);
-    b = buf_push(b, 5);
-    b = buf_push(b, 49);
-    b = buf_push(b, 192);
-    b = buf_push(b, 72);
-    b = buf_push(b, 129);
-    b = buf_push(b, 196);
-    b = buf_push(b, 8);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
+    b = push4(b, 15, 5, 49, 192); b = push4(b, 72, 129, 196, 8); b = push3(b, 0, 0, 0);
     b = emit_ret(b);
     return b;
 }
@@ -7406,24 +6312,10 @@ fn elf_image_rw(text: Buf, data: Buf) -> Buf {
 // that the Cairn emitter can reproduce byte for byte.
 fn emit_is_digit_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 83);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 203);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 251);
-    b = buf_push(b, 48);
-    b = buf_push(b, 15);
-    b = buf_push(b, 140);
+    b = push4(b, 83, 72, 137, 203); b = push4(b, 72, 131, 251, 48); b = push2(b, 15, 140);
     let low_site: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 251);
-    b = buf_push(b, 57);
-    b = buf_push(b, 15);
-    b = buf_push(b, 143);
+    b = push4(b, 72, 131, 251, 57); b = push2(b, 15, 143);
     let high_site: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, 0);
     b = emit_mov_rax_imm64(b, 1);
@@ -7446,34 +6338,12 @@ fn emit_is_digit_shape(out: Buf) -> Buf {
 // the body. The backwards jump is a signed byte displacement.
 fn emit_while_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 83);
-    b = buf_push(b, 65);
-    b = buf_push(b, 84);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 203);
-    b = buf_push(b, 69);
-    b = buf_push(b, 49);
-    b = buf_push(b, 228);
-    b = buf_push(b, 73);
-    b = buf_push(b, 57);
-    b = buf_push(b, 220);
-    b = buf_push(b, 15);
-    b = buf_push(b, 141);
+    b = push4(b, 83, 65, 84, 72); b = push4(b, 137, 203, 69, 49); b = push4(b, 228, 73, 57, 220); b = push2(b, 15, 141);
     let exit_site: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, 0);
-    b = buf_push(b, 15);
-    b = buf_push(b, 31);
-    b = buf_push(b, 0);
+    b = push3(b, 15, 31, 0);
     let start_at: i64 = slice_len(buf_view(b));
-    b = buf_push(b, 73);
-    b = buf_push(b, 131);
-    b = buf_push(b, 196);
-    b = buf_push(b, 1);
-    b = buf_push(b, 73);
-    b = buf_push(b, 57);
-    b = buf_push(b, 220);
-    b = buf_push(b, 124);
+    b = push4(b, 73, 131, 196, 1); b = push4(b, 73, 57, 220, 124);
     let latch_site: i64 = slice_len(buf_view(b));
     b = buf_push(b, 0);
     let end_at: i64 = slice_len(buf_view(b));
@@ -7498,13 +6368,7 @@ fn emit_local_shape(out: Buf, value: i64) -> Buf {
     var b: Buf = out;
     b = buf_push(b, 83);
     b = emit_mov_rax_imm64(b, value);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 195);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 216);
-    b = buf_push(b, 91);
+    b = push4(b, 72, 137, 195, 72); b = push3(b, 137, 216, 91);
     b = emit_ret(b);
     return b;
 }
@@ -7524,16 +6388,7 @@ fn buf_put_i32_le(b: Buf, value: i64) -> Buf {
 // same way the call gate resolves its own.
 fn emit_if_shape(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 83);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 203);
-    b = buf_push(b, 72);
-    b = buf_push(b, 131);
-    b = buf_push(b, 251);
-    b = buf_push(b, 0);
-    b = buf_push(b, 15);
-    b = buf_push(b, 142);
+    b = push4(b, 83, 72, 137, 203); b = push4(b, 72, 131, 251, 0); b = push2(b, 15, 142);
     let jle_site: i64 = slice_len(buf_view(b));
     b = buf_put_i32_le(b, 0);
     let else_at: i64 = slice_len(buf_view(b)) + 10 + 5;
@@ -7563,25 +6418,13 @@ fn emit_patch_i32(out: Buf, at: i64, value: i64) -> Buf {
 
 fn emit_sub_rsp8(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 72);
-    b = buf_push(b, 129);
-    b = buf_push(b, 236);
-    b = buf_push(b, 8);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
+    b = push4(b, 72, 129, 236, 8); b = push3(b, 0, 0, 0);
     return b;
 }
 
 fn emit_add_rsp8(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 72);
-    b = buf_push(b, 129);
-    b = buf_push(b, 196);
-    b = buf_push(b, 8);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
-    b = buf_push(b, 0);
+    b = push4(b, 72, 129, 196, 8); b = push3(b, 0, 0, 0);
     return b;
 }
 
@@ -7596,8 +6439,7 @@ fn emit_call_pair(out: Buf) -> Buf {
     b = emit_sub_rsp8(b);
     let site: i64 = slice_len(buf_view(b)) + 1;
     let disp: i64 = target - (site + 4);
-    b = buf_push(b, 232);
-    b = buf_push(b, disp & 255);
+    b = push2(b, 232, disp & 255);
     b = buf_push(b, ushr(disp, 8) & 255);
     b = buf_push(b, ushr(disp, 16) & 255);
     b = buf_push(b, ushr(disp, 24) & 255);
@@ -7632,31 +6474,13 @@ fn fold_literal_sum(nodes: Buf, id: i64) -> i64 {
 // restored before ret - the same bytes the Rust generator emits.
 fn emit_add2(out: Buf) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 83);
-    b = buf_push(b, 65);
-    b = buf_push(b, 84);
-    b = buf_push(b, 72);
-    b = buf_push(b, 137);
-    b = buf_push(b, 203);
-    b = buf_push(b, 73);
-    b = buf_push(b, 137);
-    b = buf_push(b, 212);
-    b = buf_push(b, 74);
-    b = buf_push(b, 141);
-    b = buf_push(b, 68);
-    b = buf_push(b, 35);
-    b = buf_push(b, 0);
-    b = buf_push(b, 65);
-    b = buf_push(b, 92);
-    b = buf_push(b, 91);
-    b = buf_push(b, 195);
+    b = push4(b, 83, 65, 84, 72); b = push4(b, 137, 203, 73, 137); b = push4(b, 212, 74, 141, 68); b = push4(b, 35, 0, 65, 92); b = push2(b, 91, 195);
     return b;
 }
 
 fn emit_mov_rax_imm64(out: Buf, value: i64) -> Buf {
     var b: Buf = out;
-    b = buf_push(b, 72);
-    b = buf_push(b, 184);
+    b = push2(b, 72, 184);
     var shift: i64 = 0;
     while shift < 64 {
         b = buf_push(b, ushr(value, shift) & 255);
@@ -8136,7 +6960,52 @@ fn sig_lookup(sigs: Buf, name_hash: i64) -> i64 {
 // slices) are unknown to this checker; everything else the language publishes
 // returns i64, and slice_data returns usize.
 fn builtin_return_type(name_hash: i64) -> i64 {
+    if name_hash == 7572216592547777 {
+        return 6;
+    }
+    if name_hash == 7572216592749884 {
+        return 6;
+    }
+    if name_hash == 249906676951702067 {
+        return 0;
+    }
+    if name_hash == 6385774311 {
+        return 0;
+    }
+    if name_hash == 229461108867821 {
+        return 6;
+    }
+    if name_hash == 229461108862379 {
+        return 6;
+    }
+    if name_hash == name_hash(b"slice_data") {
+        return 2;
+    }
+    if name_hash == name_hash(b"slice_from") {
+        return 6;
+    }
+    if name_hash == 229483235906208 {
+        return 0;
+    }
+    if name_hash == 6953366934806 {
+        return 6;
+    }
     if name_hash == 210724587794 {
+        return 0;
+    }
+    if name_hash == 7572303746551846 {
+        return 0;
+    }
+    if name_hash == 229474544161388 {
+        return 6;
+    }
+    if name_hash == 229474544166830 {
+        return 6;
+    }
+    if name_hash == 229474544153762 {
+        return 0;
+    }
+    if name_hash == 229474544154718 {
         return 0;
     }
     if name_hash == name_hash(b"print_char") {
@@ -8277,56 +7146,11 @@ fn builtin_return_type(name_hash: i64) -> i64 {
     if name_hash == 6385767994 {
         return 0;
     }
-    if name_hash == 6385774311 {
-        return 0;
-    }
-    if name_hash == 249906676951702067 {
-        return 0;
-    }
-    if name_hash == name_hash(b"slice_data") {
-        return 2;
-    }
     if name_hash == name_hash(b"arena_alloc") {
         return 6;
     }
-    if name_hash == name_hash(b"slice_from") {
-        return 6;
-    }
-    if name_hash == 229461108862379 {
-        return 6;
-    }
-    if name_hash == 6953366934806 {
-        return 6;
-    }
-    if name_hash == 229483235906208 {
-        return 0;
-    }
     if name_hash == 6385700591 || name_hash == 210712519527 || name_hash == 6385112226 || name_hash == name_hash(b"f64_from_bits") {
         return 1;
-    }
-    if name_hash == 7572303746551846 {
-        return 0;
-    }
-    if name_hash == 7572216592547777 {
-        return 6;
-    }
-    if name_hash == 7572216592749884 {
-        return 6;
-    }
-    if name_hash == 229461108867821 {
-        return 6;
-    }
-    if name_hash == 229474544161388 {
-        return 6;
-    }
-    if name_hash == 229474544166830 {
-        return 6;
-    }
-    if name_hash == 229474544153762 {
-        return 0;
-    }
-    if name_hash == 229474544154718 {
-        return 0;
     }
     return 0 - 1;
 }

@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use crate::image::{iat_label_for, Artifact, Import, IMPORT_DLL};
+use crate::image::{iat_label_for, Artifact, FastMap, Import, IMPORT_DLL};
 
 pub const FILE_ALIGNMENT: usize = 0x200;
 pub const SECTION_ALIGNMENT: usize = 0x1000;
@@ -290,7 +290,7 @@ pub fn linked_size(artifact: &Artifact) -> Result<usize, String> {
     if text_size == 0 {
         return Err("cannot link an artifact with empty .text".to_string());
     }
-    if !artifact.text_labels.contains_key(&artifact.entry) {
+    if !artifact.text_labels.contains_key(artifact.entry.as_str()) {
         return Err(format!("entry {:?} is not a .text label", artifact.entry));
     }
     let (blob, layout) = import_blob(&artifact.imports);
@@ -309,11 +309,11 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     if artifact.text.is_empty() {
         return Err("cannot link an artifact with empty .text".to_string());
     }
-    if !artifact.text_labels.contains_key(&artifact.entry) {
+    if !artifact.text_labels.contains_key(artifact.entry.as_str()) {
         return Err(format!("entry {:?} is not a .text label", artifact.entry));
     }
     if let Some(name) = artifact.text_labels.keys()
-        .find(|name| artifact.rodata.labels.contains_key(*name)) {
+        .find(|name| artifact.rodata.labels.contains_key(name.as_ref())) {
         return Err(format!("label {:?} is bound in .text and .rdata", name));
     }
     let text_size = artifact.text.len();
@@ -325,7 +325,7 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     let rdata_raw = align(rdata_size, FILE_ALIGNMENT);
     let data_rva = rdata_rva + align(rdata_size, SECTION_ALIGNMENT);
     let iat = import_address_table(&layout, rdata_rva);
-    let virtual_data_len = iat.len() + artifact.writable.len();
+    let virtual_data_len = iat.len() + artifact.writable_len();
     let writable_file_len = artifact.writable_file_len();
     let data_file_len = iat.len() + writable_file_len;
     let data_raw = align(data_file_len, FILE_ALIGNMENT);
@@ -333,10 +333,10 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
 
     patch_imports(&mut blob, &layout, rdata_rva, data_rva);
 
-    let mut targets: HashMap<std::borrow::Cow<'_, str>, usize> = artifact
+    let mut targets: FastMap<std::borrow::Cow<'_, str>, usize> = artifact
         .text_labels
         .iter()
-        .map(|(name, offset)| (std::borrow::Cow::Borrowed(name.as_str()), TEXT_RVA + offset))
+        .map(|(name, offset)| (std::borrow::Cow::Borrowed(name.as_ref()), TEXT_RVA + offset))
         .collect();
     for (name, offset) in &artifact.rodata.labels {
         targets.insert(std::borrow::Cow::Borrowed(&*name),
@@ -351,7 +351,7 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
         }
     }
     for name in artifact.text_labels.keys() {
-        if artifact.writable_labels.contains_key(name) || artifact.rodata.labels.contains_key(name) {
+        if artifact.writable_labels.contains_key(name.as_ref()) || artifact.rodata.labels.contains_key(name.as_ref()) {
             return Err(format!("label {:?} is bound in two sections", name));
         }
     }
@@ -367,7 +367,7 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     image.extend_from_slice(&artifact.text);
     let text = &mut image[text_start..];
     for (offset, target) in &artifact.fixups {
-        let Some(destination) = targets.get(target.as_str()) else {
+        let Some(destination) = targets.get(target.as_ref()) else {
             return Err(format!("unresolved label {:?} at text offset {}", target, offset));
         };
         if *offset + 4 > text.len() {

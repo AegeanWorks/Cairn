@@ -37,7 +37,7 @@ fn the_runtime_reserves_all_static_state() {
          &0.5_f64.to_bits().to_le_bytes(), &(-0.5_f64).to_bits().to_le_bytes(),
          b"cairn: runtime error: divide by zero\n" as &[u8]].concat()
     );
-    assert_eq!(writable.data.len(),
+    assert_eq!(writable.len(),
                runtime::ARGV_CACHE_SIZE + runtime::ARGV_ARENA_SIZE as usize
                    + runtime::STDIN_BUFFER_SIZE as usize + 8 + 8 + 8 + 8 + 8
                    + runtime::STDOUT_BUFFER_SIZE as usize + 8 + 8);
@@ -51,8 +51,8 @@ fn the_runtime_reserves_all_static_state() {
 fn every_fixup_names_a_bound_label() {
     let (asm, rodata, writable) = runtime::emit_all();
     for (_, target) in &asm.fixups {
-        assert!(asm.labels.contains_key(target) || rodata.labels.contains_key(target)
-                    || writable.labels.contains_key(target) || target.starts_with("iat."),
+        assert!(asm.labels.contains_key(target.as_ref()) || rodata.labels.contains_key(target.as_ref())
+                    || writable.labels.contains_key(target.as_ref()) || target.starts_with("iat."),
                 "unresolved {}", target);
     }
 }

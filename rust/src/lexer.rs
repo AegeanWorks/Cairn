@@ -135,13 +135,18 @@ impl Lexer {
 
     /// Consume whitespace and `//` comments.
     fn skip_blank(&mut self) {
-        while self.offset < self.source.len() {
-            let ch = self.ch();
-            if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' {
-                self.advance(ch);
-            } else if ch == '/' && self.starts_with("//") {
-                while self.offset < self.source.len() && self.byte() != b'\n' {
-                    self.advance(self.ch());
+        let bytes = self.source.as_bytes();
+        let len = bytes.len();
+        while self.offset < len {
+            let byte = bytes[self.offset];
+            if byte == b' ' || byte == b'\t' || byte == b'\r' || byte == b'\n' {
+                self.advance_byte(byte);
+            } else if byte == b'/' && self.offset + 1 < len && bytes[self.offset + 1] == b'/' {
+                self.offset += 2;
+                self.column += 2;
+                while self.offset < len && bytes[self.offset] != b'\n' {
+                    self.offset += 1;
+                    self.column += 1;
                 }
             } else {
                 return;
@@ -151,8 +156,12 @@ impl Lexer {
 
     /// Move one character forward, keeping the line and column accurate.
     fn advance(&mut self, ch: char) {
+        self.advance_byte(ch as u8);
+    }
+
+    fn advance_byte(&mut self, byte: u8) {
         self.offset += 1;
-        if ch == '\n' {
+        if byte == b'\n' {
             self.line += 1;
             self.column = 1;
         } else {
@@ -316,8 +325,13 @@ impl Lexer {
 
     /// A decimal integer literal that must fit in a signed 64-bit integer.
     fn number(&mut self, start: Span) -> Result<Token, DiagnosticError> {
-        while self.offset < self.source.len() && self.byte().is_ascii_digit() {
-            self.advance(self.ch());
+        {
+            let bytes = self.source.as_bytes();
+            let begin = self.offset;
+            while self.offset < bytes.len() && bytes[self.offset].is_ascii_digit() {
+                self.offset += 1;
+            }
+            self.column += self.offset - begin;
         }
         // A float literal: digits '.' digits, with an optional exponent.
         // The '.' must be followed by a digit so the `0..10` range syntax
@@ -405,12 +419,17 @@ impl Lexer {
 
     /// A name, or one of the fixed keywords.
     fn identifier(&mut self, start: Span) -> Token {
-        while self.offset < self.source.len() {
-            let ch = self.ch();
-            if !((ch.is_ascii_alphanumeric() || ch == '_')) {
-                break;
+        {
+            let bytes = self.source.as_bytes();
+            let begin = self.offset;
+            while self.offset < bytes.len() {
+                let byte = bytes[self.offset];
+                if !(byte.is_ascii_alphanumeric() || byte == b'_') {
+                    break;
+                }
+                self.offset += 1;
             }
-            self.advance(ch);
+            self.column += self.offset - begin;
         }
         let text = self.text_from(start.start as usize);
         let kind = if is_keyword(text.as_ref()) { "keyword" } else { "ident" };

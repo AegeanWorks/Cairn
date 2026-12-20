@@ -4,7 +4,9 @@
 //! report a user error. All findings are collected and reported together: an agent repairing a
 //! file sees every problem in one pass instead of one per build.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
+
+use crate::image::FastMap;
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -184,39 +186,39 @@ const NO_ENUM: u16 = u16::MAX;
 /// One pass over a parsed program, mutating slots and collecting diagnostics.
 pub struct Analyzer {
     diagnostics: Vec<Diagnostic>,
-    arities: HashMap<Cow<'static, str>, usize>,
+    arities: FastMap<Cow<'static, str>, usize>,
     /// Each function's parameter kinds: `Some(n)` for an `[n]i64` reference
     /// parameter, `None` for a scalar, aligned with the parameter list.
-    param_arrays: HashMap<Cow<'static, str>, Arc<[Option<usize>]>>,
+    param_arrays: FastMap<Cow<'static, str>, Arc<[Option<usize>]>>,
     /// Which of each function's parameters are f64, aligned with the list.
-    param_floats: HashMap<Cow<'static, str>, Arc<[bool]>>,
+    param_floats: FastMap<Cow<'static, str>, Arc<[bool]>>,
     /// Each parameter's width: 0 = i64/usize identity, 1 = u8, 2 = u32.
-    param_widths: HashMap<Cow<'static, str>, Arc<[u8]>>,
+    param_widths: FastMap<Cow<'static, str>, Arc<[u8]>>,
     /// Each function's declared parameter type names, aligned with the list.
-    param_types: HashMap<Cow<'static, str>, Arc<[String]>>,
+    param_types: FastMap<Cow<'static, str>, Arc<[String]>>,
     /// Each function's declared return type.
-    returns: HashMap<Cow<'static, str>, String>,
+    returns: FastMap<Cow<'static, str>, String>,
     /// Every declared `struct`, by name, with its field layout (ADR-392).
-    structs: HashMap<Cow<'static, str>, Arc<StructLayout>>,
+    structs: FastMap<Cow<'static, str>, Arc<StructLayout>>,
     /// Struct names in declaration order; `Binding::struct_id` indexes this list.
     struct_names: Vec<Cow<'static, str>>,
     /// Every declared `enum`, by name (ADR-393).
-    enums: HashMap<Cow<'static, str>, Arc<EnumLayout>>,
+    enums: FastMap<Cow<'static, str>, Arc<EnumLayout>>,
     /// Enum names in declaration order; `Binding::enum_id` indexes this list.
     enum_names: Vec<Cow<'static, str>>,
     /// Variant name to its enum id and declaration-order index.
-    variant_owners: HashMap<Cow<'static, str>, (usize, usize)>,
+    variant_owners: FastMap<Cow<'static, str>, (usize, usize)>,
     /// Folded top-level constants: name -> value (ADR-396).
-    consts: HashMap<Cow<'static, str>, i128>,
+    consts: FastMap<Cow<'static, str>, i128>,
     /// Constant tables placed in `.rodata` (ADR-397).
-    const_tables: HashMap<Cow<'static, str>, TableInfo>,
+    const_tables: FastMap<Cow<'static, str>, TableInfo>,
     /// Imported functions: name -> whether it returns a value (ADR-403).
-    externs: HashMap<Cow<'static, str>, bool>,
+    externs: FastMap<Cow<'static, str>, bool>,
     /// Imported functions: which parameters are `*u8` pointers (ADR-404).
-    extern_pointers: HashMap<Cow<'static, str>, Vec<bool>>,
+    extern_pointers: FastMap<Cow<'static, str>, Vec<bool>>,
     /// The return type of the function being checked.
     current_return: String,
-    bindings: HashMap<Cow<'static, str>, Binding>,
+    bindings: FastMap<Cow<'static, str>, Binding>,
     binding_cache: [Option<(Cow<'static, str>, Binding)>; 2],
     binding_cache_slot: usize,
     slots: i64,
@@ -229,23 +231,23 @@ impl Analyzer {
     pub fn new() -> Self {
         Self {
             diagnostics: Vec::new(),
-            arities: HashMap::new(),
-            param_arrays: HashMap::new(),
-            param_floats: HashMap::new(),
-            param_widths: HashMap::new(),
-            param_types: HashMap::new(),
-            returns: HashMap::new(),
-            structs: HashMap::new(),
+            arities: FastMap::default(),
+            param_arrays: FastMap::default(),
+            param_floats: FastMap::default(),
+            param_widths: FastMap::default(),
+            param_types: FastMap::default(),
+            returns: FastMap::default(),
+            structs: FastMap::default(),
             struct_names: Vec::new(),
-            enums: HashMap::new(),
+            enums: FastMap::default(),
             enum_names: Vec::new(),
-            variant_owners: HashMap::new(),
-            consts: HashMap::new(),
-            const_tables: HashMap::new(),
-            externs: HashMap::new(),
-            extern_pointers: HashMap::new(),
+            variant_owners: FastMap::default(),
+            consts: FastMap::default(),
+            const_tables: FastMap::default(),
+            externs: FastMap::default(),
+            extern_pointers: FastMap::default(),
             current_return: "i64".to_string(),
-            bindings: HashMap::new(),
+            bindings: FastMap::default(),
             binding_cache: [None, None],
             binding_cache_slot: 0,
             slots: 0,

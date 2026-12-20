@@ -1623,7 +1623,7 @@ fn the_cairn_compiler_links_the_whole_library_deterministically() {
         &[0x48, 0xb8, 0],
         "the entry lands on main's return"
     );
-    assert_eq!(a.0 - target, 32967, "main is the eleven-byte literal return, then the linked buf_push and the constant pool");
+    assert_eq!(a.0 - target, 11575, "main is the eleven-byte literal return, then the linked buf_push and the constant pool");
     assert_eq!(&image[image.len() - 3..], b"ok\n", "the data segment");
     let _ = std::fs::remove_dir_all(&folder);
 }

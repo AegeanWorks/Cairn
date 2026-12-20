@@ -86,7 +86,7 @@ pub fn listing_json(source: &str, path: &str) -> String {
         Err(error) => return compile_error(path, &error.diagnostics),
     };
     let listing = crate::listing::render_listing(&build.artifact).unwrap_or_default();
-    let mut labels: Vec<&str> = build.artifact.text_labels.keys().map(String::as_str).collect();
+    let mut labels: Vec<&str> = build.artifact.text_labels.keys().map(|name| name.as_ref()).collect();
     labels.sort_unstable();
     let labels_json = labels
         .iter()

@@ -1,6 +1,31 @@
 //! Image pieces shared by the backend: read-only data, writable state and the linked artifact.
 
 use std::collections::BTreeMap;
+use std::hash::{BuildHasherDefault, Hasher};
+use std::rc::Rc;
+
+/// FNV-1a for compiler-internal maps: label names, function and symbol tables
+/// are short strings and never attacker-controlled, and the default SipHash
+/// overhead shows up on the tens of thousands of lookups per compile.
+#[derive(Default)]
+pub struct FnvHasher(u64);
+
+impl Hasher for FnvHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        let mut hash = if self.0 == 0 { 0xcbf2_9ce4_8422_2325 } else { self.0 };
+        for &byte in bytes {
+            hash ^= byte as u64;
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        self.0 = hash;
+    }
+}
+
+pub type FastMap<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<FnvHasher>>;
 
 /// The default DLL: an `extern` without a qualifier imports from here.
 pub const IMPORT_DLL: &str = "kernel32.dll";
@@ -82,26 +107,43 @@ impl ReadOnlyData {
 }
 
 /// A byte blob with named offsets, placed after the IAT in the writable `.data`.
+/// `size` tracks the logical reservation (most of it BSS zero bytes) while
+/// `data` holds only explicitly initialized bytes, so reserving the 16 MiB
+/// arena does not allocate or zero its 16 MiB on the compile path.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WritableData {
     pub data: Vec<u8>,
     pub labels: BTreeMap<String, usize>,
+    size: usize,
 }
 
 impl WritableData {
+    pub fn len(&self) -> usize {
+        self.size
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.size == 0
+    }
+
     pub fn label(&mut self, name: &str) {
         assert!(!self.labels.contains_key(name), "duplicate writable-data label {}", name);
-        self.labels.insert(name.to_string(), self.data.len());
+        self.labels.insert(name.to_string(), self.size);
     }
 
     pub fn reserve(&mut self, name: &str, size: usize) {
         assert!(size > 0, "reserved state must be positive");
         self.label(name);
-        self.data.resize(self.data.len() + size, 0);
+        self.size += size;
     }
 
     pub fn align(&mut self, boundary: usize) {
-        align_buffer(&mut self.data, boundary);
+        assert!(boundary > 0, "alignment boundary must be positive");
+        let padding = (self.size.wrapping_neg()) % boundary;
+        self.size += padding;
+        if self.data.len() < self.size {
+            self.data.resize(self.size, 0);
+        }
     }
 }
 
@@ -111,23 +153,31 @@ pub struct Artifact {
     pub text: Vec<u8>,
     /// Logical .text length when the check path does not materialise bytes.
     pub text_size: Option<usize>,
-    pub text_labels: BTreeMap<String, usize>,
+    pub text_labels: FastMap<Rc<str>, usize>,
     /// Text label names in binding order, for stable tie-breaking in listings.
-    pub text_label_order: Vec<String>,
-    pub fixups: Vec<(usize, String)>,
+    pub text_label_order: Vec<Rc<str>>,
+    pub fixups: Vec<(usize, Rc<str>)>,
     pub rodata: ReadOnlyData,
     pub entry: String,
     /// Imports in declaration order; the PE writer groups them by DLL.
     pub imports: Vec<Import>,
     pub writable: Vec<u8>,
+    /// Logical writable segment size including the zero BSS tail. `writable`
+    /// holds only the explicitly initialized bytes when the generator runs.
+    pub writable_size: usize,
     pub writable_labels: BTreeMap<String, usize>,
 }
 
 impl Artifact {
     /// File-backed prefix of the writable segment; the zero tail beyond it is
-    /// BSS the loader supplies (see `WritableData::file_len`).
+    /// BSS the loader supplies.
     pub fn writable_file_len(&self) -> usize {
         self.writable.iter().rposition(|byte| *byte != 0).map_or(0, |index| index + 1)
+    }
+
+    /// Logical size of the writable segment (initialized bytes plus BSS).
+    pub fn writable_len(&self) -> usize {
+        self.writable_size.max(self.writable.len())
     }
 }
 impl Default for Artifact {
@@ -135,13 +185,14 @@ impl Default for Artifact {
         Self {
             text: Vec::new(),
             text_size: None,
-            text_labels: BTreeMap::new(),
+            text_labels: FastMap::default(),
             text_label_order: Vec::new(),
             fixups: Vec::new(),
             rodata: ReadOnlyData::default(),
             entry: ENTRY_LABEL.to_string(),
             imports: IMPORTS.iter().map(|name| Import::kernel32(name)).collect(),
             writable: Vec::new(),
+            writable_size: 0,
             writable_labels: BTreeMap::new(),
         }
     }

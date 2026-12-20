@@ -41,7 +41,7 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     if artifact.text.is_empty() {
         return Err("cannot link an artifact with empty .text".to_string());
     }
-    if !artifact.text_labels.contains_key(&artifact.entry) {
+    if !artifact.text_labels.contains_key(artifact.entry.as_str()) {
         return Err(format!("entry {:?} is not a .text label", artifact.entry));
     }
     let text_vaddr = BASE + TEXT_OFFSET as u64;
@@ -52,7 +52,7 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     let mut targets: HashMap<&str, u64> = artifact
         .text_labels
         .iter()
-        .map(|(name, offset)| (name.as_str(), text_vaddr + *offset as u64))
+        .map(|(name, offset)| (name.as_ref(), text_vaddr + *offset as u64))
         .collect();
     for (name, offset) in &artifact.rodata.labels {
         targets.insert(name.as_str(), rodata_vaddr + *offset as u64);
@@ -72,7 +72,7 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     push_u16(&mut image, ET_EXEC);
     push_u16(&mut image, EM_X86_64);
     push_u32(&mut image, 1);
-    push_u64(&mut image, text_vaddr + artifact.text_labels[&artifact.entry] as u64);
+    push_u64(&mut image, text_vaddr + artifact.text_labels[artifact.entry.as_str()] as u64);
     push_u64(&mut image, 64);
     push_u64(&mut image, 0);
     push_u32(&mut image, 0);
@@ -100,7 +100,7 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     push_u64(&mut image, data_vaddr);
     push_u64(&mut image, data_vaddr);
     push_u64(&mut image, writable_file_len as u64);
-    push_u64(&mut image, artifact.writable.len() as u64);
+    push_u64(&mut image, artifact.writable_len() as u64);
     push_u64(&mut image, PAGE as u64);
 
     image.resize(TEXT_OFFSET, 0);
@@ -109,7 +109,7 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     // address minus the address just past the four-byte operand.
     let text = &mut image[TEXT_OFFSET..];
     for (offset, label) in &artifact.fixups {
-        let Some(destination) = targets.get(label.as_str()) else {
+        let Some(destination) = targets.get(label.as_ref()) else {
             return Err(format!(
                 "label {:?} has no address on the linux target (imports are not available)",
                 label

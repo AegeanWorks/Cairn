@@ -5,7 +5,7 @@
 
 use std::borrow::Cow;
 use crate::codegen::function_label;
-use crate::image::{Artifact, ENTRY_LABEL, ReadOnlyData, WritableData};
+use crate::image::{Artifact, FastMap, ENTRY_LABEL, ReadOnlyData, WritableData};
 use crate::machine::Assembler;
 use crate::runtime::{emit_runtime, OUT_FLUSH_LABEL, PRINT_CHAR_LABEL, PRINT_HEX_LABEL, PRINT_LABEL};
 use crate::syntax::{Expr, Program, Stmt};
@@ -926,7 +926,7 @@ pub struct CodeGenerator<'a> {
     /// All functions in the program, for code-generation-time foreign inlining.
     functions: &'a [crate::syntax::Function],
     /// Name -> index into `functions`, so a call does not scan the program.
-    function_index: std::collections::HashMap<&'a str, usize>,
+    function_index: FastMap<&'a str, usize>,
     /// Frame slots of every declared struct, by name (ADR-392).
     struct_slots: std::collections::BTreeMap<String, usize>,
     /// Whole-value slots of every declared enum, by name (ADR-393).
@@ -940,7 +940,7 @@ pub struct CodeGenerator<'a> {
     /// Imported functions declared with `extern fn` (ADR-403).
     externs: std::collections::BTreeSet<String>,
     /// The DLL each extern imports from, by its (possibly qualified) name.
-    extern_dlls: std::collections::HashMap<String, String>,
+    extern_dlls: FastMap<String, String>,
     /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
     pure_functions: std::collections::BTreeSet<Cow<'static, str>>,
     /// Slots provably non-negative by literal seeding and non-negative increments.
@@ -1161,13 +1161,13 @@ impl<'a> CodeGenerator<'a> {
             break_targets: Vec::new(),
             continue_targets: Vec::new(),
             functions: &[],
-            function_index: std::collections::HashMap::new(),
+            function_index: FastMap::default(),
             struct_slots: std::collections::BTreeMap::new(),
             enum_slots: std::collections::BTreeMap::new(),
             library_token_enum: false,
             const_tables: std::collections::BTreeMap::new(),
             externs: std::collections::BTreeSet::new(),
-            extern_dlls: std::collections::HashMap::new(),
+            extern_dlls: FastMap::default(),
             pure_functions: std::collections::BTreeSet::new(),
             nonnegative_slots: std::collections::BTreeSet::new(),
             value_slot: -1,
@@ -5281,8 +5281,8 @@ Some((*slot, *index_slot))
     /// Whether the named user function returns an f64.
     fn returns_float(&self, name: &str) -> bool {
         matches!(name, "sqrt" | "floor" | "ceil" | "f64_from_bits")
-            || self.functions.iter()
-            .any(|f| f.name.as_ref() == name && f.return_type == "f64")
+            || self.function_index.get(name)
+                .is_some_and(|index| self.functions[*index].return_type == "f64")
     }
 
     /// Whether any register parameter of the named user function is an f64.
@@ -5314,20 +5314,21 @@ Some((*slot, *index_slot))
     /// A call whose callee has a slice parameter or a slice return always takes
     /// the ordered two-word path; one register per argument would drop a word.
     fn call_takes_multiword(&self, name: &str) -> bool {
-        self.functions.iter()
-            .filter(|f| f.name.as_ref() == name)
-            .any(|f| f.return_type.starts_with("[]")
-                || f.parameters.iter().any(|p| self.parameter_word_count(&p.type_name) > 1))
+        self.function_index.get(name).is_some_and(|index| {
+            let f = &self.functions[*index];
+            f.return_type.starts_with("[]")
+                || f.parameters.iter().any(|p| self.parameter_word_count(&p.type_name) > 1)
+        })
     }
 
     fn call_takes_float(&self, name: &str, arguments: &[Expr]) -> bool {
         if arguments.len() > 4 {
             return false;
         }
-        self.functions.iter()
-            .filter(|f| f.name.as_ref() == name)
-            .any(|f| f.parameters.iter().take(arguments.len())
-                .any(|p| p.type_name == "f64" && p.array_size.is_none()))
+        self.function_index.get(name).is_some_and(|index| {
+            self.functions[*index].parameters.iter().take(arguments.len())
+                .any(|p| p.type_name == "f64" && p.array_size.is_none())
+        })
     }
 
     /// A float comparison as a value: 1 or 0 in rax. ucomisd sets PF on any
@@ -8925,9 +8926,9 @@ Some((*slot, *index_slot))
         let registers = crate::codegen::ARGUMENT_REGISTERS;
         // Word width of each argument: a slice is two words (data, length), a
         // struct or enum one word per slot, a scalar one (ADR-391, ADR-394).
-        let parameter_widths: Vec<(bool, i64)> = self.functions.iter()
-            .find(|f| f.name.as_ref() == name)
-            .map(|f| f.parameters.iter()
+        let callee_index = self.function_index.get(name).copied();
+        let parameter_widths: Vec<(bool, i64)> = callee_index
+            .map(|index| self.functions[index].parameters.iter()
                 .map(|p| (p.type_name.starts_with("[]"), self.parameter_word_count(&p.type_name)))
                 .collect())
             .unwrap_or_default();
@@ -8956,9 +8957,8 @@ Some((*slot, *index_slot))
             self.assembler.sub_rsp(area);
             self.depth += area;
         }
-        let float_flags: Vec<bool> = self.functions.iter()
-            .find(|f| f.name.as_ref() == name)
-            .map(|f| f.parameters.iter()
+        let float_flags: Vec<bool> = callee_index
+            .map(|index| self.functions[index].parameters.iter()
                 .map(|p| p.type_name == "f64" && p.array_size.is_none())
                 .collect())
             .unwrap_or_default();
@@ -9045,11 +9045,36 @@ Some((*slot, *index_slot))
                 self.assembler.mov_reg_reg("rax", "rcx");
                 self.assembler.jmp(&done);
                 self.assembler.label(&slow);
-                self.call_site(&function_label("buf_put_i32_le"));
-                self.assembler.label(&done);
-                return;
+            self.call_site(&function_label("buf_put_i32_le"));
+            self.assembler.label(&done);
+            return;
+        }
+        if (name == "emit_load_slot" || name == "emit_store_slot") && arguments.len() == 2
+            && self.call_signature_is(name, &["Buf", "i64"], "Buf")
+        {
+            let slow = self.fresh("sopc.slow");
+            let done = self.fresh("sopc.done");
+            let opcode = if name == "emit_load_slot" { [72i64, 139, 133] } else { [72, 137, 133] };
+            self.assembler.lea_imm("rax", "rdx", 7);
+            self.assembler.cmp_reg_reg("rax", "r8");
+            self.assembler.jcc("a", &slow);
+            self.assembler.lea_scale("rsi", "rcx", "rdx", 0, 0);
+            for (index, byte) in opcode.iter().enumerate() {
+                self.assembler.mov_imm32("rax", *byte);
+                self.assembler.mov_store8("rsi", index as i64, "rax");
             }
-            if arguments.len() == 2 && self.call_signature_is(name, &["Buf", "i64"], "i64") {
+            self.assembler.mov_reg_reg("rax", "r9");
+            self.assembler.imul_imm("rax", "rax", -8);
+            self.assembler.mov_store32("rsi", 3, "rax");
+            self.assembler.add_imm("rdx", 7);
+            self.assembler.mov_reg_reg("rax", "rcx");
+            self.assembler.jmp(&done);
+            self.assembler.label(&slow);
+            self.call_site(&function_label(name));
+            self.assembler.label(&done);
+            return;
+        }
+        if arguments.len() == 2 && self.call_signature_is(name, &["Buf", "i64"], "i64") {
                 let slot_scan = match name {
                     "slot_find" => Some((8, 48)),
                     "slot_width" => Some((16, 1)),
@@ -9076,6 +9101,39 @@ Some((*slot, *index_slot))
             let label = function_label(name);
             self.call_site(&label);
             return;
+        }
+        if name == "word_is" && arguments.len() == 4
+            && self.call_signature_is("word_is", &["[]u8", "[]u8", "i64", "[]u8"], "i64")
+        {
+            self.emit_word_is_inline();
+            self.assembler.add_rsp(area);
+            self.depth -= area;
+            for home in extras.iter().rev() {
+                self.assembler.pop(home);
+                self.depth -= 8;
+            }
+            return;
+        }
+        let push_count = match name {
+            "push2" if arguments.len() == 3 => Some(2i64),
+            "push3" if arguments.len() == 4 => Some(3),
+            "push4" if arguments.len() == 5 => Some(4),
+            _ => None,
+        };
+        if let Some(count) = push_count {
+            let params: Vec<&str> = std::iter::once("Buf")
+                .chain(std::iter::repeat("i64").take(count as usize))
+                .collect();
+            if self.call_signature_is(name, &params, "Buf") {
+                self.emit_push_inline(count);
+                self.assembler.add_rsp(area);
+                self.depth -= area;
+                for home in extras.iter().rev() {
+                    self.assembler.pop(home);
+                    self.depth -= 8;
+                }
+                return;
+            }
         }
         if name == "node_set" && arguments.len() == 6
             && self.call_signature_is("node_set",
@@ -9117,9 +9175,9 @@ Some((*slot, *index_slot))
     }
 
     fn call_signature_is(&self, name: &str, parameters: &[&str], result: &str) -> bool {
-        self.functions.iter().any(|function| {
-            function.name.as_ref() == name
-                && function.return_type == result
+        self.function_index.get(name).is_some_and(|index| {
+            let function = &self.functions[*index];
+            function.return_type == result
                 && function.parameters.len() == parameters.len()
                 && function.parameters.iter().zip(parameters).all(|(parameter, wanted)| {
                     parameter.type_name == *wanted && parameter.array_size.is_none()
@@ -9407,6 +9465,113 @@ Some((*slot, *index_slot))
         self.load_slot(b, "rax", homes);
         self.load_slot(b + 1, "rdx", homes);
         self.load_slot(b + 2, "r8", homes);
+    }
+
+    /// `word_is(text, tokens, index, want)` in place after the ordered binding:
+    /// rcx text data, rdx text length, r8 token data, r9 token length and the
+    /// trailing words at [rsp] (index), [rsp+8] (want data), [rsp+16] (want
+    /// length). Same record decode and guards as the native body, then one
+    /// repz cmpsb; the scratch pair is saved only on the compare path.
+    fn emit_word_is_inline(&mut self) {
+        let bad = self.fresh("wi.bad");
+        let trap = self.fresh("wi.trap");
+        let side = self.fresh("wi.side");
+        let have = self.fresh("wi.have");
+        let done = self.fresh("wi.done");
+        self.assembler.mov_load_rsp_disp(0, "rax");
+        self.assembler.test("rax");
+        self.assembler.jcc("s", &bad);
+        self.assembler.lea_index("rsi", "rax", 2, 8);
+        self.assembler.cmp_reg_reg("rsi", "r9");
+        self.assembler.jcc("g", &bad);
+        self.assembler.shift_imm(4, "rax", 2);
+        self.assembler.cmp_imm("rsi", 8);
+        self.assembler.jcc("l", &trap);
+        self.assembler.mov_reg_reg("rdx", "r8");
+        self.assembler.mov_load_indexed("rax", "rdx", "rax", 0, 0);
+        self.assembler.test_imm("rax", 7);
+        self.assembler.jcc("e", &side);
+        self.assembler.mov_reg_reg("rsi", "rax");
+        self.assembler.arith_imm(4, "rsi", 7);
+        self.assembler.cmp_imm("rsi", 2);
+        self.assembler.jcc("ne", &bad);
+        self.assembler.shift_imm(4, "rax", 32);
+        self.assembler.shift_imm(5, "rax", 35);
+        self.assembler.mov_reg_reg("r8", "rax");
+        self.assembler.shift_imm(5, "r8", 9);
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.shift_imm(4, "rdx", 55);
+        self.assembler.shift_imm(5, "rdx", 55);
+        self.assembler.jmp(&have);
+        self.assembler.label(&side);
+        self.assembler.shift_imm(4, "rax", 32);
+        self.assembler.shift_imm(5, "rax", 35);
+        self.assembler.test("rax");
+        self.assembler.jcc("e", &bad);
+        self.assembler.mov_reg_reg("r8", "r9");
+        self.assembler.binary(0x29, "r8", "rax");
+        self.assembler.test("r8");
+        self.assembler.jcc("s", &bad);
+        self.assembler.mov_reg_reg("rsi", "r8");
+        self.assembler.add_imm("rsi", 8);
+        self.assembler.cmp_reg_reg("rsi", "r9");
+        self.assembler.jcc("g", &bad);
+        self.assembler.mov_load_indexed("rax", "rdx", "r8", 0, 0);
+        self.assembler.mov_reg_reg("rsi", "rax");
+        self.assembler.shift_imm(5, "rsi", 60);
+        self.assembler.cmp_imm("rsi", 2);
+        self.assembler.jcc("ne", &bad);
+        self.assembler.shift_imm(4, "rax", 4);
+        self.assembler.shift_imm(5, "rax", 4);
+        self.assembler.mov_reg_reg("r8", "rax");
+        self.assembler.shift_imm(5, "r8", 32);
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.shift_imm(4, "rdx", 32);
+        self.assembler.shift_imm(5, "rdx", 32);
+        self.assembler.label(&have);
+        self.assembler.mov_load_rsp_disp(16, "rax");
+        self.assembler.cmp_reg_reg("rdx", "rax");
+        self.assembler.jcc("ne", &bad);
+        self.push_compare_scratch();
+        self.assembler.mov_reg_reg("rsi", "rcx");
+        self.assembler.lea_scale("rsi", "rsi", "r8", 0, 0);
+        self.assembler.mov_load_rsp_disp(24, "rdi");
+        self.assembler.mov_reg_reg("rcx", "rdx");
+        self.assembler.xor_zero("rax");
+        self.assembler.repz_cmpsb();
+        self.assembler.setcc("z");
+        self.pop_compare_scratch();
+        self.assembler.jmp(&done);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&bad);
+        self.assembler.xor_zero("rax");
+        self.assembler.label(&done);
+    }
+
+    /// `push2`/`push3`/`push4(b, v0, ...)` after the ordered binding: rcx data,
+    /// rdx length, r8 capacity, r9 first byte, and the remaining bytes at
+    /// [rsp+0], [rsp+8], ... A single len + count <= capacity check and N byte
+    /// stores replace N separate `buf_push` checks; the slow path calls the
+    /// library helper with the same stack layout.
+    fn emit_push_inline(&mut self, count: i64) {
+        let slow = self.fresh("push.slow");
+        let done = self.fresh("push.done");
+        self.assembler.lea_imm("rax", "rdx", count);
+        self.assembler.cmp_reg_reg("rax", "r8");
+        self.assembler.jcc("a", &slow);
+        self.assembler.lea_scale("rsi", "rcx", "rdx", 0, 0);
+        self.assembler.mov_store8("rsi", 0, "r9");
+        for index in 1..count {
+            self.assembler.mov_load_rsp_disp(8 * (index - 1), "rax");
+            self.assembler.mov_store8("rsi", index, "rax");
+        }
+        self.assembler.add_imm("rdx", count);
+        self.assembler.mov_reg_reg("rax", "rcx");
+        self.assembler.jmp(&done);
+        self.assembler.label(&slow);
+        self.assembler.call(&function_label(if count == 2 { "push2" } else if count == 3 { "push3" } else { "push4" }));
+        self.assembler.label(&done);
     }
 
     /// `node_set(nodes, id, kind, value, first, next)` after the ordered
@@ -12023,19 +12188,21 @@ Some((*slot, *index_slot))
         // linked_size only asks whether the entry is a .text label, so on the
         // check path collecting thousands of label keys into a tree is waste.
         let text_labels = if self.size_only {
-            let mut found = std::collections::BTreeMap::new();
+            let mut found = FastMap::default();
             if self.assembler.labels.contains_key(ENTRY_LABEL) {
-                found.insert(ENTRY_LABEL.to_string(), 0);
+                found.insert(std::rc::Rc::from(ENTRY_LABEL), 0);
             }
             found
         } else {
-            self.assembler.labels.into_iter().collect()
+            self.assembler.labels
         };
+        let text_label_order = self.assembler.label_order;
+        let writable_size = self.writable.len();
         Artifact {
             text: if self.size_only { Vec::new() } else { self.assembler.code },
             text_size: if self.size_only { Some(self.assembler.code_len) } else { None },
             text_labels,
-            text_label_order: self.assembler.label_order,
+            text_label_order,
             fixups: self.assembler.fixups,
             rodata: self.rodata,
             entry: ENTRY_LABEL.to_string(),
@@ -12053,6 +12220,7 @@ Some((*slot, *index_slot))
                 imports
             },
             writable: self.writable.data,
+            writable_size,
             writable_labels: self.writable.labels,
         }
     }

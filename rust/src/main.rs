@@ -871,13 +871,13 @@ fn cli_main() {
             .map(|(name, offset)| format!("{}={}", name, offset))
             .collect::<Vec<_>>().join("|")));
         lines.push(format!("FIXUPS {}", asm.fixups.iter()
-            .map(|(offset, target)| format!("{}={}", offset, target))
+            .map(|(offset, target)| format!("{}={}", offset, target.as_ref()))
             .collect::<Vec<_>>().join("|")));
         lines.push(format!("RODATA {}", hex(&rodata.data)));
         lines.push(format!("ROLABELS {}", rodata.labels.iter()
             .map(|(name, offset)| format!("{}={}", name, offset))
             .collect::<Vec<_>>().join("|")));
-        lines.push(format!("WRSIZE {}", writable.data.len()));
+        lines.push(format!("WRSIZE {}", writable.len()));
         lines.push(format!("WRLABELS {}", writable.labels.iter()
             .map(|(name, offset)| format!("{}={}", name, offset))
             .collect::<Vec<_>>().join("|")));
@@ -962,17 +962,23 @@ fn cli_main() {
                         let artifact = cairn_rs::generator::CodeGenerator::new().generate(&program);
                         let hex = hex_bytes;
                         let mut lines = vec![format!("TEXT {}", hex(&artifact.text))];
-                        lines.push(format!("LABELS {}", artifact.text_labels.iter()
-                            .map(|(name, offset)| format!("{}={}", name, offset))
+                        let mut text_labels: Vec<(&std::rc::Rc<str>, &usize)> = artifact.text_labels.iter().collect();
+                        text_labels.sort_by(|left, right| left.0.as_ref().cmp(right.0.as_ref()));
+                        lines.push(format!("LABELS {}", text_labels.iter()
+                            .map(|(name, offset)| format!("{}={}", name.as_ref(), offset))
                             .collect::<Vec<_>>().join("|")));
                         lines.push(format!("FIXUPS {}", artifact.fixups.iter()
-                            .map(|(offset, target)| format!("{}={}", offset, target))
+                            .map(|(offset, target)| format!("{}={}", offset, target.as_ref()))
                             .collect::<Vec<_>>().join("|")));
                         lines.push(format!("RODATA {}", hex(&artifact.rodata.data)));
                         lines.push(format!("ROLABELS {}", artifact.rodata.labels.iter()
                             .map(|(name, offset)| format!("{}={}", name, offset))
                             .collect::<Vec<_>>().join("|")));
-                        lines.push(format!("WRITABLE {}", hex(&artifact.writable)));
+                        let mut writable_bytes = artifact.writable.clone();
+                        if artifact.writable_len() > writable_bytes.len() {
+                            writable_bytes.resize(artifact.writable_len(), 0);
+                        }
+                        lines.push(format!("WRITABLE {}", hex(&writable_bytes)));
                         lines.push(format!("WRLABELS {}", artifact.writable_labels.iter()
                             .map(|(name, offset)| format!("{}={}", name, offset))
                             .collect::<Vec<_>>().join("|")));

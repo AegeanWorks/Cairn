@@ -34,13 +34,13 @@ pub fn load(path: &Path) -> Result<Artifact, String> {
                 let name = fields.next().ok_or("LABEL needs a name")?;
                 let offset = fields.next().ok_or("LABEL needs an offset")?.parse::<usize>()
                     .map_err(|error| error.to_string())?;
-                artifact.text_labels.insert(name.to_string(), offset);
+                artifact.text_labels.insert(std::rc::Rc::from(name), offset);
             }
             "FIXUP" => {
                 let offset = fields.next().ok_or("FIXUP needs an offset")?.parse::<usize>()
                     .map_err(|error| error.to_string())?;
                 let target = fields.next().ok_or("FIXUP needs a label")?;
-                artifact.fixups.push((offset, target.to_string()));
+                artifact.fixups.push((offset, std::rc::Rc::from(target)));
             }
             "RODATA" => artifact.rodata = ReadOnlyData {
                 data: hex_decode(fields.next().unwrap_or(""))?,

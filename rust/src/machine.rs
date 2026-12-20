@@ -3,7 +3,9 @@
 //! Every method is a fixed byte pattern an agent can verify by eye. Labels and 32-bit relative
 //! fixups are resolved later, when section addresses are known.
 
-use std::collections::HashMap;
+use std::rc::Rc;
+
+use crate::image::FastMap;
 
 /// General-purpose register codes.
 pub fn register(name: &str) -> u8 {
@@ -87,10 +89,13 @@ fn modrm_byte(mod_bits: u8, reg: u8, rm: u8) -> u8 {
 #[derive(Debug, Clone, Default)]
 pub struct Assembler {
     pub code: Vec<u8>,
-    pub labels: HashMap<String, usize>,
+    pub labels: FastMap<Rc<str>, usize>,
     /// Label names in binding order, so ties at one offset keep source order.
-    pub label_order: Vec<String>,
-    pub fixups: Vec<(usize, String)>,
+    pub label_order: Vec<Rc<str>>,
+    pub fixups: Vec<(usize, Rc<str>)>,
+    /// Interned names referenced by fixups or labels, so each unique name is
+    /// allocated once per compile instead of once per branch and binding.
+    pub names: FastMap<Rc<str>, ()>,
     /// The register whose current value ZF compares against zero, when usable.
     pub zf_status: Option<&'static str>,
     /// Size-only generation skips fixup and ordered-label bookkeeping.
@@ -143,23 +148,30 @@ impl Assembler {
         // Entry performs a single tree walk and still rejects duplicates.
         self.zf_status = None;
         let here = self.here();
-        match self.labels.entry(name.to_string()) {
-            std::collections::hash_map::Entry::Occupied(_) => {
-                panic!("duplicate label {}", name)
-            }
-            std::collections::hash_map::Entry::Vacant(slot) => {
-                slot.insert(here);
-            }
+        if self.labels.contains_key(name) {
+            panic!("duplicate label {}", name)
         }
+        let key = self.intern(name);
+        self.labels.insert(key.clone(), here);
         if !self.size_only {
-            self.label_order.push(name.to_string());
+            self.label_order.push(key);
         }
+    }
+
+    fn intern(&mut self, name: &str) -> Rc<str> {
+        if let Some((key, _)) = self.names.get_key_value(name) {
+            return key.clone();
+        }
+        let key: Rc<str> = Rc::from(name);
+        self.names.insert(key.clone(), ());
+        key
     }
 
     /// A placeholder displacement patched when the image is linked.
     pub fn rel32(&mut self, target: &str) {
         if !self.size_only {
-            self.fixups.push((self.here(), target.to_string()));
+            let key = self.intern(target);
+            self.fixups.push((self.here(), key));
         }
         self.emit([0u8; 4]);
     }
