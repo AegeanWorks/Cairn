@@ -67,7 +67,7 @@ fn compile_program(mut program: Program, path: &str, optimise: bool, target: cra
     let folded = if optimise && !has_aggregates(&program) {
         Pipeline::new().run(&mut program, path).folded
     } else {
-        program = optimize::lower_for_loops(&program);
+        optimize::lower_for_loops_mut(&mut program);
         0
     };
     let artifact = CodeGenerator::new().for_target(target).generate(&program);

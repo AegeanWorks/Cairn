@@ -47,35 +47,26 @@ fn collect_float_arrays(block: &crate::syntax::Block,
     }
 }
 
-/// Slots whose first top-level touch is an assignment, so no entry clear is needed.
-/// Every f64 slot of a function: its declared float parameters and bindings.
-/// The scope is flat and function-wide (semantics), so one recursive walk
-/// over all blocks finds them.
-fn collect_float_slots(function: &crate::syntax::Function) -> std::collections::BTreeSet<i64> {
-    let mut found: std::collections::BTreeSet<i64> = function.parameters.iter()
-        .filter(|p| p.type_name == "f64" && p.array_size.is_none())
-        .map(|p| p.slot)
-        .collect();
-    fn walk(block: &crate::syntax::Block, found: &mut std::collections::BTreeSet<i64>) {
-        for statement in &block.statements {
-            match statement {
-                Stmt::Let { slot, type_name, array_size: None, .. }
-                    if type_name == "f64" => { found.insert(*slot); }
-                Stmt::If { then_block, else_block, .. } => {
-                    walk(then_block, found);
-                    if let Some(else_block) = else_block {
-                        walk(else_block, found);
-                    }
+/// The f64 bindings inside a `for` body: the one construct the combined
+/// analysis walk leaves to the standalone collectors.
+fn collect_float_slots_block(block: &crate::syntax::Block,
+                             found: &mut std::collections::BTreeSet<i64>) {
+    for statement in &block.statements {
+        match statement {
+            Stmt::Let { slot, type_name, array_size: None, .. }
+                if type_name == "f64" => { found.insert(*slot); }
+            Stmt::If { then_block, else_block, .. } => {
+                collect_float_slots_block(then_block, found);
+                if let Some(else_block) = else_block {
+                    collect_float_slots_block(else_block, found);
                 }
-                Stmt::While { body, .. } => walk(body, found),
-                Stmt::For { body, .. } => walk(body, found),
-                Stmt::Block(inner) => walk(inner, found),
-                _ => {}
             }
+            Stmt::While { body, .. } | Stmt::For { body, .. } | Stmt::Block(body) => {
+                collect_float_slots_block(body, found);
+            }
+            _ => {}
         }
     }
-    walk(&function.body, &mut found);
-    found
 }
 
 fn assigned_slots(block: &crate::syntax::Block) -> std::collections::BTreeSet<i64> {
@@ -489,40 +480,6 @@ fn parameter_single_shift_use(block: &crate::syntax::Block, slot: i64, amount: i
     let (mut uses, mut shaped) = (0, false);
     statements(block, slot, amount, &mut uses, &mut shaped);
     uses == 1 && shaped
-}
-
-fn collect_string_bounds(block: &crate::syntax::Block,
-                          str_lens: &std::collections::BTreeMap<i64, i64>,
-                          bounds: &mut std::collections::BTreeMap<i64, i64>) {
-    for statement in &block.statements {
-        match statement {
-            Stmt::While { condition, body, .. } => {
-                if let Expr::Binary {op, children, ..} =
-                    crate::optimize::peel_parens(Some(condition)).unwrap() {
-                    let crate::syntax::ExprPair { left: left, right: right } = &**children;
-                    let pair = match op.as_str() {
-                        "<" => Some((expr_slot(left), expr_slot(right))),
-                        ">" => Some((expr_slot(right), expr_slot(left))),
-                        _ => None,
-                    };
-                    if let Some((Some(index), Some(length))) = pair {
-                        if let Some(pointer) = str_lens.get(&length) {
-                            bounds.insert(index, *pointer);
-                        }
-                    }
-                }
-                collect_string_bounds(body, str_lens, bounds);
-            }
-            Stmt::If { then_block, else_block, .. } => {
-                collect_string_bounds(then_block, str_lens, bounds);
-                if let Some(otherwise) = else_block {
-                    collect_string_bounds(otherwise, str_lens, bounds);
-                }
-            }
-            Stmt::Block(inner) => collect_string_bounds(inner, str_lens, bounds),
-            _ => {}
-        }
-    }
 }
 
 fn expr_slot(expr: &Expr) -> Option<i64> {
@@ -998,13 +955,17 @@ pub struct CodeGenerator<'a> {
 /// Whole-function facts collected in one traversal, replacing seven separate walks.
 struct FunctionFacts {
     arrays: Vec<(i64, usize)>,
-    str_lens: std::collections::BTreeMap<i64, i64>,
     nonnegative_slots: std::collections::BTreeSet<i64>,
     body_assigns: bool,
     may_hold: bool,
     makes_calls: bool,
     reads_stdin: bool,
     all_calls_builtin: bool,
+    float_slots: std::collections::BTreeSet<i64>,
+    float_arrays: std::collections::BTreeSet<i64>,
+    array_widths: std::collections::BTreeMap<i64, u8>,
+    string_bounds: std::collections::BTreeMap<i64, i64>,
+    ranks: Vec<u32>,
 }
 
 fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
@@ -1036,9 +997,22 @@ fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
         }
     }
 
+    fn touch(slot: i64, depth: usize, ranks: &mut [u32]) {
+        if slot >= 0 {
+            if let Some(rank) = ranks.get_mut(slot as usize) {
+                let depth = depth as u32;
+                if depth > *rank {
+                    *rank = depth;
+                }
+            }
+        }
+    }
+
     // may_hold_enabled mirrors expression_may_hold, which does not descend into
-    // Index or ArrayLiteral; the other facts do descend into both.
-    fn expression(expr: &Expr, facts: &mut FunctionFacts, may_hold_enabled: bool) {
+    // Index or ArrayLiteral; the other facts do descend into both. The answer
+    // is whether the expression contains a call, what `expr_has_call` checks.
+    fn expression(expr: &Expr, facts: &mut FunctionFacts, may_hold_enabled: bool,
+                  depth: usize) -> bool {
         match expr {
             Expr::Call { name, arguments, .. } => {
                 if name == "read_char" {
@@ -1047,61 +1021,103 @@ fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
                     facts.all_calls_builtin = false;
                 }
                 facts.makes_calls = true;
-                for argument in arguments { expression(argument, facts, may_hold_enabled); }
+                for argument in arguments {
+                    expression(argument, facts, may_hold_enabled, depth);
+                }
+                true
+            }
+            Expr::Name { slot, .. } => {
+                touch(*slot, depth, &mut facts.ranks);
+                false
             }
             Expr::Binary {op, children, ..} => {
                 let crate::syntax::ExprPair { left: left, right: right } = &**children;
                 if op == "/" || op == "%" { facts.makes_calls = true; }
-                if may_hold_enabled && op != "&&" && op != "||" && expr_has_call(right) {
+                let left_call = expression(left, facts, may_hold_enabled, depth);
+                let right_call = expression(right, facts, may_hold_enabled, depth);
+                if may_hold_enabled && op != "&&" && op != "||" && right_call {
                     facts.may_hold = true;
                 }
-                expression(left, facts, may_hold_enabled);
-                expression(right, facts, may_hold_enabled);
+                left_call || right_call
             }
             Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
-                expression(inner, facts, may_hold_enabled);
+                expression(inner, facts, may_hold_enabled, depth)
             }
             Expr::Index { operand, index, .. } => {
-                expression(operand, facts, false);
-                expression(index, facts, false);
+                let left_call = expression(operand, facts, false, depth);
+                let right_call = expression(index, facts, false, depth);
+                left_call || right_call
             }
             Expr::ArrayLiteral { elements, .. } => {
-                for element in elements { expression(element, facts, false); }
+                let mut any = false;
+                for element in elements {
+                    any |= expression(element, facts, false, depth);
+                }
+                any
             }
-            Expr::ArrayFill { value, .. } => expression(value, facts, false),
-            _ => {}
+            Expr::ArrayFill { value, .. } => expression(value, facts, false, depth),
+            _ => false,
         }
     }
 
-    fn block(body: &crate::syntax::Block, facts: &mut FunctionFacts) {
+    fn block(body: &crate::syntax::Block, facts: &mut FunctionFacts,
+             str_lens: &mut std::collections::BTreeMap<i64, i64>, bounds: &mut Vec<(i64, i64)>,
+             depth: usize) {
         for statement in &body.statements {
             match statement {
-                Stmt::Let { slot, value, array_size, .. } => {
-                    if let Some(size) = array_size { facts.arrays.push((*slot, *size)); }
+                Stmt::Let { slot, value, array_size, type_name, .. } => {
+                    if let Some(size) = array_size {
+                        facts.arrays.push((*slot, *size));
+                        facts.array_widths.insert(*slot, compact_width(type_name));
+                        if type_name == "f64" { facts.float_arrays.insert(*slot); }
+                    } else if type_name == "f64" {
+                        facts.float_slots.insert(*slot);
+                    }
                     nonneg(value, *slot, &mut facts.nonnegative_slots);
-                    str_len(value, *slot, &mut facts.str_lens);
+                    str_len(value, *slot, str_lens);
                     facts.body_assigns = true;
-                    expression(value, facts, true);
+                    expression(value, facts, true, depth);
+                    touch(*slot, depth, &mut facts.ranks);
                 }
                 Stmt::Assign { slot, value, .. } => {
                     nonneg(value, *slot, &mut facts.nonnegative_slots);
-                    str_len(value, *slot, &mut facts.str_lens);
+                    str_len(value, *slot, str_lens);
                     facts.body_assigns = true;
-                    expression(value, facts, true);
+                    expression(value, facts, true, depth);
+                    touch(*slot, depth, &mut facts.ranks);
                 }
                 Stmt::Return { value, .. } | Stmt::ExprStmt { expression: value, .. } => {
-                    expression(value, facts, true);
+                    expression(value, facts, true, depth);
                 }
                 Stmt::If { condition, then_block, else_block, .. } => {
-                    expression(condition, facts, true);
-                    block(then_block, facts);
-                    if let Some(otherwise) = else_block { block(otherwise, facts); }
+                    expression(condition, facts, true, depth);
+                    block(then_block, facts, str_lens, bounds, depth);
+                    if let Some(otherwise) = else_block {
+                        block(otherwise, facts, str_lens, bounds, depth);
+                    }
                 }
                 Stmt::While { condition, body, .. } => {
-                    expression(condition, facts, true);
-                    block(body, facts);
+                    expression(condition, facts, true, depth + 1);
+                    if let Expr::Binary { op, children, .. } =
+                        crate::optimize::peel_parens(Some(condition)).unwrap()
+                    {
+                        let crate::syntax::ExprPair { left: left, right: right } = &**children;
+                        let pair = match op.as_str() {
+                            "<" => Some((expr_slot(left), expr_slot(right))),
+                            ">" => Some((expr_slot(right), expr_slot(left))),
+                            _ => None,
+                        };
+                        if let Some((Some(index), Some(length))) = pair {
+                            bounds.push((index, length));
+                        }
+                    }
+                    block(body, facts, str_lens, bounds, depth + 1);
                 }
-                Stmt::Block(inner) => block(inner, facts),
+                Stmt::For { body, .. } => {
+                    collect_float_slots_block(body, &mut facts.float_slots);
+                    collect_array_widths(body, &mut facts.array_widths);
+                }
+                Stmt::Block(inner) => block(inner, facts, str_lens, bounds, depth),
                 _ => {}
             }
         }
@@ -1109,15 +1125,35 @@ fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
 
     let mut facts = FunctionFacts {
         arrays: Vec::new(),
-        str_lens: std::collections::BTreeMap::new(),
         nonnegative_slots: std::collections::BTreeSet::new(),
         body_assigns: false,
         may_hold: false,
         makes_calls: false,
         reads_stdin: false,
         all_calls_builtin: true,
+        float_slots: function.parameters.iter()
+            .filter(|p| p.type_name == "f64" && p.array_size.is_none())
+            .map(|p| p.slot)
+            .collect(),
+        float_arrays: function.parameters.iter()
+            .filter(|p| p.type_name == "f64" && p.array_size.is_some())
+            .map(|p| p.slot)
+            .collect(),
+        array_widths: function.parameters.iter()
+            .filter(|p| p.array_size.is_some())
+            .map(|p| (p.slot, compact_width(&p.type_name)))
+            .collect(),
+        string_bounds: std::collections::BTreeMap::new(),
+        ranks: vec![0; function.slots],
     };
-    block(&function.body, &mut facts);
+    let mut str_lens = std::collections::BTreeMap::new();
+    let mut bounds: Vec<(i64, i64)> = Vec::new();
+    block(&function.body, &mut facts, &mut str_lens, &mut bounds, 0);
+    for (index, length) in bounds {
+        if let Some(pointer) = str_lens.get(&length) {
+            facts.string_bounds.insert(index, *pointer);
+        }
+    }
     facts
 }
 
@@ -1194,7 +1230,22 @@ impl<'a> CodeGenerator<'a> {
 
     fn fresh(&mut self, stem: &str) -> String {
         self.counter += 1;
-        format!("{}.{}", stem, self.counter)
+        let mut label = String::with_capacity(stem.len() + 12);
+        label.push_str(stem);
+        label.push('.');
+        let mut digits = [0u8; 20];
+        let mut count = 0usize;
+        let mut value = self.counter;
+        while value > 0 {
+            digits[count] = b'0' + (value % 10) as u8;
+            count += 1;
+            value /= 10;
+        }
+        while count > 0 {
+            count -= 1;
+            label.push(digits[count] as char);
+        }
+        label
     }
 
     fn loops_within(block: &crate::syntax::Block, found: &mut Vec<*const Stmt>) {
@@ -1592,76 +1643,21 @@ impl<'a> CodeGenerator<'a> {
 
     /// Slots that keep a register home, in register order (frame functions rank by loop depth,
     /// ties by descending slot; all slots at depth zero here).
-    fn home_slots(function: &crate::syntax::Function, arrays: &[(i64, usize)]) -> Vec<i64> {
+    fn home_slots(function: &crate::syntax::Function, arrays: &[(i64, usize)],
+                  ranks: &[u32]) -> Vec<i64> {
         if (function.slots as usize) <= crate::codegen::HOME_REGISTERS.len() {
             return (0..function.slots as i64)
                 .filter(|slot| !in_array(*slot, arrays))
                 .collect();
         }
-        let mut ranks = std::collections::BTreeMap::new();
-        fn touch(slot: i64, depth: usize, ranks: &mut std::collections::BTreeMap<i64, usize>) {
-            ranks.entry(slot).and_modify(|value| *value = (*value).max(depth)).or_insert(depth);
-        }
-        fn expression(expr: &Expr, depth: usize, ranks: &mut std::collections::BTreeMap<i64, usize>) {
-            match expr {
-                Expr::Name { slot, .. } => touch(*slot, depth, ranks),
-                Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
-                    expression(inner, depth, ranks);
-                }
-                Expr::Binary { children, .. } => {
-                    let crate::syntax::ExprPair { left, right } = &**children;
-                    expression(left, depth, ranks);
-                    expression(right, depth, ranks);
-                }
-                Expr::Index { operand: left, index: right, .. } => {
-                    expression(left, depth, ranks);
-                    expression(right, depth, ranks);
-                }
-                Expr::Call { arguments, .. } | Expr::ArrayLiteral { elements: arguments, .. } => {
-                    for argument in arguments { expression(argument, depth, ranks); }
-                }
-                Expr::ArrayFill { value, .. } => expression(value, depth, ranks),
-                _ => {}
-            }
-        }
-        fn block(body: &crate::syntax::Block, depth: usize,
-                 ranks: &mut std::collections::BTreeMap<i64, usize>) {
-            for statement in &body.statements {
-                match statement {
-                    Stmt::Let { value, slot, .. } | Stmt::Assign { value, slot, .. } => {
-                        expression(value, depth, ranks);
-                        touch(*slot, depth, ranks);
-                    }
-                    Stmt::If { condition, then_block, else_block, .. } => {
-                        expression(condition, depth, ranks);
-                        block(then_block, depth, ranks);
-                        if let Some(otherwise) = else_block { block(otherwise, depth, ranks); }
-                    }
-                    Stmt::While { condition, body, .. } => {
-                        // The latch re-evaluates the condition on every
-                        // iteration, so its operands work at the body's
-                        // depth: a while condition's names outrank any
-                        // depth-zero code when register homes are scarce.
-                        expression(condition, depth + 1, ranks);
-                        block(body, depth + 1, ranks);
-                    }
-                    Stmt::Return { value, .. } | Stmt::ExprStmt { expression: value, .. } => {
-                        expression(value, depth, ranks);
-                    }
-                    Stmt::Block(inner) => block(inner, depth, ranks),
-                    _ => {}
-                }
-            }
-        }
-        block(&function.body, 0, &mut ranks);
         // Filter before sorting: an array fill reserves thousands of slots that
-        // never become homes, so sorting them all would waste n*log(n) tree lookups.
+        // never become homes, so sorting them all would waste n*log(n) lookups.
         let mut ranked: Vec<i64> = (0..function.slots as i64)
             .filter(|slot| !in_array(*slot, arrays))
             .collect();
         ranked.sort_by(|a, b| {
-            let ra = ranks.get(a).copied().unwrap_or(0);
-            let rb = ranks.get(b).copied().unwrap_or(0);
+            let ra = if *a >= 0 { ranks.get(*a as usize).copied().unwrap_or(0) } else { 0 };
+            let rb = if *b >= 0 { ranks.get(*b as usize).copied().unwrap_or(0) } else { 0 };
             rb.cmp(&ra).then_with(|| b.cmp(a))
         });
         ranked
@@ -1669,18 +1665,22 @@ impl<'a> CodeGenerator<'a> {
 
     /// Emit one function: frameless when every slot has a home, otherwise a frame function.
     fn emit_function(&mut self, function: &crate::syntax::Function) {
-        self.epilogue = format!("{}.epilogue", function_label(&function.name));
-        self.assembler.label(&function_label(&function.name));
-        let facts = analyze_function(function);
+        let function_name = function_label(&function.name);
+        let mut epilogue = String::with_capacity(function_name.len() + 9);
+        epilogue.push_str(&function_name);
+        epilogue.push_str(".epilogue");
+        self.epilogue = epilogue;
+        self.assembler.label(&function_name);
+        let mut facts = analyze_function(function);
         let array_spans = facts.arrays.clone();
-        self.float_slots = collect_float_slots(function);
+        self.float_slots = std::mem::take(&mut facts.float_slots);
         self.current_return_float = function.return_type == "f64";
         self.current_return_slice = function.return_type.starts_with("[]");
         self.current_return_aggregate = self.struct_slots.get(&function.return_type)
             .or_else(|| self.enum_slots.get(&function.return_type))
             .map(|slots| *slots as i64)
             .unwrap_or(0);
-        let mut ranked = Self::home_slots(function, &array_spans);
+        let mut ranked = Self::home_slots(function, &array_spans, &facts.ranks);
         // A float slot never takes a general-purpose home (routing its value
         // through rax would lose the low bits); it takes an xmm home instead,
         // in the same loop-depth rank order the integer homes use.
@@ -1754,28 +1754,15 @@ impl<'a> CodeGenerator<'a> {
         self.ref_arrays = function.parameters.iter()
             .filter_map(|p| p.array_size.map(|size| (p.slot, size)))
             .collect();
-        let mut array_widths = std::collections::BTreeMap::new();
-        for parameter in function.parameters.iter().filter(|p| p.array_size.is_some()) {
-            array_widths.insert(parameter.slot, compact_width(&parameter.type_name));
-        }
-        collect_array_widths(&function.body, &mut array_widths);
-        self.array_widths = array_widths;
-        let mut float_arrays = std::collections::BTreeSet::new();
-        collect_float_arrays(&function.body, &mut float_arrays);
-        for parameter in function.parameters.iter()
-            .filter(|p| p.array_size.is_some() && p.type_name == "f64")
-        {
-            float_arrays.insert(parameter.slot);
-        }
-        self.float_arrays = float_arrays;
+        self.array_widths = std::mem::take(&mut facts.array_widths);
+        self.float_arrays = std::mem::take(&mut facts.float_arrays);
         let callee_registers: Vec<&str> = homes[..callee_count]
             .iter()
             .map(|(_, register)| *register)
             .collect();
         let body: &crate::syntax::Block = &function.body;
-        self.string_bounds.clear();
-        collect_string_bounds(body, &facts.str_lens, &mut self.string_bounds);
-        self.nonnegative_slots = facts.nonnegative_slots.clone();
+        self.string_bounds = std::mem::take(&mut facts.string_bounds);
+        self.nonnegative_slots = std::mem::take(&mut facts.nonnegative_slots);
         if !frame_function && !delta_eligible && self.inline_depth == 0 {
             self.plan_constant_hoists(body, callee_count);
         } else {
@@ -2139,7 +2126,7 @@ impl<'a> CodeGenerator<'a> {
                 self.emit_statement(statement, index + 1 == body.statements.len(), &homes);
             }
         }
-        self.assembler.label(&self.epilogue.clone());
+        self.assembler.label(&self.epilogue);
         if let Some(cursor) = self.stdin_cursor.clone() {
             self.assembler.mov_store_rip(&cursor, crate::runtime::STDIN_CURSOR_LABEL);
         }
@@ -3000,13 +2987,11 @@ impl<'a> CodeGenerator<'a> {
                     self.assembler.mov_imm64("rax", *fill as i64);
                     let base = crate::codegen::array_element_base(slot, *count as i64);
                     self.assembler.lea_rbp("rcx", base);
-                    let label = loop_label.clone();
-                    self.assembler.label(&label);
+                    self.assembler.label(&loop_label);
                     self.assembler.mov_store_reg("rcx", "rax");
                     self.assembler.add_imm("rcx", 8);
                     self.assembler.sub_imm("rdx", 1);
-                    let again = loop_label.clone();
-                    self.assembler.jcc("nz", &again);
+                    self.assembler.jcc("nz", &loop_label);
                 } else {
                     for index in 0..*count {
                         self.emit_expression(value, homes);
@@ -3036,13 +3021,11 @@ impl<'a> CodeGenerator<'a> {
                     self.assembler.mov_imm64("rax", value as i64);
                     let base = crate::codegen::array_element_base(slot, elements.len() as i64);
                     self.assembler.lea_rbp("rcx", base);
-                    let label = loop_label.clone();
-                    self.assembler.label(&label);
+                    self.assembler.label(&loop_label);
                     self.assembler.mov_store_reg("rcx", "rax");
                     self.assembler.add_imm("rcx", 8);
                     self.assembler.sub_imm("rdx", 1);
-                    let again = loop_label.clone();
-                    self.assembler.jcc("nz", &again);
+                    self.assembler.jcc("nz", &loop_label);
                 } else {
                     for (index, element) in elements.iter().enumerate() {
                         self.emit_expression(element, homes);
@@ -3158,8 +3141,7 @@ impl<'a> CodeGenerator<'a> {
                     self.emit_expression(value, homes);
                 }
                 if !tail {
-                    let epilogue = self.epilogue.clone();
-                    self.assembler.jmp(&epilogue);
+                    self.assembler.jmp(&self.epilogue);
                 }
             }
             Stmt::ExprStmt { expression, .. } => self.emit_expression(expression, homes),
@@ -3880,19 +3862,16 @@ impl<'a> CodeGenerator<'a> {
         if padding > 0 {
             self.assembler.nop_pad(padding);
         }
-        let t = top.clone();
-        self.assembler.label(&t);
+        self.assembler.label(&top);
         self.assembler.shift_imm(5, k_home, 1);
         self.assembler.lea_scale("rsi", k_home, k_home, scale_log2 as u8,
                                  ((multiplier + addend) / 2) as i64);
         self.assembler.cmov("c", k_home, "rsi");
         self.assembler.adc_imm(step_home, 1);
-        let l = latch.clone();
-        self.assembler.label(&l);
+        self.assembler.label(&latch);
         self.emit_condition_polarity(condition, &top, homes, true);
         self.assembler.jmp(&end);
-        let e = end.clone();
-        self.assembler.label(&e);
+        self.assembler.label(&end);
         true
     }
 
@@ -3949,20 +3928,16 @@ impl<'a> CodeGenerator<'a> {
         let fetch = self.fresh("stdin_scan.fetch");
         let end = self.fresh("stdin_scan.end");
         self.assembler.jmp(&fetch);
-        let a = add.clone();
-        self.assembler.label(&a);
+        self.assembler.label(&add);
         self.assembler.binary(0x01, total_home, "rax");
-        let f = fetch.clone();
-        self.assembler.label(&f);
+        self.assembler.label(&fetch);
         if !self.emit_read_char_into(Some(&test)) {
             return false;
         }
-        let t = test.clone();
-        self.assembler.label(&t);
+        self.assembler.label(&test);
         self.assembler.cmp_imm("rax", 0);
         self.assembler.jcc("ge", &add);
-        let e = end.clone();
-        self.assembler.label(&e);
+        self.assembler.label(&end);
         true
     }
 
@@ -4027,11 +4002,9 @@ impl<'a> CodeGenerator<'a> {
         self.assembler.punpcklqdq("xmm1", "xmm1");
         // Four elements per iteration while at least four remain. The second
         // pair sits 16 bytes past the first; both use the same broadcast addend.
-        let wide_label = wide_start.clone();
-        self.assembler.label(&wide_label);
+        self.assembler.label(&wide_start);
         self.assembler.cmp_imm(index_home, bound as i64 - 4);
-        let wide_end = wide_done.clone();
-        self.assembler.jcc("g", &wide_end);
+        self.assembler.jcc("g", &wide_done);
         self.assembler.movdqu_load_indexed("xmm0", "rbp", index_home, 3, displacement);
         self.assembler.movdqu_load_indexed("xmm2", "rbp", index_home, 3, displacement + 16);
         self.assembler.paddq_reg("xmm0", "xmm1");
@@ -4039,10 +4012,8 @@ impl<'a> CodeGenerator<'a> {
         self.assembler.movdqu_store_indexed("rbp", index_home, 3, displacement, "xmm0");
         self.assembler.movdqu_store_indexed("rbp", index_home, 3, displacement + 16, "xmm2");
         self.assembler.add_imm(index_home, 4);
-        let wide_again = wide_start.clone();
-        self.assembler.jmp(&wide_again);
-        let wide_done_label = wide_done.clone();
-        self.assembler.label(&wide_done_label);
+        self.assembler.jmp(&wide_start);
+        self.assembler.label(&wide_done);
         // Two-element pass for the remaining pair; the guard is `i <= bound - 2` so it
         // never reads past the bound however the loop's start lines up with its bound.
         self.assembler.label(&start);
@@ -4063,8 +4034,7 @@ impl<'a> CodeGenerator<'a> {
         self.assembler.binary(0x01, "rax", addend_home);
         self.assembler.mov_store_indexed("rbp", index_home, 3, displacement, "rax");
         self.assembler.add_imm(index_home, 1);
-        let scalar_label = scalar_done.clone();
-        self.assembler.label(&scalar_label);
+        self.assembler.label(&scalar_done);
         true
     }
 
@@ -4204,8 +4174,7 @@ Some((*slot, *index_slot))
                     let skipped = self.fresh("and.short");
                     self.emit_condition_polarity(left, &skipped, homes, false);
                     self.emit_condition_polarity(right, target, homes, true);
-                    let s = skipped.clone();
-                    self.assembler.label(&s);
+                    self.assembler.label(&skipped);
                 } else {
                     self.emit_condition_polarity(left, target, homes, false);
                     self.emit_condition_polarity(right, target, homes, false);
@@ -4219,8 +4188,7 @@ Some((*slot, *index_slot))
                 let skipped = self.fresh("or.short");
                 self.emit_condition_polarity(left, &skipped, homes, true);
                 self.emit_condition_polarity(right, target, homes, false);
-                let s = skipped.clone();
-                self.assembler.label(&s);
+                self.assembler.label(&skipped);
             }
             return;
         }
@@ -4659,19 +4627,15 @@ Some((*slot, *index_slot))
             let end_label = self.fresh("if.end");
             self.emit_condition(condition, &then_label, homes);
             self.emit_block(otherwise_block, tail, homes);
-            let end = end_label.clone();
-            self.assembler.jmp(&end);
-            let then = then_label.clone();
-            self.assembler.label(&then);
+            self.assembler.jmp(&end_label);
+            self.assembler.label(&then_label);
             self.emit_block(then_block, tail, homes);
-            let end = end_label.clone();
-            self.assembler.label(&end);
+            self.assembler.label(&end_label);
         } else {
             let otherwise = self.fresh("if.else");
             self.emit_condition_polarity(condition, &otherwise, homes, false);
             self.emit_block(then_block, tail, homes);
-            let label = otherwise.clone();
-            self.assembler.label(&label);
+            self.assembler.label(&otherwise);
         }
     }
 
@@ -4946,13 +4910,11 @@ Some((*slot, *index_slot))
                 self.assembler.mov_imm64("rdx", *count as i64);
                 let base = crate::codegen::array_element_base(slot, *count as i64);
                 self.assembler.lea_rbp("rcx", base);
-                let label = loop_label.clone();
-                self.assembler.label(&label);
+                self.assembler.label(&loop_label);
                 self.assembler.movsd_store_reg("rcx", "xmm0");
                 self.assembler.add_imm("rcx", 8);
                 self.assembler.sub_imm("rdx", 1);
-                let again = loop_label.clone();
-                self.assembler.jcc("nz", &again);
+                self.assembler.jcc("nz", &loop_label);
             }
             Expr::ArrayLiteral { elements, .. } => {
                 let count = elements.len() as i64;
@@ -5356,8 +5318,7 @@ Some((*slot, *index_slot))
         match right_flit {
             Some(value) => {
                 if let Some(home) = self.float_hoist_imm.get(&value.to_bits()) {
-                    let home = home.clone();
-                    self.assembler.ucomisd("xmm1", &home);
+                    self.assembler.ucomisd("xmm1", home);
                 } else {
                     let label = self.float_label(value);
                     self.assembler.ucomisd_mem("xmm1", &label);
@@ -5529,8 +5490,7 @@ Some((*slot, *index_slot))
                 let skipped = self.fresh("flt.cmp");
                 self.assembler.jcc("p", &skipped);
                 self.assembler.jcc("e", target);
-                let s = skipped.clone();
-                self.assembler.label(&s);
+                self.assembler.label(&skipped);
             }
             ("==", false) => {
                 self.assembler.jcc("p", target);
@@ -5544,8 +5504,7 @@ Some((*slot, *index_slot))
                 let skipped = self.fresh("flt.cmp");
                 self.assembler.jcc("p", &skipped);
                 self.assembler.jcc("e", target);
-                let s = skipped.clone();
-                self.assembler.label(&s);
+                self.assembler.label(&skipped);
             }
             other => unreachable!("float comparison {:?} is not an operator", other),
         }
@@ -5607,8 +5566,7 @@ Some((*slot, *index_slot))
             self.assembler.mov_reg_reg("rax", "rdx");
         }
         self.assembler.jmp(&done);
-        let w = wide.clone();
-        self.assembler.label(&w);
+        self.assembler.label(&wide);
         if !nonnegative_divisor {
             let no_overflow = self.fresh("div.no_overflow");
             self.assembler.cmp_imm("rax", -1);
@@ -5616,8 +5574,7 @@ Some((*slot, *index_slot))
             self.assembler.mov_imm64("rsi", i64::MIN);
             self.assembler.cmp_reg_reg("rcx", "rsi");
             self.assembler.jcc("e", crate::runtime::DIV_ZERO_LABEL);
-            let n = no_overflow.clone();
-            self.assembler.label(&n);
+            self.assembler.label(&no_overflow);
         }
         self.assembler.mov_reg_reg("rsi", "rax");
         self.assembler.mov_reg_reg("rax", "rcx");
@@ -5626,8 +5583,7 @@ Some((*slot, *index_slot))
         if remainder {
             self.assembler.mov_reg_reg("rax", "rdx");
         }
-        let d = done.clone();
-        self.assembler.label(&d);
+        self.assembler.label(&done);
     }
 
     /// Lower `x / d` or `x % d` for a positive literal divisor as a magic multiply.
@@ -5884,28 +5840,23 @@ Some((*slot, *index_slot))
         self.emit_expression(left, homes);
         self.assembler.test("rax");
         if op == "&&" {
-            let s = short.clone();
-            self.assembler.jcc("z", &s);
+            self.assembler.jcc("z", &short);
             self.emit_expression(right, homes);
             self.assembler.test("rax");
             self.assembler.setcc("ne");
             self.assembler.jmp(&done);
-            let s = short.clone();
-            self.assembler.label(&s);
+            self.assembler.label(&short);
             self.assembler.xor_zero("rax");
         } else {
-            let s = short.clone();
-            self.assembler.jcc("nz", &s);
+            self.assembler.jcc("nz", &short);
             self.emit_expression(right, homes);
             self.assembler.test("rax");
             self.assembler.setcc("ne");
             self.assembler.jmp(&done);
-            let s = short.clone();
-            self.assembler.label(&s);
+            self.assembler.label(&short);
             self.assembler.mov_imm64("rax", 1);
         }
-        let d = done.clone();
-        self.assembler.label(&d);
+        self.assembler.label(&done);
     }
 
     /// Lower a constant-delta self-call as a pure-text copy of the current body.
@@ -5922,8 +5873,7 @@ Some((*slot, *index_slot))
         for (index, statement) in body.statements.iter().enumerate() {
             self.emit_statement(statement, index + 1 == body.statements.len(), homes);
         }
-        let end = self.epilogue.clone();
-        self.assembler.label(&end);
+        self.assembler.label(&self.epilogue);
         self.epilogue = saved_epilogue;
         self.delta_value = saved_delta;
         self.inline_depth = saved_depth;
@@ -5945,17 +5895,14 @@ Some((*slot, *index_slot))
         if padding > 0 {
             self.assembler.nop_pad(padding);
         }
-        let t = top.clone();
-        self.assembler.label(&t);
+        self.assembler.label(&top);
         self.assembler.cmp_imm("r13", 0);
         self.assembler.jcc("e", &exit);
         self.emit_pair_body_copy(-1, homes);
         self.assembler.mov_reg_reg(&value_home, "rax");
         self.assembler.sub_imm("r13", 1);
-        let again = top.clone();
-        self.assembler.jcc("nz", &again);
-        let e = exit.clone();
-        self.assembler.label(&e);
+        self.assembler.jcc("nz", &top);
+        self.assembler.label(&exit);
         self.assembler.mov_reg_reg("rax", &value_home);
         self.chain_loop_depth -= 1;
         if nested {
@@ -6003,8 +5950,7 @@ Some((*slot, *index_slot))
         self.delta_value -= delta;
         let body = std::rc::Rc::clone(&self.current_body);
         self.emit_block(&body, true, homes);
-        let end = self.epilogue.clone();
-        self.assembler.label(&end);
+        self.assembler.label(&self.epilogue);
         self.epilogue = saved_epilogue;
         self.delta_value = saved_value;
         self.inline_depth = saved_depth;
@@ -6029,10 +5975,8 @@ Some((*slot, *index_slot))
         if let Some(count) = self.stdin_count.clone() {
             self.assembler.mov_load_rip(&count, crate::runtime::STDIN_COUNT_LABEL);
         }
-        let d = done.clone();
-        self.assembler.jmp(&d);
-        let h = have.clone();
-        self.assembler.label(&h);
+        self.assembler.jmp(&done);
+        self.assembler.label(&have);
         self.assembler.movzx_load8_sib("rax", &base, &cursor);
         self.assembler.add_imm(&cursor, 1);
         if done.starts_with("readchar.cursor.done") {
@@ -6968,13 +6912,11 @@ Some((*slot, *index_slot))
                     }
                     self.assembler.movzx_load8_sib("rax", "r10", "rax");
                     self.assembler.jmp(&done);
-                    let m = miss.clone();
-                    self.assembler.label(&m);
+                    self.assembler.label(&miss);
                     self.assembler.mov_reg_reg("rdx", "rax");
                     self.assembler.xor_zero("rcx");
                     self.call_site(crate::runtime::ARG_BYTE_LABEL);
-                    let d = done.clone();
-                    self.assembler.label(&d);
+                    self.assembler.label(&done);
                     return;
                 }
                 // Any other index: pass it in rcx and the byte in rdx. An
@@ -7012,17 +6954,13 @@ Some((*slot, *index_slot))
                         let miss = self.fresh("str_byte.inline.miss");
                         let done = self.fresh("str_byte.inline.done");
                         self.assembler.test(index_home);
-                        let m = miss.clone();
-                        self.assembler.jcc("s", &m);
+                        self.assembler.jcc("s", &miss);
                         self.assembler.movzx_load8_sib("rax", base, index_home);
                         self.assembler.test("rax");
-                        let d = done.clone();
-                        self.assembler.jcc("nz", &d);
-                        let mi = miss.clone();
-                        self.assembler.label(&mi);
+                        self.assembler.jcc("nz", &done);
+                        self.assembler.label(&miss);
                         self.assembler.mov_imm64("rax", -1);
-                        let dn = done.clone();
-                        self.assembler.label(&dn);
+                        self.assembler.label(&done);
                         return;
                     }
                 }
@@ -8398,21 +8336,28 @@ Some((*slot, *index_slot))
                 // popped once every direct binding is in place. Everything else binds straight
                 // into its own register, exactly as before.
                 let registers = ["rcx", "rdx", "r8", "r9"];
-                let parkable: Vec<usize> = (0..arguments.len())
-                    .filter(|index| !skips.contains(index)
-                        && delta_argument(&arguments[*index], self.delta_slot).is_none()
-                        && !matches!(crate::optimize::peel_parens(Some(&arguments[*index])).unwrap(),
+                let mut parkable = [0usize; 4];
+                let mut parkable_len = 0usize;
+                for index in 0..arguments.len() {
+                    if skips.contains(&index)
+                        || delta_argument(&arguments[index], self.delta_slot).is_some()
+                        || matches!(crate::optimize::peel_parens(Some(&arguments[index])).unwrap(),
                             Expr::IntLiteral { .. } | Expr::Name { .. })
-                        && self.uses_rcx(&arguments[*index], homes))
-                    .collect();
-                for index in (0..parkable.len()).rev() {
-                    self.emit_call_argument(&arguments[parkable[index]], homes);
+                        || !self.uses_rcx(&arguments[index], homes)
+                    {
+                        continue;
+                    }
+                    parkable[parkable_len] = index;
+                    parkable_len += 1;
+                }
+                for position in (0..parkable_len).rev() {
+                    self.emit_call_argument(&arguments[parkable[position]], homes);
                     self.assembler.push("rax");
                     self.depth += 8;
                 }
                 if arguments.len() <= 4 {
                     for index in (0..arguments.len()).rev() {
-                        if skips.contains(&index) || parkable.contains(&index) {
+                        if skips.contains(&index) || parkable[..parkable_len].contains(&index) {
                             continue;
                         }
                         let argument = &arguments[index];
@@ -8448,8 +8393,8 @@ Some((*slot, *index_slot))
                         }
                     }
                 }
-                for index in &parkable {
-                    self.assembler.pop(registers[*index]);
+                for position in 0..parkable_len {
+                    self.assembler.pop(registers[parkable[position]]);
                     self.depth -= 8;
                 }
                 if arguments.len() <= 4 {
@@ -8469,8 +8414,7 @@ Some((*slot, *index_slot))
     fn emit_extern_call(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)]) {
         // Extra homes ride caller-saved registers, so a Win32 call would destroy
         // them unless they are saved here, exactly as call_site does.
-        let extras = self.extra_homes.clone();
-        for home in &extras {
+        for home in &self.extra_homes {
             self.assembler.push(home);
             self.depth += 8;
         }
@@ -8507,7 +8451,7 @@ Some((*slot, *index_slot))
         // the parked words behind corrupts the epilogue's stack.
         self.assembler.add_rsp(area + 8 * count);
         self.depth -= area + 8 * count;
-        for home in extras.iter().rev() {
+        for home in self.extra_homes.iter().rev() {
             self.assembler.pop(home);
             self.depth -= 8;
         }
@@ -8927,24 +8871,16 @@ Some((*slot, *index_slot))
         // Word width of each argument: a slice is two words (data, length), a
         // struct or enum one word per slot, a scalar one (ADR-391, ADR-394).
         let callee_index = self.function_index.get(name).copied();
-        let parameter_widths: Vec<(bool, i64)> = callee_index
-            .map(|index| self.functions[index].parameters.iter()
-                .map(|p| (p.type_name.starts_with("[]"), self.parameter_word_count(&p.type_name)))
-                .collect())
-            .unwrap_or_default();
-        let mut words: Vec<i64> = Vec::with_capacity(arguments.len());
         let mut total_words = 0i64;
         for index in 0..arguments.len() {
-            words.push(total_words);
-            total_words += parameter_widths.get(index).map(|(_, width)| *width).unwrap_or(1);
+            total_words += self.call_parameter_width(callee_index, index).1;
         }
         // Signed saturating_sub clamps at i64::MIN, not zero: clamp explicitly.
         let stack_count = (total_words - 4).max(0);
-        let extras = self.extra_homes.clone();
         if stack_count > 0 {
             // Caller-saved homes are saved above the outgoing area, not between it and
             // the call as `call_site` would place them.
-            for home in &extras {
+            for home in &self.extra_homes {
                 self.assembler.push(home);
                 self.depth += 8;
             }
@@ -8957,24 +8893,20 @@ Some((*slot, *index_slot))
             self.assembler.sub_rsp(area);
             self.depth += area;
         }
-        let float_flags: Vec<bool> = callee_index
-            .map(|index| self.functions[index].parameters.iter()
-                .map(|p| p.type_name == "f64" && p.array_size.is_none())
-                .collect())
-            .unwrap_or_default();
         let mut parked = 0i64;
+        let mut word = 0i64;
         for (index, argument) in arguments.iter().enumerate() {
-            let word = words[index];
-            let (is_slice, width) = parameter_widths.get(index).copied().unwrap_or((false, 1));
+            let (is_slice, width) = self.call_parameter_width(callee_index, index);
             if width > 1 && !is_slice {
                 // A struct or enum argument travels one word per slot, in order.
                 for offset in 0..width {
                     self.emit_aggregate_word(argument, offset, homes);
                     self.park_word(word + offset, &mut parked);
                 }
+                word += width;
                 continue;
             }
-            if float_flags.get(index).copied().unwrap_or(false) {
+            if self.call_parameter_is_float(callee_index, index) {
                 // The float's bits travel like an integer's and land in the
                 // positional xmm register after the pops.
                 self.emit_float_expr(argument, homes);
@@ -8993,19 +8925,20 @@ Some((*slot, *index_slot))
                 }
                 self.park_word(word + 1, &mut parked);
             }
+            word += width;
         }
-        for word in (0..total_words.min(4)).rev() {
-            self.assembler.pop(registers[word as usize]);
+        for word_index in (0..total_words.min(4)).rev() {
+            self.assembler.pop(registers[word_index as usize]);
             self.depth -= 8;
         }
+        let mut float_word = 0i64;
         for index in 0..arguments.len() {
-            if float_flags.get(index).copied().unwrap_or(false) {
-                let word = words[index];
-                if word < 4 {
-                    self.assembler.movq_from_reg(
-                        &format!("xmm{}", word), registers[word as usize]);
-                }
+            let (_, width) = self.call_parameter_width(callee_index, index);
+            if self.call_parameter_is_float(callee_index, index) && float_word < 4 {
+                self.assembler.movq_from_reg(
+                    &format!("xmm{}", float_word), registers[float_word as usize]);
             }
+            float_word += width;
         }
         if stack_count == 0 {
             if self.emit_token_reader_call(name, arguments.len()) {
@@ -9108,7 +9041,7 @@ Some((*slot, *index_slot))
             self.emit_word_is_inline();
             self.assembler.add_rsp(area);
             self.depth -= area;
-            for home in extras.iter().rev() {
+            for home in self.extra_homes.iter().rev() {
                 self.assembler.pop(home);
                 self.depth -= 8;
             }
@@ -9121,14 +9054,16 @@ Some((*slot, *index_slot))
             _ => None,
         };
         if let Some(count) = push_count {
-            let params: Vec<&str> = std::iter::once("Buf")
-                .chain(std::iter::repeat("i64").take(count as usize))
-                .collect();
-            if self.call_signature_is(name, &params, "Buf") {
+            let params: &[&str] = match count {
+                2 => &["Buf", "i64", "i64"],
+                3 => &["Buf", "i64", "i64", "i64"],
+                _ => &["Buf", "i64", "i64", "i64", "i64"],
+            };
+            if self.call_signature_is(name, params, "Buf") {
                 self.emit_push_inline(count);
                 self.assembler.add_rsp(area);
                 self.depth -= area;
-                for home in extras.iter().rev() {
+                for home in self.extra_homes.iter().rev() {
                     self.assembler.pop(home);
                     self.depth -= 8;
                 }
@@ -9142,7 +9077,7 @@ Some((*slot, *index_slot))
             self.emit_node_set_inline();
             self.assembler.add_rsp(area);
             self.depth -= area;
-            for home in extras.iter().rev() {
+            for home in self.extra_homes.iter().rev() {
                 self.assembler.pop(home);
                 self.depth -= 8;
             }
@@ -9159,7 +9094,7 @@ Some((*slot, *index_slot))
             }
             self.assembler.add_rsp(area);
             self.depth -= area;
-            for home in extras.iter().rev() {
+            for home in self.extra_homes.iter().rev() {
                 self.assembler.pop(home);
                 self.depth -= 8;
             }
@@ -9168,10 +9103,24 @@ Some((*slot, *index_slot))
         self.assembler.call(&function_label(name));
         self.assembler.add_rsp(area);
         self.depth -= area;
-        for home in extras.iter().rev() {
+        for home in self.extra_homes.iter().rev() {
             self.assembler.pop(home);
             self.depth -= 8;
         }
+    }
+
+    fn call_parameter_width(&self, callee_index: Option<usize>, index: usize) -> (bool, i64) {
+        callee_index
+            .and_then(|callee| self.functions[callee].parameters.get(index))
+            .map(|parameter| (parameter.type_name.starts_with("[]"),
+                              self.parameter_word_count(&parameter.type_name)))
+            .unwrap_or((false, 1))
+    }
+
+    fn call_parameter_is_float(&self, callee_index: Option<usize>, index: usize) -> bool {
+        callee_index
+            .and_then(|callee| self.functions[callee].parameters.get(index))
+            .is_some_and(|parameter| parameter.type_name == "f64" && parameter.array_size.is_none())
     }
 
     fn call_signature_is(&self, name: &str, parameters: &[&str], result: &str) -> bool {

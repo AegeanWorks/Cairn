@@ -143,16 +143,12 @@ impl Assembler {
 
     /// Bind `name` to the current offset; a duplicate name is a compiler bug.
     pub fn label(&mut self, name: &str) {
-        // The old path looked the name up twice (contains_key, then insert)
-        // for every label, and codegen binds thousands of loop labels.
-        // Entry performs a single tree walk and still rejects duplicates.
         self.zf_status = None;
         let here = self.here();
-        if self.labels.contains_key(name) {
+        let key = self.intern(name);
+        if self.labels.insert(key.clone(), here).is_some() {
             panic!("duplicate label {}", name)
         }
-        let key = self.intern(name);
-        self.labels.insert(key.clone(), here);
         if !self.size_only {
             self.label_order.push(key);
         }
