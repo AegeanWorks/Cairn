@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 use crate::codegen::function_label;
 use crate::image::{Artifact, FastMap, ENTRY_LABEL, ReadOnlyData, WritableData};
-use crate::machine::Assembler;
+use crate::machine::{Assembler, LabelName};
 use crate::runtime::{emit_runtime, OUT_FLUSH_LABEL, PRINT_CHAR_LABEL, PRINT_HEX_LABEL, PRINT_LABEL};
 use crate::syntax::{Expr, Program, Stmt};
 
@@ -984,18 +984,20 @@ pub struct CodeGenerator<'a> {
     functions: &'a [crate::syntax::Function],
     /// Name -> index into `functions`, so a call does not scan the program.
     function_index: FastMap<&'a str, usize>,
+    /// Interned `fn.<name>` label per function, reused by every call site.
+    function_labels: Vec<std::rc::Rc<str>>,
     /// Frame slots of every declared struct, by name (ADR-392).
-    struct_slots: std::collections::BTreeMap<String, usize>,
+    struct_slots: FastMap<String, usize>,
     /// Whole-value slots of every declared enum, by name (ADR-393).
-    enum_slots: std::collections::BTreeMap<String, usize>,
+    enum_slots: FastMap<String, usize>,
     /// The program declares the library's own `Token` shape (seven variants in
     /// the library's order). The native `token_at` lowering (ADR-625) needs it:
     /// a user enum that happens to be named `Token` must keep its own body.
     library_token_enum: bool,
     /// Constant tables in `.rodata`: name -> (element count, byte width) (ADR-397).
-    const_tables: std::collections::BTreeMap<String, (usize, u8)>,
+    const_tables: FastMap<String, (usize, u8)>,
     /// Imported functions declared with `extern fn` (ADR-403).
-    externs: std::collections::BTreeSet<String>,
+    externs: FastMap<String, ()>,
     /// The DLL each extern imports from, by its (possibly qualified) name.
     extern_dlls: FastMap<String, String>,
     /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
@@ -1300,11 +1302,12 @@ impl<'a> CodeGenerator<'a> {
             continue_targets: Vec::new(),
             functions: &[],
             function_index: FastMap::default(),
-            struct_slots: std::collections::BTreeMap::new(),
-            enum_slots: std::collections::BTreeMap::new(),
+            function_labels: Vec::new(),
+            struct_slots: FastMap::default(),
+            enum_slots: FastMap::default(),
             library_token_enum: false,
-            const_tables: std::collections::BTreeMap::new(),
-            externs: std::collections::BTreeSet::new(),
+            const_tables: FastMap::default(),
+            externs: FastMap::default(),
             extern_dlls: FastMap::default(),
             pure_functions: std::collections::BTreeSet::new(),
             nonnegative_slots: std::collections::BTreeSet::new(),
@@ -1664,8 +1667,16 @@ impl<'a> CodeGenerator<'a> {
         label
     }
 
+    /// The cached `fn.<name>` label for a function index, or a fresh one.
+    fn call_target(&self, name: &str, callee_index: Option<usize>) -> std::rc::Rc<str> {
+        match callee_index {
+            Some(index) => std::rc::Rc::clone(&self.function_labels[index]),
+            None => std::rc::Rc::from(function_label(name)),
+        }
+    }
+
     /// A call padded so rsp stays 16-byte aligned at the ABI boundary.
-    fn call_site(&mut self, target: &str) {
+    fn call_site(&mut self, target: impl LabelName) {
         for home in &self.extra_homes {
             self.assembler.push(home);
             self.depth += 8;
@@ -5339,6 +5350,8 @@ Some((*slot, *index_slot))
     fn parameter_word_count(&self, type_name: &str) -> i64 {
         if type_name.starts_with("[]") {
             2
+        } else if matches!(type_name, "i64" | "f64" | "usize" | "u8" | "u32" | "u64" | "*u8") {
+            1
         } else if let Some(slots) = self.struct_slots.get(type_name) {
             *slots as i64
         } else if let Some(slots) = self.enum_slots.get(type_name) {
@@ -5360,20 +5373,20 @@ Some((*slot, *index_slot))
     }
     /// A call whose callee has a slice parameter or a slice return always takes
     /// the ordered two-word path; one register per argument would drop a word.
-    fn call_takes_multiword(&self, name: &str) -> bool {
-        self.function_index.get(name).is_some_and(|index| {
-            let f = &self.functions[*index];
+    fn call_takes_multiword(&self, callee_index: Option<usize>) -> bool {
+        callee_index.is_some_and(|index| {
+            let f = &self.functions[index];
             f.return_type.starts_with("[]")
                 || f.parameters.iter().any(|p| self.parameter_word_count(&p.type_name) > 1)
         })
     }
 
-    fn call_takes_float(&self, name: &str, arguments: &[Expr]) -> bool {
+    fn call_takes_float(&self, callee_index: Option<usize>, arguments: &[Expr]) -> bool {
         if arguments.len() > 4 {
             return false;
         }
-        self.function_index.get(name).is_some_and(|index| {
-            self.functions[*index].parameters.iter().take(arguments.len())
+        callee_index.is_some_and(|index| {
+            self.functions[index].parameters.iter().take(arguments.len())
                 .any(|p| p.type_name == "f64" && p.array_size.is_none())
         })
     }
@@ -6791,7 +6804,7 @@ Some((*slot, *index_slot))
     }
 
     fn emit_call(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)]) {
-        if self.externs.contains(name) {
+        if self.externs.contains_key(name) {
             self.emit_extern_call(name, arguments, homes);
             return;
         }
@@ -8389,19 +8402,20 @@ Some((*slot, *index_slot))
                 // A float parameter also rides the ordered path: its
                 // positional xmm register is set after the general-purpose
                 // pops, so the fast binding path cannot serve it.
-                if self.call_has_table_argument(arguments) || self.call_takes_multiword(name) {
-                    self.emit_ordered_call(name, arguments, homes);
+                let callee_index = self.function_index.get(name).copied();
+                if self.call_has_table_argument(arguments) || self.call_takes_multiword(callee_index) {
+                    self.emit_ordered_call(name, arguments, homes, callee_index);
                     return;
                 }
-                if self.call_takes_float(name, arguments) {
-                    self.emit_ordered_call(name, arguments, homes);
+                if self.call_takes_float(callee_index, arguments) {
+                    self.emit_ordered_call(name, arguments, homes, callee_index);
                     return;
                 }
                 let observable = arguments.iter()
                     .filter(|argument| argument_observable(argument, &self.pure_functions))
                     .count();
                 if arguments.len() > 4 || observable >= 2 {
-                    self.emit_ordered_call(name, arguments, homes);
+                    self.emit_ordered_call(name, arguments, homes, callee_index);
                     return;
                 }
                 // A skipped argument relies on the inline reading the caller's
@@ -8485,7 +8499,7 @@ Some((*slot, *index_slot))
                     if self.try_emit_foreign_inline(name, arguments, homes) {
                         return;
                     }
-                    let label = function_label(name);
+                    let label = self.call_target(name, callee_index);
                     self.call_site(&label);
                 }
             }
@@ -8941,7 +8955,8 @@ Some((*slot, *index_slot))
     /// arguments wait on the stack until all are known; stack arguments 4.. are stored
     /// into an outgoing area at `[rsp + 8(k-4)]`, where the callee reads them at
     /// `[rbp + 16 + 8(k-4)]` (SPEC Â§12).
-    fn emit_ordered_call(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)]) {
+    fn emit_ordered_call(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)],
+                         callee_index: Option<usize>) {
         if self.emit_node_field_call(name, arguments, homes) {
             return;
         }
@@ -8954,7 +8969,6 @@ Some((*slot, *index_slot))
         let registers = crate::codegen::ARGUMENT_REGISTERS;
         // Word width of each argument: a slice is two words (data, length), a
         // struct or enum one word per slot, a scalar one (ADR-391, ADR-394).
-        let callee_index = self.function_index.get(name).copied();
         let mut total_words = 0i64;
         for index in 0..arguments.len() {
             total_words += self.call_parameter_width(callee_index, index).1;
@@ -9116,7 +9130,7 @@ Some((*slot, *index_slot))
             if self.try_emit_foreign_inline(name, arguments, homes) {
                 return;
             }
-            let label = function_label(name);
+            let label = self.call_target(name, callee_index);
             self.call_site(&label);
             return;
         }
@@ -9185,7 +9199,8 @@ Some((*slot, *index_slot))
             }
             return;
         }
-        self.assembler.call(&function_label(name));
+        let label = self.call_target(name, callee_index);
+        self.assembler.call(&label);
         self.assembler.add_rsp(area);
         self.depth -= area;
         for home in self.extra_homes.iter().rev() {
@@ -12165,6 +12180,12 @@ Some((*slot, *index_slot))
         self.function_index = program.functions.iter().enumerate()
             .map(|(index, function)| (function.name.as_ref(), index))
             .collect();
+        self.function_labels = program.functions.iter().map(|function| {
+            let mut label = String::with_capacity(function.name.len() + 3);
+            label.push_str("fn.");
+            label.push_str(function.name.as_ref());
+            std::rc::Rc::from(label)
+        }).collect();
         for declared in &program.consts {
             if let Some(size) = declared.array_size {
                 let width = match declared.type_name.as_str() { "u8" => 1, "u32" => 4, _ => 8 };
@@ -12209,7 +12230,7 @@ Some((*slot, *index_slot))
         // `Buf` is built in and has no AST declaration (ADR-399).
         self.struct_slots.insert("Buf".to_string(), 3);
         self.struct_slots.insert("Map".to_string(), 4);
-        self.externs = program.externs.iter().map(|declared| declared.name.to_string()).collect();
+        self.externs = program.externs.iter().map(|declared| (declared.name.to_string(), ())).collect();
         self.extern_dlls = program.externs.iter()
             .map(|declared| (declared.name.to_string(),
                              declared.dll.clone().unwrap_or_else(|| crate::image::IMPORT_DLL.to_string())))
