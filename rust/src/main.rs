@@ -194,18 +194,33 @@ fn write_temp_exe(image: &[u8]) -> PathBuf {
     exe
 }
 
-/// A 128-bit FNV pair over the image bytes; the file name also carries the
-/// length, so a colliding hash cannot silently substitute another program
-/// without also matching its exact size.
+/// A 128-bit key over the image bytes from two independent 64-bit word-wise
+/// hashes; the file name also carries the length, so a colliding key cannot
+/// silently substitute another program without also matching its exact size.
 fn fnv128(bytes: &[u8]) -> (u64, u64) {
     let mut a: u64 = 0xcbf29ce484222325;
     let mut b: u64 = 0x6c62272e07bb0142;
-    for &byte in bytes {
-        a ^= byte as u64;
-        a = a.wrapping_mul(0x100000001b3);
-        b = b.wrapping_add(byte as u64);
-        b = b.wrapping_mul(0x9e3779b97f4a7c15);
+    let mut chunks = bytes.chunks_exact(8);
+    while let Some(chunk) = chunks.next() {
+        let word = u64::from_le_bytes(chunk.try_into().unwrap());
+        a = (a ^ word).wrapping_mul(0x100000001b3);
+        a = a.rotate_left(27) ^ (a >> 33);
+        b = b.wrapping_add(word).wrapping_mul(0x9e3779b97f4a7c15);
+        b = b.rotate_left(31) ^ (b >> 29);
     }
+    let tail = chunks.remainder();
+    let mut packed = tail.len() as u64;
+    for &byte in tail {
+        packed = (packed << 8) | byte as u64;
+    }
+    a = (a ^ packed).wrapping_mul(0x100000001b3);
+    b = (b ^ packed.rotate_left(17)).wrapping_mul(0x9e3779b97f4a7c15);
+    a ^= a >> 33;
+    a = a.wrapping_mul(0xff51afd7ed558ccd);
+    a ^= a >> 33;
+    b ^= b >> 33;
+    b = b.wrapping_mul(0xc4ceb9fe1a85ec53);
+    b ^= b >> 33;
     (a, b)
 }
 

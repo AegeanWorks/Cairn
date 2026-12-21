@@ -58,7 +58,7 @@ fn is_single_char_symbol(byte: u8) -> bool {
 }
 
 /// Whether an identifier spelling is one of the fixed keywords.
-fn is_keyword(text: &str) -> bool {
+pub(crate) fn is_keyword(text: &str) -> bool {
     matches!(text,
         "fn" | "let" | "var" | "if" | "else" | "while" | "for" | "in"
         | "return" | "break" | "continue" | "true" | "false" | "as" | "struct"

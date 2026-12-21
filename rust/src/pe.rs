@@ -312,8 +312,8 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     if !artifact.text_labels.contains_key(artifact.entry.as_str()) {
         return Err(format!("entry {:?} is not a .text label", artifact.entry));
     }
-    if let Some(name) = artifact.text_labels.keys()
-        .find(|name| artifact.rodata.labels.contains_key(name.as_ref())) {
+    if let Some(name) = artifact.rodata.labels.keys()
+        .find(|name| artifact.text_labels.contains_key(name.as_str())) {
         return Err(format!("label {:?} is bound in .text and .rdata", name));
     }
     let text_size = artifact.text.len();
@@ -333,11 +333,7 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
 
     patch_imports(&mut blob, &layout, rdata_rva, data_rva);
 
-    let mut targets: FastMap<std::borrow::Cow<'_, str>, usize> = artifact
-        .text_labels
-        .iter()
-        .map(|(name, offset)| (std::borrow::Cow::Borrowed(name.as_ref()), TEXT_RVA + offset))
-        .collect();
+    let mut targets: FastMap<std::borrow::Cow<'_, str>, usize> = FastMap::default();
     for (name, offset) in &artifact.rodata.labels {
         targets.insert(std::borrow::Cow::Borrowed(&*name),
                        rdata_rva + rodata_offset + offset);
@@ -363,8 +359,20 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     for (name, offset) in &artifact.writable_labels {
         targets.insert(std::borrow::Cow::Borrowed(&*name), writable_base + offset);
     }
+    let shadowed = targets.keys()
+        .any(|name| artifact.text_labels.contains_key(name.as_ref()));
+    let resolve = |name: &str| -> Option<usize> {
+        if shadowed {
+            targets.get(name).copied()
+                .or_else(|| artifact.text_labels.get(name).map(|offset| TEXT_RVA + offset))
+        } else {
+            artifact.text_labels.get(name).map(|offset| TEXT_RVA + offset)
+                .or_else(|| targets.get(name).copied())
+        }
+    };
 
-    let mut image = headers(text_size, text_raw, targets[artifact.entry.as_str()],
+    let entry = resolve(artifact.entry.as_str()).unwrap_or(0);
+    let mut image = headers(text_size, text_raw, entry,
                             rdata_size, rdata_raw, rdata_rva, virtual_data_len,
                             data_raw, data_rva, rdata_rva, layout.directory_size());
     let text_start = image.len();
@@ -372,14 +380,14 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     image.extend_from_slice(&artifact.text);
     let text = &mut image[text_start..];
     for (offset, target) in &artifact.fixups {
-        let Some(destination) = targets.get(target.as_ref()) else {
+        let Some(destination) = resolve(target.as_ref()) else {
             return Err(format!("unresolved label {:?} at text offset {}", target, offset));
         };
         if *offset + 4 > text.len() {
             return Err(format!("fixup for {:?} at text offset {} is outside the {}-byte .text",
                                target, offset, text.len()));
         }
-        put_i32(text, *offset, (*destination as i32) - ((TEXT_RVA + offset + 4) as i32));
+        put_i32(text, *offset, (destination as i32) - ((TEXT_RVA + offset + 4) as i32));
     }
 
     let rdata_start = text_start + text_raw;

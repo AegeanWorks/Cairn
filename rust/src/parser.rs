@@ -147,8 +147,7 @@ fn next_simple_token(bytes: &[u8], mut index: usize) -> Result<Option<(SimpleKin
                     index += 1;
                 }
                 let text = &bytes[start..index];
-                let keyword = std::str::from_utf8(text)
-                    .map_or(false, |text| crate::lexer::KEYWORDS.contains(&text));
+                let keyword = text == &b"struct"[..] || text == &b"enum"[..] || text == &b"mod"[..];
                 let kind = if keyword { SimpleKind::Keyword } else { SimpleKind::Ident };
                 return Ok(Some((kind, start, index)));
             }
@@ -225,16 +224,18 @@ fn quick_prescan_struct_names(source: &str, declared: &mut std::collections::BTr
                 }
             }
             SimpleKind::Keyword => {
-                let text = std::str::from_utf8(&bytes[start..end]).unwrap_or("");
-                if text == "mod" {
+                let text = &bytes[start..end];
+                if text == &b"mod"[..] {
                     if let Some((SimpleKind::Ident, name_start, name_end)) = ahead {
-                        pending = Some(std::str::from_utf8(&bytes[name_start..name_end])
-                            .unwrap_or("").to_string());
+                        let name = std::str::from_utf8(&bytes[name_start..name_end]).unwrap_or("");
+                        if !crate::lexer::is_keyword(name) {
+                            pending = Some(name.to_string());
+                        }
                     }
-                } else if text == "struct" || text == "enum" {
-                    if let Some((SimpleKind::Ident, name_start, name_end)) = ahead {
-                        let name = std::str::from_utf8(&bytes[name_start..name_end])
-                            .unwrap_or("").to_string();
+                } else if let Some((SimpleKind::Ident, name_start, name_end)) = ahead {
+                    let name = std::str::from_utf8(&bytes[name_start..name_end]).unwrap_or("");
+                    if !crate::lexer::is_keyword(name) {
+                        let name = name.to_string();
                         let qualified = match &prefix {
                             Some(module) => format!("{}::{}", module, name),
                             None => name,

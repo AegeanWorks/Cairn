@@ -617,12 +617,14 @@ struct PackedPairPlan {
 }
 
 /// Builtins that neither write output, consume input, stop the program nor trap.
-const PURE_BUILTINS: &[&str] = &[
-    "argc", "arg_byte", "str_len", "str_byte", "popcount", "clz", "ctz", "bswap", "rotl",
-    "mulhi", "abs", "sign", "min", "max", "clamp", "pow", "gcd", "lcm", "isqrt", "rotr",
-    "str_eq", "str_cmp", "saturating_add", "saturating_sub", "saturating_mul",
-    "saturating_abs", "abs_diff", "saturating_div", "str_chr", "str_str",
-];
+fn is_pure_builtin(name: &str) -> bool {
+    matches!(name,
+        "argc" | "arg_byte" | "str_len" | "str_byte" | "popcount" | "clz" | "ctz"
+        | "bswap" | "rotl" | "mulhi" | "abs" | "sign" | "min" | "max" | "clamp"
+        | "pow" | "gcd" | "lcm" | "isqrt" | "rotr" | "str_eq" | "str_cmp"
+        | "saturating_add" | "saturating_sub" | "saturating_mul" | "saturating_abs"
+        | "abs_diff" | "saturating_div" | "str_chr" | "str_str")
+}
 
 /// The syntactic upper bound of an expression's value when the expression is
 /// provably non-negative, or `None` when no proof exists. Only two shapes
@@ -673,7 +675,7 @@ fn proven_nonnegative_bound(expr: &Expr) -> Option<u128> {
 fn argument_observable(expression: &Expr, pure: &std::collections::BTreeSet<Cow<'static, str>>) -> bool {
     match expression {
             Expr::Call { name, arguments, .. } => {
-            !(PURE_BUILTINS.contains(&&**name) || pure.contains(name))
+            !(is_pure_builtin(name) || pure.contains(name))
                 || arguments.iter().any(|argument| argument_observable(argument, pure))
         }
         Expr::Binary {op, children, ..} => {
@@ -719,24 +721,121 @@ fn block_observable(block: &crate::syntax::Block, pure: &std::collections::BTree
     })
 }
 
-/// The greatest set of functions whose bodies are unobservable given each other: start
-/// from every function and drop any whose body observes, until nothing changes.
-fn pure_functions(functions: &[crate::syntax::Function]) -> std::collections::BTreeSet<Cow<'static, str>> {
-    let mut pure: std::collections::BTreeSet<Cow<'static, str>> = functions.iter().map(|function| function.name.clone())
-        .collect();
-    loop {
-        let impure: Vec<Cow<'static, str>> = functions.iter()
-            .filter(|function| pure.contains(&function.name)
-                && block_observable(&function.body, &pure))
-            .map(|function| function.name.clone())
-            .collect();
-        if impure.is_empty() {
-            return pure;
+/// Whether an expression directly observes (an impure builtin, an unknown
+/// callee or a division) and which declared functions it calls.
+fn direct_observable_expr(expression: &Expr,
+                          index: &FastMap<&str, usize>,
+                          callees: &mut Vec<usize>) -> bool {
+    match expression {
+        Expr::Call { name, arguments, .. } => {
+            let spelling: &str = name.as_ref();
+            let observable = if is_pure_builtin(spelling) {
+                false
+            } else if let Some(&target) = index.get(spelling) {
+                callees.push(target);
+                false
+            } else {
+                true
+            };
+            observable || arguments.iter().any(|argument| direct_observable_expr(argument, index, callees))
         }
-        for name in impure {
-            pure.remove(&name);
+        Expr::Binary { op, children, .. } => {
+            let crate::syntax::ExprPair { left, right } = &**children;
+            matches!(op.as_str(), "/" | "%")
+                || direct_observable_expr(left, index, callees)
+                || direct_observable_expr(right, index, callees)
+        }
+        Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
+            direct_observable_expr(inner, index, callees)
+        }
+        Expr::Index { operand, index: access, .. } => {
+            direct_observable_expr(operand, index, callees)
+                || direct_observable_expr(access, index, callees)
+        }
+        Expr::ArrayLiteral { elements, .. } => elements.iter()
+            .any(|element| direct_observable_expr(element, index, callees)),
+        Expr::ArrayFill { value, .. } => direct_observable_expr(value, index, callees),
+        _ => false,
+    }
+}
+
+fn direct_observable_block(block: &crate::syntax::Block,
+                           index: &FastMap<&str, usize>,
+                           callees: &mut Vec<usize>) -> bool {
+    block.statements.iter().any(|statement| match statement {
+        Stmt::Let { value, .. } | Stmt::Return { value, .. }
+        | Stmt::ExprStmt { expression: value, .. } => direct_observable_expr(value, index, callees),
+        Stmt::Assign { value, index: access, .. } => {
+            direct_observable_expr(value, index, callees)
+                || access.as_ref().is_some_and(|access| direct_observable_expr(access, index, callees))
+        }
+        Stmt::If { condition, then_block, else_block, .. } => {
+            direct_observable_expr(condition, index, callees)
+                || direct_observable_block(then_block, index, callees)
+                || else_block.as_ref().is_some_and(|other| direct_observable_block(other, index, callees))
+        }
+        Stmt::While { condition, body, .. } => {
+            direct_observable_expr(condition, index, callees)
+                || direct_observable_block(body, index, callees)
+        }
+        Stmt::For { start, end, body, .. } => {
+            direct_observable_expr(start, index, callees)
+                || direct_observable_expr(end, index, callees)
+                || direct_observable_block(body, index, callees)
+        }
+        Stmt::Block(inner) => direct_observable_block(inner, index, callees),
+        _ => false,
+    })
+}
+
+/// The greatest set of functions whose bodies are unobservable given each other:
+/// collect each function's direct observations and callees in one walk, then
+/// propagate impurity to callers until nothing changes.
+fn pure_functions(functions: &[crate::syntax::Function]) -> std::collections::BTreeSet<Cow<'static, str>> {
+    let mut index: FastMap<&str, usize> = FastMap::default();
+    for function in functions {
+        let name = function.name.as_ref();
+        if !index.contains_key(name) {
+            let slot = index.len();
+            index.insert(name, slot);
         }
     }
+    let count = index.len();
+    let mut direct = vec![false; count];
+    let mut callees: Vec<Vec<usize>> = vec![Vec::new(); count];
+    for function in functions {
+        let slot = index[function.name.as_ref()];
+        if direct_observable_block(&function.body, &index, &mut callees[slot]) {
+            direct[slot] = true;
+        }
+    }
+    let mut reverse: Vec<Vec<usize>> = vec![Vec::new(); count];
+    let mut pending: Vec<usize> = Vec::new();
+    for (slot, targets) in callees.iter_mut().enumerate() {
+        targets.sort_unstable();
+        targets.dedup();
+        for &target in targets.iter() {
+            reverse[target].push(slot);
+        }
+    }
+    let mut impure = direct;
+    for (slot, &flag) in impure.iter().enumerate() {
+        if flag {
+            pending.push(slot);
+        }
+    }
+    while let Some(slot) = pending.pop() {
+        for &caller in &reverse[slot] {
+            if !impure[caller] {
+                impure[caller] = true;
+                pending.push(caller);
+            }
+        }
+    }
+    functions.iter()
+        .filter(|function| !impure[index[function.name.as_ref()]])
+        .map(|function| function.name.clone())
+        .collect()
 }
 
 /// True unless the operand is a literal outside the sign-extended imm32 range.
@@ -1018,7 +1117,7 @@ fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
             Expr::Call { name, arguments, .. } => {
                 if name == "read_char" {
                     facts.reads_stdin = true;
-                } else if !crate::sema::BUILTINS.iter().any(|(known, _)| *known == name) {
+                } else if crate::sema::builtin_arity(name).is_none() {
                     facts.all_calls_builtin = false;
                 }
                 facts.makes_calls = true;
@@ -12060,6 +12159,8 @@ Some((*slot, *index_slot))
 
     pub fn generate(mut self, program: &'a Program) -> Artifact {
         self.assembler.size_only = self.size_only;
+        let hint = program.functions.len().max(1);
+        self.assembler.reserve(hint * 48, hint * 88, hint * 2300);
         self.functions = &program.functions;
         self.function_index = program.functions.iter().enumerate()
             .map(|(index, function)| (function.name.as_ref(), index))

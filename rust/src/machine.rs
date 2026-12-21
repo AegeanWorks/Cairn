@@ -113,6 +113,17 @@ impl Assembler {
         Self::default()
     }
 
+    /// Size the label tables and code buffer from the program's function count.
+    pub fn reserve(&mut self, labels: usize, fixups: usize, code: usize) {
+        self.labels.reserve(labels);
+        self.names.reserve(labels);
+        if !self.size_only {
+            self.label_order.reserve(labels);
+            self.fixups.reserve(fixups);
+            self.code.reserve(code);
+        }
+    }
+
     fn emit_rbp_displacement(&mut self, reg: u8, offset: i64) {
         if (-128..=127).contains(&offset) {
             self.emit([0x40 | ((reg & 7) << 3) | 5, (offset as u8 & 0xFF)]);
