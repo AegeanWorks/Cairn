@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797838903.10024,
-    "completed_head": "a95ef7e48b3776f7d006ca5eb2bd0868ccc229e6",
-    "completed_tree": "3058f90387293b2228393d37561696b024ab616f",
+    "completed_at": 1797853817.15325,
+    "completed_head": "e40686520db6813368293b963dddda415584c617",
+    "completed_tree": "74bf90c152bb7264627f32fc885f1a3ec28af90a",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797846102.59309,
+    "lease_until": 1797861015.39463,
     "owner": "acpRegistry:t3",
     "started_by": "acpRegistry:t3",
     "status": "completed",
-    "task_id": "cairn-compile-pipeline",
-    "updated_at": 1797838902.59309,
+    "task_id": "cairn-frontend-hotpaths",
+    "updated_at": 1797853815.39463,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,53 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "acpRegistry:evren3",
-      "checklists": "failed:arena-budget",
-      "description": "[2/2] Done: hoisted-constant second operands read in place (home != destination). Loop 51 -> 48 bytes, 18 -> 17 instructions, identical output; suite 473 passed, 1 ignored. abs_diff vs C unchanged at 1.047 median: the loop is latency-bound on the imul chain, and the remaining gap is GCC folding abs_diff(state*K+C, C) to |state*K| (12 vs 17 instructions). ADR-629 records this.",
-      "files_affected": [],
-      "phase": "phase4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-const-operand",
-      "timestamp": 1797245347.07385,
-      "timestamp_str": "2026-12-14 13:49:07"
-    },
-    {
-      "agent": "acpRegistry:evren3",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-const-operand' completed successfully.",
-      "head": "e3c1d1701add6d9799ef5fe3111d36ecb4d9de0f",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-const-operand",
-      "timestamp": 1797245347.30579,
-      "timestamp_str": "2026-12-14 13:49:07"
-    },
-    {
-      "agent": "acpRegistry:evren3",
-      "description": "[1/3] Plan: lower tokenize natively as one scan+write pass (gated on the library Token shape). Target: byte-identical token buffers and a materially faster tokenize probe; walk and compile must not regress; measured by hash-diff equivalence over the library plus 51 edge inputs and interleaved A/B. M2 implement + equivalence; M3 gates, ADR-629, commits.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "One frameless pass writes each record as it scans; both walk and compile drop several million cycles.",
-        "mitigation": "Whole-buffer hash equivalence over library plus 51 edge inputs before timing; suite; interleaved A/B with identical probe output.",
-        "risks": "contract: record encoding and padding must match token_record exactly; dependency: none; concurrency: none; state: rdi/rsi saved because either can be a home; the bytes record's next position differs for closed vs unterminated literals.",
-        "why": "The write pass is 8.0M of the tokenize probe and the largest remaining term in walk and compile; it pays two calls and a match per token."
-      },
-      "phase": "planning",
-      "phase_num": 2,
-      "plan_digest": "693d4e863b406058a76d22bb70ede077f852973fd3f01cd5b73dd284d8a9f5a9",
-      "status": "in_progress",
-      "task_id": "cairn-native-tokenize",
-      "timestamp": 1797249000.10319,
-      "timestamp_str": "2026-12-14 14:50:00"
-    },
     {
       "agent": "acpRegistry:evren3",
       "checklists": "failed:arena-budget",
@@ -386,6 +339,67 @@
       "task_id": "cairn-compile-pipeline",
       "timestamp": 1797838903.10024,
       "timestamp_str": "2026-12-21 10:41:43"
+    },
+    {
+      "agent": "acpRegistry:t3",
+      "description": "[1/2] Plan: trim three front-end hot paths with byte-identical output: (1) assembler label methods take a LabelName trait so interned Rc<str> labels reuse the existing Rc without name-table lookups; (2) parse_owned first parses with a deferred-type streaming parser that records not-yet-declared type names instead of running the byte-level struct prescan, and falls back to the exact prescan parser on any parse error, lex error or unresolved type name; (3) sema stores each function's parameter facts in one ParamSignature entry and hoists the extern-pointer lookup out of the argument loop. Target fixed before the wave: phase-probe total -5 percent with parse -8 percent, analyze -8 percent and generate -8 percent; build probe -5 percent; run probe -2 percent; images byte-identical and budgets unchanged.",
+      "files_affected": [],
+      "head": "ebe308b1143e114fb62d04089b581772ac19eea5",
+      "impact_assessment": {
+        "benefits": "Lower front-end time on every compile: parse about -10 percent, analyze about -13 percent, generate about -9 percent; phase total about -8 percent; end-to-end build and run probes improve with byte-identical images.",
+        "mitigation": "Interleaved A/B phase probe against the 4b3d08d compiler; byte-identical walk, compile and 47 benchmark images; 591 golden parity hashes and full cargo test; 9 project gates; G-004 sweep documented in its own ADR.",
+        "risks": "contract: golden parity (591 hashes) pins emitted bytes and diagnostics; dependency: none; concurrency: none; state: the deferred parser is used only for successful parses, and any parse error, lex error or unresolved type name reruns the exact prescan parser so diagnostics stay unchanged; interned Rc<str> labels are already unique and labels stay keyed by string content.",
+        "why": "Profiling the library probe showed parse at 5.0 ms with a 0.75 ms struct prescan, generate at 5.6 ms with 30,998 name intern hits (one per label bind and rel32) and 15,571 label lookups, and analyze at 2.0 ms performing four parameter-map lookups per call plus a per-argument extern-pointer lookup."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "1c39cf63a3e5356991573de15a748a2b28b0efa6b08e79a6cba6318e15a591b4",
+      "status": "in_progress",
+      "task_id": "cairn-frontend-hotpaths",
+      "timestamp": 1797853154.59914,
+      "timestamp_str": "2026-12-21 14:39:14",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "acpRegistry:t3",
+      "checklists": "passed",
+      "description": "[2/2] Done. ADR-656..659 landed: assembler label methods take a LabelName trait so interned Rc<str> labels reuse the Rc without name-table lookups; parse_owned parses optimistically with deferred type names and falls back to the exact prescan parser on any error or unresolved name; sema stores one ParamSignature per function and hoists extern pointer flags out of the argument loop. Interleaved A/Bs against ebe308b: phase total 15.54->14.29 ms (-8.0%) walk and 15.58->13.97 ms (-10.3%) compile; parse -11.2/-11.6%, analyze -11.7/-13.7%, generate -8.8/-8.3%; build probe 23.97->22.51 ms (-6.1%) and 23.62->22.52 ms (-4.7%) walk, 23.95->22.56 (-5.8%) and 22.64->21.64 (-4.4%) compile; run probe 38.76->37.48 (-3.3%) and 37.08->37.04 (-0.1%) walk, 41.89->40.49 (-3.3%) and 41.42->40.46 (-2.3%) compile. Emitted images byte-identical on walk/compile probes and all 47 benchmarks; 591 golden hashes, 476 tests (1 ignored), 9/9 gates pass. Debug binary 2,985,984 vs 2,999,808 bytes. G-004 sweep saved a case-disturbed record which was deleted per ADR-240/649, documented in ADR-659; history unchanged at 106 records. (Baseline is ebe308b; the phase-2 plan text 4b3d08d reference was the previous wave base.)",
+      "files_affected": [],
+      "head": "e40686520db6813368293b963dddda415584c617",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-frontend-hotpaths",
+      "timestamp": 1797853815.39463,
+      "timestamp_str": "2026-12-21 14:50:15",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "acpRegistry:t3",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-frontend-hotpaths' completed successfully.",
+      "head": "e40686520db6813368293b963dddda415584c617",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-frontend-hotpaths",
+      "timestamp": 1797853817.15325,
+      "timestamp_str": "2026-12-21 14:50:17"
     }
   ],
   "version": 1
