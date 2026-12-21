@@ -183,19 +183,24 @@ const NO_STRUCT: u16 = u16::MAX;
 /// No enum: the binding is not a tagged value.
 const NO_ENUM: u16 = u16::MAX;
 
+/// One function's parameter facts, aligned with its parameter list.
+#[derive(Clone)]
+struct ParamSignature {
+    /// `Some(n)` for an `[n]i64` reference parameter, `None` for a scalar.
+    arrays: Arc<[Option<usize>]>,
+    /// Which parameters are f64.
+    floats: Arc<[bool]>,
+    /// Each parameter's width: 0 = i64/usize identity, 1 = u8, 2 = u32.
+    widths: Arc<[u8]>,
+    /// Each parameter's declared type name; imported functions omit this.
+    types: Option<Arc<[String]>>,
+}
+
 /// One pass over a parsed program, mutating slots and collecting diagnostics.
 pub struct Analyzer {
     diagnostics: Vec<Diagnostic>,
     arities: FastMap<Cow<'static, str>, usize>,
-    /// Each function's parameter kinds: `Some(n)` for an `[n]i64` reference
-    /// parameter, `None` for a scalar, aligned with the parameter list.
-    param_arrays: FastMap<Cow<'static, str>, Arc<[Option<usize>]>>,
-    /// Which of each function's parameters are f64, aligned with the list.
-    param_floats: FastMap<Cow<'static, str>, Arc<[bool]>>,
-    /// Each parameter's width: 0 = i64/usize identity, 1 = u8, 2 = u32.
-    param_widths: FastMap<Cow<'static, str>, Arc<[u8]>>,
-    /// Each function's declared parameter type names, aligned with the list.
-    param_types: FastMap<Cow<'static, str>, Arc<[String]>>,
+    params: FastMap<Cow<'static, str>, ParamSignature>,
     /// Each function's declared return type.
     returns: FastMap<Cow<'static, str>, String>,
     /// Every declared `struct`, by name, with its field layout (ADR-392).
@@ -232,10 +237,7 @@ impl Analyzer {
         Self {
             diagnostics: Vec::new(),
             arities: FastMap::default(),
-            param_arrays: FastMap::default(),
-            param_floats: FastMap::default(),
-            param_widths: FastMap::default(),
-            param_types: FastMap::default(),
+            params: FastMap::default(),
             returns: FastMap::default(),
             structs: FastMap::default(),
             struct_names: Vec::new(),
@@ -616,22 +618,12 @@ impl Analyzer {
                 );
             }
             self.arities.insert(function.name.clone(), function.parameters.len());
-            self.param_arrays.insert(
-                function.name.clone(),
-                function.parameters.iter().map(|p| p.array_size).collect(),
-            );
-            self.param_floats.insert(
-                function.name.clone(),
-                function.parameters.iter().map(|p| p.type_name == "f64").collect(),
-            );
-            self.param_widths.insert(
-                function.name.clone(),
-                function.parameters.iter().map(|p| width_of_type(&p.type_name)).collect(),
-            );
-            self.param_types.insert(
-                function.name.clone(),
-                function.parameters.iter().map(|p| p.type_name.clone()).collect(),
-            );
+            self.params.insert(function.name.clone(), ParamSignature {
+                arrays: function.parameters.iter().map(|p| p.array_size).collect(),
+                floats: function.parameters.iter().map(|p| p.type_name == "f64").collect(),
+                widths: function.parameters.iter().map(|p| width_of_type(&p.type_name)).collect(),
+                types: Some(function.parameters.iter().map(|p| p.type_name.clone()).collect()),
+            });
             self.returns.insert(
                 function.name.clone(),
                 function.return_type.clone(),
@@ -681,9 +673,12 @@ impl Analyzer {
                 }
             }
             self.arities.insert(declared.name.clone(), declared.parameters.len());
-            self.param_arrays.insert(declared.name.clone(), vec![None; declared.parameters.len()].into());
-            self.param_floats.insert(declared.name.clone(), floats.into());
-            self.param_widths.insert(declared.name.clone(), widths.into());
+            self.params.insert(declared.name.clone(), ParamSignature {
+                arrays: vec![None; declared.parameters.len()].into(),
+                floats: floats.into(),
+                widths: widths.into(),
+                types: None,
+            });
             if let Some(return_type) = &declared.return_type {
                 self.returns.insert(declared.name.clone(), return_type.clone());
             }
@@ -2380,30 +2375,31 @@ impl Analyzer {
             }
         }
         // Share the signature while nested argument checks borrow the analyzer mutably.
-        let kinds = self.param_arrays.get(name).cloned();
-        let float_args = self.param_floats.get(name).cloned();
-        let width_args = self.param_widths.get(name).cloned();
-        let type_args = self.param_types.get(name).cloned();
-        let unsigned_call = width_args.as_ref().map_or(false, |widths| widths.iter().any(|w| *w == 3))
+        let params = self.params.get(name).cloned();
+        let kinds = params.as_ref().map(|p| p.arrays.as_ref());
+        let float_args = params.as_ref().map(|p| p.floats.as_ref());
+        let width_args = params.as_ref().map(|p| p.widths.as_ref());
+        let type_args = params.as_ref().and_then(|p| p.types.as_deref());
+        let pointer_flags = self.extern_pointers.get(name).cloned();
+        let unsigned_call = width_args.map_or(false, |widths| widths.iter().any(|w| *w == 3))
             || matches!(name.as_ref(), "ucmp_lt" | "ucmp_le" | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr");
         let saved_literal_max = self.literal_max;
         if unsigned_call {
             self.literal_max = u64::MAX as i128;
         }
         for (index, argument) in arguments.iter_mut().enumerate() {
-            match kinds.as_ref().and_then(|k| k.get(index)).copied().flatten() {
+            match kinds.and_then(|k| k.get(index)).copied().flatten() {
                 Some(want) => self.check_array_argument(argument, name, index, want, path),
                 None => {
                     self.check_expression(argument, path);
-                    if let Some(declared) = type_args.as_ref().and_then(|types| types.get(index)) {
+                    if let Some(declared) = type_args.and_then(|types| types.get(index)) {
                         self.check_aggregate_argument(argument, name, index, declared, path);
                     }
-                    if self.extern_pointers.get(name).and_then(|flags| flags.get(index)).copied().unwrap_or(false) {
+                    if pointer_flags.as_ref().and_then(|flags| flags.get(index)).copied().unwrap_or(false) {
                         self.check_pointer_argument(argument, name, index, path);
                     }
                     let argument_float = self.float_of(argument);
-                    let wants_float =
-                        float_args.as_ref().and_then(|k| k.get(index)).copied();
+                    let wants_float = float_args.and_then(|k| k.get(index)).copied();
                     if wants_float == Some(true) && !argument_float {
                         self.report(
                             "E3020",
@@ -2430,7 +2426,7 @@ impl Analyzer {
                             path,
                         );
                     }
-                    if let Some(width) = width_args.as_ref().and_then(|w| w.get(index)).copied() {
+                    if let Some(width) = width_args.and_then(|w| w.get(index)).copied() {
                         if width > 0 {
                             self.check_width_value(argument, width, name, argument.span(), path, "is passed to");
                         }
@@ -2526,8 +2522,8 @@ impl Analyzer {
             return;
         };
         if let Some(table) = self.const_tables.get(name).copied() {
-            let wants_float = self.param_floats.get(callee)
-                .and_then(|k| k.get(position)).copied().unwrap_or(false);
+            let wants_float = self.params.get(callee)
+                .and_then(|params| params.floats.get(position)).copied().unwrap_or(false);
             if table.size != want {
                 self.report("E3018", &format!("argument {} of '{}' must be an array of {} element(s)", position + 1, callee, want), "The table's element count must equal the parameter's.", *span, path);
             } else if wants_float {
@@ -2547,8 +2543,8 @@ impl Analyzer {
             Some(binding) if binding.array_size == Some(want) => {
                 // The element types must match too: an f64 array parameter
                 // takes an f64 array argument, an i64 one an i64 array.
-                let wants_float = self.param_floats.get(callee)
-                    .and_then(|k| k.get(position)).copied().unwrap_or(false);
+                let wants_float = self.params.get(callee)
+                    .and_then(|params| params.floats.get(position)).copied().unwrap_or(false);
                 if binding.float != wants_float {
                     self.report(
                         "E3018",

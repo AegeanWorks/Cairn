@@ -84,6 +84,10 @@ pub struct Parser {
     /// Struct names declared anywhere in the file, collected before parsing so
     /// a struct is a valid type name in every position.
     declared_structs: std::collections::BTreeSet<String>,
+    /// True while parsing without a prescan: type names not yet declared are
+    /// recorded in `pending_types` instead of failing at once.
+    deferred_types: bool,
+    pending_types: Vec<Cow<'static, str>>,
 }
 
 #[derive(Clone, Copy)]
@@ -325,6 +329,8 @@ impl Parser {
             last_span: Span::point(0, 1, 1),
             depth: 0,
             declared_structs: std::collections::BTreeSet::from(["Buf".to_string(), "Map".to_string()]),
+            deferred_types: false,
+            pending_types: Vec::new(),
         }
     }
 
@@ -344,6 +350,20 @@ impl Parser {
                 }
             }
         }
+        Self::from_source_with(source, path, declared_structs, false)
+    }
+
+    /// Streaming parser without the struct prescan: a type name that is not yet
+    /// declared is resolved after the whole file is parsed.
+    fn from_source_deferred(source: &'static str, path: &str) -> Self {
+        let declared_structs =
+            std::collections::BTreeSet::from(["Buf".to_string(), "Map".to_string()]);
+        Self::from_source_with(source, path, declared_structs, true)
+    }
+
+    fn from_source_with(source: &'static str, path: &str,
+                        declared_structs: std::collections::BTreeSet<String>,
+                        deferred_types: bool) -> Self {
         let eof = Token { kind: "eof", text: std::borrow::Cow::Borrowed(""),
                           span: Span::point(0, 1, 1), value: 0 };
         let tokens: Vec<ManuallyDrop<Token>> =
@@ -360,6 +380,8 @@ impl Parser {
             last_span: Span::point(0, 1, 1),
             depth: 0,
             declared_structs,
+            deferred_types,
+            pending_types: Vec::new(),
         };
         for k in 0..6 {
             let token = if parser.eof_at != usize::MAX {
@@ -451,6 +473,7 @@ impl Parser {
                 let declared = self.parse_struct()?;
                 if first_span.is_none() { first_span = Some(declared.span); }
                 last_span = Some(declared.span);
+                self.declared_structs.insert(declared.name.to_string());
                 structs.push(declared);
             } else if self.peek().is_keyword("extern") {
                 let declared = self.parse_extern()?;
@@ -466,11 +489,18 @@ impl Parser {
                 let declared = self.parse_enum()?;
                 if first_span.is_none() { first_span = Some(declared.span); }
                 last_span = Some(declared.span);
+                self.declared_structs.insert(declared.name.to_string());
                 enums.push(declared);
             } else if self.peek().is_keyword("mod") {
                 let declared = self.parse_mod()?;
                 if first_span.is_none() { first_span = Some(declared.span); }
                 last_span = Some(declared.span);
+                for item in &declared.structs {
+                    self.declared_structs.insert(item.name.to_string());
+                }
+                for item in &declared.enums {
+                    self.declared_structs.insert(item.name.to_string());
+                }
                 functions.extend(declared.functions);
                 structs.extend(declared.structs);
                 enums.extend(declared.enums);
@@ -893,13 +923,17 @@ impl Parser {
             let member = self.nth(3).unwrap().clone();
             let qualified = format!("{}::{}", token.text, member.text);
             if !self.declared_structs.contains(&qualified) {
-                return Err(fail(
-                    "E2002",
-                    &format!("unknown type '{}'", qualified),
-                    "Declare the struct inside its module first.",
-                    token.span,
-                    &self.path,
-                ));
+                if self.deferred_types {
+                    self.pending_types.push(Cow::Owned(qualified.clone()));
+                } else {
+                    return Err(fail(
+                        "E2002",
+                        &format!("unknown type '{}'", qualified),
+                        "Declare the struct inside its module first.",
+                        token.span,
+                        &self.path,
+                    ));
+                }
             }
             self.advance();
             self.advance();
@@ -911,13 +945,17 @@ impl Parser {
         if !TYPE_NAMES.contains(&token.text.as_ref())
             && !self.declared_structs.contains(token.text.as_ref())
         {
-            return Err(fail(
-                "E2002",
-                &format!("unknown type '{}'", token.text),
-                "Cairn has six types: i64, f64, usize, u8, u32 and u64; write one of them.",
-                token.span,
-                &self.path,
-            ));
+            if self.deferred_types {
+                self.pending_types.push(token.text.clone());
+            } else {
+                return Err(fail(
+                    "E2002",
+                    &format!("unknown type '{}'", token.text),
+                    "Cairn has six types: i64, f64, usize, u8, u32 and u64; write one of them.",
+                    token.span,
+                    &self.path,
+                ));
+            }
         }
         self.advance();
         Ok((None, token.text.into_owned()))
@@ -1660,6 +1698,22 @@ pub fn parse_owned(source: String, path: &str) -> Result<Program, DiagnosticErro
     // borrow its spelling with no per-token allocation. The process is one-shot
     // (or, in the differential harness, the leak is bounded by the input size).
     let source: &'static str = Box::leak(source.into_boxed_str());
+    let mut parser = Parser::from_source_deferred(source, path);
+    let outcome = parser.parse_program();
+    if parser.lex_error.is_none() {
+        if let Ok(program) = outcome {
+            if parser.pending_types.iter()
+                .all(|name| parser.declared_structs.contains(name.as_ref()))
+            {
+                return Ok(program);
+            }
+        }
+    }
+    parse_exact(source, path)
+}
+
+/// The pre-scan parser, used as the exact fallback for diagnostics.
+fn parse_exact(source: &'static str, path: &str) -> Result<Program, DiagnosticError> {
     let mut parser = Parser::from_source(source, path);
     let result = parser.parse_program();
     if let Some(error) = parser.lex_error {
