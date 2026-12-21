@@ -1,61 +1,30 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797884430.69873,
-    "completed_head": "47b841df4f149b2e1824cbd09a898d91e4562994",
-    "completed_tree": "9f08e3156b99f29d8715c0bd234820e1c6898805",
+    "completed_at": 1797888930.55859,
+    "completed_head": "c2becaf8b16f623a4ebac66840b0c983df5d7e02",
+    "completed_tree": "58d585e73237b0ac62e1e5cde25e8835403ed137",
     "continuations": [],
+    "forced_completion": {
+      "agent": "acpRegistry:t3",
+      "at": 1797888930.55859,
+      "reason": "Fixed-target A/B timings drifted and showed no reliable parse improvement; reverted the uncommitted parser edit per G-005."
+    },
+    "impact_assessment": {
+      "benefits": "Lower token-copy work on array, pointer and named type parsing while preserving parser diagnostics and output.",
+      "mitigation": "Establish a parse-specific A/B baseline at c2becaf; move only tokens that are consumed on valid paths; keep the corpus, compare all 591 golden hashes and 47 benchmark images, run the full project gates and G-004 sweep.",
+      "risks": "contract: invalid-type diagnostic text, spans and precedence must stay exact; dependency: std only; concurrency: single-threaded parser ownership; state: no workspace artifacts or benchmark targets may drift.",
+      "why": "Type parsing clones a full Token before advancing it; eliminating that copy may reduce the parse cost on the library workload."
+    },
     "last_phase": "in_progress",
-    "lease_until": 1797891601.96632,
+    "lease_until": 1797895888.28271,
     "owner": "acpRegistry:t3",
     "started_by": "acpRegistry:t3",
     "status": "completed",
-    "task_id": "cairn-generator-sema-fastpaths",
-    "updated_at": 1797884401.96632
+    "task_id": "cairn-parser-token-moves",
+    "updated_at": 1797888688.28271
   },
   "checkpoints": [
-    {
-      "agent": "acpRegistry:t3",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-generate-throughput' completed successfully.",
-      "head": "233951658d51239d46f9d7eca0be243e4f04b21c",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-generate-throughput",
-      "timestamp": 1797810052.65919,
-      "timestamp_str": "2026-12-21 02:40:52"
-    },
-    {
-      "agent": "acpRegistry:t3",
-      "description": "[1/2] Plan: cut allocation traffic across the compile pipeline: intern generated labels as Rc<str> via an assembler scratch buffer so fresh() allocates no temporary String, build function/IAT labels with String::with_capacity instead of format!, hold static register names, pre-size home_slots and reuse the empty body; make the PE linker check section conflicts from the small rodata/writable maps; keep struct/enum sources on the streaming parser with a byte-level struct-name pre-scan and a full-lexer fallback, and borrow escape-free ASCII string literals from the source; index parser peek/advance directly. Target fixed before the change (set after profiling): generate allocations at least 40 percent lower, link phase at least 30 percent faster, parse allocation bytes materially lower with parse time neutral, and total compile/build measurably faster with byte-identical output and every gate green.",
-      "files_affected": [],
-      "head": "3538f777eb3bd7eb32123b8847957bb81ed13a71",
-      "impact_assessment": {
-        "benefits": "Generate allocations -45 percent and reallocations -90 percent, link -38 to -41 percent, parse allocation bytes -45 percent with the token buffer and extra source leak gone; end-to-end build -5 to -8 percent and run -2 to -4 percent against 3538f77.",
-        "mitigation": "Interleaved A/B phase probe and build/run probes against 3538f77; 591 frozen golden hashes; full 476-test suite; 9 project gates; G-004 sweep recorded in ADR-649.",
-        "risks": "contract: golden parity (591 hashes) pins emitted bytes and diagnostics; dependency: none; concurrency: none; state: the quick struct-name shortcut never accepts escapes, non-ASCII, exponent or oversized numbers and falls back to the full streaming lexer so lexical-error precedence matches the old tokenize-failure path.",
-        "why": "Allocation profiling of the library probe showed parse writing 12.97 MB (5.56 MB token vector plus two 308 KB source copies) and generate doing 31,625 allocations and 4,311 reallocations; link spent 2.2 ms walking 10,982 text labels against two BTreeMaps."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "4647287e3a91deb943806a28468ae658b78e5d39ee5e2781540c507d278d3eea",
-      "status": "in_progress",
-      "task_id": "cairn-compile-allocs",
-      "timestamp": 1797836010.06281,
-      "timestamp_str": "2026-12-21 09:53:30",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "acpRegistry:t3",
       "checklists": "passed",
@@ -401,6 +370,42 @@
       "task_id": "cairn-generator-sema-fastpaths",
       "timestamp": 1797884430.69873,
       "timestamp_str": "2026-12-21 23:20:30"
+    },
+    {
+      "agent": "acpRegistry:t3",
+      "description": "[1/3] Measure removing parser token clones",
+      "files_affected": [],
+      "head": "0cf4d7ccc939311821b993f9896ca238f8164dc7",
+      "impact_assessment": {
+        "benefits": "Lower token-copy work on array, pointer and named type parsing while preserving parser diagnostics and output.",
+        "mitigation": "Establish a parse-specific A/B baseline at c2becaf; move only tokens that are consumed on valid paths; keep the corpus, compare all 591 golden hashes and 47 benchmark images, run the full project gates and G-004 sweep.",
+        "risks": "contract: invalid-type diagnostic text, spans and precedence must stay exact; dependency: std only; concurrency: single-threaded parser ownership; state: no workspace artifacts or benchmark targets may drift.",
+        "why": "Type parsing clones a full Token before advancing it; eliminating that copy may reduce the parse cost on the library workload."
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "a73a7920de9b0abba2906ec6bef292833710402fc196b713314b2876fde60378",
+      "status": "in_progress",
+      "task_id": "cairn-parser-token-moves",
+      "timestamp": 1797888688.28271,
+      "timestamp_str": "2026-12-22 00:31:28"
+    },
+    {
+      "agent": "acpRegistry:t3",
+      "delivery": {
+        "forced": true,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-parser-token-moves' completed successfully.",
+      "head": "c2becaf8b16f623a4ebac66840b0c983df5d7e02",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-parser-token-moves",
+      "timestamp": 1797888930.55859,
+      "timestamp_str": "2026-12-22 00:35:30"
     }
   ],
   "version": 1
