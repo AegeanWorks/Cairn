@@ -1,105 +1,19 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797877075.37657,
-    "completed_head": "d3e9c91aea8ca1d9c07b1fee21d5b3bd3b3bf088",
-    "completed_tree": "6d90fe9420d5e5af00e3ff590adc8e3203a6af91",
+    "completed_at": 1797884430.69873,
+    "completed_head": "47b841df4f149b2e1824cbd09a898d91e4562994",
+    "completed_tree": "9f08e3156b99f29d8715c0bd234820e1c6898805",
     "continuations": [],
-    "last_phase": "phase 4",
-    "lease_until": 1797884274.06942,
+    "last_phase": "in_progress",
+    "lease_until": 1797891601.96632,
     "owner": "acpRegistry:t3",
     "started_by": "acpRegistry:t3",
     "status": "completed",
-    "task_id": "cairn-label-link-caches",
-    "updated_at": 1797877074.06942,
-    "workspaces": [
-      {
-        "name": "cairn",
-        "path": "projects/cairn"
-      }
-    ]
+    "task_id": "cairn-generator-sema-fastpaths",
+    "updated_at": 1797884401.96632
   },
   "checkpoints": [
-    {
-      "agent": "acpRegistry:t3",
-      "checklists": "passed",
-      "description": "[2/2] Done. ADR-638..641 landed on top of ADR-631..637: both speed budgets lowered to 100 ms on the user's instruction (ADR-638), ordered-call inlines for emit_load_slot/emit_store_slot, word_is and push2/3/4, and compile-pass keyword gates; stale shape tables removed, adjacent buf_push runs folded into push2/3/4, compact profile opt-level z with fat LTO and dev/test stripped (ADR-639); WritableData logical size with sparse BSS, FNV-1a compiler maps, interned Rc<str> label names and byte-wise lexer scans (ADR-640/641). Evidence: 9/9 gates (hygiene, guidelines, secrets, test, rust-test, arena-budget, front-end-parity, parse-stmt-differential, speed-budget), 476 passed and 1 ignored, 591 frozen golden parity hashes, arena 699,418 total / 269,240 tokens, walk and compile 45-51 ms against 100/100, library 235 functions and 307,250 bytes. G-004 wall-clock sweep recorded in ADR-642: the saved window had C baselines up 11-43 percent on the flagged cases, so the record was deleted and 86b54cd stays the reference; the wave leaves generated benchmark code untouched.",
-      "files_affected": [],
-      "head": "3e93ba52f214feee8861e622a762dcf14588e0db",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-throughput-wave",
-      "timestamp": 1797805119.59539,
-      "timestamp_str": "2026-12-21 01:18:39",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "acpRegistry:t3",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-throughput-wave' completed successfully.",
-      "head": "3e93ba52f214feee8861e622a762dcf14588e0db",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-throughput-wave",
-      "timestamp": 1797805120.49045,
-      "timestamp_str": "2026-12-21 01:18:40"
-    },
-    {
-      "agent": "acpRegistry:t3",
-      "description": "[1/2] Plan: cut the Rust backend's generate phase on the speed probe (baseline best-of-N about 11.8 ms generate and 26 ms total on the loaded host; quiet baseline 10.1 ms and 21.4 ms): manual decimal formatting in fresh() instead of format!, single-lookup label binding in the assembler, remove redundant clones of fresh label names, and consolidate the per-function prep walks (float slots, float arrays, array widths, string bounds, assigned slots) into the analysis walk while removing per-function owned String register lists. Target fixed before the change: generate at least 15 percent faster and total compile at least 5 percent faster in an interleaved A/B with byte-identical output (591 golden hashes) and every gate green; speed budget must stay under 100 ms with no budget or corpus change.",
-      "files_affected": [],
-      "head": "a71fa0039d0a33d50826d33d177ca343aa9f3fc0",
-      "impact_assessment": {
-        "benefits": "Lower compile latency for every build: target about 1.5-2 ms off generate and about 1.5 ms off the whole compile, plus less allocator churn in the generator.",
-        "mitigation": "Interleaved A/B of the phase probe against the saved baseline binary; 591 frozen golden hashes; full suite; all 9 project gates.",
-        "risks": "contract: golden parity hashes pin every emitted byte and the listing; dependency: none; concurrency: none; state: candidate label numbering and binding order must stay identical so every golden output matches exactly.",
-        "why": "ADR-640/641 brought compile to about 21 ms quiet (parse 5.3, analyze 2.1, lower 1.7, generate 10.1, link 2.0); generate is now 46 percent of the parent compile and the speed-budget probe still pays about 43-50 ms."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "38154b93b0521fd4a9830a25222a4669c7e5f7ea37e572b8c951b22a8577849a",
-      "status": "in_progress",
-      "task_id": "cairn-generate-throughput",
-      "timestamp": 1797808319.27495,
-      "timestamp_str": "2026-12-21 02:11:59",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "acpRegistry:t3",
-      "checklists": "passed",
-      "description": "[2/2] Done. ADR-643..645 landed: analyze_function collects all per-function facts in one walk (arrays, nonneg slots, float slots/arrays, array widths, string bounds, home ranks) and emit_function consumes them without rebuilding; fresh() formats labels with a digit loop, Assembler::label interns and inserts once, redundant fresh-label clones are gone and the epilogue/function label are built once; emit_ordered_call computes parameter widths/floats on demand and drops the per-call vectors and extra_homes clone, and the fast call path uses a fixed parkable array. The builder lowers for loops in place via lower_for_loops_mut (ADR-644). Measured: interleaved phase probe generate 12.22->9.76 ms (-20%) and total 25.71->24.03 ms (-6.5%); end-to-end against the a71fa00 binary build probe -9.4%/-10.1% and run probe -11.7%/-6.7%; walk probe image byte-identical; 591 golden hashes, 476 passed and 1 ignored, 9/9 gates, speed and arena budgets unchanged in target. G-004 sweep refused by the drift bound (probe 15.94 ms vs 11.8, ADR-645); benchmark_history unchanged.",
-      "files_affected": [],
-      "head": "233951658d51239d46f9d7eca0be243e4f04b21c",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-generate-throughput",
-      "timestamp": 1797810052.11753,
-      "timestamp_str": "2026-12-21 02:40:52",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "acpRegistry:t3",
       "delivery": {
@@ -419,6 +333,74 @@
       "task_id": "cairn-label-link-caches",
       "timestamp": 1797877075.37657,
       "timestamp_str": "2026-12-21 21:17:55"
+    },
+    {
+      "agent": "acpRegistry:t3",
+      "description": "[1/3] Measure generator first-byte filters and shared sema signatures",
+      "files_affected": [],
+      "head": "c3d7a5f6ae0d35923d5015734bcffc1e6ad8f6f2",
+      "impact_assessment": {
+        "benefits": "Fewer hash lookups and repeated signature allocations; paired phase probe previously showed analyze -12 to -15 percent and generate -3.7 to -3.9 percent.",
+        "mitigation": "Populate filters at declaration time and retain map lookup on possible hits; validate with all 9 gates and 591 golden parity hashes; compare G-004 on a pinned quiet core and remove disturbed records per prior ADR protocol.",
+        "risks": "contract: first-byte filters must have no false negatives; dependency: std only; concurrency: no shared mutable state; state: benchmark history and local ADR must remain consistent with the verified candidate.",
+        "why": "Reduce generator map probes and sema signature cloning on frequent names while preserving exact compiler output."
+      },
+      "phase": "in_progress",
+      "phase_num": 2,
+      "plan_digest": "e93d03be6f2312e40feb06b3726d416d6d0e8049c2384ad7ce3986e72d91f5e4",
+      "status": "in_progress",
+      "task_id": "cairn-generator-sema-fastpaths",
+      "timestamp": 1797884194.70792,
+      "timestamp_str": "2026-12-21 23:16:34"
+    },
+    {
+      "agent": "acpRegistry:t3",
+      "description": "[2/3] Record output-preserving generator and sema fast paths; retain the clean G-004 baseline and discard the disturbed candidate record",
+      "files_affected": [
+        "rust/src/generator.rs"
+      ],
+      "head": "c3d7a5f6ae0d35923d5015734bcffc1e6ad8f6f2",
+      "phase": "in_progress",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-generator-sema-fastpaths",
+      "timestamp": 1797884288.78514,
+      "timestamp_str": "2026-12-21 23:18:08"
+    },
+    {
+      "agent": "acpRegistry:t3",
+      "description": "[3/3] checklists: passed; all 9 gates and byte parity pass; G-004 outlier justified in ADR-667",
+      "files_affected": [
+        ".aikit/benchmark_history.jsonl",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md",
+        "rust/src/generator.rs",
+        "rust/src/sema.rs"
+      ],
+      "head": "c3d7a5f6ae0d35923d5015734bcffc1e6ad8f6f2",
+      "phase": "in_progress",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-generator-sema-fastpaths",
+      "timestamp": 1797884401.96632,
+      "timestamp_str": "2026-12-21 23:20:01"
+    },
+    {
+      "agent": "acpRegistry:t3",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-generator-sema-fastpaths' completed successfully.",
+      "head": "47b841df4f149b2e1824cbd09a898d91e4562994",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-generator-sema-fastpaths",
+      "timestamp": 1797884430.69873,
+      "timestamp_str": "2026-12-21 23:20:30"
     }
   ],
   "version": 1
