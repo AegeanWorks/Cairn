@@ -951,6 +951,24 @@ fn has_delta_self_call(block: &crate::syntax::Block, name: &str, slot: i64) -> b
     })
 }
 
+/// A 256-bit first-byte filter for skipping hash lookups that cannot hit.
+#[derive(Default)]
+struct FirstByteFilter([u64; 4]);
+
+impl FirstByteFilter {
+    fn insert(&mut self, name: &str) {
+        if let Some(&byte) = name.as_bytes().first() {
+            self.0[(byte >> 6) as usize] |= 1u64 << (byte & 63);
+        }
+    }
+
+    fn allows(&self, name: &str) -> bool {
+        name.as_bytes().first().is_some_and(|&byte| {
+            self.0[(byte >> 6) as usize] & (1u64 << (byte & 63)) != 0
+        })
+    }
+}
+
 /// One lowering pass over a checked program.
 pub struct CodeGenerator<'a> {
     size_only: bool,
@@ -1003,16 +1021,20 @@ pub struct CodeGenerator<'a> {
     function_labels: Vec<std::rc::Rc<str>>,
     /// Frame slots of every declared struct, by name (ADR-392).
     struct_slots: FastMap<String, usize>,
+    struct_first: FirstByteFilter,
     /// Whole-value slots of every declared enum, by name (ADR-393).
     enum_slots: FastMap<String, usize>,
+    enum_first: FirstByteFilter,
     /// The program declares the library's own `Token` shape (seven variants in
     /// the library's order). The native `token_at` lowering (ADR-625) needs it:
     /// a user enum that happens to be named `Token` must keep its own body.
     library_token_enum: bool,
     /// Constant tables in `.rodata`: name -> (element count, byte width) (ADR-397).
     const_tables: FastMap<String, (usize, u8)>,
+    const_first: FirstByteFilter,
     /// Imported functions declared with `extern fn` (ADR-403).
     externs: FastMap<String, ()>,
+    extern_first: FirstByteFilter,
     /// The DLL each extern imports from, by its (possibly qualified) name.
     extern_dlls: FastMap<String, String>,
     /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
@@ -1319,10 +1341,14 @@ impl<'a> CodeGenerator<'a> {
             function_index: FastMap::default(),
             function_labels: Vec::new(),
             struct_slots: FastMap::default(),
+            struct_first: FirstByteFilter::default(),
             enum_slots: FastMap::default(),
+            enum_first: FirstByteFilter::default(),
             library_token_enum: false,
             const_tables: FastMap::default(),
+            const_first: FirstByteFilter::default(),
             externs: FastMap::default(),
+            extern_first: FirstByteFilter::default(),
             extern_dlls: FastMap::default(),
             pure_functions: std::collections::BTreeSet::new(),
             nonnegative_slots: std::collections::BTreeSet::new(),
@@ -1777,8 +1803,7 @@ impl<'a> CodeGenerator<'a> {
     }
 
     /// Emit one function: frameless when every slot has a home, otherwise a frame function.
-    fn emit_function(&mut self, function: &crate::syntax::Function) {
-        let function_name = function_label(&function.name);
+    fn emit_function(&mut self, function: &crate::syntax::Function, function_name: std::rc::Rc<str>) {
         let mut epilogue = String::with_capacity(function_name.len() + 9);
         epilogue.push_str(&function_name);
         epilogue.push_str(".epilogue");
@@ -1833,8 +1858,10 @@ impl<'a> CodeGenerator<'a> {
         let frame_function = function.slots > callee_homes
             || argument_words > 4
             || function.return_type.starts_with("[]")
-            || self.struct_slots.contains_key(&function.return_type)
-            || self.enum_slots.contains_key(&function.return_type)
+            || (self.struct_first.allows(&function.return_type)
+                && self.struct_slots.contains_key(&function.return_type))
+            || (self.enum_first.allows(&function.return_type)
+                && self.enum_slots.contains_key(&function.return_type))
             || !self.arrays.is_empty()
             || !self.float_slots.is_empty();
         let has_floats = !self.float_slots.is_empty();
@@ -3257,7 +3284,9 @@ impl<'a> CodeGenerator<'a> {
             }
             Stmt::ExprStmt { expression, .. } => self.emit_expression(expression, homes),
             // An enum value is one tag slot plus the widest payload (ADR-393).
-            Stmt::Let { slot, type_name, value, .. } if self.enum_slots.contains_key(type_name) => {
+            Stmt::Let { slot, type_name, value, .. }
+                if self.enum_first.allows(type_name)
+                    && self.enum_slots.contains_key(type_name) => {
                 let slots = self.enum_slots[type_name];
                 match value {
                     Expr::EnumLiteral { tag, arguments, .. } => {
@@ -3313,7 +3342,9 @@ impl<'a> CodeGenerator<'a> {
                     self.assembler.label(&end);
             }            // A struct binding reserves its whole slot run; the literal stores
             // each argument into its field slot and a name copies the run (ADR-392).
-            Stmt::Let { slot, type_name, value, .. } if self.struct_slots.contains_key(type_name) => {
+            Stmt::Let { slot, type_name, value, .. }
+                if self.struct_first.allows(type_name)
+                    && self.struct_slots.contains_key(type_name) => {
                 let count = self.struct_slots[type_name];
                 match value {
                     Expr::StructLiteral { arguments, .. } => {
@@ -5367,10 +5398,16 @@ Some((*slot, *index_slot))
             2
         } else if matches!(type_name, "i64" | "f64" | "usize" | "u8" | "u32" | "u64" | "*u8") {
             1
-        } else if let Some(slots) = self.struct_slots.get(type_name) {
-            *slots as i64
-        } else if let Some(slots) = self.enum_slots.get(type_name) {
-            *slots as i64
+        } else if self.struct_first.allows(type_name) {
+            if let Some(slots) = self.struct_slots.get(type_name) {
+                *slots as i64
+            } else if self.enum_first.allows(type_name) {
+                self.enum_slots.get(type_name).copied().unwrap_or(1) as i64
+            } else {
+                1
+            }
+        } else if self.enum_first.allows(type_name) {
+            self.enum_slots.get(type_name).copied().unwrap_or(1) as i64
         } else {
             1
         }
@@ -5380,7 +5417,8 @@ Some((*slot, *index_slot))
     fn call_has_table_argument(&self, arguments: &[Expr]) -> bool {
         arguments.iter().any(|argument| {
             if let Expr::Name { name, .. } = crate::optimize::peel_parens(Some(argument)).unwrap() {
-                self.const_tables.contains_key(name.as_ref())
+                self.const_first.allows(name.as_ref())
+                    && self.const_tables.contains_key(name.as_ref())
             } else {
                 false
             }
@@ -6198,12 +6236,16 @@ Some((*slot, *index_slot))
         // A slice parameter or return is two words; the copy machinery moves one
         // word per parameter, so slice callees always take the real call (ADR-391).
         if callee.return_type.starts_with("[]")
-            || self.struct_slots.contains_key(&callee.return_type)
-            || self.enum_slots.contains_key(&callee.return_type)
+            || (self.struct_first.allows(&callee.return_type)
+                && self.struct_slots.contains_key(&callee.return_type))
+            || (self.enum_first.allows(&callee.return_type)
+                && self.enum_slots.contains_key(&callee.return_type))
             || callee.parameters.iter().any(|p| {
                 p.type_name.starts_with("[]")
-                    || self.struct_slots.contains_key(&p.type_name)
-                    || self.enum_slots.contains_key(&p.type_name)
+                    || (self.struct_first.allows(&p.type_name)
+                        && self.struct_slots.contains_key(&p.type_name))
+                    || (self.enum_first.allows(&p.type_name)
+                        && self.enum_slots.contains_key(&p.type_name))
             })
         {
             return false;
@@ -6819,7 +6861,7 @@ Some((*slot, *index_slot))
     }
 
     fn emit_call(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)]) {
-        if self.externs.contains_key(name) {
+        if self.extern_first.allows(name) && self.externs.contains_key(name) {
             self.emit_extern_call(name, arguments, homes);
             return;
         }
@@ -12164,7 +12206,8 @@ Some((*slot, *index_slot))
             crate::optimize::peel_parens(Some(argument)).unwrap()
         {
             // A constant table argument passes its `.rodata` address (ADR-397).
-            if self.const_tables.contains_key(name.as_ref()) {
+            if self.const_first.allows(name.as_ref())
+                && self.const_tables.contains_key(name.as_ref()) {
                 let label = self.table_label(name);
                 self.assembler.lea_rip("rax", &label);
                 return;
@@ -12205,6 +12248,7 @@ Some((*slot, *index_slot))
             if let Some(size) = declared.array_size {
                 let width = match declared.type_name.as_str() { "u8" => 1, "u32" => 4, _ => 8 };
                 self.const_tables.insert(declared.name.to_string(), (size, width));
+                self.const_first.insert(&declared.name);
                 let label = self.table_label(&declared.name);
                 if let crate::syntax::Expr::ArrayLiteral { elements, .. } = &declared.value {
                     let mut bytes = Vec::with_capacity(elements.len() * width as usize);
@@ -12229,6 +12273,9 @@ Some((*slot, *index_slot))
                 (declared.name.to_string(), 1 + payload)
             })
             .collect();
+        for declared in &program.enums {
+            self.enum_first.insert(&declared.name);
+        }
         // The library's `Token`: Number, Bytes, Word, Punct, Operator, End,
         // Float, the two-word payloads exactly as the library declares them.
         self.library_token_enum = program.enums.iter().any(|declared| {
@@ -12245,15 +12292,24 @@ Some((*slot, *index_slot))
         // `Buf` is built in and has no AST declaration (ADR-399).
         self.struct_slots.insert("Buf".to_string(), 3);
         self.struct_slots.insert("Map".to_string(), 4);
+        for declared in &program.structs {
+            self.struct_first.insert(&declared.name);
+        }
+        self.struct_first.insert("Buf");
+        self.struct_first.insert("Map");
         self.externs = program.externs.iter().map(|declared| (declared.name.to_string(), ())).collect();
+        for declared in &program.externs {
+            self.extern_first.insert(&declared.name);
+        }
         self.extern_dlls = program.externs.iter()
             .map(|declared| (declared.name.to_string(),
                              declared.dll.clone().unwrap_or_else(|| crate::image::IMPORT_DLL.to_string())))
             .collect();
         self.pure_functions = pure_functions(&program.functions);
         self.emit_entry();
-        for function in &program.functions {
-            self.emit_function(function);
+        for (index, function) in program.functions.iter().enumerate() {
+            let function_name = std::rc::Rc::clone(&self.function_labels[index]);
+            self.emit_function(function, function_name);
         }
         let needs_arena = uses_arena(program);
         emit_runtime(&mut self.assembler, &mut self.rodata, &mut self.writable, needs_arena, self.target);

@@ -8,6 +8,7 @@ use std::collections::HashSet;
 
 use crate::image::FastMap;
 use std::borrow::Cow;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::diagnostics::{Diagnostic, DiagnosticError, Span};
@@ -200,7 +201,7 @@ struct ParamSignature {
 pub struct Analyzer {
     diagnostics: Vec<Diagnostic>,
     arities: FastMap<Cow<'static, str>, usize>,
-    params: FastMap<Cow<'static, str>, ParamSignature>,
+    params: FastMap<Cow<'static, str>, Rc<ParamSignature>>,
     /// Each function's declared return type.
     returns: FastMap<Cow<'static, str>, String>,
     /// Every declared `struct`, by name, with its field layout (ADR-392).
@@ -217,10 +218,13 @@ pub struct Analyzer {
     consts: FastMap<Cow<'static, str>, i128>,
     /// Constant tables placed in `.rodata` (ADR-397).
     const_tables: FastMap<Cow<'static, str>, TableInfo>,
+    /// First-byte filter for constant table lookups.
+    const_table_first: [u64; 4],
     /// Imported functions: name -> whether it returns a value (ADR-403).
     externs: FastMap<Cow<'static, str>, bool>,
     /// Imported functions: which parameters are `*u8` pointers (ADR-404).
     extern_pointers: FastMap<Cow<'static, str>, Vec<bool>>,
+    extern_pointer_first: [u64; 4],
     /// The return type of the function being checked.
     current_return: String,
     bindings: FastMap<Cow<'static, str>, Binding>,
@@ -246,8 +250,10 @@ impl Analyzer {
             variant_owners: FastMap::default(),
             consts: FastMap::default(),
             const_tables: FastMap::default(),
+            const_table_first: [0; 4],
             externs: FastMap::default(),
             extern_pointers: FastMap::default(),
+            extern_pointer_first: [0; 4],
             current_return: "i64".to_string(),
             bindings: FastMap::default(),
             binding_cache: [None, None],
@@ -382,6 +388,9 @@ impl Analyzer {
             }
         }
         let width = match declared.type_name.as_str() { "u8" => 1, "u32" => 4, _ => 8 };
+        if let Some(&byte) = declared.name.as_bytes().first() {
+            self.const_table_first[(byte >> 6) as usize] |= 1u64 << (byte & 63);
+        }
         self.const_tables.insert(declared.name.clone(), TableInfo { size: count, width });
         let _ = folded;
     }
@@ -618,12 +627,12 @@ impl Analyzer {
                 );
             }
             self.arities.insert(function.name.clone(), function.parameters.len());
-            self.params.insert(function.name.clone(), ParamSignature {
+            self.params.insert(function.name.clone(), Rc::new(ParamSignature {
                 arrays: function.parameters.iter().map(|p| p.array_size).collect(),
                 floats: function.parameters.iter().map(|p| p.type_name == "f64").collect(),
                 widths: function.parameters.iter().map(|p| width_of_type(&p.type_name)).collect(),
                 types: Some(function.parameters.iter().map(|p| p.type_name.clone()).collect()),
-            });
+            }));
             self.returns.insert(
                 function.name.clone(),
                 function.return_type.clone(),
@@ -673,14 +682,17 @@ impl Analyzer {
                 }
             }
             self.arities.insert(declared.name.clone(), declared.parameters.len());
-            self.params.insert(declared.name.clone(), ParamSignature {
+            self.params.insert(declared.name.clone(), Rc::new(ParamSignature {
                 arrays: vec![None; declared.parameters.len()].into(),
                 floats: floats.into(),
                 widths: widths.into(),
                 types: None,
-            });
+            }));
             if let Some(return_type) = &declared.return_type {
                 self.returns.insert(declared.name.clone(), return_type.clone());
+            }
+            if let Some(&byte) = declared.name.as_bytes().first() {
+                self.extern_pointer_first[(byte >> 6) as usize] |= 1u64 << (byte & 63);
             }
             self.extern_pointers.insert(declared.name.clone(),
                 declared.parameters.iter().map(|p| p.type_name == "*u8").collect());
@@ -1565,17 +1577,20 @@ impl Analyzer {
         else {
             return;
         };
-        let binding = if is_builtin(name) {
-            self.report(
-                "E3012",
-                &format!("'{}' is a builtin and cannot be redefined", name),
-                "Rename the variable; the builtin keeps its meaning.",
-                *span,
-                path,
-            );
-            None
-        } else {
-            self.lookup_binding(name)
+        let binding = match self.lookup_binding(name) {
+            Some(binding) => Some(binding),
+            None => {
+                if is_builtin(name) {
+                    self.report(
+                        "E3012",
+                        &format!("'{}' is a builtin and cannot be redefined", name),
+                        "Rename the variable; the builtin keeps its meaning.",
+                        *span,
+                        path,
+                    );
+                }
+                None
+            }
         };
         if let Some(target) = field.as_deref() {
             let field_name = match target {
@@ -1785,7 +1800,7 @@ impl Analyzer {
         span: Span,
         path: &str,
     ) {
-        if self.const_tables.contains_key(name) {
+        if self.const_table(name).is_some() {
             self.report("E3040", &format!("'{}' is a constant table", name), "A table in '.rodata' cannot be written; copy it into a local array first.", span, path);
             return;
         }
@@ -2047,13 +2062,24 @@ impl Analyzer {
                 *from_float = self.float_of(inner);
             }
         }
-        self.float_rewrite(expression, path);
+        if matches!(expression, Expr::Binary { .. } | Expr::Unary { .. }) {
+            self.float_rewrite(expression, path);
+        }
     }
 
     /// The storage width of an expression: 0 = i64/usize identity, 1 = u8, 2 = u32.
     fn width_of(&self, expression: &Expr) -> u8 {
         match expression.unwrap_parens() {
-            Expr::Name { name, .. } => self.bindings.get(name).map_or(0, |binding| binding.width),
+            Expr::Name { name, .. } => {
+                for entry in &self.binding_cache {
+                    if let Some((cached, binding)) = entry {
+                        if cached == name {
+                            return binding.width;
+                        }
+                    }
+                }
+                self.bindings.get(name).map_or(0, |binding| binding.width)
+            }
             Expr::Cast { to_width, .. } => *to_width,
             Expr::Index { width, .. } => *width,
             Expr::Call { name, .. } => self
@@ -2113,6 +2139,13 @@ impl Analyzer {
             Expr::Cast { to_float, .. } => *to_float,
             Expr::Field { float, .. } => *float,
             Expr::Name { name, .. } => {
+                for entry in &self.binding_cache {
+                    if let Some((cached, binding)) = entry {
+                        if cached == name {
+                            return binding.float;
+                        }
+                    }
+                }
                 self.bindings.get(name).map_or(false, |binding| binding.float)
             }
             Expr::Index { float, .. } => *float,
@@ -2220,6 +2253,22 @@ impl Analyzer {
         }
     }
 
+    fn extern_pointer_flags(&self, name: &str) -> Option<Vec<bool>> {
+        let &byte = name.as_bytes().first()?;
+        if self.extern_pointer_first[(byte >> 6) as usize] & (1u64 << (byte & 63)) == 0 {
+            return None;
+        }
+        self.extern_pointers.get(name).cloned()
+    }
+
+    fn const_table(&self, name: &str) -> Option<TableInfo> {
+        let &byte = name.as_bytes().first()?;
+        if self.const_table_first[(byte >> 6) as usize] & (1u64 << (byte & 63)) == 0 {
+            return None;
+        }
+        self.const_tables.get(name).copied()
+    }
+
     /// `a[i]` loads one element; it needs a declared array, never a scalar.
     fn check_index_load(&mut self, expression: &mut Expr, path: &str) {
         let Expr::Index { operand, index, slot, size, float, width, slice, slice_all, .. } = expression else {
@@ -2227,7 +2276,7 @@ impl Analyzer {
         };
         if *slice_all {
             if let Expr::Name { name, .. } = operand.as_ref() {
-                if let Some(table) = self.const_tables.get(name).copied() {
+                if let Some(table) = self.const_table(name) {
                     *slot = -1;
                     *size = table.size;
                     *width = table.width;
@@ -2250,7 +2299,7 @@ impl Analyzer {
             return;
         }
         if let Expr::Name { name, .. } = operand.as_ref() {
-            if let Some(table) = self.const_tables.get(name).copied() {
+            if let Some(table) = self.const_table(name) {
                 *slot = -1;
                 *size = table.size;
                 *width = table.width;
@@ -2308,7 +2357,7 @@ impl Analyzer {
     /// A name must be a declared local; a builtin is callable but not a value.
     fn check_name(&mut self, expression: &mut Expr, path: &str) {
         if let Expr::Name { name, span, .. } = expression {
-            if self.const_tables.contains_key(name) {
+            if self.const_table(name).is_some() {
                 self.report("E3040", &format!("'{}' is a constant table", name), "Index it, pass it to an '[N]T' parameter, or slice it with 'a[..]'.", *span, path);
                 return;
             }
@@ -2383,7 +2432,7 @@ impl Analyzer {
         let float_args = params.as_ref().map(|p| p.floats.as_ref());
         let width_args = params.as_ref().map(|p| p.widths.as_ref());
         let type_args = params.as_ref().and_then(|p| p.types.as_deref());
-        let pointer_flags = self.extern_pointers.get(name).cloned();
+        let pointer_flags = self.extern_pointer_flags(name);
         let unsigned_call = width_args.map_or(false, |widths| widths.iter().any(|w| *w == 3))
             || matches!(name.as_ref(), "ucmp_lt" | "ucmp_le" | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr");
         let saved_literal_max = self.literal_max;
@@ -2459,7 +2508,10 @@ impl Analyzer {
                 path,
             );
         }
-        let expected = builtin_arity(name).or_else(|| self.arities.get(name).copied());
+        let expected = match &params {
+            Some(signature) => Some(signature.arrays.len()),
+            None => builtin_arity(name).or_else(|| self.arities.get(name).copied()),
+        };
         if expected.is_none() && self.variant_owner(name).is_some() {
             self.report(
                 "E3036",
@@ -2524,7 +2576,7 @@ impl Analyzer {
             );
             return;
         };
-        if let Some(table) = self.const_tables.get(name).copied() {
+        if let Some(table) = self.const_table(name) {
             let wants_float = self.params.get(callee)
                 .and_then(|params| params.floats.get(position)).copied().unwrap_or(false);
             if table.size != want {
