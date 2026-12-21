@@ -1950,9 +1950,11 @@ impl Analyzer {
         // A top-level constant is a compile-time alias: substitute its folded
         // literal so every later stage sees a plain integer (ADR-396).
         let mut constant = None;
-        if let Expr::Name { name, span, .. } = expression {
-            if let Some(value) = self.consts.get(name).copied() {
-                constant = Some((*span, value));
+        if !self.consts.is_empty() {
+            if let Expr::Name { name, span, .. } = expression {
+                if let Some(value) = self.consts.get(name).copied() {
+                    constant = Some((*span, value));
+                }
             }
         }
         if let Some((span, value)) = constant {
@@ -2314,25 +2316,26 @@ impl Analyzer {
         let Expr::Name { span, name, slot } = expression else {
             return;
         };
-        if is_builtin(name) {
-            self.report(
-                "E3012",
-                &format!("'{}' is a builtin function, not a value", name),
-                &format!("Call it as '{}(value)'.", name),
-                *span,
-                path,
-            );
-            return;
-        }
-
         match self.lookup_binding(name) {
-            None => self.report(
-                "E3007",
-                &format!("'{}' is not declared", name),
-                "Declare it with 'let name: i64 = value;' before this line.",
-                *span,
-                path,
-            ),
+            None => {
+                if is_builtin(name) {
+                    self.report(
+                        "E3012",
+                        &format!("'{}' is a builtin function, not a value", name),
+                        &format!("Call it as '{}(value)'.", name),
+                        *span,
+                        path,
+                    );
+                } else {
+                    self.report(
+                        "E3007",
+                        &format!("'{}' is not declared", name),
+                        "Declare it with 'let name: i64 = value;' before this line.",
+                        *span,
+                        path,
+                    );
+                }
+            }
             Some(binding) => {
                 *slot = binding.slot;
                 if binding.array_size.is_some() {

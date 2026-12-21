@@ -230,7 +230,6 @@ impl Assembler {
             scratch.push(digits[count] as char);
         }
         let key: Rc<str> = Rc::from(scratch.as_str());
-        self.names.insert(key.clone(), ());
         self.scratch = scratch;
         key
     }

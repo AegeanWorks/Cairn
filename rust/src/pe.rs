@@ -379,9 +379,19 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     image.reserve_exact(text_raw + rdata_raw + data_raw);
     image.extend_from_slice(&artifact.text);
     let text = &mut image[text_start..];
+    const TARGET_CACHE_ENTRIES: usize = 64;
+    let mut target_cache = [(0usize, 0usize); TARGET_CACHE_ENTRIES];
     for (offset, target) in &artifact.fixups {
-        let Some(destination) = resolve(target.as_ref()) else {
-            return Err(format!("unresolved label {:?} at text offset {}", target, offset));
+        let pointer = std::rc::Rc::as_ptr(target) as *const u8 as usize;
+        let cache_slot = (pointer >> 4) & (TARGET_CACHE_ENTRIES - 1);
+        let destination = if target_cache[cache_slot].0 == pointer {
+            target_cache[cache_slot].1
+        } else {
+            let Some(destination) = resolve(target.as_ref()) else {
+                return Err(format!("unresolved label {:?} at text offset {}", target, offset));
+            };
+            target_cache[cache_slot] = (pointer, destination);
+            destination
         };
         if *offset + 4 > text.len() {
             return Err(format!("fixup for {:?} at text offset {} is outside the {}-byte .text",

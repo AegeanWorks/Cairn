@@ -725,65 +725,75 @@ fn block_observable(block: &crate::syntax::Block, pure: &std::collections::BTree
 /// callee or a division) and which declared functions it calls.
 fn direct_observable_expr(expression: &Expr,
                           index: &FastMap<&str, usize>,
-                          callees: &mut Vec<usize>) -> bool {
+                          edges: &mut Vec<(usize, usize)>,
+                          caller: usize) -> bool {
     match expression {
         Expr::Call { name, arguments, .. } => {
             let spelling: &str = name.as_ref();
             let observable = if is_pure_builtin(spelling) {
                 false
             } else if let Some(&target) = index.get(spelling) {
-                callees.push(target);
+                edges.push((target, caller));
                 false
             } else {
                 true
             };
-            observable || arguments.iter().any(|argument| direct_observable_expr(argument, index, callees))
+            observable || arguments.iter().any(|argument| {
+                direct_observable_expr(argument, index, edges, caller)
+            })
         }
         Expr::Binary { op, children, .. } => {
             let crate::syntax::ExprPair { left, right } = &**children;
             matches!(op.as_str(), "/" | "%")
-                || direct_observable_expr(left, index, callees)
-                || direct_observable_expr(right, index, callees)
+                || direct_observable_expr(left, index, edges, caller)
+                || direct_observable_expr(right, index, edges, caller)
         }
         Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => {
-            direct_observable_expr(inner, index, callees)
+            direct_observable_expr(inner, index, edges, caller)
         }
         Expr::Index { operand, index: access, .. } => {
-            direct_observable_expr(operand, index, callees)
-                || direct_observable_expr(access, index, callees)
+            direct_observable_expr(operand, index, edges, caller)
+                || direct_observable_expr(access, index, edges, caller)
         }
         Expr::ArrayLiteral { elements, .. } => elements.iter()
-            .any(|element| direct_observable_expr(element, index, callees)),
-        Expr::ArrayFill { value, .. } => direct_observable_expr(value, index, callees),
+            .any(|element| direct_observable_expr(element, index, edges, caller)),
+        Expr::ArrayFill { value, .. } => direct_observable_expr(value, index, edges, caller),
         _ => false,
     }
 }
 
 fn direct_observable_block(block: &crate::syntax::Block,
                            index: &FastMap<&str, usize>,
-                           callees: &mut Vec<usize>) -> bool {
+                           edges: &mut Vec<(usize, usize)>,
+                           caller: usize) -> bool {
     block.statements.iter().any(|statement| match statement {
         Stmt::Let { value, .. } | Stmt::Return { value, .. }
-        | Stmt::ExprStmt { expression: value, .. } => direct_observable_expr(value, index, callees),
+        | Stmt::ExprStmt { expression: value, .. } => {
+            direct_observable_expr(value, index, edges, caller)
+        }
         Stmt::Assign { value, index: access, .. } => {
-            direct_observable_expr(value, index, callees)
-                || access.as_ref().is_some_and(|access| direct_observable_expr(access, index, callees))
+            direct_observable_expr(value, index, edges, caller)
+                || access.as_ref().is_some_and(|access| {
+                    direct_observable_expr(access, index, edges, caller)
+                })
         }
         Stmt::If { condition, then_block, else_block, .. } => {
-            direct_observable_expr(condition, index, callees)
-                || direct_observable_block(then_block, index, callees)
-                || else_block.as_ref().is_some_and(|other| direct_observable_block(other, index, callees))
+            direct_observable_expr(condition, index, edges, caller)
+                || direct_observable_block(then_block, index, edges, caller)
+                || else_block.as_ref().is_some_and(|other| {
+                    direct_observable_block(other, index, edges, caller)
+                })
         }
         Stmt::While { condition, body, .. } => {
-            direct_observable_expr(condition, index, callees)
-                || direct_observable_block(body, index, callees)
+            direct_observable_expr(condition, index, edges, caller)
+                || direct_observable_block(body, index, edges, caller)
         }
         Stmt::For { start, end, body, .. } => {
-            direct_observable_expr(start, index, callees)
-                || direct_observable_expr(end, index, callees)
-                || direct_observable_block(body, index, callees)
+            direct_observable_expr(start, index, edges, caller)
+                || direct_observable_expr(end, index, edges, caller)
+                || direct_observable_block(body, index, edges, caller)
         }
-        Stmt::Block(inner) => direct_observable_block(inner, index, callees),
+        Stmt::Block(inner) => direct_observable_block(inner, index, edges, caller),
         _ => false,
     })
 }
@@ -802,22 +812,27 @@ fn pure_functions(functions: &[crate::syntax::Function]) -> std::collections::BT
     }
     let count = index.len();
     let mut direct = vec![false; count];
-    let mut callees: Vec<Vec<usize>> = vec![Vec::new(); count];
+    let mut edges: Vec<(usize, usize)> = Vec::new();
     for function in functions {
         let slot = index[function.name.as_ref()];
-        if direct_observable_block(&function.body, &index, &mut callees[slot]) {
+        if direct_observable_block(&function.body, &index, &mut edges, slot) {
             direct[slot] = true;
         }
     }
-    let mut reverse: Vec<Vec<usize>> = vec![Vec::new(); count];
-    let mut pending: Vec<usize> = Vec::new();
-    for (slot, targets) in callees.iter_mut().enumerate() {
-        targets.sort_unstable();
-        targets.dedup();
-        for &target in targets.iter() {
-            reverse[target].push(slot);
-        }
+    let mut offsets = vec![0usize; count + 1];
+    for &(target, _) in &edges {
+        offsets[target + 1] += 1;
     }
+    for slot in 0..count {
+        offsets[slot + 1] += offsets[slot];
+    }
+    let mut cursor = offsets.clone();
+    let mut callers = vec![0usize; edges.len()];
+    for &(target, caller) in &edges {
+        callers[cursor[target]] = caller;
+        cursor[target] += 1;
+    }
+    let mut pending: Vec<usize> = Vec::new();
     let mut impure = direct;
     for (slot, &flag) in impure.iter().enumerate() {
         if flag {
@@ -825,7 +840,7 @@ fn pure_functions(functions: &[crate::syntax::Function]) -> std::collections::BT
         }
     }
     while let Some(slot) = pending.pop() {
-        for &caller in &reverse[slot] {
+        for &caller in &callers[offsets[slot]..offsets[slot + 1]] {
             if !impure[caller] {
                 impure[caller] = true;
                 pending.push(caller);
