@@ -350,8 +350,13 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
             );
         }
     }
-    for name in artifact.text_labels.keys() {
-        if artifact.writable_labels.contains_key(name.as_ref()) || artifact.rodata.labels.contains_key(name.as_ref()) {
+    for name in artifact.rodata.labels.keys() {
+        if artifact.text_labels.contains_key(name.as_str()) {
+            return Err(format!("label {:?} is bound in two sections", name));
+        }
+    }
+    for name in artifact.writable_labels.keys() {
+        if artifact.text_labels.contains_key(name.as_str()) {
             return Err(format!("label {:?} is bound in two sections", name));
         }
     }

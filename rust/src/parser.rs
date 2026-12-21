@@ -7,7 +7,7 @@
 use crate::diagnostics::{fail, DiagnosticError, Span};
 use std::mem::ManuallyDrop;
 use std::borrow::Cow;
-use crate::lexer::{tokenize, Lexer, Token};
+use crate::lexer::{Lexer, Token};
 use crate::syntax::{Block, ConstDecl, EnumDecl, Expr, ExternDecl, FieldDecl, Function, MatchArm, Op, Parameter, Program, Stmt, StructDecl, VariantDecl};
 
 /// The smallest i64, spelled as negated `2**63` in source.
@@ -86,6 +86,218 @@ pub struct Parser {
     declared_structs: std::collections::BTreeSet<String>,
 }
 
+#[derive(Clone, Copy)]
+enum SimpleKind {
+    Other,
+    Ident,
+    Keyword,
+    LBrace,
+    RBrace,
+}
+
+/// Skip an escape-free ASCII string body starting after its opening quote.
+fn skip_simple_string(bytes: &[u8], mut index: usize) -> Result<usize, ()> {
+    let len = bytes.len();
+    loop {
+        if index >= len || bytes[index] == b'\n' || bytes[index] == b'\\' {
+            return Err(());
+        }
+        if bytes[index] == b'"' {
+            return Ok(index + 1);
+        }
+        if bytes[index] >= 0x80 {
+            return Err(());
+        }
+        index += 1;
+    }
+}
+
+/// One token from the byte-level shortcut scanner. `Err(())` means the source
+/// needs the full lexer: escapes, non-ASCII, exponent floats, oversized
+/// numbers, or bytes outside Cairn's alphabet.
+fn next_simple_token(bytes: &[u8], mut index: usize) -> Result<Option<(SimpleKind, usize, usize)>, ()> {
+    let len = bytes.len();
+    loop {
+        if index >= len {
+            return Ok(None);
+        }
+        let byte = bytes[index];
+        match byte {
+            b' ' | b'\t' | b'\r' | b'\n' => index += 1,
+            b'/' if index + 1 < len && bytes[index + 1] == b'/' => {
+                index += 2;
+                while index < len && bytes[index] != b'\n' {
+                    index += 1;
+                }
+            }
+            b'"' => {
+                let end = skip_simple_string(bytes, index + 1)?;
+                return Ok(Some((SimpleKind::Other, end, end)));
+            }
+            b'b' if index + 1 < len && bytes[index + 1] == b'"' => {
+                let end = skip_simple_string(bytes, index + 2)?;
+                return Ok(Some((SimpleKind::Other, end, end)));
+            }
+            b'{' => return Ok(Some((SimpleKind::LBrace, index, index + 1))),
+            b'}' => return Ok(Some((SimpleKind::RBrace, index, index + 1))),
+            b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
+                let start = index;
+                index += 1;
+                while index < len && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_') {
+                    index += 1;
+                }
+                let text = &bytes[start..index];
+                let keyword = std::str::from_utf8(text)
+                    .map_or(false, |text| crate::lexer::KEYWORDS.contains(&text));
+                let kind = if keyword { SimpleKind::Keyword } else { SimpleKind::Ident };
+                return Ok(Some((kind, start, index)));
+            }
+            b'0'..=b'9' => {
+                let start = index;
+                index += 1;
+                while index < len && bytes[index].is_ascii_digit() {
+                    index += 1;
+                }
+                let significant = bytes[start..index].iter().skip_while(|b| **b == b'0').count();
+                if significant > 19 {
+                    return Err(());
+                }
+                if index < len && bytes[index] == b'.'
+                    && index + 1 < len && bytes[index + 1].is_ascii_digit()
+                {
+                    index += 1;
+                    while index < len && bytes[index].is_ascii_digit() {
+                        index += 1;
+                    }
+                    if index < len && (bytes[index] == b'e' || bytes[index] == b'E') {
+                        return Err(());
+                    }
+                    if index - start > 40 {
+                        return Err(());
+                    }
+                    return Ok(Some((SimpleKind::Other, start, index)));
+                }
+                if index < len && (bytes[index] == b'e' || bytes[index] == b'E') {
+                    return Err(());
+                }
+                return Ok(Some((SimpleKind::Other, start, index)));
+            }
+            0x80..=0xff => return Err(()),
+            b'(' | b')' | b':' | b',' | b';' | b'=' | b'+' | b'-' | b'*' | b'/' | b'%'
+            | b'<' | b'>' | b'!' | b'&' | b'|' | b'^' | b'~' | b'[' | b']' | b'.' => {
+                return Ok(Some((SimpleKind::Other, index, index + 1)));
+            }
+            _ => return Err(()),
+        }
+    }
+}
+
+/// The byte-level shortcut for `prescan_struct_names`: identical answers on
+/// ordinary ASCII sources, false when the full lexer must decide.
+fn quick_prescan_struct_names(source: &str, declared: &mut std::collections::BTreeSet<String>) -> bool {
+    let bytes = source.as_bytes();
+    let mut prefix: Option<String> = None;
+    let mut pending: Option<String> = None;
+    let mut depth = 0usize;
+    let mut mod_depth = 0usize;
+    let mut look = match next_simple_token(bytes, 0) {
+        Ok(token) => token,
+        Err(()) => return false,
+    };
+    loop {
+        let Some((kind, start, end)) = look else { return true };
+        let ahead = match next_simple_token(bytes, end) {
+            Ok(token) => token,
+            Err(()) => return false,
+        };
+        match kind {
+            SimpleKind::LBrace => {
+                depth += 1;
+                if let Some(name) = pending.take() {
+                    prefix = Some(name);
+                    mod_depth = depth;
+                }
+            }
+            SimpleKind::RBrace => {
+                depth = depth.saturating_sub(1);
+                if prefix.is_some() && depth < mod_depth {
+                    prefix = None;
+                }
+            }
+            SimpleKind::Keyword => {
+                let text = std::str::from_utf8(&bytes[start..end]).unwrap_or("");
+                if text == "mod" {
+                    if let Some((SimpleKind::Ident, name_start, name_end)) = ahead {
+                        pending = Some(std::str::from_utf8(&bytes[name_start..name_end])
+                            .unwrap_or("").to_string());
+                    }
+                } else if text == "struct" || text == "enum" {
+                    if let Some((SimpleKind::Ident, name_start, name_end)) = ahead {
+                        let name = std::str::from_utf8(&bytes[name_start..name_end])
+                            .unwrap_or("").to_string();
+                        let qualified = match &prefix {
+                            Some(module) => format!("{}::{}", module, name),
+                            None => name,
+                        };
+                        declared.insert(qualified);
+                    }
+                }
+            }
+            _ => {}
+        }
+        look = ahead;
+    }
+}
+
+/// Pre-scan the source with the streaming lexer for `struct Name` / `enum Name`
+/// declarations (tracks `mod` blocks like `collect_struct_names`), so a source
+/// with structs or enums can stay on the streaming path. Returns false when the
+/// source has a lexical error; the caller then keeps the built-in names, which
+/// is what the old materialised-then-fallback path did.
+fn prescan_struct_names(lexer: &mut Lexer, declared: &mut std::collections::BTreeSet<String>) -> bool {
+    let mut prefix: Option<String> = None;
+    let mut pending: Option<String> = None;
+    let mut depth = 0usize;
+    let mut mod_depth = 0usize;
+    let mut look = match lexer.next_token_result() {
+        Ok(token) => token,
+        Err(_) => return false,
+    };
+    loop {
+        let Some(token) = look else { return true };
+        let ahead = match lexer.next_token_result() {
+            Ok(token) => token,
+            Err(_) => return false,
+        };
+        if token.is_symbol("{") {
+            depth += 1;
+            if let Some(name) = pending.take() {
+                prefix = Some(name);
+                mod_depth = depth;
+            }
+        } else if token.is_symbol("}") {
+            depth = depth.saturating_sub(1);
+            if prefix.is_some() && depth < mod_depth {
+                prefix = None;
+            }
+        } else if token.is_keyword("mod")
+            && ahead.as_ref().is_some_and(|next| next.kind == "ident")
+        {
+            pending = Some(ahead.as_ref().unwrap().text.to_string());
+        } else if (token.is_keyword("struct") || token.is_keyword("enum"))
+            && ahead.as_ref().is_some_and(|next| next.kind == "ident")
+        {
+            let name = ahead.as_ref().unwrap().text.to_string();
+            let qualified = match &prefix {
+                Some(module) => format!("{}::{}", module, name),
+                None => name,
+            };
+            declared.insert(qualified);
+        }
+        look = ahead;
+    }
+}
+
 /// The nesting cap: a paren's descent costs one unary frame plus the
 /// literal's own, so 10,000 nested parens (the deepest pinned test) peaks
 /// at 10,001. The cap sits above that and below the debug build's measured
@@ -117,12 +329,18 @@ impl Parser {
 
     /// Streaming parser: only a six-token window is ever materialised.
     pub fn from_source(source: &'static str, path: &str) -> Self {
-        // A file with a struct needs its declared names before the declaration
-        // is parsed, so it takes the materialised path; everything else keeps
-        // the six-token streaming window.
+        let mut declared_structs =
+            std::collections::BTreeSet::from(["Buf".to_string(), "Map".to_string()]);
         if source.contains("struct") || source.contains("enum") {
-            if let Ok(tokens) = tokenize(source, path) {
-                return Self::new(tokens, path);
+            let mut names = declared_structs.clone();
+            if quick_prescan_struct_names(source, &mut names) {
+                declared_structs = names;
+            } else {
+                let mut names = declared_structs.clone();
+                let mut lexer = Lexer::new(source, path);
+                if prescan_struct_names(&mut lexer, &mut names) {
+                    declared_structs = names;
+                }
             }
         }
         let eof = Token { kind: "eof", text: std::borrow::Cow::Borrowed(""),
@@ -140,7 +358,7 @@ impl Parser {
             eof_at: usize::MAX,
             last_span: Span::point(0, 1, 1),
             depth: 0,
-            declared_structs: std::collections::BTreeSet::from(["Buf".to_string(), "Map".to_string()]),
+            declared_structs,
         };
         for k in 0..6 {
             let token = if parser.eof_at != usize::MAX {
@@ -1308,16 +1526,16 @@ impl Parser {
 
     /// The current token without consuming it.
     fn peek(&self) -> &Token {
-        &*self.tokens[self.slot(0)]
+        &*self.tokens[self.index]
     }
 
     /// Consume and return the current token; `eof` stays put.
     fn advance(&mut self) -> Token {
-        if self.peek().kind == "eof" {
-            let span = self.tokens[self.slot(0)].span;
+        let slot = self.index;
+        if self.tokens[slot].kind == "eof" {
+            let span = self.tokens[slot].span;
             return Token { kind: "eof", text: std::borrow::Cow::Borrowed(""), span, value: 0 };
         }
-        let slot = self.slot(0);
         let token = unsafe { ManuallyDrop::take(&mut self.tokens[slot]) };
         self.last_span = token.span;
         if self.streaming {

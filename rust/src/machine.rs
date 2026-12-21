@@ -96,6 +96,8 @@ pub struct Assembler {
     /// Interned names referenced by fixups or labels, so each unique name is
     /// allocated once per compile instead of once per branch and binding.
     pub names: FastMap<Rc<str>, ()>,
+    /// Reusable name buffer for synthesized fixup targets such as IAT slots.
+    scratch: String,
     /// The register whose current value ZF compares against zero, when usable.
     pub zf_status: Option<&'static str>,
     /// Size-only generation skips fixup and ordered-label bookkeeping.
@@ -163,6 +165,29 @@ impl Assembler {
         key
     }
 
+    /// Intern a generated label name (`stem.N`) without a temporary String.
+    pub fn intern_generated(&mut self, stem: &str, counter: usize) -> Rc<str> {
+        let mut scratch = std::mem::take(&mut self.scratch);
+        scratch.clear();
+        scratch.push_str(stem);
+        scratch.push('.');
+        let mut digits = [0u8; 20];
+        let mut count = 0usize;
+        let mut value = counter;
+        while value > 0 {
+            digits[count] = b'0' + (value % 10) as u8;
+            count += 1;
+            value /= 10;
+        }
+        while count > 0 {
+            count -= 1;
+            scratch.push(digits[count] as char);
+        }
+        let key = self.intern(&scratch);
+        self.scratch = scratch;
+        key
+    }
+
     /// A placeholder displacement patched when the image is linked.
     pub fn rel32(&mut self, target: &str) {
         if !self.size_only {
@@ -194,7 +219,23 @@ impl Assembler {
         if self.size_only {
             self.emit([0u8; 4]);
         } else {
-            self.rel32(&crate::image::iat_label_for(dll, import));
+            let mut scratch = std::mem::take(&mut self.scratch);
+            scratch.clear();
+            scratch.push_str("iat.");
+            if dll.eq_ignore_ascii_case(crate::image::IMPORT_DLL) {
+                scratch.push_str(import);
+            } else {
+                for ch in dll.chars() {
+                    scratch.push(ch.to_ascii_lowercase());
+                }
+                scratch.push('!');
+                scratch.push_str(import);
+            }
+            let here = self.here();
+            let key = self.intern(&scratch);
+            self.fixups.push((here, key));
+            self.emit([0u8; 4]);
+            self.scratch = scratch;
         }
     }
 

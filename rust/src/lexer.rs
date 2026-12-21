@@ -256,6 +256,37 @@ impl Lexer {
     fn string(&mut self, start: Span) -> Result<Token, DiagnosticError> {
         let quote = '"';
         self.advance(quote);
+        let bytes = self.source.as_bytes();
+        let content_start = self.offset;
+        let mut index = content_start;
+        loop {
+            if index >= bytes.len() || bytes[index] == b'\n' {
+                self.offset = index;
+                self.column += index - content_start;
+                return Err(fail(
+                    "E1004",
+                    "unterminated string literal",
+                    "Close the string with the matching double quote on the same line.",
+                    self.span_from(start),
+                    &self.path,
+                ));
+            }
+            let byte = bytes[index];
+            if byte == b'"' {
+                self.offset = index + 1;
+                self.column += index - content_start + 1;
+                return Ok(Token {
+                    kind: "str",
+                    text: Cow::Borrowed(&self.source[content_start..index]),
+                    span: self.span_from(start),
+                    value: 0,
+                });
+            }
+            if byte == b'\\' || byte >= 0x80 {
+                break;
+            }
+            index += 1;
+        }
         let mut pieces = String::new();
         loop {
             if self.offset >= self.source.len() || self.byte() == b'\n' {

@@ -7,7 +7,10 @@ use crate::syntax::Expr;
 
 /// The assembler label of a Cairn function.
 pub fn function_label(name: &str) -> String {
-    format!("fn.{}", name)
+    let mut label = String::with_capacity(3 + name.len());
+    label.push_str("fn.");
+    label.push_str(name);
+    label
 }
 
 /// The rbp-relative offset of a frame slot; slot 0 is the first parameter.

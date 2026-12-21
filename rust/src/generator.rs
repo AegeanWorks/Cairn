@@ -854,6 +854,7 @@ pub struct CodeGenerator<'a> {
     inline_depth: usize,
     current_name: Cow<'static, str>,
     current_body: std::rc::Rc<crate::syntax::Block>,
+    empty_body: std::rc::Rc<crate::syntax::Block>,
     arrays: Vec<(i64, usize)>,
     /// The current function's `[N]i64` parameters: (slot holding the caller
     /// array's element-0 address, element count). Element access through one
@@ -878,8 +879,8 @@ pub struct CodeGenerator<'a> {
     stdin_cursor: Option<String>,
     stdin_count: Option<String>,
     /// Jump targets of the innermost loop, for break and continue.
-    break_targets: Vec<String>,
-    continue_targets: Vec<String>,
+    break_targets: Vec<std::rc::Rc<str>>,
+    continue_targets: Vec<std::rc::Rc<str>>,
     /// All functions in the program, for code-generation-time foreign inlining.
     functions: &'a [crate::syntax::Function],
     /// Name -> index into `functions`, so a call does not scan the program.
@@ -1165,6 +1166,10 @@ impl<'a> CodeGenerator<'a> {
     }
 
     pub fn new() -> Self {
+        let empty_body = std::rc::Rc::new(crate::syntax::Block {
+            span: crate::diagnostics::Span::point(0, 1, 1),
+            statements: Vec::new(),
+        });
         Self {
             size_only: false,
             target: crate::target::Target::Windows,
@@ -1179,10 +1184,8 @@ impl<'a> CodeGenerator<'a> {
             delta_value: 0,
             inline_depth: 0,
             current_name: Cow::Borrowed(""),
-            current_body: std::rc::Rc::new(crate::syntax::Block {
-                span: crate::diagnostics::Span::point(0, 1, 1),
-                statements: Vec::new(),
-            }),
+            current_body: std::rc::Rc::clone(&empty_body),
+            empty_body,
             arrays: Vec::new(),
             ref_arrays: Vec::new(),
             array_widths: std::collections::BTreeMap::new(),
@@ -1228,24 +1231,9 @@ impl<'a> CodeGenerator<'a> {
         }
     }
 
-    fn fresh(&mut self, stem: &str) -> String {
+    fn fresh(&mut self, stem: &str) -> std::rc::Rc<str> {
         self.counter += 1;
-        let mut label = String::with_capacity(stem.len() + 12);
-        label.push_str(stem);
-        label.push('.');
-        let mut digits = [0u8; 20];
-        let mut count = 0usize;
-        let mut value = self.counter;
-        while value > 0 {
-            digits[count] = b'0' + (value % 10) as u8;
-            count += 1;
-            value /= 10;
-        }
-        while count > 0 {
-            count -= 1;
-            label.push(digits[count] as char);
-        }
-        label
+        self.assembler.intern_generated(stem, self.counter)
     }
 
     fn loops_within(block: &crate::syntax::Block, found: &mut Vec<*const Stmt>) {
@@ -1567,7 +1555,7 @@ impl<'a> CodeGenerator<'a> {
     fn table_label(&self, name: &str) -> String {
         format!("cairn.const.{}", name)
     }
-    fn bytes_label(&mut self, text: &str) -> String {
+    fn bytes_label(&mut self, text: &str) -> std::rc::Rc<str> {
         let label = self.fresh("bytes");
         // A byte literal is stored NUL-terminated so a slice over it can be
         // handed to a C API; the slice's length stays the text length (ADR-406).
@@ -1633,8 +1621,7 @@ impl<'a> CodeGenerator<'a> {
         self.assembler.mov_reg_reg("rcx", "rax");
         self.assembler.push("rcx");
         self.depth += 8;
-        let flush = OUT_FLUSH_LABEL.to_string();
-        self.call_site(&flush);
+        self.call_site(OUT_FLUSH_LABEL);
         self.depth -= 8;
         self.assembler.pop("rcx");
         self.direct_indirect_call("ExitProcess");
@@ -1645,16 +1632,17 @@ impl<'a> CodeGenerator<'a> {
     /// ties by descending slot; all slots at depth zero here).
     fn home_slots(function: &crate::syntax::Function, arrays: &[(i64, usize)],
                   ranks: &[u32]) -> Vec<i64> {
+        let mut ranked: Vec<i64> = Vec::with_capacity(function.slots);
+        for slot in 0..function.slots as i64 {
+            if !in_array(slot, arrays) {
+                ranked.push(slot);
+            }
+        }
         if (function.slots as usize) <= crate::codegen::HOME_REGISTERS.len() {
-            return (0..function.slots as i64)
-                .filter(|slot| !in_array(*slot, arrays))
-                .collect();
+            return ranked;
         }
         // Filter before sorting: an array fill reserves thousands of slots that
         // never become homes, so sorting them all would waste n*log(n) lookups.
-        let mut ranked: Vec<i64> = (0..function.slots as i64)
-            .filter(|slot| !in_array(*slot, arrays))
-            .collect();
         ranked.sort_by(|a, b| {
             let ra = if *a >= 0 { ranks.get(*a as usize).copied().unwrap_or(0) } else { 0 };
             let rb = if *b >= 0 { ranks.get(*b as usize).copied().unwrap_or(0) } else { 0 };
@@ -1672,7 +1660,7 @@ impl<'a> CodeGenerator<'a> {
         self.epilogue = epilogue;
         self.assembler.label(&function_name);
         let mut facts = analyze_function(function);
-        let array_spans = facts.arrays.clone();
+        self.arrays = std::mem::take(&mut facts.arrays);
         self.float_slots = std::mem::take(&mut facts.float_slots);
         self.current_return_float = function.return_type == "f64";
         self.current_return_slice = function.return_type.starts_with("[]");
@@ -1680,11 +1668,12 @@ impl<'a> CodeGenerator<'a> {
             .or_else(|| self.enum_slots.get(&function.return_type))
             .map(|slots| *slots as i64)
             .unwrap_or(0);
-        let mut ranked = Self::home_slots(function, &array_spans, &facts.ranks);
+        let mut ranked = Self::home_slots(function, &self.arrays, &facts.ranks);
         // A float slot never takes a general-purpose home (routing its value
         // through rax would lose the low bits); it takes an xmm home instead,
         // in the same loop-depth rank order the integer homes use.
-        let mut float_ranked: Vec<i64> = Vec::new();
+        let mut float_ranked: Vec<i64> =
+            Vec::with_capacity(crate::codegen::FLOAT_HOME_REGISTERS.len());
         ranked.retain(|slot| {
             if self.float_slots.contains(slot) {
                 float_ranked.push(*slot);
@@ -1721,7 +1710,7 @@ impl<'a> CodeGenerator<'a> {
             || function.return_type.starts_with("[]")
             || self.struct_slots.contains_key(&function.return_type)
             || self.enum_slots.contains_key(&function.return_type)
-            || !array_spans.is_empty()
+            || !self.arrays.is_empty()
             || !self.float_slots.is_empty();
         let has_floats = !self.float_slots.is_empty();
         let delta_eligible = !has_floats
@@ -1745,12 +1734,8 @@ impl<'a> CodeGenerator<'a> {
         if pair_mode || delta_eligible {
             self.current_body = std::rc::Rc::new(function.body.clone());
         } else {
-            self.current_body = std::rc::Rc::new(crate::syntax::Block {
-                span: crate::diagnostics::Span::point(0, 1, 1),
-                statements: Vec::new(),
-            });
+            self.current_body = std::rc::Rc::clone(&self.empty_body);
         }
-        self.arrays = array_spans.clone();
         self.ref_arrays = function.parameters.iter()
             .filter_map(|p| p.array_size.map(|size| (p.slot, size)))
             .collect();
@@ -1774,18 +1759,19 @@ impl<'a> CodeGenerator<'a> {
         self.stdin_base = None;
         self.stdin_cursor = None;
         self.stdin_count = None;
-        let mut pushed: Vec<String> = callee_registers.iter().map(|name| name.to_string()).collect();
+        let mut pushed: Vec<&'static str> = callee_registers.clone();
         if !frame_function && !delta_eligible && facts.reads_stdin && facts.all_calls_builtin {
-            let spare: Vec<String> = crate::codegen::HOME_REGISTERS
+            let spare: Vec<&'static str> = crate::codegen::HOME_REGISTERS
                 .iter().skip(callee_count).take(3)
                 .filter(|name| !self.hoist_homes.iter().any(|home| home == **name))
-                .map(|name| name.to_string()).collect();
+                .map(|name| *name).collect();
             if spare.len() >= 2 {
-                self.stdin_base = Some(spare[0].clone());
-                self.stdin_cursor = Some(spare[1].clone());
-                self.stdin_count = spare.get(2).cloned();
+                self.stdin_base = Some(spare[0].to_string());
+                self.stdin_cursor = Some(spare[1].to_string());
+                self.stdin_count = spare.get(2).map(|name| name.to_string());
+                pushed.reserve(spare.len());
                 for register in &spare {
-                    pushed.push(register.clone());
+                    pushed.push(*register);
                 }
             }
         }
@@ -1848,7 +1834,7 @@ impl<'a> CodeGenerator<'a> {
             // array this would otherwise insert tens of thousands of slots into a
             // tree and scan them all to emit nothing.
             let mut covered = assigned.len() as i64;
-            for (base, size) in &array_spans {
+            for (base, size) in &self.arrays {
                 if assigned.contains(base) {
                     covered += *size as i64 - 1;
                 }
@@ -1859,7 +1845,7 @@ impl<'a> CodeGenerator<'a> {
                 }
             }
             if covered != function.slots as i64 {
-                for (base, size) in &array_spans {
+                for (base, size) in &self.arrays {
                     if assigned.contains(base) {
                         for slot in *base..*base + *size as i64 {
                             assigned.insert(slot);
@@ -1886,7 +1872,7 @@ impl<'a> CodeGenerator<'a> {
             }
         } else {
             for register in &pushed {
-                self.assembler.push(register);
+                self.assembler.push(*register);
             }
             for register in &self.hoist_homes {
                 self.assembler.push(register);
@@ -2177,7 +2163,7 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.pop(register);
             }
             for register in pushed.iter().rev() {
-                self.assembler.pop(register);
+                self.assembler.pop(*register);
             }
             self.assembler.ret();
         }
@@ -3176,7 +3162,7 @@ impl<'a> CodeGenerator<'a> {
             // `match`: compare the tag in order; the last arm is the fallthrough.
             Stmt::Match { scrutinee: _, arms, tag_slot, .. } => {
                 let end = self.fresh("match.end");
-                let labels: Vec<String> = arms.iter().map(|_| self.fresh("match.arm")).collect();
+                let labels: Vec<std::rc::Rc<str>> = arms.iter().map(|_| self.fresh("match.arm")).collect();
                 self.load_slot(*tag_slot, "rax", homes);
                 for (index, arm) in arms.iter().enumerate().take(arms.len().saturating_sub(1)) {
                     self.assembler.mov_imm32("rcx", arm.tag as i64);
@@ -5781,15 +5767,15 @@ Some((*slot, *index_slot))
             self.assembler.shift_cl(if op == "<<" { 4 } else { 7 });
             return;
         }
-        let mut hold = "rcx".to_string();
+        let mut hold: &'static str = "rcx";
         if expr_has_call(right) {
             self.emit_parked_left(left, right, homes);
         } else if !matches!(crate::optimize::peel_parens(Some(right)).unwrap(),
             Expr::Name { .. } | Expr::IntLiteral { .. })
             // r10 and r11 double as extra homes; a home register is never a temporary.
             && self.temporaries + self.extra_homes.len() < 2 {
-            hold = ["r11", "r10"][self.temporaries].to_string();
-            self.emit_into(left, &hold, homes);
+            hold = ["r11", "r10"][self.temporaries];
+            self.emit_into(left, hold, homes);
             self.temporaries += 1;
             self.emit_expression(right, homes);
             self.temporaries -= 1;
@@ -5809,15 +5795,15 @@ Some((*slot, *index_slot))
             }
         }
         match op {
-            "+" | "&" | "|" | "^" => self.assembler.binary(arith.unwrap(), "rax", &hold),
+            "+" | "&" | "|" | "^" => self.assembler.binary(arith.unwrap(), "rax", hold),
             "-" => {
                 if hold != "rcx" {
-                    self.assembler.mov_reg_reg("rcx", &hold);
+                    self.assembler.mov_reg_reg("rcx", hold);
                 }
                 self.assembler.binary(0x29, "rcx", "rax");
                 self.assembler.mov_reg_reg("rax", "rcx");
             }
-            "*" => self.assembler.imul("rax", &hold),
+            "*" => self.assembler.imul("rax", hold),
             // A relation used as a value yields 0 or 1 (SPEC.md line 112), so the
             // flags `cmp left, right` produces are materialised with setcc.
             "==" | "!=" | "<" | "<=" | ">" | ">=" => {
@@ -5825,7 +5811,7 @@ Some((*slot, *index_slot))
                     "==" => "e", "!=" => "ne", "<" => "l", "<=" => "le",
                     ">" => "g", _ => "ge",
                 };
-                self.assembler.cmp_reg_reg(&hold, "rax");
+                self.assembler.cmp_reg_reg(hold, "rax");
                 self.assembler.setcc(condition);
             }
             _ => {}
@@ -5866,7 +5852,7 @@ Some((*slot, *index_slot))
         let saved_delta = self.delta_value;
         let saved_depth = self.inline_depth;
         self.epilogue = self.fresh(&format!(
-            "{}.pair", crate::codegen::function_label(&self.current_name)));
+            "{}.pair", crate::codegen::function_label(&self.current_name))).to_string();
         self.delta_value -= delta;
         self.inline_depth += 1;
         let body = std::rc::Rc::clone(&self.current_body);
@@ -5945,7 +5931,7 @@ Some((*slot, *index_slot))
         let saved_value = self.delta_value;
         let saved_depth = self.inline_depth;
         let label = self.fresh(&format!("{}.delta", function_label(&self.current_name)));
-        self.epilogue = label;
+        self.epilogue = label.to_string();
         self.inline_depth += 1;
         self.delta_value -= delta;
         let body = std::rc::Rc::clone(&self.current_body);
@@ -5962,7 +5948,8 @@ Some((*slot, *index_slot))
             return false;
         };
         let have = self.fresh("readchar.cursor.have");
-        let done = done.map(str::to_string).unwrap_or_else(|| self.fresh("readchar.cursor.done"));
+        let done: std::rc::Rc<str> = done.map(std::rc::Rc::from)
+            .unwrap_or_else(|| self.fresh("readchar.cursor.done"));
         if let Some(count) = self.stdin_count.clone() {
             self.assembler.cmp_reg_reg(&cursor, &count);
         } else {
@@ -6212,7 +6199,7 @@ Some((*slot, *index_slot))
         );
         self.current_name = callee.name.clone();
         self.current_body = std::rc::Rc::new(callee.body.clone());
-        self.epilogue = self.fresh(&format!("{}.copy", crate::codegen::function_label(name)));
+        self.epilogue = self.fresh(&format!("{}.copy", crate::codegen::function_label(name))).to_string();
         self.inline_depth += 1;
         self.delta_slot = -1;
         self.delta_value = 0;
@@ -6803,7 +6790,7 @@ Some((*slot, *index_slot))
                 match &arguments[0] {
                     Expr::Name { slot, .. } => self.load_slot(*slot, "rax", homes),
                     Expr::StrLiteral { text, bytes, .. } => {
-                        let label = if *bytes { self.bytes_label(text) } else { self.string_label(text) };
+                        let label = if *bytes { self.bytes_label(text).to_string() } else { self.string_label(text) };
                         self.assembler.lea_rip("rax", &label);
                     }
                     _ => self.emit_expression(&arguments[0], homes),
@@ -7009,12 +6996,10 @@ Some((*slot, *index_slot))
                 return;
             }
             "argc" => {
-                let label = crate::runtime::ARGC_LABEL.to_string();
-                self.call_site(&label);
+                self.call_site(crate::runtime::ARGC_LABEL);
             }
             "flush" => {
-                let label = crate::runtime::OUT_FLUSH_LABEL.to_string();
-                self.call_site(&label);
+                self.call_site(crate::runtime::OUT_FLUSH_LABEL);
             }
             "abs" => {
                 // abs(x) is x or -x. NEG leaves SF set when its result is
@@ -8936,7 +8921,8 @@ Some((*slot, *index_slot))
             let (_, width) = self.call_parameter_width(callee_index, index);
             if self.call_parameter_is_float(callee_index, index) && float_word < 4 {
                 self.assembler.movq_from_reg(
-                    &format!("xmm{}", float_word), registers[float_word as usize]);
+                    ["xmm0", "xmm1", "xmm2", "xmm3"][float_word as usize],
+                    registers[float_word as usize]);
             }
             float_word += width;
         }

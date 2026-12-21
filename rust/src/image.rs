@@ -70,11 +70,15 @@ pub fn iat_label(function: &str) -> String {
 /// legacy `iat.<name>` spelling; any other DLL is lower-cased into the label
 /// so the same function name imported from two DLLs cannot alias one slot.
 pub fn iat_label_for(dll: &str, function: &str) -> String {
-    if dll.eq_ignore_ascii_case(IMPORT_DLL) {
-        format!("iat.{}", function)
-    } else {
-        format!("iat.{}!{}", dll.to_ascii_lowercase(), function)
+    let mut label = String::with_capacity(4 + function.len()
+        + if dll.eq_ignore_ascii_case(IMPORT_DLL) { 0 } else { dll.len() + 1 });
+    label.push_str("iat.");
+    if !dll.eq_ignore_ascii_case(IMPORT_DLL) {
+        label.push_str(&dll.to_ascii_lowercase());
+        label.push('!');
     }
+    label.push_str(function);
+    label
 }
 
 fn align_buffer(data: &mut Vec<u8>, boundary: usize) {
