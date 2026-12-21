@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797810052.65919,
-    "completed_head": "233951658d51239d46f9d7eca0be243e4f04b21c",
-    "completed_tree": "c944726cecbfa3b60f331bbcb9288d4844c5c61a",
+    "completed_at": 1797836188.78306,
+    "completed_head": "573b8414cff61f03fcc5f4394fab97c1fc377c7c",
+    "completed_tree": "c0b0a6fa977a4d9b4bc8bb5adf074feab3e3ee35",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797817252.11753,
+    "lease_until": 1797843388.48968,
     "owner": "acpRegistry:t3",
     "started_by": "acpRegistry:t3",
     "status": "completed",
-    "task_id": "cairn-generate-throughput",
-    "updated_at": 1797810052.11753,
+    "task_id": "cairn-compile-allocs",
+    "updated_at": 1797836188.48968,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,53 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "acpRegistry:evren3",
-      "checklists": "passed",
-      "description": "[3/3] Done: registry landed. A/B 31 rounds: walk 0.318x (39.9M vs 127.1M, band 0.295..0.341) and compile 0.378x (52.6M vs 140.5M, band 0.350..0.419) vs the previous wave; cumulative vs pre-ADR-623: tokenize 0.655x, walk 0.140x, compile 0.169x (bands 0.93..1.08). speed_budget now walk 85 ms (budget 122) and compile 84 ms (budget 211): both green for the first time. Suite 472 passed, 1 ignored (pins: walk-probe sigs 256->512, parse_stmt 30,883->30,973). Arena still red by design (ADR-548). 47-case sweep: 34 faster, 13 ties, abs_diff 1.038x tie in isolation.",
-      "files_affected": [],
-      "phase": "phase4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-struct-registry",
-      "timestamp": 1797233434.04348,
-      "timestamp_str": "2026-12-14 10:30:34"
-    },
-    {
-      "agent": "acpRegistry:evren3",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-struct-registry' completed successfully.",
-      "head": "0a24b27aa0d074dfc2667ea3966f176fb45dd89f",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-struct-registry",
-      "timestamp": 1797233434.22785,
-      "timestamp_str": "2026-12-14 10:30:34"
-    },
-    {
-      "agent": "acpRegistry:evren3",
-      "description": "[1/3] Plan: make tokens_new cheap. Lower token_count natively as a skip-only scanner (gated on the library Token shape) and buf_reserve natively (rep stosb fast path when the capacity covers the size, inline buf_push doubling+copy otherwise). Targets fixed first: identical tokenizer counts and reserve semantics, speed-budget rows stay under 122/211 ms, interleaved A/B must not regress walk/compile and should cut the tokenize probe. M2 implement + equivalence; M3 gates, ADR-628, commits.",
-      "files_affected": [],
-      "impact_assessment": {
-        "benefits": "The sizing pass stops building values it discards; the 687 KB reservation becomes one fill; every buffer helper in the library inherits the faster reserve.",
-        "mitigation": "Byte-identical count comparisons over the library plus 42 edge sources, a new buf_reserve gate test (fill/grow/no-op), full suite, budget script and interleaved A/Bs.",
-        "risks": "contract: name+signature gates as ADR-623/624; dependency: none; concurrency: none; state: the growth path must keep buf_push's doubling, copy and arena trap exactly; the scanner must count End and mirror every token boundary.",
-        "why": "The tokenize probe is the largest remaining walk term; a split found token_count's per-token call+match and buf_reserve's 687,216 per-byte buf_push calls inside tokens_new."
-      },
-      "phase": "planning",
-      "phase_num": 2,
-      "plan_digest": "8e6156fa04497f60149320e4dd35caf761f234d95e52ed6998cfd077212ca7f9",
-      "status": "in_progress",
-      "task_id": "cairn-sizing-lowerings",
-      "timestamp": 1797243657.67147,
-      "timestamp_str": "2026-12-14 13:20:57"
-    },
     {
       "agent": "acpRegistry:evren3",
       "checklists": "failed:arena-budget",
@@ -358,6 +311,67 @@
       "task_id": "cairn-generate-throughput",
       "timestamp": 1797810052.65919,
       "timestamp_str": "2026-12-21 02:40:52"
+    },
+    {
+      "agent": "acpRegistry:t3",
+      "description": "[1/2] Plan: cut allocation traffic across the compile pipeline: intern generated labels as Rc<str> via an assembler scratch buffer so fresh() allocates no temporary String, build function/IAT labels with String::with_capacity instead of format!, hold static register names, pre-size home_slots and reuse the empty body; make the PE linker check section conflicts from the small rodata/writable maps; keep struct/enum sources on the streaming parser with a byte-level struct-name pre-scan and a full-lexer fallback, and borrow escape-free ASCII string literals from the source; index parser peek/advance directly. Target fixed before the change (set after profiling): generate allocations at least 40 percent lower, link phase at least 30 percent faster, parse allocation bytes materially lower with parse time neutral, and total compile/build measurably faster with byte-identical output and every gate green.",
+      "files_affected": [],
+      "head": "3538f777eb3bd7eb32123b8847957bb81ed13a71",
+      "impact_assessment": {
+        "benefits": "Generate allocations -45 percent and reallocations -90 percent, link -38 to -41 percent, parse allocation bytes -45 percent with the token buffer and extra source leak gone; end-to-end build -5 to -8 percent and run -2 to -4 percent against 3538f77.",
+        "mitigation": "Interleaved A/B phase probe and build/run probes against 3538f77; 591 frozen golden hashes; full 476-test suite; 9 project gates; G-004 sweep recorded in ADR-649.",
+        "risks": "contract: golden parity (591 hashes) pins emitted bytes and diagnostics; dependency: none; concurrency: none; state: the quick struct-name shortcut never accepts escapes, non-ASCII, exponent or oversized numbers and falls back to the full streaming lexer so lexical-error precedence matches the old tokenize-failure path.",
+        "why": "Allocation profiling of the library probe showed parse writing 12.97 MB (5.56 MB token vector plus two 308 KB source copies) and generate doing 31,625 allocations and 4,311 reallocations; link spent 2.2 ms walking 10,982 text labels against two BTreeMaps."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "4647287e3a91deb943806a28468ae658b78e5d39ee5e2781540c507d278d3eea",
+      "status": "in_progress",
+      "task_id": "cairn-compile-allocs",
+      "timestamp": 1797836010.06281,
+      "timestamp_str": "2026-12-21 09:53:30",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "acpRegistry:t3",
+      "checklists": "passed",
+      "description": "[2/2] Done. ADR-646..649 landed: generated labels intern as Rc<str> through an assembler scratch buffer (no temporary String, static register lists, pre-sized home_slots, shared empty body, static hold/argc/flush/xmm names, capacity-built function/IAT labels); the PE conflict check iterates the small rodata/writable maps; struct/enum sources stay on the streaming parser via a conservative byte-level struct-name pre-scan with lexer fallback, escape-free ASCII strings borrow source text, and parser peek/advance index directly. Evidence: generate allocations 31,625 -> 17,448 (-45%) and reallocations 4,311 -> 434 (-90%); parse allocated bytes 12.97 MB -> 7.10 MB (-45%, 5.5 MB token buffer and 308 KB copy/leak gone) with parse time neutral (+0.2 to +1.3%); link 2.23 -> 1.31 ms (-41%) and 2.21 -> 1.38 ms (-38%); phase-probe total 19.99 ->18.38 ms (-8.1%) and 20.24 ->18.56 ms (-8.3%); end-to-end build -5.3 to -8.1% and run -2.3 to -3.7% vs 3538f77; 476 passed / 1 ignored, 591 golden hashes, 9/9 gates. G-004 sweep saved a quiet-probe record but C controls moved +10-69% per case and cycles measure ctz 0.44x C / cbits 0.81x C against the record's 1.14x/1.31x; record deleted and benchmark_history unchanged (ADR-649).",
+      "files_affected": [],
+      "head": "573b8414cff61f03fcc5f4394fab97c1fc377c7c",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-compile-allocs",
+      "timestamp": 1797836188.48968,
+      "timestamp_str": "2026-12-21 09:56:28",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "acpRegistry:t3",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-compile-allocs' completed successfully.",
+      "head": "573b8414cff61f03fcc5f4394fab97c1fc377c7c",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-compile-allocs",
+      "timestamp": 1797836188.78306,
+      "timestamp_str": "2026-12-21 09:56:28"
     }
   ],
   "version": 1
