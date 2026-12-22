@@ -113,6 +113,7 @@ pub struct Assembler {
 pub trait LabelName: Copy {
     fn text(&self) -> &str;
     fn intern_into(self, assembler: &mut Assembler) -> Rc<str>;
+    fn interned(&self) -> Option<&Rc<str>> { None }
 }
 
 impl LabelName for &str {
@@ -141,6 +142,7 @@ impl LabelName for &Rc<str> {
     fn intern_into(self, _assembler: &mut Assembler) -> Rc<str> {
         Rc::clone(self)
     }
+    fn interned(&self) -> Option<&Rc<str>> { Some(self) }
 }
 
 impl Assembler {
@@ -173,9 +175,13 @@ impl Assembler {
         if self.size_only { self.code_len } else { self.code.len() }
     }
 
+    #[inline]
     fn emit<B: AsRef<[u8]>>(&mut self, part: B) {
+        self.emit_bytes(part.as_ref());
+    }
+
+    fn emit_bytes(&mut self, part: &[u8]) {
         self.zf_status = None;
-        let part = part.as_ref();
         if self.size_only {
             self.code_len += part.len();
             match part.len() {
@@ -189,11 +195,23 @@ impl Assembler {
         }
     }
 
+    fn resolve_label(&mut self, text: &str, interned: Option<&Rc<str>>) -> Rc<str> {
+        match interned {
+            Some(key) => Rc::clone(key),
+            None => self.intern(text),
+        }
+    }
+
     /// Bind `name` to the current offset; a duplicate name is a compiler bug.
+    #[inline]
     pub fn label(&mut self, name: impl LabelName) {
+        self.label_inner(name.text(), name.interned());
+    }
+
+    fn label_inner(&mut self, text: &str, interned: Option<&Rc<str>>) {
         self.zf_status = None;
         let here = self.here();
-        let key = name.intern_into(self);
+        let key = self.resolve_label(text, interned);
         if self.labels.insert(key.clone(), here).is_some() {
             panic!("duplicate label {}", key)
         }
@@ -235,22 +253,37 @@ impl Assembler {
     }
 
     /// A placeholder displacement patched when the image is linked.
+    #[inline]
     pub fn rel32(&mut self, target: impl LabelName) {
+        self.rel32_inner(target.text(), target.interned());
+    }
+
+    fn rel32_inner(&mut self, text: &str, interned: Option<&Rc<str>>) {
         if !self.size_only {
-            let key = target.intern_into(self);
+            let key = self.resolve_label(text, interned);
             self.fixups.push((self.here(), key));
         }
-        self.emit([0u8; 4]);
+        self.emit_bytes(&[0u8; 4]);
     }
 
+    #[inline]
     pub fn call(&mut self, target: impl LabelName) {
-        self.emit([0xE8]);
-        self.rel32(target);
+        self.call_inner(target.text(), target.interned());
     }
 
+    fn call_inner(&mut self, text: &str, interned: Option<&Rc<str>>) {
+        self.emit_bytes(&[0xE8]);
+        self.rel32_inner(text, interned);
+    }
+
+    #[inline]
     pub fn call_indirect(&mut self, target: impl LabelName) {
-        self.emit([0xFF, 0x15]);
-        self.rel32(target);
+        self.call_indirect_inner(target.text(), target.interned());
+    }
+
+    fn call_indirect_inner(&mut self, text: &str, interned: Option<&Rc<str>>) {
+        self.emit_bytes(&[0xFF, 0x15]);
+        self.rel32_inner(text, interned);
     }
 
     /// Call through the IAT slot for an import. In size-only mode the fixup
@@ -285,29 +318,39 @@ impl Assembler {
         }
     }
 
+    #[inline]
     pub fn jmp(&mut self, target: impl LabelName) {
-        if let Some(label) = self.labels.get(target.text()) {
-            let displacement = *label as i64 - (self.here() as i64 + 2);
-            if (-128..=127).contains(&displacement) {
-                self.emit([0xEB, displacement as u8]);
-                return;
-            }
-        }
-        self.emit([0xE9]);
-        self.rel32(target);
+        self.jmp_inner(target.text(), target.interned());
     }
 
-    pub fn jcc(&mut self, cond: &str, target: impl LabelName) {
-        let code = condition(cond);
-        if let Some(label) = self.labels.get(target.text()) {
+    fn jmp_inner(&mut self, text: &str, interned: Option<&Rc<str>>) {
+        if let Some(label) = self.labels.get(text) {
             let displacement = *label as i64 - (self.here() as i64 + 2);
             if (-128..=127).contains(&displacement) {
-                self.emit([0x70 | code, displacement as u8]);
+                self.emit_bytes(&[0xEB, displacement as u8]);
                 return;
             }
         }
-        self.emit([0x0F, 0x80 | code]);
-        self.rel32(target);
+        self.emit_bytes(&[0xE9]);
+        self.rel32_inner(text, interned);
+    }
+
+    #[inline]
+    pub fn jcc(&mut self, cond: &str, target: impl LabelName) {
+        self.jcc_inner(cond, target.text(), target.interned());
+    }
+
+    fn jcc_inner(&mut self, cond: &str, text: &str, interned: Option<&Rc<str>>) {
+        let code = condition(cond);
+        if let Some(label) = self.labels.get(text) {
+            let displacement = *label as i64 - (self.here() as i64 + 2);
+            if (-128..=127).contains(&displacement) {
+                self.emit_bytes(&[0x70 | code, displacement as u8]);
+                return;
+            }
+        }
+        self.emit_bytes(&[0x0F, 0x80 | code]);
+        self.rel32_inner(text, interned);
     }
 
     pub fn push(&mut self, reg: &str) {
@@ -492,28 +535,30 @@ impl Assembler {
         self.emit_rbp_displacement(dst, offset);
     }
 
+    fn rip_gp_op(&mut self, reg: &str, opcode: u8, text: &str, interned: Option<&Rc<str>>) {
+        let code = register(reg);
+        self.emit_bytes(&[rex(true, code >> 3, 0, 0), opcode, (code & 7) << 3 | 5]);
+        self.rel32_inner(text, interned);
+    }
+
+    #[inline]
     pub fn lea_rip(&mut self, destination: &str, target: impl LabelName) {
-        let dst = register(destination);
-        self.emit([rex(true, dst >> 3, 0, 0), 0x8D, (dst & 7) << 3 | 5]);
-        self.rel32(target);
+        self.rip_gp_op(destination, 0x8D, target.text(), target.interned());
     }
 
+    #[inline]
     pub fn mov_load_rip(&mut self, destination: &str, target: impl LabelName) {
-        let dst = register(destination);
-        self.emit([rex(true, dst >> 3, 0, 0), 0x8B, (dst & 7) << 3 | 5]);
-        self.rel32(target);
+        self.rip_gp_op(destination, 0x8B, target.text(), target.interned());
     }
 
+    #[inline]
     pub fn mov_store_rip(&mut self, source: &str, target: impl LabelName) {
-        let src = register(source);
-        self.emit([rex(true, src >> 3, 0, 0), 0x89, (src & 7) << 3 | 5]);
-        self.rel32(target);
+        self.rip_gp_op(source, 0x89, target.text(), target.interned());
     }
 
+    #[inline]
     pub fn cmp_reg_rip(&mut self, left: &str, target: impl LabelName) {
-        let dst = register(left);
-        self.emit([rex(true, dst >> 3, 0, 0), 0x3B, (dst & 7) << 3 | 5]);
-        self.rel32(target);
+        self.rip_gp_op(left, 0x3B, target.text(), target.interned());
     }
 
     pub fn mov_load(&mut self, destination: &str, base: &str) {
@@ -1054,12 +1099,18 @@ impl Assembler {
                    modrm_byte(0, src, base_code)]);
     }
 
-    /// movsd xmm, [rip+target]: load a scalar double constant from `.rodata`.
-    pub fn movsd_load_rip(&mut self, destination: &str, target: impl LabelName) {
+    fn rip_xmm_op(&mut self, destination: &str, prefix: u8, opcode: u8,
+                  text: &str, interned: Option<&Rc<str>>) {
         let dst = xmm_register(destination);
-        self.emit([0xF2, rex(false, dst >> 3, 0, 0), 0x0F, 0x10,
-                   (dst & 7) << 3 | 5]);
-        self.rel32(target);
+        self.emit_bytes(&[prefix, rex(false, dst >> 3, 0, 0), 0x0F, opcode,
+                          (dst & 7) << 3 | 5]);
+        self.rel32_inner(text, interned);
+    }
+
+    /// movsd xmm, [rip+target]: load a scalar double constant from `.rodata`.
+    #[inline]
+    pub fn movsd_load_rip(&mut self, destination: &str, target: impl LabelName) {
+        self.rip_xmm_op(destination, 0xF2, 0x10, target.text(), target.interned());
     }
 
     /// movupd xmm, [rbp+offset]: load a pair of doubles from the frame.
@@ -1164,11 +1215,9 @@ impl Assembler {
 
     /// ucomisd xmm, [rip+target]: compare against a literal's `.rodata` bytes
     /// directly - one uop where a register load plus a compare would be two.
+    #[inline]
     pub fn ucomisd_mem(&mut self, destination: &str, target: impl LabelName) {
-        let dst = xmm_register(destination);
-        self.emit([0x66, rex(false, dst >> 3, 0, 0), 0x0F, 0x2E,
-                   (dst & 7) << 3 | 5]);
-        self.rel32(target);
+        self.rip_xmm_op(destination, 0x66, 0x2E, target.text(), target.interned());
     }
 
     /// setcc into any 8-bit register (the plain setcc always targets al).

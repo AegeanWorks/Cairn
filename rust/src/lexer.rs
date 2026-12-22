@@ -47,16 +47,6 @@ impl Token {
     }
 }
 
-/// Whether a byte is one of the single-character punctuation symbols.
-/// A match on the byte replaces a linear scan of the symbol string for every
-/// token produced by the lexer.
-fn is_single_char_symbol(byte: u8) -> bool {
-    matches!(byte,
-        b'(' | b')' | b'{' | b'}' | b':' | b',' | b';' | b'=' | b'+' | b'-'
-        | b'*' | b'/' | b'%' | b'<' | b'>' | b'!' | b'&' | b'|' | b'^' | b'~'
-        | b'[' | b']' | b'.')
-}
-
 /// Whether an identifier spelling is one of the fixed keywords.
 pub(crate) fn is_keyword(text: &str) -> bool {
     matches!(text,
@@ -137,21 +127,34 @@ impl Lexer {
     fn skip_blank(&mut self) {
         let bytes = self.source.as_bytes();
         let len = bytes.len();
-        while self.offset < len {
-            let byte = bytes[self.offset];
-            if byte == b' ' || byte == b'\t' || byte == b'\r' || byte == b'\n' {
-                self.advance_byte(byte);
-            } else if byte == b'/' && self.offset + 1 < len && bytes[self.offset + 1] == b'/' {
-                self.offset += 2;
-                self.column += 2;
-                while self.offset < len && bytes[self.offset] != b'\n' {
-                    self.offset += 1;
-                    self.column += 1;
+        let mut offset = self.offset;
+        let mut line = self.line;
+        let mut column = self.column;
+        while offset < len {
+            match bytes[offset] {
+                b' ' | b'\t' | b'\r' => {
+                    offset += 1;
+                    column += 1;
                 }
-            } else {
-                return;
+                b'\n' => {
+                    offset += 1;
+                    line += 1;
+                    column = 1;
+                }
+                b'/' if offset + 1 < len && bytes[offset + 1] == b'/' => {
+                    offset += 2;
+                    column += 2;
+                    while offset < len && bytes[offset] != b'\n' {
+                        offset += 1;
+                        column += 1;
+                    }
+                }
+                _ => break,
             }
         }
+        self.offset = offset;
+        self.line = line;
+        self.column = column;
     }
 
     /// Move one character forward, keeping the line and column accurate.
@@ -169,10 +172,6 @@ impl Lexer {
         }
     }
 
-    fn starts_with(&self, text: &str) -> bool {
-        self.source.get(self.offset..).map_or(false, |rest| rest.starts_with(text))
-    }
-
     fn text_from(&self, start: usize) -> Cow<'static, str> {
         Cow::Borrowed(&self.source[start..self.offset])
     }
@@ -180,76 +179,92 @@ impl Lexer {
     /// Scan one token that is not whitespace or a comment.
     fn next_token(&mut self) -> Result<Token, DiagnosticError> {
         let start = Span::point(self.offset, self.line, self.column);
-        if self.byte() >= 0x80 {
-            let unicode = self.source[self.offset..].chars().next().unwrap();
-            return Err(fail(
-                "E1001",
-                &format!("unexpected character '{}'", unicode),
-                "Cairn source is ASCII: use a letter, a digit, or one of (){}:,;=+-*/%<>!&|^~.",
-                Span::new(start.start as usize, start.start as usize + 1,
-                          start.line as usize, start.column as usize,
-                          start.line as usize, start.column as usize + 1),
-                &self.path,
-            ));
-        }
-        let ch = self.ch();
-        if ch.is_ascii_digit() {
-            return self.number(start);
-        }
-        if ch == 'b' && self.source.as_bytes().get(self.offset + 1) == Some(&b'"') {
-            self.advance('b');
-            let mut token = self.string(start)?;
-            token.kind = "bytes";
-            return Ok(token);
-        }
-        if ch.is_ascii_alphabetic() || ch == '_' {
-            return Ok(self.identifier(start));
-        }
-        if ch == '"' {
-            return self.string(start);
-        }
-        let candidates: &[&str] = match self.byte() {
-            b'.' => &["..=", ".."],
-            b'-' => &["->"],
-            b'=' => &["=>", "=="],
-            b'!' => &["!="],
-            b'<' => &["<=", "<<"],
-            b'>' => &[">=", ">>"],
-            b'&' => &["&&"],
-            b'|' => &["||"],
-            _ => &[],
-        };
-        for symbol in candidates {
-            if self.starts_with(symbol) {
-                for _ in 0..symbol.len() {
-                    self.advance(self.ch());
-                }
-                return Ok(Token {
-                    kind: "symbol",
-                    text: Cow::Borrowed(symbol),
-                    span: self.span_from(start),
-                    value: 0,
-                });
+        let bytes = self.source.as_bytes();
+        let byte = bytes[self.offset];
+        let next = bytes.get(self.offset + 1).copied();
+        let symbol: &'static str = match byte {
+            b'0'..=b'9' => return self.number(start),
+            b'b' if next == Some(b'"') => {
+                self.offset += 1;
+                self.column += 1;
+                let mut token = self.string(start)?;
+                token.kind = "bytes";
+                return Ok(token);
             }
-        }
-        if is_single_char_symbol(self.byte()) {
-            self.advance(ch);
-            return Ok(Token {
-                kind: "symbol",
-                text: self.text_from(start.start as usize),
-                span: self.span_from(start),
-                value: 0,
-            });
-        }
-        Err(fail(
-            "E1001",
-            &format!("unexpected character '{}'", ch),
-            "Cairn source is ASCII: use a letter, a digit, or one of (){}:,;=+-*/%<>!&|^~.",
-            Span::new(start.start as usize, start.start as usize + 1,
-                      start.line as usize, start.column as usize,
-                      start.line as usize, start.column as usize + 1),
-            &self.path,
-        ))
+            b'a'..=b'z' | b'A'..=b'Z' | b'_' => return Ok(self.identifier(start)),
+            b'"' => return self.string(start),
+            b'(' => "(",
+            b')' => ")",
+            b'{' => "{",
+            b'}' => "}",
+            b':' => ":",
+            b',' => ",",
+            b';' => ";",
+            b'+' => "+",
+            b'*' => "*",
+            b'/' => "/",
+            b'%' => "%",
+            b'^' => "^",
+            b'~' => "~",
+            b'[' => "[",
+            b']' => "]",
+            b'.' => match next {
+                Some(b'.') if bytes.get(self.offset + 2) == Some(&b'=') => "..=",
+                Some(b'.') => "..",
+                _ => ".",
+            },
+            b'-' => if next == Some(b'>') { "->" } else { "-" },
+            b'=' => match next {
+                Some(b'>') => "=>",
+                Some(b'=') => "==",
+                _ => "=",
+            },
+            b'!' => if next == Some(b'=') { "!=" } else { "!" },
+            b'<' => match next {
+                Some(b'=') => "<=",
+                Some(b'<') => "<<",
+                _ => "<",
+            },
+            b'>' => match next {
+                Some(b'=') => ">=",
+                Some(b'>') => ">>",
+                _ => ">",
+            },
+            b'&' => if next == Some(b'&') { "&&" } else { "&" },
+            b'|' => if next == Some(b'|') { "||" } else { "|" },
+            0x80..=0xFF => {
+                let unicode = self.source[self.offset..].chars().next().unwrap();
+                return Err(fail(
+                    "E1001",
+                    &format!("unexpected character '{}'", unicode),
+                    "Cairn source is ASCII: use a letter, a digit, or one of (){}:,;=+-*/%<>!&|^~.",
+                    Span::new(start.start as usize, start.start as usize + 1,
+                              start.line as usize, start.column as usize,
+                              start.line as usize, start.column as usize + 1),
+                    &self.path,
+                ));
+            }
+            _ => {
+                return Err(fail(
+                    "E1001",
+                    &format!("unexpected character '{}'", byte as char),
+                    "Cairn source is ASCII: use a letter, a digit, or one of (){}:,;=+-*/%<>!&|^~.",
+                    Span::new(start.start as usize, start.start as usize + 1,
+                              start.line as usize, start.column as usize,
+                              start.line as usize, start.column as usize + 1),
+                    &self.path,
+                ));
+            }
+        };
+        let len = symbol.len();
+        self.offset += len;
+        self.column += len;
+        Ok(Token {
+            kind: "symbol",
+            text: Cow::Borrowed(symbol),
+            span: self.span_from(start),
+            value: 0,
+        })
     }
 
     /// A quoted literal with `\\\\`, `\\"`, `\\n` and `\\t` escapes; its text is decoded.
@@ -356,13 +371,27 @@ impl Lexer {
 
     /// A decimal integer literal that must fit in a signed 64-bit integer.
     fn number(&mut self, start: Span) -> Result<Token, DiagnosticError> {
+        let mut value: u64 = 0;
+        let mut overflow = false;
         {
             let bytes = self.source.as_bytes();
             let begin = self.offset;
-            while self.offset < bytes.len() && bytes[self.offset].is_ascii_digit() {
-                self.offset += 1;
+            let mut offset = begin;
+            while offset < bytes.len() {
+                let d = bytes[offset].wrapping_sub(b'0');
+                if d > 9 {
+                    break;
+                }
+                if !overflow {
+                    match value.checked_mul(10).and_then(|v| v.checked_add(d as u64)) {
+                        Some(v) => value = v,
+                        None => overflow = true,
+                    }
+                }
+                offset += 1;
             }
-            self.column += self.offset - begin;
+            self.column += offset - begin;
+            self.offset = offset;
         }
         // A float literal: digits '.' digits, with an optional exponent.
         // The '.' must be followed by a digit so the `0..10` range syntax
@@ -426,11 +455,7 @@ impl Lexer {
             });
         }
         let text = self.text_from(start.start as usize);
-        let significant = text.trim_start_matches('0');
-        let significant = if significant.is_empty() { "0" } else { significant };
-        let too_big = significant.len() > 20
-            || text.parse::<u128>().map_or(true, |value| value > u64::MAX as u128);
-        if too_big {
+        if overflow {
             return Err(fail(
                 "E1003",
                 &format!("integer literal {} does not fit in 64 bits", text),
@@ -439,7 +464,6 @@ impl Lexer {
                 &self.path,
             ));
         }
-        let value = text.parse::<u64>().unwrap_or(0);
         Ok(Token {
             kind: "int",
             text,

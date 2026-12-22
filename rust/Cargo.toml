@@ -37,6 +37,8 @@ lto = "fat"
 debug = 0
 opt-level = 2
 strip = "symbols"
+codegen-units = 16
+lto = "thin"
 
 [profile.test]
 debug = 0

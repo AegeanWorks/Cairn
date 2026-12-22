@@ -4,24 +4,72 @@ use std::collections::BTreeMap;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
-/// FNV-1a for compiler-internal maps: label names, function and symbol tables
-/// are short strings and never attacker-controlled, and the default SipHash
-/// overhead shows up on the tens of thousands of lookups per compile.
+/// Word-wise Fx-style hasher for compiler-internal maps: label names,
+/// function and symbol tables are short strings and never attacker-controlled,
+/// and hashing 8 bytes per multiply beats byte-at-a-time FNV-1a across the
+/// tens of thousands of lookups per compile.
 #[derive(Default)]
 pub struct FnvHasher(u64);
 
+const FX_K: u64 = 0x517c_c1b7_2722_0a95;
+
+#[inline]
+fn fx_mix(hash: u64, word: u64) -> u64 {
+    (hash.rotate_left(5) ^ word).wrapping_mul(FX_K)
+}
+
 impl Hasher for FnvHasher {
+    #[inline]
     fn finish(&self) -> u64 {
         self.0
     }
 
-    fn write(&mut self, bytes: &[u8]) {
-        let mut hash = if self.0 == 0 { 0xcbf2_9ce4_8422_2325 } else { self.0 };
-        for &byte in bytes {
-            hash ^= byte as u64;
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    fn write(&mut self, mut bytes: &[u8]) {
+        let mut hash = self.0;
+        while bytes.len() >= 8 {
+            let word = u64::from_ne_bytes(bytes[..8].try_into().unwrap());
+            hash = fx_mix(hash, word);
+            bytes = &bytes[8..];
+        }
+        if bytes.len() >= 4 {
+            let word = u32::from_ne_bytes(bytes[..4].try_into().unwrap()) as u64;
+            hash = fx_mix(hash, word);
+            bytes = &bytes[4..];
+        }
+        if bytes.len() >= 2 {
+            let word = u16::from_ne_bytes(bytes[..2].try_into().unwrap()) as u64;
+            hash = fx_mix(hash, word);
+            bytes = &bytes[2..];
+        }
+        if let Some(&byte) = bytes.first() {
+            hash = fx_mix(hash, byte as u64);
         }
         self.0 = hash;
+    }
+
+    #[inline]
+    fn write_u8(&mut self, i: u8) {
+        self.0 = fx_mix(self.0, i as u64);
+    }
+
+    #[inline]
+    fn write_u16(&mut self, i: u16) {
+        self.0 = fx_mix(self.0, i as u64);
+    }
+
+    #[inline]
+    fn write_u32(&mut self, i: u32) {
+        self.0 = fx_mix(self.0, i as u64);
+    }
+
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.0 = fx_mix(self.0, i);
+    }
+
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        self.0 = fx_mix(self.0, i as u64);
     }
 }
 
