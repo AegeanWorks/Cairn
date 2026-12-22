@@ -2,6 +2,7 @@
 name = "cairn-rs"
 version = "0.1.0"
 edition = "2021"
+license = "Apache-2.0"
 description = "A Rust rewrite of the Cairn compiler, kept byte-compatible with the Python reference"
 
 [lib]

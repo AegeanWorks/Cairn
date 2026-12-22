@@ -2,7 +2,7 @@
 
 <!-- aegean:media:start -->
 <p align="center"><img src="assets/social-preview.svg" alt="Cairn social preview" width="100%"></p>
-<p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/license-AL--1.1-2f9e44" alt="License"></a> <a href="https://github.com/AegeanWorks/AIKit"><img src="https://img.shields.io/badge/AIKit-integrated-6f42c1" alt="AIKit Integrated"></a></p>
+<p align="center"><a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2f9e44" alt="License"></a> <a href="https://github.com/AegeanWorks/AIKit"><img src="https://img.shields.io/badge/AIKit-integrated-6f42c1" alt="AIKit Integrated"></a></p>
 <!-- aegean:media:end -->
 
 
@@ -547,7 +547,7 @@ cairn/
 │   └── workflows/
 │       └── rust-quality.yml
 ├── LICENSES/
-│   └── LicenseRef-AL-1.1.txt
+│   └── Apache-2.0.txt
 ├── assets/
 │   ├── logo.svg
 │   └── social-preview.svg
@@ -868,7 +868,6 @@ cairn/
 │   ├── seed-manifest.ps1
 │   └── speed_budget.py
 ├── .gitignore
-├── COMMERCIAL.md
 ├── deny.toml
 ├── LICENSE
 ├── LLM_SYSTEM.md
@@ -886,4 +885,4 @@ cairn/
 
 ## 📜 License
 
-Free for personal use under the Aegean License 1.1 (AL-1.1); see [LICENSE](LICENSE). Any commercial use needs the Aegean Commercial License 1.0 (ACL-1.0); see [COMMERCIAL.md](COMMERCIAL.md).
+Licensed under the Apache License, Version 2.0; see [LICENSE](LICENSE).
