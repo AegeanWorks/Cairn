@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797958504.20562,
-    "completed_head": "db46f836bab79571005e731cf19f8dc7fb83d8c4",
-    "completed_tree": "557e92247bb6aa954aaf90d0a34e88384d36b83c",
+    "completed_at": 1797960815.49388,
+    "completed_head": "6211ed737a44d074d597d765c92098074db55b82",
+    "completed_tree": "cbaaa34458bb221d9c9d3d1f70a5a2bcca2e1371",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797965595.55401,
+    "lease_until": 1797967908.34558,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-machine-mem-cold-diag-wave",
-    "updated_at": 1797958395.55401,
+    "task_id": "cairn-generator-smallmap-wave",
+    "updated_at": 1797960708.34558,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,72 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:neon",
-      "description": "[4/4] Parser single-dispatch hot paths, pe::link cleanup and 256-entry fixup cache, cold machine lookup panics (ADR-669); 47/47 benchmark images byte-identical; checklists: passed",
-      "files_affected": [
-        "rust/src/parser.rs",
-        "rust/src/pe.rs",
-        "rust/src/machine.rs",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "d885b250a7b0574ae0b12156af3c0cd2aa12de3a",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-front-link-machine-wave",
-      "timestamp": 1797934587.86538,
-      "timestamp_str": "2026-12-22 13:16:27",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:neon",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-front-link-machine-wave' completed successfully.",
-      "head": "b1e8773810780e3317f6b2fa2591a901b7113ceb",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-front-link-machine-wave",
-      "timestamp": 1797934658.56969,
-      "timestamp_str": "2026-12-22 13:17:38"
-    },
-    {
-      "agent": "antigravity:neon",
-      "description": "[1/3] Change epilogue/str_labels/float_labels to Rc<str> + FastMap, extra_homes/float_homes to &'static str, and guard return-type aggregate probes (generator.rs); [2/3] track has_while/has_float_literal in analyze_function to skip redundant plan_float_hoists and plan_constant_hoists AST walks; [3/3] verify against d2fb670 baseline, 47/47 benchmark parity, ADR-670, and 9/9 strict gates.",
-      "files_affected": [],
-      "head": "d2fb670b4a94344714b69932f4b8d2caa8433665",
-      "impact_assessment": {
-        "benefits": "Faster compile time and smaller runtime footprint in CodeGenerator with byte-identical output.",
-        "mitigation": "Interleaved A/B probes against fixed d2fb670 baseline, 47/47 benchmark PE parity, and 9/9 AIKit gates.",
-        "risks": "contract: byte-identical PE images; dependency: none; concurrency: single-threaded; state: none.",
-        "why": "Cut generate-phase allocations, hash lookups, and redundant per-function AST traversals."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "5bd1d2ef4ecfcf10d78bd9c291794c6d007e2e67878f6244b369aa2c754fd18d",
-      "status": "in_progress",
-      "task_id": "cairn-generator-fastpaths-wave",
-      "timestamp": 1797935283.32891,
-      "timestamp_str": "2026-12-22 13:28:03",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "antigravity:neon",
       "description": "[4/4] Generator Rc<str> labels, static register homes, guarded return probes, and has_while hoist skip (ADR-670); 47/47 benchmark images byte-identical; checklists: passed",
@@ -450,6 +384,70 @@
       "task_id": "cairn-machine-mem-cold-diag-wave",
       "timestamp": 1797958504.20562,
       "timestamp_str": "2026-12-22 19:55:04"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/3] Replace six tiny per-function BTreeMap fields/locals in generator.rs (array_widths, string_bounds, str_lens, hoist_plans, hoist_imm, float_hoist_plans, float_hoist_imm) with zero-alloc SmallMap<K, V> (Vec<(K, V)>); [2/3] build debug/release/compact and A/B test against 8ceaf82; [3/3] verify 47/47 benchmark parity, ADR-676, and 9/9 strict gates.",
+      "files_affected": [],
+      "head": "8ceaf82a1e29a720cdcecb02a0469c96c21f7335",
+      "impact_assessment": {
+        "benefits": "Smaller debug/release/compact binaries and faster generate phase with zero heap allocations on empty maps and byte-identical output.",
+        "mitigation": "Interleaved A/B probes against fixed 8ceaf82 baseline, 47/47 benchmark PE parity, 591 golden hashes, and 9/9 AIKit gates.",
+        "risks": "contract: byte-identical PE output (hoist_used preserves sorted save order); dependency: none; concurrency: single-threaded; state: none.",
+        "why": "Eliminate six BTreeMap monomorphizations and per-function B-tree allocations in CodeGenerator for smaller binary size and faster code generation."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "a5cd78d591f4174fb61af29774285872acb4e32275aea498bc90df3ef1c63341",
+      "status": "in_progress",
+      "task_id": "cairn-generator-smallmap-wave",
+      "timestamp": 1797960346.623,
+      "timestamp_str": "2026-12-22 20:25:46",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[4/4] Replace six small per-function BTreeMaps with zero-alloc SmallMap<K, V> in generator.rs (ADR-676); 47/47 benchmark images byte-identical; checklists: passed",
+      "files_affected": [
+        "rust/src/generator.rs",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "8ceaf82a1e29a720cdcecb02a0469c96c21f7335",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-generator-smallmap-wave",
+      "timestamp": 1797960708.34558,
+      "timestamp_str": "2026-12-22 20:31:48",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-generator-smallmap-wave' completed successfully.",
+      "head": "6211ed737a44d074d597d765c92098074db55b82",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-generator-smallmap-wave",
+      "timestamp": 1797960815.49388,
+      "timestamp_str": "2026-12-22 20:33:35"
     }
   ],
   "version": 1
