@@ -90,7 +90,7 @@ fn uses_arena(program: &Program) -> bool {
         matches!(name, "arena_alloc" | "arena_mark" | "arena_reset" | "slice_from"
             | "buf_new" | "buf_push" | "buf_view" | "buf_at" | "buf_len" | "buf_clear"
             | "map_new" | "map_set" | "map_get" | "map_has" | "map_len" | "map_del"
-            | "fs_read")
+            | "fs_read" | "env_get")
     }
     fn scan_expression(expression: &Expr) -> bool {
         match expression {
@@ -1040,8 +1040,8 @@ pub struct CodeGenerator<'a> {
     extern_first: FirstByteFilter,
     /// The DLL each extern imports from, by its (possibly qualified) name.
     extern_dlls: FastMap<String, String>,
-    /// Extra kernel32.dll imports requested lazily by OS/FS builtins (ADR-680).
-    builtin_imports: Vec<&'static str>,
+    /// Extra Win32 imports requested lazily by OS/FS builtins (ADR-680, ADR-682).
+    builtin_imports: Vec<(&'static str, &'static str)>,
     /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
     pure_functions: FastMap<Cow<'static, str>, ()>,
     /// Slots provably non-negative by literal seeding and non-negative increments.
@@ -7116,6 +7116,40 @@ Some((*slot, *index_slot))
                 self.pop_extra_homes();
                 return;
             }
+            "fs_mkdir" => {
+                self.push_extra_homes();
+                self.emit_fs_mkdir(arguments, homes);
+                self.pop_extra_homes();
+                return;
+            }
+            "fs_rmdir" => {
+                self.push_extra_homes();
+                self.emit_fs_rmdir(arguments, homes);
+                self.pop_extra_homes();
+                return;
+            }
+            "fs_rename" => {
+                self.push_extra_homes();
+                self.emit_fs_rename(arguments, homes);
+                self.pop_extra_homes();
+                return;
+            }
+            "env_get" => {
+                self.push_extra_homes();
+                self.emit_env_get(arguments, homes);
+                self.pop_extra_homes();
+                return;
+            }
+            "rand_u64" => {
+                self.push_extra_homes();
+                self.emit_rand_u64();
+                self.pop_extra_homes();
+                return;
+            }
+            "slice_eq" => {
+                self.emit_slice_eq(arguments, homes);
+                return;
+            }
             "syscall" => self.emit_syscall(arguments, homes),
             // `slice_data(s)` answers the data word: the address a sub-slice
             // starts from (ADR-407).
@@ -9255,10 +9289,14 @@ Some((*slot, *index_slot))
         }
     }
 
-    fn need_kernel32(&mut self, name: &'static str) {
-        if !self.builtin_imports.contains(&name) {
-            self.builtin_imports.push(name);
+    fn need_import(&mut self, dll: &'static str, name: &'static str) {
+        if !self.builtin_imports.contains(&(dll, name)) {
+            self.builtin_imports.push((dll, name));
         }
+    }
+
+    fn need_kernel32(&mut self, name: &'static str) {
+        self.need_import(crate::image::IMPORT_DLL, name);
     }
 
     fn emit_time_ms(&mut self) {
@@ -9599,6 +9637,244 @@ Some((*slot, *index_slot))
             self.assembler.add_rsp(frame + 8);
             self.depth -= 8;
         }
+    }
+
+    fn emit_fs_mkdir(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        if self.target == crate::target::Target::Linux {
+            self.assembler.push("rdi");
+            self.depth += 8;
+            self.assembler.mov_reg_reg("rdi", "rax");
+            self.assembler.mov_imm32("rsi", 0o755);
+            self.assembler.mov_imm32("rax", 83); // SYS_mkdir
+            self.assembler.syscall();
+            self.assembler.pop("rdi");
+            self.depth -= 8;
+            self.assembler.test("rax");
+            self.assembler.setcc("z");
+        } else {
+            self.need_kernel32("CreateDirectoryA");
+            let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+            let frame = 32 + pad;
+            self.assembler.sub_rsp(frame);
+            self.assembler.mov_reg_reg("rcx", "rax");
+            self.assembler.xor_zero("rdx");
+            self.assembler.call_indirect_iat("CreateDirectoryA");
+            self.assembler.add_rsp(frame);
+            self.assembler.test("rax");
+            self.assembler.setcc("ne");
+        }
+    }
+
+    fn emit_fs_rmdir(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        if self.target == crate::target::Target::Linux {
+            self.assembler.push("rdi");
+            self.depth += 8;
+            self.assembler.mov_reg_reg("rdi", "rax");
+            self.assembler.mov_imm32("rax", 84); // SYS_rmdir
+            self.assembler.syscall();
+            self.assembler.pop("rdi");
+            self.depth -= 8;
+            self.assembler.test("rax");
+            self.assembler.setcc("z");
+        } else {
+            self.need_kernel32("RemoveDirectoryA");
+            let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+            let frame = 32 + pad;
+            self.assembler.sub_rsp(frame);
+            self.assembler.mov_reg_reg("rcx", "rax");
+            self.assembler.call_indirect_iat("RemoveDirectoryA");
+            self.assembler.add_rsp(frame);
+            self.assembler.test("rax");
+            self.assembler.setcc("ne");
+        }
+    }
+
+    fn emit_fs_rename(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.emit_slice_into_rax_rdx(&arguments[1], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        if self.target == crate::target::Target::Linux {
+            self.assembler.push("rdi");
+            self.depth += 8;
+            self.assembler.mov_load_rsp_disp(16, "rdi");
+            self.assembler.mov_load_rsp_disp(8, "rsi");
+            self.assembler.mov_imm32("rax", 82); // SYS_rename
+            self.assembler.syscall();
+            self.assembler.pop("rdi");
+            self.assembler.add_rsp(16);
+            self.depth -= 24;
+            self.assembler.test("rax");
+            self.assembler.setcc("z");
+        } else {
+            self.need_kernel32("MoveFileExA");
+            let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+            let frame = 32 + pad;
+            self.assembler.sub_rsp(frame);
+            self.assembler.mov_load_rsp_disp(frame + 8, "rcx");
+            self.assembler.mov_load_rsp_disp(frame, "rdx");
+            self.assembler.mov_imm32("r8", 1); // MOVEFILE_REPLACE_EXISTING
+            self.assembler.call_indirect_iat("MoveFileExA");
+            self.assembler.add_rsp(frame + 16);
+            self.depth -= 16;
+            self.assembler.test("rax");
+            self.assembler.setcc("ne");
+        }
+    }
+
+    fn emit_rand_u64(&mut self) {
+        if self.target == crate::target::Target::Linux {
+            self.assembler.push("rdi");
+            self.assembler.sub_rsp(16);
+            self.depth += 24;
+            self.assembler.mov_reg_reg("rdi", "rsp");
+            self.assembler.mov_imm32("rsi", 8);
+            self.assembler.xor_zero("rdx");
+            self.assembler.mov_imm32("rax", 318); // SYS_getrandom
+            self.assembler.syscall();
+            self.assembler.mov_load_rsp("rax");
+            self.assembler.add_rsp(16);
+            self.assembler.pop("rdi");
+            self.depth -= 24;
+        } else {
+            self.need_import("advapi32.dll", "SystemFunction036");
+            let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+            let frame = 48 + pad;
+            self.assembler.sub_rsp(frame);
+            self.assembler.mov_reg_reg("rcx", "rsp");
+            self.assembler.add_imm("rcx", 32);
+            self.assembler.mov_imm32("rdx", 8);
+            self.assembler.call_indirect_iat_for("advapi32.dll", "SystemFunction036");
+            self.assembler.mov_load_rsp_disp(32, "rax");
+            self.assembler.add_rsp(frame);
+        }
+    }
+
+    fn emit_env_get(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        if self.target == crate::target::Target::Linux {
+            // Walk Linux envp at INITIAL_STACK_LABEL + 16 + argc*8.
+            let next_env = self.fresh("env.next");
+            let cmp_loop = self.fresh("env.cmp");
+            let len_loop = self.fresh("env.len");
+            let miss = self.fresh("env.miss");
+            let done = self.fresh("env.done");
+            self.assembler.mov_reg_reg("r8", "rax"); // name.ptr
+            self.assembler.mov_reg_reg("r9", "rdx"); // name.len
+            self.assembler.lea_rip("rcx", crate::runtime::INITIAL_STACK_LABEL);
+            self.assembler.mov_load("rcx", "rcx");
+            self.assembler.mov_load("rax", "rcx"); // argc
+            self.assembler.lea_scale("rcx", "rcx", "rax", 3, 16); // envp
+            self.assembler.label(&next_env);
+            self.assembler.mov_load("rdx", "rcx");
+            self.assembler.test("rdx");
+            self.assembler.jcc("z", &miss);
+            self.assembler.xor_zero("rsi");
+            self.assembler.label(&cmp_loop);
+            self.assembler.cmp_reg_reg("rsi", "r9");
+            let check_eq = self.fresh("env.eq");
+            self.assembler.jcc("ae", &check_eq);
+            self.assembler.movzx_load8_sib("rax", "rdx", "rsi");
+            self.assembler.push("rcx");
+            self.assembler.movzx_load8_sib("rcx", "r8", "rsi");
+            self.assembler.cmp_reg_reg("rax", "rcx");
+            self.assembler.pop("rcx");
+            let adv = self.fresh("env.adv");
+            self.assembler.jcc("ne", &adv);
+            self.assembler.add_imm("rsi", 1);
+            self.assembler.jmp(&cmp_loop);
+            self.assembler.label(&check_eq);
+            self.assembler.movzx_load8_sib("rax", "rdx", "rsi");
+            self.assembler.cmp_imm("rax", 61); // '='
+            self.assembler.jcc("ne", &adv);
+            self.assembler.add_imm("rsi", 1);
+            self.assembler.lea_scale("rax", "rdx", "rsi", 0, 0); // val_ptr
+            self.assembler.xor_zero("rdx"); // val_len
+            self.assembler.label(&len_loop);
+            self.assembler.movzx_load8_sib("rcx", "rax", "rdx");
+            self.assembler.test("rcx");
+            self.assembler.jcc("z", &done);
+            self.assembler.add_imm("rdx", 1);
+            self.assembler.jmp(&len_loop);
+            self.assembler.label(&adv);
+            self.assembler.add_imm("rcx", 8);
+            self.assembler.jmp(&next_env);
+            self.assembler.label(&miss);
+            self.assembler.xor_zero("rax");
+            self.assembler.xor_zero("rdx");
+            self.assembler.label(&done);
+        } else {
+            self.need_kernel32("GetEnvironmentVariableA");
+            let miss = self.fresh("env.miss");
+            let done = self.fresh("env.done");
+            self.assembler.push("rax");
+            self.depth += 8;
+            let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+            let frame = 64 + pad;
+            self.assembler.sub_rsp(frame);
+            self.assembler.mov_load_rsp_disp(frame, "rcx");
+            self.assembler.xor_zero("rdx");
+            self.assembler.xor_zero("r8");
+            self.assembler.call_indirect_iat("GetEnvironmentVariableA");
+            self.assembler.test("rax");
+            self.assembler.jcc("z", &miss);
+            self.assembler.mov_store_rsp_disp(32, "rax");
+            self.assembler.mov_reg_reg("rcx", "rax");
+            self.emit_arena_bump();
+            self.assembler.mov_store_rsp_disp(40, "rax");
+            self.assembler.mov_load_rsp_disp(frame, "rcx");
+            self.assembler.mov_reg_reg("rdx", "rax");
+            self.assembler.mov_load_rsp_disp(32, "r8");
+            self.assembler.call_indirect_iat("GetEnvironmentVariableA");
+            self.assembler.mov_reg_reg("rdx", "rax");
+            self.assembler.mov_load_rsp_disp(40, "rax");
+            self.assembler.jmp(&done);
+            self.assembler.label(&miss);
+            self.assembler.xor_zero("rax");
+            self.assembler.xor_zero("rdx");
+            self.assembler.label(&done);
+            self.assembler.add_rsp(frame + 8);
+            self.depth -= 8;
+        }
+    }
+
+    fn emit_slice_eq(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rax");
+        self.assembler.push("rdx");
+        self.depth += 16;
+        self.emit_slice_into_rax_rdx(&arguments[1], homes);
+        self.assembler.mov_reg_reg("r8", "rax");
+        self.assembler.mov_reg_reg("r9", "rdx");
+        self.assembler.pop("rcx"); // a.len
+        self.assembler.pop("rdx"); // a.ptr
+        self.depth -= 16;
+        let scan = self.fresh("sliceeq.scan");
+        let neq = self.fresh("sliceeq.neq");
+        let eq = self.fresh("sliceeq.eq");
+        let done = self.fresh("sliceeq.done");
+        self.assembler.cmp_reg_reg("rcx", "r9");
+        self.assembler.jcc("ne", &neq);
+        self.assembler.xor_zero("rsi");
+        self.assembler.label(&scan);
+        self.assembler.cmp_reg_reg("rsi", "rcx");
+        self.assembler.jcc("ae", &eq);
+        self.assembler.movzx_load8_sib("rax", "rdx", "rsi");
+        self.assembler.movzx_load8_sib("r9", "r8", "rsi");
+        self.assembler.cmp_reg_reg("rax", "r9");
+        self.assembler.jcc("ne", &neq);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.jmp(&scan);
+        self.assembler.label(&eq);
+        self.assembler.mov_imm32("rax", 1);
+        self.assembler.jmp(&done);
+        self.assembler.label(&neq);
+        self.assembler.xor_zero("rax");
+        self.assembler.label(&done);
     }
 
     fn emit_slice_from(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
@@ -13159,10 +13435,10 @@ Some((*slot, *index_slot))
                         imports.push(crate::image::Import::new(dll, import_name));
                     }
                 }
-                for name in self.builtin_imports {
+                for (dll, name) in self.builtin_imports {
                     if !imports.iter().any(|import| import.name == name
-                        && import.dll.eq_ignore_ascii_case(crate::image::IMPORT_DLL)) {
-                        imports.push(crate::image::Import::kernel32(name));
+                        && import.dll.eq_ignore_ascii_case(dll)) {
+                        imports.push(crate::image::Import::new(dll, name));
                     }
                 }
                 imports

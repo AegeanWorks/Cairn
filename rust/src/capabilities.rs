@@ -231,6 +231,12 @@ fn capabilities() -> Json {
             ("fs_read", Json::string("fs_read(path) -> []u8; reads whole file into arena, empty slice on error")),
             ("fs_exists", Json::string("fs_exists(path) -> 1/0; whether path exists")),
             ("fs_remove", Json::string("fs_remove(path) -> 1/0; deletes file")),
+            ("fs_mkdir", Json::string("fs_mkdir(path) -> 1/0; creates directory")),
+            ("fs_rmdir", Json::string("fs_rmdir(path) -> 1/0; removes empty directory")),
+            ("fs_rename", Json::string("fs_rename(from, to) -> 1/0; renames/moves file")),
+            ("env_get", Json::string("env_get(name) -> []u8; environment variable value, empty slice if unset")),
+            ("rand_u64", Json::string("rand_u64() -> i64; 64 bits of OS cryptographic randomness")),
+            ("slice_eq", Json::string("slice_eq(a, b) -> 1/0; byte-slice equality")),
             ("release", Json::string("arena-wide at a scope boundary; a view is invalid afterwards")),
         ])),        ("layout", object(vec![
             ("slot", Json::string("8 bytes; the frame unit")),

@@ -399,3 +399,58 @@ fn time_ms_and_sleep_ms_advance_monotonically() {
     }";
     assert_eq!(run_source("time-sleep", source), "1\n15\n1\n0\n");
 }
+
+#[test]
+fn fs_mkdir_rename_rmdir_and_slice_eq_work() {
+    let dir = std::env::temp_dir().join(format!("cairn-dir-test-{}", std::process::id()));
+    let f1 = dir.join("a.txt");
+    let f2 = dir.join("b.txt");
+    let _ = std::fs::remove_file(&f1);
+    let _ = std::fs::remove_file(&f2);
+    let _ = std::fs::remove_dir(&dir);
+    let d_str = dir.to_string_lossy().replace('\\', "/");
+    let f1_str = f1.to_string_lossy().replace('\\', "/");
+    let f2_str = f2.to_string_lossy().replace('\\', "/");
+    let source = format!(
+        "fn main() -> i64 {{\n\
+            let d: []u8 = b\"{d_str}\";\n\
+            let f1: []u8 = b\"{f1_str}\";\n\
+            let f2: []u8 = b\"{f2_str}\";\n\
+            print(fs_mkdir(d));\n\
+            print(fs_write(f1, b\"wave5\"));\n\
+            print(fs_rename(f1, f2));\n\
+            print(fs_exists(f1));\n\
+            print(fs_exists(f2));\n\
+            let got: []u8 = fs_read(f2);\n\
+            print(slice_eq(got, b\"wave5\"));\n\
+            print(slice_eq(got, b\"wave4\"));\n\
+            print(slice_eq(got, b\"wave55\"));\n\
+            print(fs_remove(f2));\n\
+            print(fs_rmdir(d));\n\
+            print(fs_exists(d));\n\
+            return 0;\n\
+        }}"
+    );
+    assert_eq!(
+        run_source("fs-dir-rename", &source),
+        "1\n5\n1\n0\n1\n1\n0\n0\n1\n1\n0\n"
+    );
+    let _ = std::fs::remove_file(&f1);
+    let _ = std::fs::remove_file(&f2);
+    let _ = std::fs::remove_dir(&dir);
+}
+
+#[test]
+fn env_get_and_rand_u64_work() {
+    let source = "fn main() -> i64 {\n\
+        let missing: []u8 = env_get(b\"CAIRN_DEFINITELY_MISSING_VAR_987654\");\n\
+        print(slice_len(missing));\n\
+        let path_var: []u8 = env_get(b\"PATH\");\n\
+        print(slice_len(path_var) > 0);\n\
+        let r1: i64 = rand_u64();\n\
+        let r2: i64 = rand_u64();\n\
+        print(r1 != r2);\n\
+        return 0;\n\
+    }";
+    assert_eq!(run_source("env-rand", source), "0\n1\n1\n");
+}
