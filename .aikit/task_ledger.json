@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797972106.69068,
-    "completed_head": "79d07bdf9ed9db213d97be481d64a8edf4735b76",
-    "completed_tree": "0b519aa6d1430216dccd38e29314705e0e8789fa",
+    "completed_at": 1797972659.03456,
+    "completed_head": "36642dc89de1dc9294e4de9dcea5aef35f3fec13",
+    "completed_tree": "035507dadb4b2485979db8b4e1c82a5846b5671e",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797979033.5074,
+    "lease_until": 1797979679.46428,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave1",
-    "updated_at": 1797971833.5074,
+    "task_id": "cairn-stdlib-wave2",
+    "updated_at": 1797972479.46428,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,72 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:neon",
-      "description": "[4/4] Inline SlotSet bitset, FastMap declared_structs, and 4-entry sema binding cache (ADR-672); 47/47 benchmark images byte-identical; checklists: passed",
-      "files_affected": [
-        "rust/src/generator.rs",
-        "rust/src/parser.rs",
-        "rust/src/sema.rs",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "fefa3701588f4e49dddb2cada82110b3f4ec6ecb",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-slotset-cache-wave",
-      "timestamp": 1797942378.676,
-      "timestamp_str": "2026-12-22 15:26:18",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:neon",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-slotset-cache-wave' completed successfully.",
-      "head": "b173a05fc86a3e0b4c9390c724fe420da464ee49",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-slotset-cache-wave",
-      "timestamp": 1797942476.65823,
-      "timestamp_str": "2026-12-22 15:27:56"
-    },
-    {
-      "agent": "antigravity:neon",
-      "description": "[1/3] Batch multi-part x86 emissions (mov_load_rbp, mov_store_rbp, binary_store_rbp, lea_rbp, mov_imm64, mov_imm32, push, pop, mov_reg_reg32, emit_rbp_displacement, and rel32-suffixed ops) into single emit_bytes calls (machine.rs); [2/3] replace remaining per-function BTreeSet<i64> (assigned_slots, homed) with SlotSet (generator.rs); [3/3] verify against b105a23 baseline, 47/47 benchmark parity, ADR-673, and 9/9 strict gates.",
-      "files_affected": [],
-      "head": "b105a2345d4a63aa6b4956cfdcfd8b2aba0950da",
-      "impact_assessment": {
-        "benefits": "Faster code generation and smaller machine.rs codegen footprint with 100% byte-identical output.",
-        "mitigation": "Interleaved A/B probes against fixed b105a23 baseline, 47/47 benchmark PE parity, 591 golden hashes, and 9/9 AIKit gates.",
-        "risks": "contract: byte-identical x86-64 encoding and PE output; dependency: none; concurrency: single-threaded; state: none.",
-        "why": "Halve Assembler::emit_bytes calls across the hottest x86-64 emitters and eliminate remaining per-function BTreeSet<i64> allocations."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "ee5262b69b3072b3312ba2c8953c4b4f321be3ab0122d7bd69abeb030e0d6fb4",
-      "status": "in_progress",
-      "task_id": "cairn-machine-batch-emit-wave",
-      "timestamp": 1797950968.21488,
-      "timestamp_str": "2026-12-22 17:49:28",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "antigravity:neon",
       "description": "[4/4] Batched single-write x86-64 emissions and SlotSet for assigned/homed frame slots (ADR-673); 47/47 benchmark images byte-identical; checklists: passed",
@@ -456,6 +390,76 @@
       "task_id": "cairn-stdlib-wave1",
       "timestamp": 1797972106.69068,
       "timestamp_str": "2026-12-22 23:41:46"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/3] Add failing-first tests for 6 stdlib Wave 2 builtins (mem_set, mem_copy, mem_cmp, parse_i64, is_i64, eprint_str); [2/3] Implement all 6 builtins in sema.rs, generator.rs, capabilities.rs and update README.md/LLM_SYSTEM.md; [3/3] Verify 100% test pass, 47/47 benchmark PE byte-identity, update golden capabilities hash, ADR-679, update-kb, commit, deliver, and push.",
+      "files_affected": [],
+      "head": "e72f50b1a97cbb8621fa7f486976ae7bed5ecb19",
+      "impact_assessment": {
+        "benefits": "Eliminates hand-rolled byte loops, decimal parsers, and Win32/Linux stderr boilerplate across both Windows PE and Linux ELF64 with zero overhead on existing programs.",
+        "mitigation": "Failing-first tests verify bounds traps, i64::MIN parsing, invalid inputs, and stderr separation from stdout; 47/47 benchmark PE images and 590/591 golden hashes stay byte-identical.",
+        "risks": "Contract: expands BUILTINS and capabilities manifest; Dependency: none (uses existing GetStdHandle/WriteFile IAT and Linux SYS_write); Concurrency: none; State: mem_set/mem_copy/mem_cmp must bounds-check count <= slice.len and save/restore rdi (a home register).",
+        "why": "Add checked slice memory primitives (mem_set/mem_copy/mem_cmp), decimal integer parsing (parse_i64/is_i64), and cross-platform stderr output (eprint_str) to close key systems-language stdlib gaps."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "0eebdf5ffa1287c53e583cd364bbac5c5d881bfc2f11b5ea8a56ef2f403e2bbb",
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave2",
+      "timestamp": 1797972273.47676,
+      "timestamp_str": "2026-12-22 23:44:33",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[3/3] Implemented 6 stdlib Wave 2 builtins (mem_set, mem_copy, mem_cmp, parse_i64, is_i64, eprint_str), updated capabilities/README/LLM_SYSTEM/golden.sha256/ADR-679, verified 3 new test suites and 47/47 PE byte-identity; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "e72f50b1a97cbb8621fa7f486976ae7bed5ecb19",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave2",
+      "timestamp": 1797972479.46428,
+      "timestamp_str": "2026-12-22 23:47:59",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-stdlib-wave2' completed successfully.",
+      "head": "36642dc89de1dc9294e4de9dcea5aef35f3fec13",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-stdlib-wave2",
+      "timestamp": 1797972659.03456,
+      "timestamp_str": "2026-12-22 23:50:59"
     }
   ],
   "version": 1
