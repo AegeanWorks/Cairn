@@ -51,14 +51,115 @@ pub fn compile_source(source: &str, path: &str, optimise: bool) -> Result<Build,
     compile_source_for(source, path, optimise, crate::target::Target::Windows)
 }
 
+/// Parse a top-level `import "relative/path.crn";` directive line.
+fn parse_import_line(line: &str) -> Option<&str> {
+    let trimmed = line.trim();
+    let rest = trimmed.strip_prefix("import")?;
+    if !rest.starts_with(|c: char| c == ' ' || c == '\t') {
+        return None;
+    }
+    let rest = rest.trim_start();
+    let rest = rest.strip_prefix('"')?;
+    let end_quote = rest.find('"')?;
+    let path = &rest[..end_quote];
+    let after = rest[end_quote + 1..].trim_start();
+    let after = after.strip_prefix(';')?;
+    let tail = after.trim();
+    if tail.is_empty() || tail.starts_with("//") {
+        Some(path)
+    } else {
+        None
+    }
+}
+
+fn has_import_directive(source: &str) -> bool {
+    source.contains("import") && source.lines().any(|line| parse_import_line(line).is_some())
+}
+
+fn expand_recursive(
+    source: &str,
+    current_path: &Path,
+    display_path: &str,
+    active: &mut Vec<PathBuf>,
+    visited: &mut Vec<PathBuf>,
+    out: &mut String,
+) -> Result<(), DiagnosticError> {
+    let canon = std::fs::canonicalize(current_path).unwrap_or_else(|_| current_path.to_path_buf());
+    active.push(canon.clone());
+    let mut body = String::with_capacity(source.len());
+    let mut offset = 0usize;
+    for (index, line) in source.split_inclusive('\n').enumerate() {
+        let line_no = index + 1;
+        if let Some(rel) = parse_import_line(line) {
+            let base_dir = current_path.parent().unwrap_or_else(|| Path::new("."));
+            let target = base_dir.join(rel);
+            let target_canon = std::fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
+            if active.contains(&target_canon) {
+                return Err(DiagnosticError {
+                    diagnostics: vec![crate::diagnostics::Diagnostic::new(
+                        "E2001",
+                        &format!("circular import detected: '{}'", rel),
+                        "Break the import cycle between these files.",
+                        crate::diagnostics::Span::point(offset, line_no, 1),
+                        display_path,
+                    )],
+                });
+            }
+            if !visited.contains(&target_canon) {
+                let raw = std::fs::read_to_string(&target).map_err(|_| DiagnosticError {
+                    diagnostics: vec![crate::diagnostics::Diagnostic::new(
+                        "E2001",
+                        &format!("cannot read imported file '{}'", rel),
+                        "Check the relative path in the import directive.",
+                        crate::diagnostics::Span::point(offset, line_no, 1),
+                        display_path,
+                    )],
+                })?;
+                let cleaned = raw.trim_start_matches('\u{feff}').replace("\r\n", "\n").replace('\r', "\n");
+                let target_display = target.to_string_lossy().to_string();
+                expand_recursive(&cleaned, &target, &target_display, active, visited, out)?;
+            }
+        } else {
+            body.push_str(line);
+        }
+        offset += line.len();
+    }
+    active.pop();
+    visited.push(canon);
+    out.push_str(&body);
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    Ok(())
+}
+
+/// Expand top-level `import "path.crn";` directives with diamond deduplication
+/// and cycle detection. Returns `source` untouched with zero allocation when no
+/// import directive is present.
+pub fn expand_imports_owned(source: String, path: &str) -> Result<String, DiagnosticError> {
+    if !has_import_directive(&source) {
+        return Ok(source);
+    }
+    let mut active = Vec::new();
+    let mut visited = Vec::new();
+    let mut out = String::with_capacity(source.len());
+    expand_recursive(&source, Path::new(path), path, &mut active, &mut visited, &mut out)?;
+    Ok(out)
+}
+
 /// Run every stage for one target. The parser, the analysis and the code
 /// generator are identical; only the runtime and the linker differ.
 pub fn compile_source_for(source: &str, path: &str, optimise: bool, target: crate::target::Target) -> Result<Build, DiagnosticError> {
+    if has_import_directive(source) {
+        let expanded = expand_imports_owned(source.to_string(), path)?;
+        return compile_program(parse_owned(expanded, path)?, path, optimise, target);
+    }
     compile_program(parse(source, path)?, path, optimise, target)
 }
 
 /// Compile an owned source, transferring its buffer to the parser.
 pub fn compile_source_for_owned(source: String, path: &str, optimise: bool, target: crate::target::Target) -> Result<Build, DiagnosticError> {
+    let source = expand_imports_owned(source, path)?;
     compile_program(parse_owned(source, path)?, path, optimise, target)
 }
 

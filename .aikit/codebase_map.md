@@ -14,8 +14,8 @@
 - **Total Python Class Methods**: `0`
 - **Total Python Source Lines**: `1932`
 - **Total Rust Types**: `47`
-- **Total Rust Public Functions**: `330`
-- **Total Rust Source Lines**: `32363`
+- **Total Rust Public Functions**: `331`
+- **Total Rust Source Lines**: `32470`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`8` module(s)), rust (`79` module(s))
@@ -247,10 +247,10 @@
 
 ### `benchmarks/xorshift.rs` (13 lines)
 
-### `rust/src/builder.rs` (130 lines)
+### `rust/src/builder.rs` (231 lines)
 > Build pipeline: source text to executable bytes.
 - **Types**: `Build`
-- **Functions**: `has_aggregates`, `compile_source`, `compile_source_for`, `compile_source_for_owned`, `output_path`, `write_executable`
+- **Functions**: `has_aggregates`, `compile_source`, `expand_imports_owned`, `compile_source_for`, `compile_source_for_owned`, `output_path`, `write_executable`
 
 ### `rust/src/cache.rs` (54 lines)
 > The incremental build cache (ADR-424).
@@ -265,7 +265,7 @@
 - **Types**: `Digest`
 - **Functions**: `sha256`, `hex`, `sha256_hex`, `digest_file`, `digest_sources`, `test_totals`, `certificate_json`
 
-### `rust/src/cli.rs` (128 lines)
+### `rust/src/cli.rs` (134 lines)
 > The command-line core: pure functions that produce canonical envelopes.
 - **Functions**: `check_json`, `check_json_owned`, `verify_json`, `listing_json`
 

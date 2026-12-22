@@ -10,7 +10,7 @@ Never `function`.
 
 ## File rules
 - Files end in `.crn`
-- One file is the whole program; no manifest, no modules, no `use`
+- Top-level `import "relative/path.crn";` includes other `.crn` files (diamond-deduplicated, cycle-checked); no manifest required
 - Entry is `fn main() -> i64` with no parameters; its return is the exit code
 
 ## Syntax you must emit

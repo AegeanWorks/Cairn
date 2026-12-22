@@ -1424,3 +1424,54 @@ fn exit_stops_the_program_with_its_code() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "1\n");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn multifile_import_supports_diamond_and_check_json() {
+    let folder = scratch("multifile-import");
+    let shared = folder.join("shared.crn");
+    let left = folder.join("left.crn");
+    let right = folder.join("right.crn");
+    let main_file = folder.join("main.crn");
+    std::fs::write(&shared, "const BASE: i64 = 10;\nfn add_base(x: i64) -> i64 { return x + BASE; }\n").unwrap();
+    std::fs::write(&left, "import \"shared.crn\";\nfn from_left(x: i64) -> i64 { return add_base(x) * 2; }\n").unwrap();
+    std::fs::write(&right, "import \"shared.crn\";\nfn from_right(x: i64) -> i64 { return add_base(x) + 3; }\n").unwrap();
+    std::fs::write(
+        &main_file,
+        "import \"left.crn\";\nimport \"right.crn\";\nfn main() -> i64 {\n    print(from_left(5));\n    print(from_right(5));\n    return 0;\n}\n",
+    ).unwrap();
+    let check = std::process::Command::new(binary())
+        .arg("check").arg(&main_file).arg("--json")
+        .output().expect("run check --json");
+    assert!(check.status.success(), "check --json failed: {}", String::from_utf8_lossy(&check.stdout));
+    let output = std::process::Command::new(binary())
+        .arg("run").arg(&main_file)
+        .output().expect("run main.crn");
+    assert!(output.status.success(), "run failed: {}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "30\n18\n");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn multifile_import_rejects_cycles_and_missing_files() {
+    let folder = scratch("multifile-errors");
+    let a = folder.join("a.crn");
+    let b = folder.join("b.crn");
+    std::fs::write(&a, "import \"b.crn\";\nfn main() -> i64 { return 0; }\n").unwrap();
+    std::fs::write(&b, "import \"a.crn\";\nfn helper() -> i64 { return 1; }\n").unwrap();
+    let cycle = std::process::Command::new(binary())
+        .arg("check").arg(&a).arg("--json")
+        .output().expect("check cycle");
+    assert!(!cycle.status.success(), "cycle should fail");
+    let cycle_out = String::from_utf8_lossy(&cycle.stdout);
+    assert!(cycle_out.contains("circular import"), "unexpected cycle output: {cycle_out}");
+
+    let missing = folder.join("missing_main.crn");
+    std::fs::write(&missing, "import \"nope.crn\";\nfn main() -> i64 { return 0; }\n").unwrap();
+    let miss = std::process::Command::new(binary())
+        .arg("check").arg(&missing).arg("--json")
+        .output().expect("check missing");
+    assert!(!miss.status.success(), "missing import should fail");
+    let miss_out = String::from_utf8_lossy(&miss.stdout);
+    assert!(miss_out.contains("cannot read imported file"), "unexpected missing output: {miss_out}");
+    let _ = std::fs::remove_dir_all(&folder);
+}

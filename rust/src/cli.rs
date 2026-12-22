@@ -5,7 +5,7 @@
 
 use crate::diagnostics::json_string;
 use crate::generator::CodeGenerator;
-use crate::parser::{parse, parse_owned};
+use crate::parser::parse_owned;
 use crate::pipeline::Pipeline;
 use crate::sema::analyze;
 
@@ -13,12 +13,18 @@ use crate::sema::analyze;
 /// plus whether the source passed: the caller turns false into exit 1
 /// (ADR-003's exit contract, which the check arm had dropped).
 pub fn check_json(source: &str, path: &str) -> (String, bool) {
-    check_parsed(parse(source, path), path)
+    match crate::builder::expand_imports_owned(source.to_string(), path) {
+        Ok(expanded) => check_parsed(parse_owned(expanded, path), path),
+        Err(error) => (compile_error(path, &error.diagnostics), false),
+    }
 }
 
 /// Check an owned source, transferring its buffer to the parser.
 pub fn check_json_owned(source: String, path: &str) -> (String, bool) {
-    check_parsed(parse_owned(source, path), path)
+    match crate::builder::expand_imports_owned(source, path) {
+        Ok(expanded) => check_parsed(parse_owned(expanded, path), path),
+        Err(error) => (compile_error(path, &error.diagnostics), false),
+    }
 }
 
 fn check_parsed(parsed: Result<crate::syntax::Program, crate::diagnostics::DiagnosticError>, path: &str) -> (String, bool) {

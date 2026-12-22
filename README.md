@@ -172,7 +172,8 @@ fn main() -> i64 {
   raw and returns `s`; `str_len(s)` is its byte count; `str_byte(s, j)` is
   byte `j`, or -1 for a negative or at-or-past-terminator index.
   Control: `exit(code)` ends the process (statement only, never a value).
-- **Comments**: `//` to the end of the line.
+- **Comments & imports**: `//` to the end of the line; top-level `import "relative/path.crn";`
+  includes sibling or library `.crn` files with diamond deduplication and cycle detection.
 
 Defined semantics a C programmer would have to look up:
 
