@@ -4701,7 +4701,7 @@ extern fn WriteFile(handle: i64, buffer: *u8, to_write: i64, done: *u8, overlapp
 extern fn CloseHandle(handle: i64) -> i64;
 fn null_ptr() -> []u8 { let zero: []u8 = slice_from(0, 0); return zero; }
 fn main() -> i64 {
-    let in_name: []u8 = b"E:/CodingWorkspace/ProgramFiles/AIKit/projects/cairn/lib/core.crn";
+    let in_name: []u8 = b"__LIBRARY__";
     let handle: i64 = CreateFileA(in_name, 2147483648, 1, null_ptr(), 3, 0, null_ptr());
     if handle == 0 - 1 { print(0 - 1); return 0; }
     let size: i64 = GetFileSize(handle, null_ptr());
@@ -4883,8 +4883,8 @@ fn main() -> i64 {
 
 /// Build the parse_bodies image and run it: (pages, parse_bodies bytes).
 fn cairn_block_count(case: &str, source: &str, library: &Path, out: &Path) -> (i64, i64) {
-    let _ = library;
     let program = PARSE_BODIES_PROBE
+        .replace("__LIBRARY__", &library.to_string_lossy().replace('\\', "/"))
         .replace("__SRC__", source)
         .replace("__LEN__", &source.len().to_string())
         .replace("__PATH__", &out.to_string_lossy().replace('\\', "/"));
