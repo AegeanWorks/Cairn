@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797973387.03197,
-    "completed_head": "56c5b83137713bfeb15a7b56ad194db576dfdc3e",
-    "completed_tree": "4886bada1cb7e72388537ae7b12d05939fe41a55",
+    "completed_at": 1797973753.21665,
+    "completed_head": "971cc5a4beb260b969d56f47f685b75dea737b7b",
+    "completed_tree": "8575ab37b09f58dbdbd5b7c2b8db62519f312a6f",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797980479.33593,
+    "lease_until": 1797980866.52013,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave3",
-    "updated_at": 1797973279.33593,
+    "task_id": "cairn-multifile-imports",
+    "updated_at": 1797973666.52013,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,70 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:neon",
-      "description": "[4/4] O(1) tail scans in drop_redundant_source_move and remaining batched x86-64 emitters (ADR-674); 47/47 benchmark images byte-identical; checklists: passed",
-      "files_affected": [
-        "rust/src/machine.rs",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "dd0eef673a136d9ffdb032e2d0dd4687e94316d8",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-machine-peephole-batch-wave",
-      "timestamp": 1797955899.57937,
-      "timestamp_str": "2026-12-22 19:11:39",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:neon",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-machine-peephole-batch-wave' completed successfully.",
-      "head": "02ab317022d9bde60986aef3cb2fa8748c51f496",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-machine-peephole-batch-wave",
-      "timestamp": 1797956007.101,
-      "timestamp_str": "2026-12-22 19:13:27"
-    },
-    {
-      "agent": "antigravity:neon",
-      "description": "[1/3] Batch remaining memory/SIB/lea emitters (memory_base, mov_load8_zx, indexed_memory, movzx_load8, movzx_load8_sib, group1_store_reg_imm, lea_imm, lea_scale, lea_index) into single emit_bytes calls (machine.rs); [2/3] mark SemanticChecker::report and diagnostics::fail #[cold] #[inline(never)] to outline ~250 diagnostic paths (sema.rs, diagnostics.rs); [3/3] verify against 8d2e8cf baseline, 47/47 benchmark parity, ADR-675, and 9/9 strict gates.",
-      "files_affected": [],
-      "head": "8d2e8cff0d883cc8410b9e0bd5ab15b0ecfbc737",
-      "impact_assessment": {
-        "benefits": "Faster codegen/sema and smaller compiler binaries across profiles with byte-identical output.",
-        "mitigation": "Interleaved A/B probes against fixed 8d2e8cf baseline, 47/47 benchmark PE parity, 591 golden hashes, and 9/9 AIKit gates.",
-        "risks": "contract: byte-identical PE output and identical diagnostics; dependency: none; concurrency: single-threaded; state: none.",
-        "why": "Finish batching multi-write x86-64 memory emitters and outline cold diagnostic paths for better I-cache and smaller binary size."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "74e5640bcd701962fdd0c24fcaccae1621337fe5ab774f29346119f0b851566b",
-      "status": "in_progress",
-      "task_id": "cairn-machine-mem-cold-diag-wave",
-      "timestamp": 1797957909.06009,
-      "timestamp_str": "2026-12-22 19:45:09",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "antigravity:neon",
       "description": "[4/4] Batched memory/LEA x86-64 emitters and cold diagnostic outlining (ADR-675); 47/47 benchmark images byte-identical; checklists: passed",
@@ -465,6 +401,74 @@
       "task_id": "cairn-stdlib-wave3",
       "timestamp": 1797973387.03197,
       "timestamp_str": "2026-12-23 00:03:07"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/3] Add failing-first tests for multi-file import directive (basic, diamond dedup, cycle detection, missing file, check --json); [2/3] Implement expand_imports in builder.rs and wire into compile_source_for/owned and cli::check_json/owned, plus update README.md and LLM_SYSTEM.md; [3/3] Verify 100% test pass, 591/591 golden parity, 47/47 benchmark PE byte-identity, ADR-681, update-kb, commit, and deliver.",
+      "files_affected": [],
+      "head": "a8f78782bdab53254c82256e1ace6b59cc86d779",
+      "impact_assessment": {
+        "benefits": "Supports real multi-file codebases with deterministic diamond deduplication, cycle detection, and zero overhead on single-file programs.",
+        "mitigation": "Fast-path skips allocation when no import directive is present; failing-first tests cover basic import, diamond dedup, cycle error, missing-file error, and check --json; all 591 golden checks and 47/47 benchmark PE images stay byte-identical.",
+        "risks": "Contract: adds top-level import directive syntax; Dependency: none; Concurrency: none; State: path canonicalization and cycle tracking must handle Windows/POSIX separators and report clean diagnostics without infinite recursion.",
+        "why": "Enable multi-file Cairn projects via top-level import directives so programs can share modules and libraries without manual file concatenation."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "e8b2a10b4e3d5a05f277c83d2a34aaa1e129af887ae8315257d91bf0cff7e1ed",
+      "status": "in_progress",
+      "task_id": "cairn-multifile-imports",
+      "timestamp": 1797973518.97337,
+      "timestamp_str": "2026-12-23 00:05:18",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[3/3] Implemented multi-file top-level import directives in builder.rs and cli.rs with diamond dedup and cycle detection, updated README/LLM_SYSTEM/ADR-681, verified new tests and 591/591 golden checks; checklists: passed",
+      "files_affected": [
+        "rust/src/builder.rs",
+        "rust/src/cli.rs",
+        "rust/tests/suite/cli_surface.rs",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "a8f78782bdab53254c82256e1ace6b59cc86d779",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-multifile-imports",
+      "timestamp": 1797973666.52013,
+      "timestamp_str": "2026-12-23 00:07:46",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-multifile-imports' completed successfully.",
+      "head": "971cc5a4beb260b969d56f47f685b75dea737b7b",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-multifile-imports",
+      "timestamp": 1797973753.21665,
+      "timestamp_str": "2026-12-23 00:09:13"
     }
   ],
   "version": 1
