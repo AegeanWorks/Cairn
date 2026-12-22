@@ -267,6 +267,38 @@ fn evict_run_cache(folder: &std::path::Path) {
     }
 }
 
+/// Run a built program inheriting stdio directly (no pipe creation or reader
+/// threads) for the non-JSON `run` path. Returns `None` if spawning fails.
+fn execute_inherited(exe: &Path, timeout_secs: u64) -> Option<(i64, bool)> {
+    let mut child = std::process::Command::new(exe).spawn().ok()?;
+    let deadline = std::time::Instant::now()
+        + std::time::Duration::from_secs(timeout_secs);
+    let mut done = None;
+    let started = std::time::Instant::now();
+    while std::time::Instant::now() < deadline {
+        // hygiene: allow the run timeout must kill after a deadline and std has no
+        // event-driven timed kill.
+        match child.try_wait() {
+            Ok(Some(status)) => { done = Some(status); break; }
+            Ok(None) => {
+                let elapsed = started.elapsed();
+                let step = if elapsed >= std::time::Duration::from_millis(500) { 10 }
+                    else if elapsed >= std::time::Duration::from_millis(30) { 1 }
+                    else { 0 };
+                if step > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(step)); // hygiene: allow std has no event-driven timed wait; the hot phase above covers short programs, this sleep only backs off for long ones
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    if done.is_none() {
+        let _ = child.kill();
+    }
+    let status = child.wait().unwrap();
+    Some((status.code().unwrap_or(-1) as u32 as i64, done.is_none()))
+}
+
 /// Run a built program with captured streams and a wall-clock timeout.
 fn execute(exe: &Path, timeout_secs: u64) -> (i64, bool, Vec<u8>, Vec<u8>) {
     let child = std::process::Command::new(exe)
@@ -699,6 +731,29 @@ fn cli_main() {
         let display = source.replace('/', "\\");
         let build = compile_or_exit(text, source, optimise);
         let (mut exe, mut cached) = cached_executable(&build.image);
+        if !json {
+            let result = execute_inherited(&exe, timeout);
+            let (returncode, timed_out) = match result {
+                Some(pair) => pair,
+                None if cached => {
+                    // The spawn failed: a corrupt or deleted cache entry heals
+                    // through a fresh write.
+                    let _ = std::fs::remove_file(&exe);
+                    exe = write_temp_exe(&build.image);
+                    cached = false;
+                    execute_inherited(&exe, timeout).unwrap_or((-1, false))
+                }
+                None => (-1, false),
+            };
+            if !cached {
+                let _ = std::fs::remove_file(&exe);
+            }
+            if timed_out {
+                eprintln!("run: timed out after {}s", timeout);
+                std::process::exit(1);
+            }
+            std::process::exit(returncode as i32);
+        }
         let (mut returncode, mut timed_out, mut out, mut err) = execute(&exe, timeout);
         if cached && !timed_out && returncode == -1 && out.is_empty() && err.is_empty() {
             // The spawn failed: a corrupt or deleted cache entry heals

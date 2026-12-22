@@ -672,10 +672,10 @@ fn proven_nonnegative_bound(expr: &Expr) -> Option<u128> {
 /// Whether evaluating an expression can be observed: it calls a builtin or function that
 /// prints, reads or exits, or it divides and so may trap. Calls to `pure` functions are
 /// unobservable, so their relative order is free.
-fn argument_observable(expression: &Expr, pure: &std::collections::BTreeSet<Cow<'static, str>>) -> bool {
+fn argument_observable(expression: &Expr, pure: &FastMap<Cow<'static, str>, ()>) -> bool {
     match expression {
             Expr::Call { name, arguments, .. } => {
-            !(is_pure_builtin(name) || pure.contains(name))
+            !(is_pure_builtin(name) || pure.contains_key(name))
                 || arguments.iter().any(|argument| argument_observable(argument, pure))
         }
         Expr::Binary {op, children, ..} => {
@@ -697,7 +697,7 @@ fn argument_observable(expression: &Expr, pure: &std::collections::BTreeSet<Cow<
     }
 }
 
-fn block_observable(block: &crate::syntax::Block, pure: &std::collections::BTreeSet<Cow<'static, str>>) -> bool {
+fn block_observable(block: &crate::syntax::Block, pure: &FastMap<Cow<'static, str>, ()>) -> bool {
     block.statements.iter().any(|statement| match statement {
         Stmt::Let { value, .. } | Stmt::Return { value, .. }
         | Stmt::ExprStmt { expression: value, .. } => argument_observable(value, pure),
@@ -801,8 +801,9 @@ fn direct_observable_block(block: &crate::syntax::Block,
 /// The greatest set of functions whose bodies are unobservable given each other:
 /// collect each function's direct observations and callees in one walk, then
 /// propagate impurity to callers until nothing changes.
-fn pure_functions(functions: &[crate::syntax::Function]) -> std::collections::BTreeSet<Cow<'static, str>> {
-    let mut index: FastMap<&str, usize> = FastMap::default();
+fn pure_functions(functions: &[crate::syntax::Function]) -> FastMap<Cow<'static, str>, ()> {
+    let mut index: FastMap<&str, usize> =
+        FastMap::with_capacity_and_hasher(functions.len(), Default::default());
     for function in functions {
         let name = function.name.as_ref();
         if !index.contains_key(name) {
@@ -849,7 +850,7 @@ fn pure_functions(functions: &[crate::syntax::Function]) -> std::collections::BT
     }
     functions.iter()
         .filter(|function| !impure[index[function.name.as_ref()]])
-        .map(|function| function.name.clone())
+        .map(|function| (function.name.clone(), ()))
         .collect()
 }
 
@@ -1003,13 +1004,13 @@ pub struct CodeGenerator<'a> {
     /// Active value -> spare home map while a hoisted loop body lowers.
     hoist_imm: std::collections::BTreeMap<i128, String>,
     /// Spare homes saved by the frameless prologue for hoisted constants.
-    hoist_homes: Vec<String>,
+    hoist_homes: Vec<&'static str>,
     /// Index slot -> string pointer slot for `str_byte` calls inside a str_len guard.
     string_bounds: std::collections::BTreeMap<i64, i64>,
     /// Spare homes promoted to hold the stdin buffer base, cursor and count word.
-    stdin_base: Option<String>,
-    stdin_cursor: Option<String>,
-    stdin_count: Option<String>,
+    stdin_base: Option<&'static str>,
+    stdin_cursor: Option<&'static str>,
+    stdin_count: Option<&'static str>,
     /// Jump targets of the innermost loop, for break and continue.
     break_targets: Vec<std::rc::Rc<str>>,
     continue_targets: Vec<std::rc::Rc<str>>,
@@ -1038,7 +1039,7 @@ pub struct CodeGenerator<'a> {
     /// The DLL each extern imports from, by its (possibly qualified) name.
     extern_dlls: FastMap<String, String>,
     /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
-    pure_functions: std::collections::BTreeSet<Cow<'static, str>>,
+    pure_functions: FastMap<Cow<'static, str>, ()>,
     /// Slots provably non-negative by literal seeding and non-negative increments.
     nonnegative_slots: std::collections::BTreeSet<i64>,
     /// The second parameter of a pair-mode function, rebound across inline copies.
@@ -1353,7 +1354,7 @@ impl<'a> CodeGenerator<'a> {
             externs: FastMap::default(),
             extern_first: FirstByteFilter::default(),
             extern_dlls: FastMap::default(),
-            pure_functions: std::collections::BTreeSet::new(),
+            pure_functions: FastMap::default(),
             nonnegative_slots: std::collections::BTreeSet::new(),
             value_slot: -1,
             chain_loop_depth: 0,
@@ -1576,8 +1577,8 @@ impl<'a> CodeGenerator<'a> {
         self.hoist_plans.clear();
         self.hoist_imm.clear();
         self.hoist_homes.clear();
-        let spare: Vec<String> = crate::codegen::HOME_REGISTERS
-            .iter().skip(homes_len).map(|name| name.to_string()).collect();
+        let spare: Vec<&'static str> = crate::codegen::HOME_REGISTERS
+            .iter().skip(homes_len).copied().collect();
         if spare.is_empty() {
             return;
         }
@@ -1597,10 +1598,10 @@ impl<'a> CodeGenerator<'a> {
             // r8/r9 are caller-saved argument registers: free after the prologue
             // and never written by call-free lowering, so they can hold a third
             // constant without a spare HOME register.
-            let mut available: Vec<String> = spare[cursor.min(spare.len())..].to_vec();
+            let mut available: Vec<&'static str> = spare[cursor.min(spare.len())..].to_vec();
             if !caller_saved_used && !loop_makes_calls(condition, loop_body) {
-                available.push("r8".to_string());
-                available.push("r9".to_string());
+                available.push("r8");
+                available.push("r9");
             }
             if available.is_empty() {
                 continue;
@@ -1610,8 +1611,8 @@ impl<'a> CodeGenerator<'a> {
             let mut plan = Vec::new();
             for ((value, _), home) in counts.into_iter().take(take)
                 .zip(available[..take].iter()) {
-                plan.push((value, home.clone()));
-                self.hoist_homes.push(home.clone());
+                plan.push((value, (*home).to_string()));
+                self.hoist_homes.push(*home);
             }
             let home_taken = take.min(spare.len().saturating_sub(cursor));
             cursor += home_taken;
@@ -1933,12 +1934,12 @@ impl<'a> CodeGenerator<'a> {
         if !frame_function && !delta_eligible && facts.reads_stdin && facts.all_calls_builtin {
             let spare: Vec<&'static str> = crate::codegen::HOME_REGISTERS
                 .iter().skip(callee_count).take(3)
-                .filter(|name| !self.hoist_homes.iter().any(|home| home == **name))
+                .filter(|name| !self.hoist_homes.iter().any(|home| *home == **name))
                 .map(|name| *name).collect();
             if spare.len() >= 2 {
-                self.stdin_base = Some(spare[0].to_string());
-                self.stdin_cursor = Some(spare[1].to_string());
-                self.stdin_count = spare.get(2).map(|name| name.to_string());
+                self.stdin_base = Some(spare[0]);
+                self.stdin_cursor = Some(spare[1]);
+                self.stdin_count = spare.get(2).copied();
                 pushed.reserve(spare.len());
                 for register in &spare {
                     pushed.push(*register);
@@ -6179,7 +6180,7 @@ Some((*slot, *index_slot))
         }
         let caller_homes: Vec<&str> = homes.iter().map(|(_, register)| *register).collect();
         let reserved: std::collections::BTreeSet<&str> = caller_homes.iter().copied()
-            .chain(self.hoist_homes.iter().map(String::as_str))
+            .chain(self.hoist_homes.iter().copied())
             .collect();
         self.foreign_inline_registers(callee, &caller_homes, &reserved).is_some()
     }
@@ -6277,7 +6278,7 @@ Some((*slot, *index_slot))
         }
         let caller_homes: Vec<&str> = homes.iter().map(|(_, register)| *register).collect();
         let reserved: std::collections::BTreeSet<&str> = caller_homes.iter().copied()
-            .chain(self.hoist_homes.iter().map(String::as_str))
+            .chain(self.hoist_homes.iter().copied())
             .collect();
         let Some((rebinds, mut guest, spill, mut relocated)) =
             self.foreign_inline_registers(&callee, &caller_homes, &reserved)
