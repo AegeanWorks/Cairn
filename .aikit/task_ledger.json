@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797974242.90874,
-    "completed_head": "c92445dd62b165e716f50b78b1357a637e25d8ca",
-    "completed_tree": "a886f7e88a3af729083ee03995e08b56d7da5810",
+    "completed_at": 1797974374.32124,
+    "completed_head": "cc9d44c6e2565a00ccf39d4d75789e29937ae004",
+    "completed_tree": "545f1d76c9a4ba1d49d7677c3a45f5a33128a0a0",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797981311.87813,
+    "lease_until": 1797981503.5686,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave5",
-    "updated_at": 1797974111.87813,
+    "task_id": "cairn-license-apache2",
+    "updated_at": 1797974303.5686,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,70 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:neon",
-      "description": "[4/4] Replace six small per-function BTreeMaps with zero-alloc SmallMap<K, V> in generator.rs (ADR-676); 47/47 benchmark images byte-identical; checklists: passed",
-      "files_affected": [
-        "rust/src/generator.rs",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "8ceaf82a1e29a720cdcecb02a0469c96c21f7335",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-generator-smallmap-wave",
-      "timestamp": 1797960708.34558,
-      "timestamp_str": "2026-12-22 20:31:48",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:neon",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-generator-smallmap-wave' completed successfully.",
-      "head": "6211ed737a44d074d597d765c92098074db55b82",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-generator-smallmap-wave",
-      "timestamp": 1797960815.49388,
-      "timestamp_str": "2026-12-22 20:33:35"
-    },
-    {
-      "agent": "antigravity:neon",
-      "description": "[1/3] Promote SmallMap and SlotSet to pub(crate) in image.rs and eliminate all remaining BTreeMap/BTreeSet uses in generator.rs and optimize.rs; [2/3] Measure debug/release/compact binary sizes, verify 47/47 benchmark PE byte-identity and A/B compile speed against baseline-09d13d7.exe, and run G-004 sweep; [3/3] Append ADR-677, update KB, commit, and deliver.",
-      "files_affected": [],
-      "head": "09d13d75336ab706f1623de07101583581731c01",
-      "impact_assessment": {
-        "benefits": "Smaller binary across all three profiles, fewer heap allocations during optimization and codegen, and faster compile times with byte-identical PE output.",
-        "mitigation": "Sort and dedup Vec replacements for hoist_used and linear terms; verify 100% byte-identical PE output across walk, compile, 591 golden parity hashes, and all 47 benchmarks.",
-        "risks": "Contract: none (internal data structures); Dependency: none; Concurrency: none (single-threaded); State: iteration order for hoist_used and strength_reduction_plan terms must stay sorted to preserve byte-identical PE output.",
-        "why": "Eliminate remaining BTreeMap/BTreeSet monomorphizations in generator.rs and optimize.rs to further shrink debug/release/compact binaries and reduce per-function heap allocations."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "a3f9c0cddb94eba131ece6b15231fa88c8e6233dbdd23fb0a0e5da15a6b0ce7c",
-      "status": "in_progress",
-      "task_id": "cairn-btree-elimination-wave",
-      "timestamp": 1797970056.10984,
-      "timestamp_str": "2026-12-22 23:07:36",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "antigravity:neon",
       "description": "[3/3] Eliminated all remaining BTreeMap/BTreeSet uses in generator.rs and optimize.rs via shared SmallMap/SlotSet in image.rs; verified 47/47 PE byte-identity, -102.4 KB debug / -59.9 KB release / -42.5 KB compact, -3.95%/-5.30% build median, and ADR-677; checklists: passed",
@@ -473,6 +409,74 @@
       "task_id": "cairn-stdlib-wave5",
       "timestamp": 1797974242.90874,
       "timestamp_str": "2026-12-23 00:17:22"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/2] Replace AL-1.1/ACL-1.0 with Apache-2.0 across LICENSE, LICENSES/Apache-2.0.txt, REUSE.toml, rust/Cargo.toml, README.md, remove COMMERCIAL.md and LicenseRef-AL-1.1.txt, and record ADR-683; [2/2] Update KB, commit, deliver, and push.",
+      "files_affected": [],
+      "head": "f8164b446da172541ed1cb369732a508f1cc3af0",
+      "impact_assessment": {
+        "benefits": "Standard OSI-approved Apache-2.0 license with clean SPDX/REUSE metadata and Cargo.toml package license.",
+        "mitigation": "Update README tree entries alongside removing COMMERCIAL.md and renaming LICENSES/Apache-2.0.txt; verify all 9/9 AIKit gates including update-kb --check.",
+        "risks": "Contract: README directory tree must stay synced with filesystem for PRINCIPLE-005 update-kb --check; Dependency: none; Concurrency: none; State: none.",
+        "why": "Switch Cairn repository license from AL-1.1/ACL-1.0 to Apache-2.0 per user request."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "fd69cd3c6c95cd89be8cc27654d8bbd76995985f3ed5c63b0d360049e532c9cf",
+      "status": "in_progress",
+      "task_id": "cairn-license-apache2",
+      "timestamp": 1797974261.25658,
+      "timestamp_str": "2026-12-23 00:17:41",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[2/2] Relicensed Cairn to Apache-2.0 across LICENSE, LICENSES/Apache-2.0.txt, REUSE.toml, rust/Cargo.toml, README.md, removed COMMERCIAL.md and LicenseRef-AL-1.1.txt, recorded ADR-683; checklists: passed",
+      "files_affected": [
+        "LICENSE",
+        "LICENSES/Apache-2.0.txt",
+        "REUSE.toml",
+        "rust/Cargo.toml",
+        "README.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "f8164b446da172541ed1cb369732a508f1cc3af0",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-license-apache2",
+      "timestamp": 1797974303.5686,
+      "timestamp_str": "2026-12-23 00:18:23",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-license-apache2' completed successfully.",
+      "head": "cc9d44c6e2565a00ccf39d4d75789e29937ae004",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-license-apache2",
+      "timestamp": 1797974374.32124,
+      "timestamp_str": "2026-12-23 00:19:34"
     }
   ],
   "version": 1
