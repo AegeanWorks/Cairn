@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797937183.66183,
-    "completed_head": "c083648182ab4fb56f93f30ca87ac553e7500b74",
-    "completed_tree": "2371207aa17076684e5297797da906aa799e73c1",
+    "completed_at": 1797942476.65823,
+    "completed_head": "b173a05fc86a3e0b4c9390c724fe420da464ee49",
+    "completed_tree": "84e185fbbfe0079aada4047c6911f40cfe0c45ed",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797944302.89153,
+    "lease_until": 1797949578.676,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-run-pure-fastpaths-wave",
-    "updated_at": 1797937102.89153,
+    "task_id": "cairn-slotset-cache-wave",
+    "updated_at": 1797942378.676,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,60 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "acpRegistry:t3",
-      "description": "checklists: passed; [2/2] Done: generated fresh labels skip the shared names table, pure_functions uses flat edges plus CSR reverse adjacency, pe::link caches resolved target RVAs keyed by Rc pointer (64 entries), and sema guards empty scalar consts and defers is_builtin until a binding miss (ADR-663..665). Paired A/B vs 230b8be: link 0.46 -> 0.37 ms (-21.3%) walk / 0.47 -> 0.38 ms (-19.2%) compile; analyze -2.30% walk / -2.86% compile; generate -3.56% walk / -2.38% compile; phase total -2.15% walk / -2.06% compile. End-to-end build -2.70% walk / -0.84% compile; run -0.22% walk / -0.76% compile; debug binary 2,966,016 vs 2,973,696 bytes. Byte-identical walk/compile and all 47 benchmark images; 591 golden hashes; 476 tests pass, 1 ignored; 9/9 gates; speed budget 34/38 ms against 100/100; arena unchanged. Sweep record deleted as case-disturbed (C controls mirrored swings), ADR-666; history stays 106.",
-      "files_affected": [],
-      "head": "d3e9c91aea8ca1d9c07b1fee21d5b3bd3b3bf088",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-label-link-caches",
-      "timestamp": 1797877074.06942,
-      "timestamp_str": "2026-12-21 21:17:54",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "acpRegistry:t3",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-label-link-caches' completed successfully.",
-      "head": "d3e9c91aea8ca1d9c07b1fee21d5b3bd3b3bf088",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-label-link-caches",
-      "timestamp": 1797877075.37657,
-      "timestamp_str": "2026-12-21 21:17:55"
-    },
-    {
-      "agent": "acpRegistry:t3",
-      "description": "[1/3] Measure generator first-byte filters and shared sema signatures",
-      "files_affected": [],
-      "head": "c3d7a5f6ae0d35923d5015734bcffc1e6ad8f6f2",
-      "impact_assessment": {
-        "benefits": "Fewer hash lookups and repeated signature allocations; paired phase probe previously showed analyze -12 to -15 percent and generate -3.7 to -3.9 percent.",
-        "mitigation": "Populate filters at declaration time and retain map lookup on possible hits; validate with all 9 gates and 591 golden parity hashes; compare G-004 on a pinned quiet core and remove disturbed records per prior ADR protocol.",
-        "risks": "contract: first-byte filters must have no false negatives; dependency: std only; concurrency: no shared mutable state; state: benchmark history and local ADR must remain consistent with the verified candidate.",
-        "why": "Reduce generator map probes and sema signature cloning on frequent names while preserving exact compiler output."
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "e93d03be6f2312e40feb06b3726d416d6d0e8049c2384ad7ce3986e72d91f5e4",
-      "status": "in_progress",
-      "task_id": "cairn-generator-sema-fastpaths",
-      "timestamp": 1797884194.70792,
-      "timestamp_str": "2026-12-21 23:16:34"
-    },
     {
       "agent": "acpRegistry:t3",
       "description": "[2/3] Record output-preserving generator and sema fast paths; retain the clean G-004 baseline and discard the disturbed candidate record",
@@ -419,6 +365,72 @@
       "task_id": "cairn-run-pure-fastpaths-wave",
       "timestamp": 1797937183.66183,
       "timestamp_str": "2026-12-22 13:59:43"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/4] Replace BTreeSet<i64> nonnegative_slots/float_slots/float_arrays with zero-alloc inline SlotSet bitset (generator.rs); [2/4] switch parser declared_structs from BTreeSet<String> to FastMap<Cow<str>, ()> (parser.rs); [3/4] widen sema binding_cache from 2 to 4 entries (sema.rs); [4/4] verify against fefa370 baseline, 47/47 benchmark parity, ADR-672, and 9/9 strict gates.",
+      "files_affected": [],
+      "head": "fefa3701588f4e49dddb2cada82110b3f4ec6ecb",
+      "impact_assessment": {
+        "benefits": "Faster parse/analyze/generate phases and smaller binary from dropping BTreeSet<i64> monomorphizations, with byte-identical output.",
+        "mitigation": "Interleaved A/B probes against fixed fefa370 baseline, 47/47 benchmark PE parity, and 9/9 AIKit gates.",
+        "risks": "contract: byte-identical PE output and identical diagnostics; dependency: none; concurrency: single-threaded; state: none.",
+        "why": "Eliminate per-function BTreeSet<i64> heap allocations in CodeGenerator, O(log N) type-name lookups in Parser, and 2-entry cache thrashing in SemanticChecker."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "64435463e59263968685c96c1dd398c52c0cc9b6f21b43adb8e534a63fed947b",
+      "status": "in_progress",
+      "task_id": "cairn-slotset-cache-wave",
+      "timestamp": 1797941859.39726,
+      "timestamp_str": "2026-12-22 15:17:39",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[4/4] Inline SlotSet bitset, FastMap declared_structs, and 4-entry sema binding cache (ADR-672); 47/47 benchmark images byte-identical; checklists: passed",
+      "files_affected": [
+        "rust/src/generator.rs",
+        "rust/src/parser.rs",
+        "rust/src/sema.rs",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "fefa3701588f4e49dddb2cada82110b3f4ec6ecb",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-slotset-cache-wave",
+      "timestamp": 1797942378.676,
+      "timestamp_str": "2026-12-22 15:26:18",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-slotset-cache-wave' completed successfully.",
+      "head": "b173a05fc86a3e0b4c9390c724fe420da464ee49",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-slotset-cache-wave",
+      "timestamp": 1797942476.65823,
+      "timestamp_str": "2026-12-22 15:27:56"
     }
   ],
   "version": 1
