@@ -101,8 +101,11 @@ Math: `abs(x)` (wraps at `i64.min`), `sign(x)`, `min(a, b)`, `max(a, b)`,
 `clamp(x, lo, hi)`, `pow(b, e)` (negative e is 0), `gcd(a, b)`, `lcm(a, b)`,
 `isqrt(x)` (negative x is 0), `saturating_add/sub/mul/div` (zero divisor 0,
 `i64.min / -1` = `i64.max`), `saturating_abs(x)`, `abs_diff(a, b)`, `mulhi(a, b)`.
-Floats: `sqrt(f)`, `floor(f)`, `ceil(f)` (f64 -> f64); `f64_bits(f)` (f64 -> i64 raw
-pattern), `f64_from_bits(i)` (i64 -> f64).
+Floats: `sqrt(f)`, `floor(f)`, `ceil(f)`, `fabs(f)`, `ftrunc(f)`, `fround(f)` (f64 -> f64);
+`fmin(a, b)`, `fmax(a, b)` (f64, f64 -> f64); `is_nan(f)`, `is_inf(f)` (f64 -> i64 1/0);
+`f64_bits(f)` (f64 -> i64 raw pattern), `f64_from_bits(i)` (i64 -> f64).
+Arena/Buf/Map: `arena_mark() -> i64`, `arena_reset(mark) -> i64` (traps exit 3 out of range);
+`buf_len(b) -> i64`, `buf_clear(b) -> Buf`; `map_len(m) -> i64`, `map_del(m, key) -> Map`.
 Slices: `[]T` is data plus element count; every index is checked and an out-of-range access exits 3; `a[..]` slices an array, `b"..."` is a byte-literal slice; `slice_len(s)` answers the count; stride is 1/4/8 by element type. Slice arguments and returns are two words: address then count, returned in rax/rdx.
 Unsigned: `ucmp_lt/le/gt/ge(a, b)` return 1/0 for unsigned order; `udiv(a, b)` and
 `umod(a, b)` are unsigned division and remainder; `ushr(a, n)` is a logical right shift.

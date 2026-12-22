@@ -87,8 +87,9 @@ fn assigned_slots(block: &crate::syntax::Block) -> SlotSet {
 /// touches them keeps the old image, so the arena costs nothing (ADR-399).
 fn uses_arena(program: &Program) -> bool {
     fn called(name: &str) -> bool {
-        matches!(name, "arena_alloc" | "slice_from" | "buf_new" | "buf_push" | "buf_view" | "buf_at"
-            | "map_new" | "map_set" | "map_get" | "map_has")
+        matches!(name, "arena_alloc" | "arena_mark" | "arena_reset" | "slice_from"
+            | "buf_new" | "buf_push" | "buf_view" | "buf_at" | "buf_len" | "buf_clear"
+            | "map_new" | "map_set" | "map_get" | "map_has" | "map_len" | "map_del")
     }
     fn scan_expression(expression: &Expr) -> bool {
         match expression {
@@ -5405,7 +5406,8 @@ Some((*slot, *index_slot))
 
     /// Whether the named user function returns an f64.
     fn returns_float(&self, name: &str) -> bool {
-        matches!(name, "sqrt" | "floor" | "ceil" | "f64_from_bits")
+        matches!(name, "sqrt" | "floor" | "ceil" | "fabs" | "ftrunc" | "fround"
+            | "fmin" | "fmax" | "f64_from_bits")
             || self.function_index.get(name)
                 .is_some_and(|index| self.functions[*index].return_type == "f64")
     }
@@ -6900,6 +6902,57 @@ Some((*slot, *index_slot))
                 self.assembler.roundsd("xmm0", "xmm0", 2);
                 return;
             }
+            "fabs" => {
+                self.emit_float_expr(&arguments[0], homes);
+                self.assembler.movq_to_reg("rax", "xmm0");
+                self.assembler.mov_imm64("rcx", 0x7FFF_FFFF_FFFF_FFFFi64);
+                self.assembler.binary(0x21, "rax", "rcx");
+                self.assembler.movq_from_reg("xmm0", "rax");
+                return;
+            }
+            "ftrunc" => {
+                self.emit_float_expr(&arguments[0], homes);
+                self.assembler.roundsd("xmm0", "xmm0", 3);
+                return;
+            }
+            "fround" => {
+                self.emit_float_expr(&arguments[0], homes);
+                self.assembler.roundsd("xmm0", "xmm0", 0);
+                return;
+            }
+            "fmin" | "fmax" => {
+                self.emit_float_expr(&arguments[0], homes);
+                self.assembler.movq_to_reg("rax", "xmm0");
+                self.assembler.push("rax");
+                self.depth += 8;
+                self.emit_float_expr(&arguments[1], homes);
+                self.assembler.movapd_reg("xmm1", "xmm0");
+                self.assembler.pop("rax");
+                self.depth -= 8;
+                self.assembler.movq_from_reg("xmm0", "rax");
+                if name == "fmin" {
+                    self.assembler.minsd("xmm0", "xmm1");
+                } else {
+                    self.assembler.maxsd("xmm0", "xmm1");
+                }
+                return;
+            }
+            "is_nan" => {
+                self.emit_float_expr(&arguments[0], homes);
+                self.assembler.ucomisd("xmm0", "xmm0");
+                self.assembler.setcc("p");
+                return;
+            }
+            "is_inf" => {
+                self.emit_float_expr(&arguments[0], homes);
+                self.assembler.movq_to_reg("rax", "xmm0");
+                self.assembler.mov_imm64("rcx", 0x7FFF_FFFF_FFFF_FFFFi64);
+                self.assembler.binary(0x21, "rax", "rcx");
+                self.assembler.mov_imm64("rcx", 0x7FF0_0000_0000_0000i64);
+                self.assembler.cmp_reg_reg("rax", "rcx");
+                self.assembler.setcc("e");
+                return;
+            }
             "f64_bits" => {
                 self.emit_float_expr(&arguments[0], homes);
                 self.assembler.movq_to_reg("rax", "xmm0");
@@ -6961,16 +7014,42 @@ Some((*slot, *index_slot))
             }
             // P3 arena and buffer builtins (ADR-399, ADR-400).
             "arena_alloc" => self.emit_arena_alloc(arguments, homes),
+            "arena_mark" => {
+                self.assembler.mov_load_rip("rax", crate::runtime::ARENA_CURSOR_LABEL);
+                return;
+            }
+            "arena_reset" => {
+                self.emit_arena_reset(arguments, homes);
+                return;
+            }
             "slice_from" => self.emit_slice_from(arguments, homes),
             "buf_new" => self.emit_buf_new(arguments, homes),
             "buf_at" => self.emit_buf_at(arguments, homes),
             "buf_push" => self.emit_buf_push(arguments, homes),
             "buf_view" => self.emit_buf_view(arguments, homes),
             "buf_set" => self.emit_buf_set(arguments, homes),
+            "buf_len" => {
+                let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
+                self.load_slot(slot + 1, "rax", homes);
+                return;
+            }
+            "buf_clear" => {
+                self.emit_buf_clear(arguments, homes);
+                return;
+            }
             "map_new" => self.emit_map_new(arguments, homes),
             "map_set" => self.emit_map_set(arguments, homes),
             "map_get" => self.emit_map_get(arguments, homes, false),
             "map_has" => self.emit_map_get(arguments, homes, true),
+            "map_len" => {
+                let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
+                self.load_slot(slot + 2, "rax", homes);
+                return;
+            }
+            "map_del" => {
+                self.emit_map_del(arguments, homes);
+                return;
+            }
             "syscall" => self.emit_syscall(arguments, homes),
             // `slice_data(s)` answers the data word: the address a sub-slice
             // starts from (ADR-407).
@@ -8804,6 +8883,64 @@ Some((*slot, *index_slot))
         self.assembler.mov_reg_reg("rcx", "rax");
         self.emit_arena_bump();
         self.assembler.mov_reg_reg("rdx", "rcx");
+    }
+
+    fn emit_arena_reset(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_expression(&arguments[0], homes);
+        let ok = self.fresh("arena_reset.ok");
+        self.assembler.mov_imm32("rcx", crate::runtime::ARENA_SIZE);
+        self.assembler.cmp_reg_reg("rax", "rcx");
+        self.assembler.jcc("be", &ok);
+        self.emit_arena_trap();
+        self.assembler.label(&ok);
+        self.assembler.mov_store_rip("rax", crate::runtime::ARENA_CURSOR_LABEL);
+    }
+
+    fn emit_buf_clear(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
+        self.load_slot(slot, "rax", homes);
+        self.assembler.xor_zero("rdx");
+        self.load_slot(slot + 2, "r8", homes);
+    }
+
+    fn emit_map_del(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.load_slot(slot, "rcx", homes);
+        self.load_slot(slot + 1, "rdx", homes);
+        self.load_slot(slot + 2, "r8", homes);
+        self.load_slot(slot + 3, "r9", homes);
+        self.assembler.push("r9");
+        self.depth += 8;
+        self.assembler.mov_load_rsp_disp(8, "r9");
+        self.assembler.xor_zero("rsi");
+        let scan = self.fresh("mapdel.scan");
+        let hit = self.fresh("mapdel.hit");
+        let done = self.fresh("mapdel.done");
+        self.assembler.label(&scan);
+        self.assembler.cmp_reg_reg("rsi", "r8");
+        self.assembler.jcc("ae", &done);
+        self.assembler.mov_load_indexed("rax", "rcx", "rsi", 3, 0);
+        self.assembler.cmp_reg_reg("rax", "r9");
+        self.assembler.jcc("e", &hit);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.jmp(&scan);
+        self.assembler.label(&hit);
+        self.assembler.sub_imm("r8", 1);
+        self.assembler.cmp_reg_reg("rsi", "r8");
+        self.assembler.jcc("e", &done);
+        self.assembler.mov_load_indexed("rax", "rcx", "r8", 3, 0);
+        self.assembler.mov_store_indexed("rcx", "rsi", 3, 0, "rax");
+        self.assembler.mov_load_indexed("rax", "rdx", "r8", 3, 0);
+        self.assembler.mov_store_indexed("rdx", "rsi", 3, 0, "rax");
+        self.assembler.label(&done);
+        self.assembler.pop("r9");
+        self.depth -= 8;
+        self.assembler.add_rsp(8);
+        self.depth -= 8;
+        self.assembler.mov_reg_reg("rax", "rcx");
     }
 
     fn emit_slice_from(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {

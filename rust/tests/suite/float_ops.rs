@@ -366,3 +366,35 @@ fn f64_bits_and_from_bits_round_trip() {
 "#;
     run_both(source, "bits", "4609434218613702656\n-4613937818241073152\n1.000000\n4609434218613702656\n2.500000\n0.000000\n");
 }
+
+#[test]
+fn fabs_trunc_round_fmin_fmax_and_classify() {
+    let source = r#"fn main() -> i64 {
+    print_float(fabs(-3.25));
+    print_float(fabs(4.5));
+    print_float(ftrunc(2.9));
+    print_float(ftrunc(-2.9));
+    print_float(fround(2.5));
+    print_float(fround(3.5));
+    print_float(fround(-2.6));
+    print_float(fmin(3.5, -1.25));
+    print_float(fmax(3.5, -1.25));
+    let nan: f64 = 0.0 / 0.0;
+    let pinf: f64 = 1.0 / 0.0;
+    let ninf: f64 = (0.0 - 1.0) / 0.0;
+    print(is_nan(nan));
+    print(is_nan(1.5));
+    print(is_nan(pinf));
+    print(is_inf(pinf));
+    print(is_inf(ninf));
+    print(is_inf(nan));
+    print(is_inf(42.0));
+    return 0;
+}
+"#;
+    run_both(
+        source,
+        "float-stdlib",
+        "3.250000\n4.500000\n2.000000\n-2.000000\n2.000000\n4.000000\n-3.000000\n-1.250000\n3.500000\n1\n0\n0\n1\n1\n0\n0\n",
+    );
+}

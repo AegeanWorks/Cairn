@@ -1103,6 +1103,22 @@ impl Assembler {
         self.emit([0x66, rex(false, dst >> 3, 0, src >> 3), 0x0F, 0x3A, 0x0B,
                    modrm_byte(3, dst, src), mode]);
     }
+
+    /// minsd: scalar double minimum.
+    pub fn minsd(&mut self, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0xF2, rex(false, dst >> 3, 0, src >> 3), 0x0F, 0x5D,
+                   modrm_byte(3, dst, src)]);
+    }
+
+    /// maxsd: scalar double maximum.
+    pub fn maxsd(&mut self, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0xF2, rex(false, dst >> 3, 0, src >> 3), 0x0F, 0x5F,
+                   modrm_byte(3, dst, src)]);
+    }
     /// cvttsd2si: scalar double to signed 64-bit integer, truncating.
     pub fn cvttsd2si(&mut self, destination: &str, source: &str) {
         let dst = register(destination);

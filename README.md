@@ -129,8 +129,12 @@ fn main() -> i64 {
   `print_char(c)` writes the low byte of `c` (no newline), `print_hex(x)` writes `x` in
   lowercase hex with no leading zeros (no newline); both return their argument.
   `print_float(f)` writes the `f64` `f` as six decimal places and a newline
-  (`2.500000`); the sixth decimal rounds half away from zero. `sqrt(f)`, `floor(f)` and
-  `ceil(f)` are SSE2 intrinsics; `f64_bits` / `f64_from_bits` reinterpret raw bits.
+  (`2.500000`); the sixth decimal rounds half away from zero. `sqrt(f)`, `floor(f)`,
+  `ceil(f)`, `fabs(f)`, `ftrunc(f)`, `fround(f)`, `fmin(a, b)` and `fmax(a, b)` are SSE
+  intrinsics; `is_nan(f)` and `is_inf(f)` classify IEEE-754 specials (1/0); `f64_bits` /
+  `f64_from_bits` reinterpret raw bits. `arena_mark()` / `arena_reset(m)` snapshot and
+  reclaim the bump arena; `buf_len`/`buf_clear` and `map_len`/`map_del` inspect and reset
+  or delete entries in `Buf` and `Map`.
   `popcount(x)` returns the number of set bits in `x`'s unsigned 64-bit reading.
   `clz(x)` returns the number of leading zeros in that reading (64 for zero).
   `ctz(x)` returns the number of trailing zeros in that reading (64 for zero).

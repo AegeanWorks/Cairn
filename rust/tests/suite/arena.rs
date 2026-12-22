@@ -206,3 +206,83 @@ fn arena_exhaustion_blocks_later_allocations() {
     assert_eq!(code, Some(3), "stderr: {stderr}");
     assert_eq!(stdout, format!("{size}\n"));
 }
+
+#[test]
+fn arena_mark_and_reset_reclaim_space() {
+    let source = "fn main() -> i64 {\n\
+        let m0: i64 = arena_mark();\n\
+        let a: []u8 = arena_alloc(64);\n\
+        let m1: i64 = arena_mark();\n\
+        let r: i64 = arena_reset(m0);\n\
+        let m2: i64 = arena_mark();\n\
+        let b: []u8 = arena_alloc(64);\n\
+        print(m0);\n\
+        print(m1 - m0);\n\
+        print(r);\n\
+        print(m2);\n\
+        print(slice_data(a) == slice_data(b));\n\
+        return 0;\n\
+    }";
+    assert_eq!(run_source("arena-reset", source), "0\n64\n0\n0\n1\n");
+}
+
+#[test]
+fn arena_reset_out_of_range_traps() {
+    let (code, _stdout, stderr) = run_output(
+        "arena-reset-oob",
+        "fn main() -> i64 {\n\
+            let r: i64 = arena_reset(-1);\n\
+            print(r);\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+}
+
+#[test]
+fn buf_len_and_buf_clear_reuse_capacity() {
+    let source = "fn main() -> i64 {\n\
+        var b: Buf = buf_new(8);\n\
+        print(buf_len(b));\n\
+        b = buf_push(b, 65);\n\
+        b = buf_push(b, 66);\n\
+        print(buf_len(b));\n\
+        let p0: usize = slice_data(buf_view(b));\n\
+        b = buf_clear(b);\n\
+        print(buf_len(b));\n\
+        b = buf_push(b, 67);\n\
+        print(buf_len(b));\n\
+        let v: []u8 = buf_view(b);\n\
+        print(v[0]);\n\
+        print(slice_data(v) == p0);\n\
+        return 0;\n\
+    }";
+    assert_eq!(run_source("buf-clear", source), "0\n2\n0\n1\n67\n1\n");
+}
+
+#[test]
+fn map_len_and_map_del_update_entries() {
+    let source = "fn main() -> i64 {\n\
+        var m: Map = map_new(4);\n\
+        print(map_len(m));\n\
+        m = map_set(m, 10, 100);\n\
+        m = map_set(m, 20, 200);\n\
+        m = map_set(m, 30, 300);\n\
+        print(map_len(m));\n\
+        m = map_del(m, 99);\n\
+        print(map_len(m));\n\
+        m = map_del(m, 20);\n\
+        print(map_len(m));\n\
+        print(map_has(m, 20));\n\
+        print(map_get(m, 10));\n\
+        print(map_get(m, 30));\n\
+        m = map_set(m, 40, 400);\n\
+        print(map_len(m));\n\
+        print(map_get(m, 40));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("map-del", source),
+        "0\n3\n3\n2\n0\n100\n300\n3\n400\n"
+    );
+}

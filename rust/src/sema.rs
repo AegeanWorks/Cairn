@@ -61,6 +61,13 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("sqrt", 1),
     ("floor", 1),
     ("ceil", 1),
+    ("fabs", 1),
+    ("ftrunc", 1),
+    ("fround", 1),
+    ("fmin", 2),
+    ("fmax", 2),
+    ("is_nan", 1),
+    ("is_inf", 1),
     ("f64_bits", 1),
     ("f64_from_bits", 1),
     ("ucmp_lt", 2),
@@ -73,16 +80,22 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("slice_len", 1),
     ("slice_data", 1),
     ("arena_alloc", 1),
+    ("arena_mark", 0),
+    ("arena_reset", 1),
     ("slice_from", 2),
     ("buf_new", 1),
     ("buf_at", 2),
     ("buf_push", 2),
     ("buf_view", 1),
     ("buf_set", 3),
+    ("buf_len", 1),
+    ("buf_clear", 1),
     ("map_new", 1),
     ("map_set", 3),
     ("map_get", 2),
     ("map_has", 2),
+    ("map_len", 1),
+    ("map_del", 2),
     ("syscall", 4),
 ];
 
@@ -102,16 +115,18 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
     match name {
         "print" | "print_char" | "print_hex" | "exit" | "print_str" | "str_len"
         | "popcount" | "clz" | "ctz" | "bswap" | "abs" | "sign" | "isqrt"
-        | "saturating_abs" | "print_float" | "sqrt" | "floor" | "ceil" | "f64_bits" | "f64_from_bits" => Some(1),
-        "argc" | "read_char" | "flush" => Some(0),
+        | "saturating_abs" | "print_float" | "sqrt" | "floor" | "ceil" | "fabs"
+        | "ftrunc" | "fround" | "is_nan" | "is_inf" | "f64_bits" | "f64_from_bits" => Some(1),
+        "argc" | "read_char" | "flush" | "arena_mark" => Some(0),
         "clamp" => Some(3),
         "arg_byte" | "str_byte" | "rotl" | "mulhi" | "min" | "max" | "pow" | "gcd"
         | "lcm" | "rotr" | "str_eq" | "str_cmp" | "saturating_add" | "saturating_sub"
         | "saturating_mul" | "abs_diff" | "saturating_div" | "str_chr" | "str_str"
         | "str_rchr" | "str_starts_with" | "str_ends_with" | "ucmp_lt" | "ucmp_le"
-        | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr" => Some(2),
-        "slice_len" | "slice_data" | "arena_alloc" | "buf_new" | "buf_view" | "map_new" => Some(1),
-        "slice_from" | "buf_push" | "buf_at" | "map_get" | "map_has" => Some(2),
+        | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr" | "fmin" | "fmax" => Some(2),
+        "slice_len" | "slice_data" | "arena_alloc" | "arena_reset" | "buf_new"
+        | "buf_view" | "buf_len" | "buf_clear" | "map_new" | "map_len" => Some(1),
+        "slice_from" | "buf_push" | "buf_at" | "map_get" | "map_has" | "map_del" => Some(2),
         "buf_set" => Some(3),
         "map_set" => Some(3),
         "syscall" => Some(4),
@@ -475,8 +490,8 @@ impl Analyzer {
     /// The declared result type of a builtin that produces a value, if any.
     fn builtin_return(&self, callee: &str) -> Option<&'static str> {
         match callee {
-            "buf_new" | "buf_push" | "buf_set" | "buf_at" => Some("Buf"),
-            "map_new" | "map_set" => Some("Map"),
+            "buf_new" | "buf_push" | "buf_set" | "buf_at" | "buf_clear" => Some("Buf"),
+            "map_new" | "map_set" | "map_del" => Some("Map"),
             "arena_alloc" | "slice_from" | "buf_view" => Some("[]u8"),
             _ => None,
         }
@@ -2152,7 +2167,9 @@ impl Analyzer {
             }
             Expr::Index { float, .. } => *float,
             Expr::Call { name, .. } => {
-                matches!(name.as_ref(), "sqrt" | "floor" | "ceil" | "f64_from_bits")
+                matches!(name.as_ref(),
+                    "sqrt" | "floor" | "ceil" | "fabs" | "ftrunc" | "fround"
+                    | "fmin" | "fmax" | "f64_from_bits")
                     || self.returns.get(name).map_or(false, |t| t == "f64")
             }
             _ => false,
@@ -2419,8 +2436,8 @@ impl Analyzer {
         }
         // A builtin that takes a handle needs a binding of that built-in type.
         let aggregate_first = match name.as_ref() {
-            "buf_push" | "buf_view" | "buf_set" => Some("Buf"),
-            "map_set" | "map_get" | "map_has" => Some("Map"),
+            "buf_push" | "buf_view" | "buf_set" | "buf_len" | "buf_clear" => Some("Buf"),
+            "map_set" | "map_get" | "map_has" | "map_len" | "map_del" => Some("Map"),
             _ => None,
         };
         if let Some(want) = aggregate_first {
@@ -2489,7 +2506,9 @@ impl Analyzer {
             }
         }
         self.literal_max = saved_literal_max;
-        if matches!(&**name, "print_float" | "sqrt" | "floor" | "ceil" | "f64_bits")
+        if matches!(&**name,
+            "print_float" | "sqrt" | "floor" | "ceil" | "fabs" | "ftrunc" | "fround"
+            | "is_nan" | "is_inf" | "f64_bits")
             && arguments.len() == 1
             && !self.float_of(&arguments[0])
         {
@@ -2500,6 +2519,19 @@ impl Analyzer {
                 arguments[0].span(),
                 path,
             );
+        }
+        if matches!(&**name, "fmin" | "fmax") && arguments.len() == 2 {
+            for (index, argument) in arguments.iter().enumerate() {
+                if !self.float_of(argument) {
+                    self.report(
+                        "E3020",
+                        &format!("argument {} of '{name}' must be f64", index + 1),
+                        "Cast it: 'expr as f64'.",
+                        argument.span(),
+                        path,
+                    );
+                }
+            }
         }
         if &**name == "f64_from_bits" && arguments.len() == 1 && self.float_of(&arguments[0]) {
             self.report(
