@@ -225,6 +225,12 @@ fn capabilities() -> Json {
             ("parse_i64", Json::string("parse_i64(s) -> i64; parses signed decimal []u8 (0 if invalid)")),
             ("is_i64", Json::string("is_i64(s) -> 1/0; validates signed decimal []u8")),
             ("eprint_str", Json::string("eprint_str(s) -> i64; writes []u8 directly to stderr")),
+            ("time_ms", Json::string("time_ms() -> i64; monotonic milliseconds")),
+            ("sleep_ms", Json::string("sleep_ms(ms) -> i64; sleeps for ms milliseconds")),
+            ("fs_write", Json::string("fs_write(path, data) -> i64; writes []u8 to file, -1 on error")),
+            ("fs_read", Json::string("fs_read(path) -> []u8; reads whole file into arena, empty slice on error")),
+            ("fs_exists", Json::string("fs_exists(path) -> 1/0; whether path exists")),
+            ("fs_remove", Json::string("fs_remove(path) -> 1/0; deletes file")),
             ("release", Json::string("arena-wide at a scope boundary; a view is invalid afterwards")),
         ])),        ("layout", object(vec![
             ("slot", Json::string("8 bytes; the frame unit")),

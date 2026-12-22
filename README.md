@@ -136,7 +136,8 @@ fn main() -> i64 {
   reclaim the bump arena; `buf_len`/`buf_clear` and `map_len`/`map_del` inspect and reset
   or delete entries in `Buf` and `Map`; `mem_set`/`mem_copy`/`mem_cmp` provide checked
   byte-slice memory ops; `parse_i64`/`is_i64` parse and validate signed decimal `[]u8`
-  slices; `eprint_str(s)` writes a byte slice to stderr.
+  slices; `eprint_str(s)` writes a byte slice to stderr; `fs_write`/`fs_read`/`fs_exists`/`fs_remove`
+  provide cross-platform file I/O; `time_ms()`/`sleep_ms(ms)` provide monotonic clock and sleep.
   `popcount(x)` returns the number of set bits in `x`'s unsigned 64-bit reading.
   `clz(x)` returns the number of leading zeros in that reading (64 for zero).
   `ctz(x)` returns the number of trailing zeros in that reading (64 for zero).

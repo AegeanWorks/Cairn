@@ -74,7 +74,7 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-679 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+680 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
@@ -85,7 +85,7 @@ Entries are listed under every subject their title names, so a number can appear
 - **license** (6): 60, 284, 600, 656, 660, 661
 - **other** (463): 1, 2, 4, 5, 7, 11, 12, 13, 15, 17, 18, 22, 23, 25, 27, 30, 32, 33, 34, 36, 37, 39, 40, 41, 44, 46, 47, 48, 49, 50, 51, 52, 53, 55, 56, 57, 58, 59, 61, 65, 66, 67, 68, 69, 71, 72, 73, 74, 75, 78, 79, 81, 82, 83, 84, 85, 87, 88, 91, 92, 94, 95, 96, 98, 99, 100, 102, 103, 104, 105, 106, 109, 113, 116, 117, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 132, 134, 135, 136, 137, 140, 143, 144, 149, 150, 151, 154, 155, 158, 159, 160, 162, 163, 164, 165, 166, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 192, 193, 194, 195, 196, 197, 198, 200, 201, 204, 205, 206, 207, 208, 210, 211, 212, 214, 215, 217, 218, 219, 220, 221, 223, 224, 225, 226, 228, 230, 232, 233, 234, 235, 236, 237, 239, 240, 241, 242, 243, 248, 252, 254, 255, 256, 257, 258, 259, 260, 261, 262, 264, 266, 268, 269, 270, 271, 272, 273, 274, 275, 280, 281, 282, 283, 285, 286, 287, 288, 289, 291, 292, 293, 294, 295, 297, 298, 300, 301, 302, 304, 305, 306, 307, 308, 309, 311, 312, 313, 314, 315, 316, 317, 319, 320, 321, 322, 325, 326, 327, 328, 329, 330, 331, 334, 335, 336, 337, 338, 339, 341, 343, 344, 347, 348, 350, 352, 355, 357, 358, 359, 360, 361, 362, 363, 364, 366, 368, 369, 371, 372, 373, 374, 375, 379, 380, 381, 382, 383, 385, 387, 388, 390, 391, 392, 393, 396, 397, 398, 399, 402, 403, 404, 405, 406, 407, 408, 410, 411, 412, 413, 414, 416, 417, 418, 420, 421, 426, 427, 428, 429, 430, 432, 439, 440, 441, 443, 444, 445, 446, 448, 449, 450, 451, 452, 454, 455, 456, 457, 459, 460, 462, 463, 464, 465, 466, 467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 481, 482, 483, 484, 485, 488, 494, 498, 500, 501, 502, 503, 504, 507, 509, 510, 511, 512, 513, 515, 516, 517, 520, 521, 522, 525, 529, 530, 531, 534, 535, 536, 537, 539, 540, 541, 542, 543, 544, 546, 549, 550, 552, 553, 554, 555, 556, 557, 561, 563, 564, 565, 566, 567, 568, 569, 571, 572, 573, 574, 575, 576, 577, 578, 580, 581, 582, 583, 584, 585, 586, 587, 589, 593, 594, 595, 596, 597, 599, 601, 603, 604, 606, 609, 610, 611, 613, 614, 616, 617, 619, 620, 622, 623, 624, 625, 627, 628, 629, 634, 635, 637, 643, 645, 646, 648, 650, 652, 653, 654, 655, 657, 658, 659, 662, 663, 664, 666, 667, 669, 670, 673, 674
 - **projects** (15): 8, 42, 77, 133, 191, 354, 367, 545, 547, 605, 608, 615, 626, 675, 679
-- **state** (45): 3, 8, 14, 16, 26, 62, 63, 131, 138, 141, 145, 147, 148, 231, 238, 251, 253, 265, 279, 290, 296, 303, 342, 349, 377, 378, 419, 447, 492, 493, 495, 508, 514, 518, 519, 526, 527, 528, 532, 533, 560, 591, 600, 602, 671
+- **state** (46): 3, 8, 14, 16, 26, 62, 63, 131, 138, 141, 145, 147, 148, 231, 238, 251, 253, 265, 279, 290, 296, 303, 342, 349, 377, 378, 419, 447, 492, 493, 495, 508, 514, 518, 519, 526, 527, 528, 532, 533, 560, 591, 600, 602, 671, 680
 - **ui** (46): 8, 29, 35, 43, 80, 89, 101, 108, 110, 111, 114, 115, 142, 199, 202, 213, 245, 246, 247, 249, 263, 267, 299, 323, 324, 332, 333, 345, 346, 356, 370, 384, 422, 424, 425, 492, 533, 548, 559, 579, 607, 612, 644, 651, 665, 678
 
 <!-- adr-index:end -->
@@ -17011,3 +17011,20 @@ external compiler and was verified end to end.
   4. Add cross-platform `eprint_str(s)` emitting `SYS_write(2, ptr, len)` on Linux ELF64 and `GetStdHandle(-12)` + `WriteFile` (reusing existing kernel32 IAT imports) on Windows PE32+, returning bytes written without disturbing stdout.
   5. Publish all 6 builtins in `capabilities.rs`, `README.md`, `LLM_SYSTEM.md`, and `parity/golden.sha256` (`capjson/capabilities.txt`), with failing-first tests in `rust/tests/suite/arena.rs`.
 - **Consequences**: All 6 builtins lower inline on both Windows PE32+ and Linux ELF64 with zero runtime bloat for existing programs; all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images remain 100% byte-identical. All 484 tests (1 ignored) and 9/9 strict AIKit gates pass.
+
+### ADR-680: Stdlib Wave 3 — cross-platform file I/O (fs_*) and monotonic clock/sleep with lazy Win32 imports
+- **Date**: 2026-12-22
+- **Status**: Accepted
+- **Context**: Cairn programs could not read/write/stat/delete files or measure/sleep wall-clock time without hand-rolling platform-specific `extern` Win32 declarations or raw Linux `syscall` numbers. `lib/core.crn` already defines user-level `file_read`/`file_write` helpers, so built-in names must avoid colliding with them (`E3012`).
+- **Decision**:
+  1. Add `builtin_imports: Vec<&'static str>` and `need_kernel32` in `rust/src/generator.rs` so Win32 APIs (`CreateFileA`, `GetFileSizeEx`, `CloseHandle`, `GetFileAttributesA`, `DeleteFileA`, `GetTickCount64`, `Sleep`) are added to `Artifact.imports` lazily only when a program calls the corresponding builtin.
+  2. Add `push_extra_homes`/`pop_extra_homes` around all OS/syscall builtins (`eprint_str`, `time_ms`, `sleep_ms`, `fs_exists`, `fs_remove`, `fs_write`, `fs_read`) so volatile caller-saved registers (`r10`, `r11`) used by `extra_homes` are preserved across Win32 calls and Linux syscalls.
+  3. Add six cross-platform builtins in `sema.rs`, `generator.rs`, `capabilities.rs`, `README.md`, and `LLM_SYSTEM.md`:
+     - `fs_write(path, data) -> i64` (`CreateFileA`/`WriteFile`/`CloseHandle` on PE; `openat`/`write`/`close` on ELF; `-1` on error)
+     - `fs_read(path) -> []u8` (`CreateFileA`/`GetFileSizeEx`/`ReadFile`/`CloseHandle` on PE; `openat`/`lseek`/`read`/`close` on ELF; arena-allocated, empty slice on error)
+     - `fs_exists(path) -> i64` (`GetFileAttributesA != -1` on PE; `SYS_access == 0` on ELF)
+     - `fs_remove(path) -> i64` (`DeleteFileA != 0` on PE; `SYS_unlink == 0` on ELF)
+     - `time_ms() -> i64` (`GetTickCount64` on PE; `SYS_clock_gettime(CLOCK_MONOTONIC)` on ELF)
+     - `sleep_ms(ms) -> i64` (`Sleep` on PE; `SYS_nanosleep` on ELF; no-op for `ms <= 0`)
+  4. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests in `rust/tests/suite/arena.rs`.
+- **Consequences**: Programs that do not call Wave 3 builtins emit the exact same 5-entry kernel32 IAT and remain 100% byte-identical across all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images. All 486 tests (1 ignored) and 9/9 strict AIKit gates pass.

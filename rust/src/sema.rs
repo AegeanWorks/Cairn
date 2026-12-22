@@ -102,6 +102,12 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("parse_i64", 1),
     ("is_i64", 1),
     ("eprint_str", 1),
+    ("time_ms", 0),
+    ("sleep_ms", 1),
+    ("fs_write", 2),
+    ("fs_read", 1),
+    ("fs_exists", 1),
+    ("fs_remove", 1),
     ("syscall", 4),
 ];
 
@@ -123,7 +129,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "popcount" | "clz" | "ctz" | "bswap" | "abs" | "sign" | "isqrt"
         | "saturating_abs" | "print_float" | "sqrt" | "floor" | "ceil" | "fabs"
         | "ftrunc" | "fround" | "is_nan" | "is_inf" | "f64_bits" | "f64_from_bits" => Some(1),
-        "argc" | "read_char" | "flush" | "arena_mark" => Some(0),
+        "argc" | "read_char" | "flush" | "arena_mark" | "time_ms" => Some(0),
         "clamp" => Some(3),
         "arg_byte" | "str_byte" | "rotl" | "mulhi" | "min" | "max" | "pow" | "gcd"
         | "lcm" | "rotr" | "str_eq" | "str_cmp" | "saturating_add" | "saturating_sub"
@@ -132,8 +138,10 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr" | "fmin" | "fmax" => Some(2),
         "slice_len" | "slice_data" | "arena_alloc" | "arena_reset" | "buf_new"
         | "buf_view" | "buf_len" | "buf_clear" | "map_new" | "map_len"
-        | "parse_i64" | "is_i64" | "eprint_str" => Some(1),
-        "slice_from" | "buf_push" | "buf_at" | "map_get" | "map_has" | "map_del" => Some(2),
+        | "parse_i64" | "is_i64" | "eprint_str" | "sleep_ms" | "fs_read"
+        | "fs_exists" | "fs_remove" => Some(1),
+        "slice_from" | "buf_push" | "buf_at" | "map_get" | "map_has" | "map_del"
+        | "fs_write" => Some(2),
         "buf_set" | "mem_set" | "mem_copy" | "mem_cmp" => Some(3),
         "map_set" => Some(3),
         "syscall" => Some(4),
@@ -499,7 +507,7 @@ impl Analyzer {
         match callee {
             "buf_new" | "buf_push" | "buf_set" | "buf_at" | "buf_clear" => Some("Buf"),
             "map_new" | "map_set" | "map_del" => Some("Map"),
-            "arena_alloc" | "slice_from" | "buf_view" => Some("[]u8"),
+            "arena_alloc" | "slice_from" | "buf_view" | "fs_read" => Some("[]u8"),
             _ => None,
         }
     }

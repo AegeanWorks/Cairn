@@ -353,3 +353,49 @@ fn eprint_str_writes_to_stderr_without_touching_stdout() {
     assert_eq!(stdout, "1\n8\n");
     assert_eq!(stderr, "err-msg\n");
 }
+
+#[test]
+fn fs_write_read_exists_and_remove_round_trip() {
+    let dir = std::env::temp_dir();
+    let target = dir.join(format!("cairn-fs-test-{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&target);
+    let path_str = target.to_string_lossy().replace('\\', "/");
+    let source = format!(
+        "fn main() -> i64 {{\n\
+            let p: []u8 = b\"{path_str}\";\n\
+            print(fs_exists(p));\n\
+            let missing: []u8 = fs_read(p);\n\
+            print(slice_len(missing));\n\
+            let wrote: i64 = fs_write(p, b\"hello-cairn!\");\n\
+            print(wrote);\n\
+            print(fs_exists(p));\n\
+            let got: []u8 = fs_read(p);\n\
+            print(slice_len(got));\n\
+            print(mem_cmp(got, b\"hello-cairn!\", 12));\n\
+            print(fs_remove(p));\n\
+            print(fs_exists(p));\n\
+            print(fs_remove(p));\n\
+            return 0;\n\
+        }}"
+    );
+    assert_eq!(
+        run_source("fs-roundtrip", &source),
+        "0\n0\n12\n1\n12\n0\n1\n0\n0\n"
+    );
+    let _ = std::fs::remove_file(&target);
+}
+
+#[test]
+fn time_ms_and_sleep_ms_advance_monotonically() {
+    let source = "fn main() -> i64 {\n\
+        let t0: i64 = time_ms();\n\
+        let s: i64 = sleep_ms(15);\n\
+        let t1: i64 = time_ms();\n\
+        print(t0 > 0);\n\
+        print(s);\n\
+        print(t1 >= t0);\n\
+        print(sleep_ms(0));\n\
+        return 0;\n\
+    }";
+    assert_eq!(run_source("time-sleep", source), "1\n15\n1\n0\n");
+}
