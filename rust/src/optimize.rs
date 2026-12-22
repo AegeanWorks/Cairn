@@ -5,9 +5,8 @@
 //! an effect, so no rewrite may drop or duplicate a call. The structural passes (algebraic
 //! simplification, copy propagation and loop rewrites) are added after this core.
 
-use std::collections::{BTreeMap, BTreeSet};
-
 use crate::diagnostics::Span;
+use crate::image::{FastMap, SlotSet, SmallMap};
 use crate::syntax::{Block, Expr, Program, Stmt, Op};
 use std::borrow::Cow;
 
@@ -663,7 +662,7 @@ fn increment(name: &str, slot: i64, span: crate::diagnostics::Span) -> Stmt {
 }
 
 /// Add every slot an expression reads to `acc`.
-fn read_slots(expression: &Expr, acc: &mut BTreeSet<i64>) {
+fn read_slots(expression: &Expr, acc: &mut SlotSet) {
     match expression {
         Expr::Field { operand, .. } => read_slots(operand, acc),
         Expr::StructLiteral { arguments, .. } | Expr::EnumLiteral { arguments, .. } => {
@@ -833,20 +832,22 @@ fn count_reads_stmt(statement: &Stmt, slot: i64) -> usize {
 /// asks whether a slot was read exactly once. Out-of-range slots keep a map.
 struct ReadCounts {
     slots: Vec<u8>,
-    other: BTreeMap<i64, usize>,
+    other: SmallMap<i64, usize>,
 }
 
 impl ReadCounts {
     fn new(slot_limit: usize) -> Self {
-        Self { slots: vec![0; slot_limit], other: BTreeMap::new() }
+        Self { slots: vec![0; slot_limit], other: SmallMap::new() }
     }
 
     fn bump(&mut self, slot: i64) {
         if slot >= 0 && (slot as usize) < self.slots.len() {
             let entry = &mut self.slots[slot as usize];
             *entry = (*entry + 1).min(2);
+        } else if let Some(entry) = self.other.get_mut(&slot) {
+            *entry += 1;
         } else {
-            *self.other.entry(slot).or_insert(0) += 1;
+            self.other.insert(slot, 1);
         }
     }
 
@@ -1013,7 +1014,7 @@ fn propagate_once(reads: &ReadCounts, block: &mut Block) -> bool {
                     && !mentions_slot_expr(value, *slot)
                     && reads.get(*slot).unwrap_or(0) == 1 =>
             {
-                let mut operands = BTreeSet::new();
+                let mut operands = SlotSet::new();
                 read_slots(value, &mut operands);
                 Some((value.clone(), *slot, operands))
             }
@@ -1044,8 +1045,8 @@ fn propagate_once(reads: &ReadCounts, block: &mut Block) -> bool {
                 blocked = true;
                 break;
             }
-            if target.is_none() && operands.iter().any(|operand| {
-                mentions_slot_stmt(current, *operand)
+            if target.is_none() && operands.any(|operand| {
+                mentions_slot_stmt(current, operand)
             }) {
                 blocked = true;
                 break;
@@ -1108,7 +1109,7 @@ fn substitute_once(reads: &ReadCounts, block: &mut Block) -> bool {
                     && !contains_index(value)
                     && !mentions_slot_expr(value, *slot);
                 if substitutable && reads.get(*slot).unwrap_or(0) == 1 {
-                    let mut operands = BTreeSet::new();
+                    let mut operands = SlotSet::new();
                     read_slots(value, &mut operands);
                     Some((value.clone(), *slot, operands))
                 } else {
@@ -1134,8 +1135,8 @@ fn substitute_once(reads: &ReadCounts, block: &mut Block) -> bool {
                 break;
             }
             if mentions_slot_stmt(current, slot)
-                || operands.iter().any(|operand| {
-                    writes_slot(std::slice::from_ref(current), *operand)
+                || operands.any(|operand| {
+                    writes_slot(std::slice::from_ref(current), operand)
                 })
             {
                 blocked = true;
@@ -1581,7 +1582,7 @@ fn try_countdown_latch(statement: &Stmt, init: &Stmt, count: i128,
 
 /// Recurse into a nested block with the enclosing statements as its trailing context.
 fn countdown_nested(block: &mut Block, later: &[Stmt], outer: &[&[Stmt]],
-                    parameters: &BTreeSet<i64>, changed: &mut usize) {
+                    parameters: &SlotSet, changed: &mut usize) {
     let mut nested: Vec<&[Stmt]> = Vec::with_capacity(outer.len() + 1);
     nested.extend_from_slice(outer);
     nested.push(later);
@@ -1595,9 +1596,9 @@ fn countdown_nested(block: &mut Block, later: &[Stmt], outer: &[&[Stmt]],
 /// only of candidate loops, so the suffix is read in place through `split_at_mut`
 /// instead of being cloned for every statement; on a 4,000-statement body that removes
 /// the quadratic copy that once dominated compile time.
-fn countdown_block(block: &mut Block, outer: &[&[Stmt]], parameters: &BTreeSet<i64>,
+fn countdown_block(block: &mut Block, outer: &[&[Stmt]], parameters: &SlotSet,
                    changed: &mut usize) {
-    let mut literal_writes: BTreeMap<i64, (usize, i128)> = BTreeMap::new();
+    let mut literal_writes: SmallMap<i64, (usize, i128)> = SmallMap::new();
     for index in 0..block.statements.len() {
         let (head, tail) = block.statements.split_at_mut(index);
         let (current, later) = tail.split_first_mut().expect("index is in range");
@@ -1621,29 +1622,22 @@ fn countdown_block(block: &mut Block, outer: &[&[Stmt]], parameters: &BTreeSet<i
                 if let Some(otherwise) = else_block {
                     countdown_nested(otherwise, later, outer, parameters, changed);
                 }
-                for slot in literal_writes.keys().copied().collect::<Vec<_>>() {
-                    if mentions_slot_block(then_block, slot)
-                        || else_block.as_ref().map_or(false, |block| mentions_slot_block(block, slot))
-                    {
-                        literal_writes.remove(&slot);
-                    }
-                }
+                literal_writes.retain(|&slot, _| {
+                    !mentions_slot_block(then_block, slot)
+                        && !else_block.as_ref().map_or(false, |block| mentions_slot_block(block, slot))
+                });
             }
             Stmt::Block(inner) => {
                 countdown_nested(inner, later, outer, parameters, changed);
-                for slot in literal_writes.keys().copied().collect::<Vec<_>>() {
-                    if mentions_slot_block(inner, slot) {
-                        literal_writes.remove(&slot);
-                    }
-                }
+                literal_writes.retain(|&slot, _| !mentions_slot_block(inner, slot));
             }
             Stmt::While { body, .. } => {
                 countdown_nested(body, later, outer, parameters, changed);
                 let mut body_slots = Vec::new();
                 if let Stmt::While { body, condition, .. } = &*current {
                     body_slots = literal_writes
-                        .keys()
-                        .copied()
+                        .into_iter()
+                        .map(|(slot, _)| *slot)
                         .filter(|slot| mentions_slot_block(body, *slot))
                         .collect();
                     if let Expr::Binary {op, children, ..} = peel_parens(Some(condition)).unwrap() {
@@ -1686,7 +1680,7 @@ fn countdown_block(block: &mut Block, outer: &[&[Stmt]], parameters: &BTreeSet<i
 pub fn apply_countdown_latches(program: &mut Program) -> usize {
     let mut changed = 0;
     for function in &mut program.functions {
-        let parameters: BTreeSet<i64> = function.parameters.iter().map(|p| p.slot).collect();
+        let parameters: SlotSet = function.parameters.iter().map(|p| p.slot).collect();
         countdown_block(&mut function.body, &[], &parameters, &mut changed);
     }
     changed
@@ -2715,23 +2709,23 @@ fn node_count(expression: &Expr) -> usize {
     }
 }
 
-type InlineBodies = BTreeMap<Cow<'static, str>, (Vec<crate::syntax::Parameter>, Expr)>;
+type InlineBodies = FastMap<Cow<'static, str>, (Vec<crate::syntax::Parameter>, Expr)>;
 
 fn single_return_bodies(program: &Program) -> InlineBodies {
-    let mut bodies = InlineBodies::new();
+    let mut bodies = InlineBodies::default();
     // A parameter that carries more than one word (a slice, a struct, an enum)
     // cannot be substituted into a single expression, so such callees are left
     // alone (ADR-391, ADR-394).
-    let aggregates: BTreeSet<&str> = program.structs.iter().map(|declared| declared.name.as_ref())
+    let aggregates: Vec<&str> = program.structs.iter().map(|declared| declared.name.as_ref())
         .chain(program.enums.iter().map(|declared| declared.name.as_ref()))
         .collect();
     for function in &program.functions {
-        if aggregates.contains(function.return_type.as_str()) {
+        if aggregates.contains(&function.return_type.as_str()) {
             continue;
         }
         if function.parameters.iter().any(|p| {
             p.type_name.starts_with("[]")
-                || aggregates.contains(p.type_name.as_str())
+                || aggregates.contains(&p.type_name.as_str())
         }) {
             continue;
         }
@@ -2749,11 +2743,12 @@ fn single_return_bodies(program: &Program) -> InlineBodies {
     bodies
 }
 
-fn substitute_parameters(expression: &Expr, substitutions: &BTreeMap<i64, Expr>) -> Expr {
+fn substitute_parameters(expression: &Expr, substitutions: &SmallMap<i64, Expr>) -> Expr {
     match expression {
-            Expr::Name { slot, .. } if substitutions.contains_key(slot) => {
-            substitutions[slot].clone()
-        }
+        Expr::Name { slot, .. } => match substitutions.get(slot) {
+            Some(replacement) => replacement.clone(),
+            None => expression.clone(),
+        },
         Expr::Parens { span, inner } => Expr::Parens {
             span: *span,
             inner: Box::new(substitute_parameters(inner, substitutions)),
@@ -2827,9 +2822,9 @@ fn calls_in(expression: &Expr, found: &mut Vec<Cow<'static, str>>) {
 }
 
 fn inlined_body(name: &Cow<'static, str>, arguments: &[Expr], bodies: &InlineBodies,
-                active: &BTreeSet<Cow<'static, str>>) -> Option<Expr> {
+                active: &[Cow<'static, str>]) -> Option<Expr> {
     let (parameters, value) = bodies.get(name)?;
-    let mut substitutions = BTreeMap::new();
+    let mut substitutions = SmallMap::new();
     for (parameter, argument) in parameters.iter().zip(arguments.iter()) {
         let count = count_reads_expr(value, parameter.slot);
         if count == 0 && (has_call(Some(argument), &[]) || may_trap(Some(argument))) {
@@ -2858,7 +2853,7 @@ fn inlined_body(name: &Cow<'static, str>, arguments: &[Expr], bodies: &InlineBod
 }
 
 fn inline_expression(expression: &Expr, bodies: &InlineBodies,
-                     active: &BTreeSet<Cow<'static, str>>) -> Option<Expr> {
+                     active: &[Cow<'static, str>]) -> Option<Expr> {
     match expression {
             Expr::Call { span, name, arguments } => {
             let mut changed = false;
@@ -2904,7 +2899,7 @@ fn inline_expression(expression: &Expr, bodies: &InlineBodies,
 }
 
 fn inline_attribute(expression: &mut Expr, bodies: &InlineBodies,
-                    active: &BTreeSet<Cow<'static, str>>) -> usize {
+                    active: &[Cow<'static, str>]) -> usize {
     match inline_expression(expression, bodies, active) {
         Some(new) => {
             *expression = new;
@@ -2915,7 +2910,7 @@ fn inline_attribute(expression: &mut Expr, bodies: &InlineBodies,
 }
 
 fn inline_statements(block: &mut Block, bodies: &InlineBodies,
-                     active: &BTreeSet<Cow<'static, str>>) -> usize {
+                     active: &[Cow<'static, str>]) -> usize {
     let mut inlined = 0;
     for statement in &mut block.statements {
         match statement {
@@ -2962,7 +2957,7 @@ pub fn apply_pure_inlining(program: &mut Program) -> usize {
     for _ in 0..INLINE_ROUNDS {
         let mut changed = 0;
         for function in &mut program.functions {
-            changed += inline_statements(&mut function.body, &bodies, &BTreeSet::new());
+            changed += inline_statements(&mut function.body, &bodies, &[]);
         }
         if changed == 0 {
             break;
@@ -3453,7 +3448,7 @@ fn linear_in_index(expression: &Expr, slot: i64) -> Option<(i128, i128)> {
     None
 }
 
-type LinearReplacements = BTreeMap<(i128, i128), i64>;
+type LinearReplacements = SmallMap<(i128, i128), i64>;
 
 fn rewrite_linear(expression: &Expr, slot: i64, replacements: &LinearReplacements)
     -> (Expr, usize) {
@@ -3521,9 +3516,9 @@ fn rewrite_linear(expression: &Expr, slot: i64, replacements: &LinearReplacement
     }
 }
 
-fn collect_linear(expression: &Expr, slot: i64, found: &mut BTreeSet<(i128, i128)>) {
+fn collect_linear(expression: &Expr, slot: i64, found: &mut Vec<(i128, i128)>) {
     if let Some(term) = linear_in_index(expression, slot) {
-        found.insert(term);
+        found.push(term);
         return;
     }
     match expression {
@@ -3595,7 +3590,7 @@ fn strength_reduction_plan(statement: &Stmt) -> Option<(i64, Vec<(i128, i128)>)>
     if writes_slot(&body.statements[..body.statements.len() - 1], *index_slot) {
         return None;
     }
-    let mut terms = BTreeSet::new();
+    let mut terms = Vec::new();
     for inner in &body.statements[..body.statements.len() - 1] {
         if matches!(inner, Stmt::If { .. }) {
             return None;
@@ -3607,7 +3602,9 @@ fn strength_reduction_plan(statement: &Stmt) -> Option<(i64, Vec<(i128, i128)>)>
     if terms.is_empty() {
         return None;
     }
-    Some((*index_slot, terms.into_iter().collect()))
+    terms.sort_unstable();
+    terms.dedup();
+    Some((*index_slot, terms))
 }
 
 /// The literal a counter holds after `preceding` runs, when its last write there is a
@@ -3750,7 +3747,7 @@ fn induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
 }
 
 /// Slots written anywhere in a block, including nested loops and branches.
-fn written_slots(block: &Block, found: &mut BTreeSet<i64>) {
+fn written_slots(block: &Block, found: &mut SlotSet) {
     for statement in &block.statements {
         match statement {
             Stmt::Let { slot, .. } | Stmt::Assign { slot, .. } => {
@@ -3774,7 +3771,7 @@ fn written_slots(block: &Block, found: &mut BTreeSet<i64>) {
 /// `*`, `+`, `-`, `&`, `|`, `^` and unary negation wrap on overflow and never trap,
 /// and a shift with a literal count in range is safe too; calls, indexes (the memory
 /// they read can change) and variable shifts are refused.
-fn loop_invariant(expression: &Expr, written: &BTreeSet<i64>) -> bool {
+fn loop_invariant(expression: &Expr, written: &SlotSet) -> bool {
     match peel_parens(Some(expression)).unwrap() {
         Expr::IntLiteral { .. } => true,
         Expr::Name { slot, .. } => !written.contains(slot),
@@ -3837,7 +3834,7 @@ fn same_expression(left: &Expr, right: &Expr) -> bool {
 
 /// Collect invariant multiplications, preferring the largest subtree, never descending
 /// into a call, a branch or a nested loop.
-fn collect_invariant_products(expression: &Expr, written: &BTreeSet<i64>, found: &mut Vec<Expr>) {
+fn collect_invariant_products(expression: &Expr, written: &SlotSet, found: &mut Vec<Expr>) {
     let peeled = peel_parens(Some(expression)).unwrap();
     if let Expr::Binary { op, .. } = peeled {
         if op == "*" && loop_invariant(peeled, written) && mentions_name(peeled) {
@@ -3885,7 +3882,7 @@ fn replace_matching(expression: &mut Expr, target: &Expr, name: &str, slot: i64)
 }
 fn hoist_loop(body: &mut Block, condition: &mut Expr, span: Span, slots: &mut usize)
     -> Vec<Stmt> {
-    let mut written = BTreeSet::new();
+    let mut written = SlotSet::new();
     written_slots(body, &mut written);
     let mut candidates = Vec::new();
     collect_invariant_products(condition, &written, &mut candidates);
@@ -3986,7 +3983,7 @@ fn hoist_block(block: &mut Block, slots: &mut usize) -> usize {
 
 /// Match `k * m`, `k * m + A` or `A + k * m` where k is the loop counter and both m
 /// and A are loop-invariant, as the scale and offset of a running product.
-fn scale_term(expression: &Expr, counter: i64, written: &BTreeSet<i64>)
+fn scale_term(expression: &Expr, counter: i64, written: &SlotSet)
     -> Option<(Expr, Expr)> {
     let peeled = peel_parens(Some(expression)).unwrap();
     let Expr::Binary {op, children, ..} = peeled else { return None };
@@ -4022,7 +4019,7 @@ fn scale_term(expression: &Expr, counter: i64, written: &BTreeSet<i64>)
     None
 }
 
-fn collect_scale_terms(expression: &Expr, counter: i64, written: &BTreeSet<i64>,
+fn collect_scale_terms(expression: &Expr, counter: i64, written: &SlotSet,
                        found: &mut Vec<Expr>) {
     let peeled = peel_parens(Some(expression)).unwrap();
     if scale_term(peeled, counter, written).is_some() {
@@ -4065,7 +4062,7 @@ fn scale_induction_block(block: &mut Block, next_slot: &mut usize) -> usize {
             rebuilt.push(statement);
             continue;
         };
-        let mut written = BTreeSet::new();
+        let mut written = SlotSet::new();
         let Stmt::While { body, span, .. } = &statement else { unreachable!() };
         written_slots(body, &mut written);
         let mut initializers = Vec::new();
@@ -4164,7 +4161,7 @@ fn scale_induction_plan(statement: &Stmt) -> Option<(i64, Vec<Expr>)> {
     if writes_slot(&body.statements[..body.statements.len() - 1], counter) {
         return None;
     }
-    let mut written = BTreeSet::new();
+    let mut written = SlotSet::new();
     written_slots(body, &mut written);
     let mut found = Vec::new();
     for inner in &body.statements[..body.statements.len() - 1] {

@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `1932`
 - **Total Rust Types**: `47`
 - **Total Rust Public Functions**: `328`
-- **Total Rust Source Lines**: `31410`
+- **Total Rust Source Lines**: `31481`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`8` module(s)), rust (`79` module(s))
@@ -295,12 +295,12 @@
 > The canonical formatter (ADR-390, ADR-414): one layout, no options.
 - **Functions**: `format_source`, `normalize`
 
-### `rust/src/generator.rs` (12527 lines)
+### `rust/src/generator.rs` (12380 lines)
 > Code generation, first slice: the entry stub and frameless functions with simple expressions.
 - **Types**: `CodeGenerator`
 - **Functions**: `for_target`, `new`, `generate_size`, `generate`
 
-### `rust/src/image.rs` (251 lines)
+### `rust/src/image.rs` (472 lines)
 > Image pieces shared by the backend: read-only data, writable state and the linked artifact.
 - **Types**: `FnvHasher`, `Import`, `ReadOnlyData`, `WritableData`, `Artifact`
 - **Functions**: `new`, `kernel32`, `iat_label`, `iat_label_for`, `label`, `add`, `align`, `len`, `is_empty`, `label`, `reserve`, `align`, `writable_file_len`, `writable_len`
@@ -325,7 +325,7 @@
 ### `rust/src/main.rs` (1334 lines)
 > Entry point for the Rust compiler: the user-facing commands and the canonical
 
-### `rust/src/optimize.rs` (4647 lines)
+### `rust/src/optimize.rs` (4644 lines)
 > Optimiser core: constant folding and provably safe algebraic identities.
 - **Types**: `Optimizer`
 - **Functions**: `wrap`, `truncate_division`, `constant`, `peel_parens`, `fold_constant`, `fold_unary`, `has_call`, `contains_index`, `may_trap`, `flatten`, `reachable`, `new`, `fold_program`, `fold_program_mut`, `fold`, `lower_for_loops`, `lower_for_loops_mut`, `apply_copy_propagation`, `apply_algebraic_simplification`, `apply_countdown_latches`, `apply_counted_loop_duplication`, `apply_constant_loop_unrolling`, `apply_shift_loop_unrolling`, `apply_pure_inlining`, `apply_odd_pair_fusion`, `apply_bottom_test_rotation`, `apply_loop_invariant_hoisting`, `apply_induction_strength_reduction`, `apply_float_pair_rotation`

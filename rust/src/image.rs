@@ -75,6 +75,227 @@ impl Hasher for FnvHasher {
 
 pub type FastMap<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<FnvHasher>>;
 
+/// Compact linear-scan map backed by `Vec<(K, V)>` for small per-function
+/// tables (typically 0-4 entries): zero heap allocation when empty and avoids
+/// BTreeMap monomorphization bloat.
+#[derive(Clone)]
+pub(crate) struct SmallMap<K, V>(Vec<(K, V)>);
+
+impl<K, V> Default for SmallMap<K, V> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<K: PartialEq, V> SmallMap<K, V> {
+    #[inline]
+    pub(crate) fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    #[inline]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    #[inline]
+    pub(crate) fn get(&self, key: &K) -> Option<&V> {
+        for (k, v) in &self.0 {
+            if k == key {
+                return Some(v);
+            }
+        }
+        None
+    }
+
+    #[inline]
+    pub(crate) fn get_mut(&mut self, key: &K) -> Option<&mut V> {
+        for (k, v) in &mut self.0 {
+            if k == key {
+                return Some(v);
+            }
+        }
+        None
+    }
+
+    #[inline]
+    pub(crate) fn contains_key(&self, key: &K) -> bool {
+        self.get(key).is_some()
+    }
+
+    #[inline]
+    pub(crate) fn insert(&mut self, key: K, value: V) {
+        for (k, v) in &mut self.0 {
+            if *k == key {
+                *v = value;
+                return;
+            }
+        }
+        self.0.push((key, value));
+    }
+
+    #[inline]
+    pub(crate) fn remove(&mut self, key: &K) -> Option<V> {
+        for idx in 0..self.0.len() {
+            if self.0[idx].0 == *key {
+                return Some(self.0.swap_remove(idx).1);
+            }
+        }
+        None
+    }
+
+    #[inline]
+    pub(crate) fn retain(&mut self, mut predicate: impl FnMut(&K, &mut V) -> bool) {
+        self.0.retain_mut(|(k, v)| predicate(k, v));
+    }
+
+    #[inline]
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    #[inline]
+    pub(crate) fn values(&self) -> impl Iterator<Item = &V> {
+        self.0.iter().map(|(_, v)| v)
+    }
+}
+
+impl<'a, K, V> IntoIterator for &'a SmallMap<K, V> {
+    type Item = &'a (K, V);
+    type IntoIter = std::slice::Iter<'a, (K, V)>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl<K: PartialEq, V> std::iter::FromIterator<(K, V)> for SmallMap<K, V> {
+    fn from_iter<T: IntoIterator<Item = (K, V)>>(iter: T) -> Self {
+        let mut map = Self::new();
+        for (k, v) in iter {
+            map.insert(k, v);
+        }
+        map
+    }
+}
+
+/// Inline bitset for dense non-negative frame slot indices (0..63 in one u64,
+/// spilling to Vec<u64> for larger frames). Replaces BTreeSet<i64> to eliminate
+/// per-function heap allocations and O(log N) probes.
+#[derive(Default, Clone)]
+pub(crate) struct SlotSet {
+    low: u64,
+    high: Vec<u64>,
+}
+
+impl SlotSet {
+    #[inline]
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    #[inline]
+    pub(crate) fn insert(&mut self, slot: i64) {
+        if slot < -1 {
+            return;
+        }
+        let idx = (slot + 1) as usize;
+        if idx < 64 {
+            self.low |= 1u64 << idx;
+        } else {
+            let word = (idx - 64) / 64;
+            if word >= self.high.len() {
+                self.high.resize(word + 1, 0);
+            }
+            self.high[word] |= 1u64 << ((idx - 64) & 63);
+        }
+    }
+
+    #[inline]
+    pub(crate) fn remove(&mut self, slot: &i64) {
+        if *slot < -1 {
+            return;
+        }
+        let idx = (*slot + 1) as usize;
+        if idx < 64 {
+            self.low &= !(1u64 << idx);
+        } else {
+            let word = (idx - 64) / 64;
+            if let Some(entry) = self.high.get_mut(word) {
+                *entry &= !(1u64 << ((idx - 64) & 63));
+            }
+        }
+    }
+
+    #[inline]
+    pub(crate) fn contains(&self, slot: &i64) -> bool {
+        if *slot < -1 {
+            return false;
+        }
+        let idx = (*slot + 1) as usize;
+        if idx < 64 {
+            (self.low >> idx) & 1 != 0
+        } else {
+            let word = (idx - 64) / 64;
+            self.high
+                .get(word)
+                .is_some_and(|w| (*w >> ((idx - 64) & 63)) & 1 != 0)
+        }
+    }
+
+    #[inline]
+    pub(crate) fn any(&self, mut predicate: impl FnMut(i64) -> bool) -> bool {
+        let mut word = self.low;
+        while word != 0 {
+            let bit = word.trailing_zeros() as i64;
+            if predicate(bit - 1) {
+                return true;
+            }
+            word &= word - 1;
+        }
+        for (index, &bits) in self.high.iter().enumerate() {
+            let mut word = bits;
+            let base = ((index + 1) * 64) as i64 - 1;
+            while word != 0 {
+                let bit = word.trailing_zeros() as i64;
+                if predicate(base + bit) {
+                    return true;
+                }
+                word &= word - 1;
+            }
+        }
+        false
+    }
+
+    #[inline]
+    pub(crate) fn len(&self) -> usize {
+        self.low.count_ones() as usize
+            + self.high.iter().map(|w| w.count_ones() as usize).sum::<usize>()
+    }
+
+    #[inline]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.low == 0 && self.high.iter().all(|&w| w == 0)
+    }
+
+    #[inline]
+    pub(crate) fn clear(&mut self) {
+        self.low = 0;
+        self.high.clear();
+    }
+}
+
+impl std::iter::FromIterator<i64> for SlotSet {
+    fn from_iter<T: IntoIterator<Item = i64>>(iter: T) -> Self {
+        let mut set = Self::default();
+        for slot in iter {
+            set.insert(slot);
+        }
+        set
+    }
+}
+
 /// The default DLL: an `extern` without a qualifier imports from here.
 pub const IMPORT_DLL: &str = "kernel32.dll";
 

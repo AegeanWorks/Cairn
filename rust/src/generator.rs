@@ -5,7 +5,7 @@
 
 use std::borrow::Cow;
 use crate::codegen::function_label;
-use crate::image::{Artifact, FastMap, ENTRY_LABEL, ReadOnlyData, WritableData};
+use crate::image::{Artifact, FastMap, SlotSet, SmallMap, ENTRY_LABEL, ReadOnlyData, WritableData};
 use crate::machine::{Assembler, LabelName};
 use crate::runtime::{emit_runtime, OUT_FLUSH_LABEL, PRINT_CHAR_LABEL, PRINT_HEX_LABEL, PRINT_LABEL};
 use crate::syntax::{Expr, Program, Stmt};
@@ -24,153 +24,6 @@ fn collect_arrays(block: &crate::syntax::Block, found: &mut Vec<(i64, usize)>) {
             Stmt::While { body, .. } | Stmt::Block(body) => collect_arrays(body, found),
             _ => {}
         }
-    }
-}
-
-/// Compact linear-scan map backed by `Vec<(K, V)>` for small per-function
-/// tables (typically 0-3 entries): zero heap allocation when empty and avoids
-/// BTreeMap monomorphization bloat.
-#[derive(Clone)]
-struct SmallMap<K, V>(Vec<(K, V)>);
-
-impl<K, V> Default for SmallMap<K, V> {
-    fn default() -> Self {
-        Self(Vec::new())
-    }
-}
-
-impl<K: PartialEq, V> SmallMap<K, V> {
-    #[inline]
-    fn new() -> Self {
-        Self(Vec::new())
-    }
-
-    #[inline]
-    fn get(&self, key: &K) -> Option<&V> {
-        for (k, v) in &self.0 {
-            if k == key {
-                return Some(v);
-            }
-        }
-        None
-    }
-
-    #[inline]
-    fn insert(&mut self, key: K, value: V) {
-        for (k, v) in &mut self.0 {
-            if *k == key {
-                *v = value;
-                return;
-            }
-        }
-        self.0.push((key, value));
-    }
-
-    #[inline]
-    fn clear(&mut self) {
-        self.0.clear();
-    }
-
-    #[inline]
-    fn values(&self) -> impl Iterator<Item = &V> {
-        self.0.iter().map(|(_, v)| v)
-    }
-}
-
-impl<K: PartialEq, V> std::iter::FromIterator<(K, V)> for SmallMap<K, V> {
-    fn from_iter<T: IntoIterator<Item = (K, V)>>(iter: T) -> Self {
-        let mut map = Self::new();
-        for (k, v) in iter {
-            map.insert(k, v);
-        }
-        map
-    }
-}
-
-/// Inline bitset for dense non-negative frame slot indices (0..63 in one u64,
-/// spilling to Vec<u64> for larger frames). Replaces BTreeSet<i64> to eliminate
-/// per-function heap allocations and O(log N) probes.
-#[derive(Default, Clone)]
-struct SlotSet {
-    low: u64,
-    high: Vec<u64>,
-}
-
-impl SlotSet {
-    #[inline]
-    fn insert(&mut self, slot: i64) {
-        if slot < 0 {
-            return;
-        }
-        let idx = slot as usize;
-        if idx < 64 {
-            self.low |= 1u64 << idx;
-        } else {
-            let word = (idx - 64) / 64;
-            if word >= self.high.len() {
-                self.high.resize(word + 1, 0);
-            }
-            self.high[word] |= 1u64 << ((idx - 64) & 63);
-        }
-    }
-
-    #[inline]
-    fn remove(&mut self, slot: &i64) {
-        if *slot < 0 {
-            return;
-        }
-        let idx = *slot as usize;
-        if idx < 64 {
-            self.low &= !(1u64 << idx);
-        } else {
-            let word = (idx - 64) / 64;
-            if let Some(entry) = self.high.get_mut(word) {
-                *entry &= !(1u64 << ((idx - 64) & 63));
-            }
-        }
-    }
-
-    #[inline]
-    fn contains(&self, slot: &i64) -> bool {
-        if *slot < 0 {
-            return false;
-        }
-        let idx = *slot as usize;
-        if idx < 64 {
-            (self.low >> idx) & 1 != 0
-        } else {
-            let word = (idx - 64) / 64;
-            self.high
-                .get(word)
-                .is_some_and(|w| (*w >> ((idx - 64) & 63)) & 1 != 0)
-        }
-    }
-
-    #[inline]
-    fn len(&self) -> usize {
-        self.low.count_ones() as usize
-            + self.high.iter().map(|w| w.count_ones() as usize).sum::<usize>()
-    }
-
-    #[inline]
-    fn is_empty(&self) -> bool {
-        self.low == 0 && self.high.iter().all(|&w| w == 0)
-    }
-
-    #[inline]
-    fn clear(&mut self) {
-        self.low = 0;
-        self.high.clear();
-    }
-}
-
-impl std::iter::FromIterator<i64> for SlotSet {
-    fn from_iter<T: IntoIterator<Item = i64>>(iter: T) -> Self {
-        let mut set = Self::default();
-        for slot in iter {
-            set.insert(slot);
-        }
-        set
     }
 }
 
@@ -1196,7 +1049,7 @@ pub struct CodeGenerator<'a> {
     /// Number of temporary registers currently held across a right operand.
     temporaries: usize,
     /// Slots whose sole use in an inline copy is a forwarded shift: (source home, count).
-    shift_through: std::collections::BTreeMap<i64, (String, u32)>,
+    shift_through: SmallMap<i64, (String, u32)>,
     /// Destination home a foreign-inline copy may write its result into directly.
     copy_home: Option<String>,
     /// Whether the last foreign-inline copy honored `copy_home`.
@@ -1506,7 +1359,7 @@ impl<'a> CodeGenerator<'a> {
             value_slot: -1,
             chain_loop_depth: 0,
             temporaries: 0,
-            shift_through: std::collections::BTreeMap::new(),
+            shift_through: SmallMap::new(),
             copy_home: None,
             copy_home_used: false,
             stash_busy: false,
@@ -2106,10 +1959,11 @@ impl<'a> CodeGenerator<'a> {
             // exactly those registers - unconditionally, because writing a
             // hoist register must preserve it for the caller whether or not
             // this function makes calls.
-            let hoist_used: Vec<String> = self.float_hoist_plans.values()
+            let mut hoist_used: Vec<String> = self.float_hoist_plans.values()
                 .flat_map(|plan| plan.iter().map(|(_, home)| home.clone()))
-                .collect::<std::collections::BTreeSet<_>>()
-                .into_iter().collect();
+                .collect();
+            hoist_used.sort();
+            hoist_used.dedup();
             let float_hoist_count = hoist_used.len();
             let frame = crate::codegen::align16(
                 (function.slots as usize + callee_count
@@ -2448,10 +2302,11 @@ impl<'a> CodeGenerator<'a> {
                         function.slots as i64 + callee_count as i64 + index as i64),
                 );
             }
-            let hoist_used: Vec<String> = self.float_hoist_plans.values()
+            let mut hoist_used: Vec<String> = self.float_hoist_plans.values()
                 .flat_map(|plan| plan.iter().map(|(_, home)| home.clone()))
-                .collect::<std::collections::BTreeSet<_>>()
-                .into_iter().collect();
+                .collect();
+            hoist_used.sort();
+            hoist_used.dedup();
             if !hoist_used.is_empty() {
                 for (index, register) in hoist_used.iter().enumerate() {
                     self.assembler.movsd_load_rbp(
@@ -6326,7 +6181,7 @@ Some((*slot, *index_slot))
             return false;
         }
         let caller_homes: Vec<&str> = homes.iter().map(|(_, register)| *register).collect();
-        let reserved: std::collections::BTreeSet<&str> = caller_homes.iter().copied()
+        let reserved: Vec<&str> = caller_homes.iter().copied()
             .chain(self.hoist_homes.iter().copied())
             .collect();
         self.foreign_inline_registers(callee, &caller_homes, &reserved).is_some()
@@ -6339,7 +6194,7 @@ Some((*slot, *index_slot))
     /// and by `foreign_inline_possible`, so the two cannot drift.
     fn foreign_inline_registers<'g>(&self, callee: &crate::syntax::Function,
                                 caller_homes: &[&'g str],
-                                reserved: &std::collections::BTreeSet<&str>)
+                                reserved: &[&str])
         -> Option<(bool, Vec<&'g str>, Vec<&'g str>, Vec<(usize, &'g str)>)> {
         let parameters = callee.parameters.len();
         let rebinds = rebinds_parameters(&callee.body, parameters);
@@ -6424,7 +6279,7 @@ Some((*slot, *index_slot))
             return false;
         }
         let caller_homes: Vec<&str> = homes.iter().map(|(_, register)| *register).collect();
-        let reserved: std::collections::BTreeSet<&str> = caller_homes.iter().copied()
+        let reserved: Vec<&str> = caller_homes.iter().copied()
             .chain(self.hoist_homes.iter().copied())
             .collect();
         let Some((rebinds, mut guest, spill, mut relocated)) =
@@ -6472,8 +6327,7 @@ Some((*slot, *index_slot))
         if copy_return.is_some() {
             self.copy_home_used = true;
         }
-        let mut shift_plan: std::collections::BTreeMap<i64, (String, u32)> =
-            std::collections::BTreeMap::new();
+        let mut shift_plan: SmallMap<i64, (String, u32)> = SmallMap::new();
         if !rebinds {
             for (index, argument) in arguments.iter().take(parameters).enumerate() {
                 let Expr::Binary {op, children, ..} =
@@ -6497,8 +6351,7 @@ Some((*slot, *index_slot))
                 }
             }
         }
-        let mut aliases: std::collections::BTreeMap<i64, String> =
-            std::collections::BTreeMap::new();
+        let mut aliases: SmallMap<i64, String> = SmallMap::new();
         if !rebinds && self.delta_value == 0 && self.value_slot < 0 {
             for (index, argument) in arguments.iter().take(parameters).enumerate() {
                 if shift_plan.contains_key(&(index as i64)) {
@@ -6612,10 +6465,10 @@ Some((*slot, *index_slot))
         true
     }
 
-    /// Arguments whose value is fused into a parameter's sole `<<` use in the copy.
+    /// Arguments whose value is fused into a parameter's sole `<<` use in the copy (bitmask).
     fn shift_through_skips(&self, name: &str, arguments: &[Expr],
-                           homes: &[(i64, &str)]) -> std::collections::BTreeSet<usize> {
-        let mut skips = std::collections::BTreeSet::new();
+                           homes: &[(i64, &str)]) -> u8 {
+        let mut skips = 0u8;
         let Some(callee) = self.function_index.get(name).map(|index| &self.functions[*index])
             else { return skips };
         if rebinds_parameters(&callee.body, callee.parameters.len())
@@ -6628,8 +6481,8 @@ Some((*slot, *index_slot))
             if aliasable {
                 if let Expr::Name { slot, .. } =
                     crate::optimize::peel_parens(Some(argument)).unwrap() {
-                    if home_for(*slot, homes).is_some() {
-                        skips.insert(index);
+                    if home_for(*slot, homes).is_some() && index < 8 {
+                        skips |= 1u8 << index;
                     }
                     continue;
                 }
@@ -6648,8 +6501,8 @@ Some((*slot, *index_slot))
             if home_for(source_slot, homes).is_none() {
                 continue;
             }
-            if parameter_single_shift_use(&callee.body, index as i64, count as i64) {
-                skips.insert(index);
+            if parameter_single_shift_use(&callee.body, index as i64, count as i64) && index < 8 {
+                skips |= 1u8 << index;
             }
         }
         skips
@@ -8648,7 +8501,7 @@ Some((*slot, *index_slot))
                 let skips = if self.foreign_inline_possible(name, arguments, homes) {
                     self.shift_through_skips(name, arguments, homes)
                 } else {
-                    std::collections::BTreeSet::new()
+                    0u8
                 };
                 // Arguments bind in reverse order so a later evaluation cannot disturb an
                 // earlier binding. An argument whose lowering writes rcx/rdx/r8/r9 (a call, a
@@ -8660,7 +8513,7 @@ Some((*slot, *index_slot))
                 let mut parkable = [0usize; 4];
                 let mut parkable_len = 0usize;
                 for index in 0..arguments.len() {
-                    if skips.contains(&index)
+                    if (skips & (1u8 << index)) != 0
                         || delta_argument(&arguments[index], self.delta_slot).is_some()
                         || matches!(crate::optimize::peel_parens(Some(&arguments[index])).unwrap(),
                             Expr::IntLiteral { .. } | Expr::Name { .. })
@@ -8678,7 +8531,7 @@ Some((*slot, *index_slot))
                 }
                 if arguments.len() <= 4 {
                     for index in (0..arguments.len()).rev() {
-                        if skips.contains(&index) || parkable[..parkable_len].contains(&index) {
+                        if (skips & (1u8 << index)) != 0 || parkable[..parkable_len].contains(&index) {
                             continue;
                         }
                         let argument = &arguments[index];
