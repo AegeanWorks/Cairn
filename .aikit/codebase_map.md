@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `1932`
 - **Total Rust Types**: `47`
 - **Total Rust Public Functions**: `328`
-- **Total Rust Source Lines**: `31094`
+- **Total Rust Source Lines**: `31130`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`8` module(s)), rust (`79` module(s))
@@ -317,7 +317,7 @@
 > Machine-code listing: the emitted bytes, grouped by the label that owns them.
 - **Functions**: `render_listing`
 
-### `rust/src/machine.rs` (1440 lines)
+### `rust/src/machine.rs` (1446 lines)
 > x86-64 emitter: the instruction subset Cairn lowers to, written as bytes.
 - **Types**: `Assembler`, `LabelName`
 - **Functions**: `register`, `eight_bit`, `xmm_register`, `condition`, `cmov_condition`, `new`, `reserve`, `here`, `label`, `intern_generated`, `rel32`, `call`, `call_indirect`, `call_indirect_iat`, `call_indirect_iat_for`, `jmp`, `jcc`, `push`, `pop`, `lea_imm`, `lea_scale`, `lea_index`, `mov_reg_reg`, `mov_reg_reg32`, `mov_imm64`, `mov_imm32`, `mov_load_rbp`, `mov_store_rbp`, `binary_store_rbp`, `group1_store_rbp_imm`, `mov_store_rsp_imm32`, `mov_store_rsp`, `mov_load_rsp`, `mov_store_rsp_disp`, `mov_load_rsp_disp`, `lea_rbp`, `lea_rip`, `mov_load_rip`, `mov_store_rip`, `cmp_reg_rip`, `mov_load`, `mov_store_reg`, `binary_store_reg`, `group1_store_reg_imm`, `mov_load8_zx`, `mov_load32`, `mov_store8`, `mov_store32`, `mov_load_indexed`, `binary_store_indexed`, `mov_store_indexed`, `mov_store_indexed_imm`, `group1_store_indexed_imm`, `movzx_load8`, `movzx_load8_sib`, `movzx_from8`, `movzx_from16`, `xor_zero`, `binary`, `cmp_reg_reg`, `add_imm`, `sub_imm`, `adc_imm`, `cmov`, `cmp_imm`, `arith_imm`, `imul`, `imul_imm`, `imul_high`, `test`, `test_imm`, `setcc`, `cqo`, `divide`, `divide32`, `unary`, `shift_cl`, `shift_cl_reg`, `rotate_cl_reg`, `rotate_cl`, `shift_imm`, `add_imm8`, `nop_pad`, `store_byte`, `store_byte_imm`, `store_qword`, `step`, `add_rsp`, `sub_rsp`, `align_rsp`, `leave_ret`, `ret`, `movq_from_reg`, `pxor`, `cvtsi2sd`, `sqrtsd`, `roundsd`, `cvttsd2si`, `movsd_reg`, `movapd_reg`, `movsd_load_rbp`, `movsd_store_rbp`, `movsd_store_reg`, `movsd_load_rip`, `movupd_load_rbp_disp`, `movupd_store_rbp_disp`, `movupd_load_sib`, `movupd_store_sib`, `packed_arith`, `unpcklpd`, `movsd_load_indexed`, `movsd_store_indexed`, `arithsd`, `ucomisd`, `ucomisd_mem`, `setcc_reg`, `and8`, `setcc_ah`, `and_al_ah`, `or_al_ah`, `or8`, `movsd_store_rsp`, `movsd_load_rsp`, `movzx_from_al`, `movq_to_reg`, `punpcklqdq`, `paddq_reg`, `movdqu_load_indexed`, `movdqu_store_indexed`, `punpcklbw`, `punpcklwd`, `punpckldq`, `pcmpeqb`, `movmskb`, `movdqu_load_base`, `repz_cmpsb`, `rep_stosb`, `rep_movsb`, `repne_scasb`, `popcnt`, `lzcnt`, `bsr`, `tzcnt`, `bswap`, `syscall`, `hlt`
@@ -335,12 +335,12 @@
 - **Types**: `Job`, `Outcome`
 - **Functions**: `run`
 
-### `rust/src/parser.rs` (1723 lines)
+### `rust/src/parser.rs` (1752 lines)
 > Parser: recursive descent over the token list.
 - **Types**: `Parser`
 - **Functions**: `new`, `from_source`, `parse_program`, `parse`, `parse_owned`
 
-### `rust/src/pe.rs` (424 lines)
+### `rust/src/pe.rs` (425 lines)
 > PE writer: link an artifact and emit a Windows PE32+ console executable.
 - **Types**: `GroupedImport`, `ImportGroup`, `ImportLayout`
 - **Functions**: `align`, `directory_size`, `iat_bytes`, `import_blob`, `patch_imports`, `headers`, `linked_size`, `link`, `image_magic`, `image_section_count`

@@ -26,20 +26,28 @@ pub const UNARY_OPERATORS: &[&str] = &["-", "!", "~"];
 /// The types Cairn 0.2 has: i64, f64 and the 64-bit index type usize.
 pub const TYPE_NAMES: &[&str] = &["i64", "f64", "usize", "u8", "u32", "u64"];
 
-fn precedence(op: &str) -> Option<u8> {
+fn precedence_op(op: &str) -> Option<(u8, Op)> {
     // Same table as PRECEDENCE, compiled to a length-discriminated jump
-    // instead of a linear walk on every expression parse.
+    // and returning the interned Op directly so parse_expression matches once.
     match op {
-        "||" => Some(1),
-        "&&" => Some(2),
-        "|" => Some(3),
-        "^" => Some(4),
-        "&" => Some(5),
-        "==" | "!=" => Some(6),
-        "<" | "<=" | ">" | ">=" => Some(7),
-        "<<" | ">>" => Some(8),
-        "+" | "-" => Some(9),
-        "*" | "/" | "%" => Some(10),
+        "||" => Some((1, Op::lit("||"))),
+        "&&" => Some((2, Op::lit("&&"))),
+        "|" => Some((3, Op::lit("|"))),
+        "^" => Some((4, Op::lit("^"))),
+        "&" => Some((5, Op::lit("&"))),
+        "==" => Some((6, Op::lit("=="))),
+        "!=" => Some((6, Op::lit("!="))),
+        "<" => Some((7, Op::lit("<"))),
+        "<=" => Some((7, Op::lit("<="))),
+        ">" => Some((7, Op::lit(">"))),
+        ">=" => Some((7, Op::lit(">="))),
+        "<<" => Some((8, Op::lit("<<"))),
+        ">>" => Some((8, Op::lit(">>"))),
+        "+" => Some((9, Op::lit("+"))),
+        "-" => Some((9, Op::lit("-"))),
+        "*" => Some((10, Op::lit("*"))),
+        "/" => Some((10, Op::lit("/"))),
+        "%" => Some((10, Op::lit("%"))),
         _ => None,
     }
 }
@@ -1037,36 +1045,30 @@ impl Parser {
     fn parse_statement(&mut self) -> Result<Stmt, DiagnosticError> {
         let token = self.peek();
         let span = token.span;
-        if token.is_keyword("let") || token.is_keyword("var") {
-            return self.parse_binding();
-        }
-        if token.is_keyword("if") {
-            return self.parse_if();
-        }
-        if token.is_keyword("while") {
-            return self.parse_while();
-        }
-        if token.is_keyword("for") {
-            return self.parse_for();
-        }
-        if token.is_keyword("match") {
-            return self.parse_match();
-        }
-        if token.is_keyword("return") {
-            return self.parse_return();
-        }
-        if token.is_keyword("break") {
-            self.advance();
-            let semi = self.expect_symbol(";")?;
-            return Ok(Stmt::Break { span: Span::join(span, semi.span) });
-        }
-        if token.is_keyword("continue") {
-            self.advance();
-            let semi = self.expect_symbol(";")?;
-            return Ok(Stmt::Continue { span: Span::join(span, semi.span) });
-        }
-        if token.is_symbol("{") {
-            return Ok(Stmt::Block(self.parse_block()?));
+        match token.kind {
+            "keyword" => match token.text.as_ref() {
+                "let" | "var" => return self.parse_binding(),
+                "if" => return self.parse_if(),
+                "while" => return self.parse_while(),
+                "for" => return self.parse_for(),
+                "match" => return self.parse_match(),
+                "return" => return self.parse_return(),
+                "break" => {
+                    self.advance();
+                    let semi = self.expect_symbol(";")?;
+                    return Ok(Stmt::Break { span: Span::join(span, semi.span) });
+                }
+                "continue" => {
+                    self.advance();
+                    let semi = self.expect_symbol(";")?;
+                    return Ok(Stmt::Continue { span: Span::join(span, semi.span) });
+                }
+                _ => {}
+            },
+            "symbol" if token.text == "{" => {
+                return Ok(Stmt::Block(self.parse_block()?));
+            }
+            _ => {}
         }
         self.parse_expression_statement()
     }
@@ -1360,13 +1362,12 @@ impl Parser {
             if next.kind != "symbol" {
                 return Ok(left);
             }
-            let Some(power) = precedence(&next.text) else {
+            let Some((power, op)) = precedence_op(&next.text) else {
                 return Ok(left);
             };
             if power < minimum {
                 return Ok(left);
             }
-            let op = Op::new(next.text.as_ref());
             self.advance();
             let right = self.parse_expression(power + 1)?;
             left = Expr::Binary {span: Span::join(left.span(), right.span()),
@@ -1403,15 +1404,24 @@ impl Parser {
     }
 
     fn parse_unary_uncapped(&mut self) -> Result<Expr, DiagnosticError> {
-        let is_unary = {
+        let unary_op = {
             let next = self.peek();
-            next.kind == "symbol" && UNARY_OPERATORS.contains(&next.text.as_ref())
+            if next.kind == "symbol" {
+                match next.text.as_ref() {
+                    "-" => Some(Op::lit("-")),
+                    "!" => Some(Op::lit("!")),
+                    "~" => Some(Op::lit("~")),
+                    _ => None,
+                }
+            } else {
+                None
+            }
         };
-        if is_unary {
+        if let Some(op) = unary_op {
             let token = self.advance();
             let operand = self.parse_unary()?;
             let unwrapped = operand.unwrap_parens();
-            if token.text == "-" {
+            if op.as_str() == "-" {
                 if let Expr::IntLiteral { value, .. } = unwrapped {
                     if *value == -INT64_MIN {
                         return Ok(Expr::IntLiteral {
@@ -1423,7 +1433,7 @@ impl Parser {
             }
             return Ok(Expr::Unary {
                 span: Span::join(token.span, operand.span()),
-                op: Op::new(token.text.as_ref()),
+                op,
                 operand: Box::new(operand),
             });
         }
@@ -1459,12 +1469,23 @@ impl Parser {
                 // Cow into the node avoids the allocation an into_owned copy made.
                 let name = token.text;
                 let span = token.span;
-                // A qualified `mod::name` (call or constant): both colons and
-                // the second identifier are already in the lookahead window.
-                let qualified = self.nth(0).map(|t| t.is_symbol(":")) == Some(true)
-                    && self.nth(1).map(|t| t.is_symbol(":")) == Some(true)
-                    && self.nth(2).map(|t| t.kind == "ident") == Some(true);
-                let name = if qualified {
+                // Peek once: most identifier expressions are followed by a
+                // delimiter or operator, skipping ::, (, [, and . in one check.
+                let next_sym = {
+                    let next = self.peek();
+                    if next.kind == "symbol" && next.text.len() == 1 {
+                        next.text.as_bytes()[0]
+                    } else {
+                        0
+                    }
+                };
+                if next_sym != b':' && next_sym != b'(' && next_sym != b'[' && next_sym != b'.' {
+                    return Ok(Expr::Name { span, name, slot: -1 });
+                }
+                let name = if next_sym == b':'
+                    && self.nth(1).is_some_and(|t| t.is_symbol(":"))
+                    && self.nth(2).is_some_and(|t| t.kind == "ident")
+                {
                     self.advance();
                     self.advance();
                     let member = self.advance();
@@ -1595,7 +1616,7 @@ impl Parser {
     /// Consume the given punctuation, or report where it should have been.
     fn expect_symbol(&mut self, text: &str) -> Result<Token, DiagnosticError> {
         if !self.peek().is_symbol(text) {
-            return Err(self.expected(&format!("'{}'", text)));
+            return Err(self.expected_quoted(text));
         }
         Ok(self.advance())
     }
@@ -1603,7 +1624,7 @@ impl Parser {
     /// Consume the given keyword, or report where it should have been.
     fn expect_keyword(&mut self, text: &str) -> Result<Token, DiagnosticError> {
         if !self.peek().is_keyword(text) {
-            return Err(self.expected(&format!("'{}'", text)));
+            return Err(self.expected_quoted(text));
         }
         Ok(self.advance())
     }
@@ -1616,7 +1637,15 @@ impl Parser {
         Ok(self.advance())
     }
 
+    #[cold]
+    #[inline(never)]
+    fn expected_quoted(&self, text: &str) -> DiagnosticError {
+        self.expected(&format!("'{}'", text))
+    }
+
     /// A positioned `E2001`: what the grammar wanted and what it found instead.
+    #[cold]
+    #[inline(never)]
     fn expected(&self, what: &str) -> DiagnosticError {
         let token = self.peek();
         let found = if token.kind == "eof" {

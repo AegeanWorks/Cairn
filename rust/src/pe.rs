@@ -333,34 +333,35 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
 
     patch_imports(&mut blob, &layout, rdata_rva, data_rva);
 
-    let mut targets: FastMap<std::borrow::Cow<'_, str>, usize> = FastMap::default();
+    let iat_count: usize = layout.groups.iter().map(|group| group.functions.len()).sum();
+    let mut targets: FastMap<std::borrow::Cow<'_, str>, usize> =
+        FastMap::with_capacity_and_hasher(
+            artifact.rodata.labels.len() + artifact.writable_labels.len() + iat_count,
+            Default::default(),
+        );
     for (name, offset) in &artifact.rodata.labels {
         targets.insert(std::borrow::Cow::Borrowed(&*name),
                        rdata_rva + rodata_offset + offset);
     }
+    let mut shadowed = false;
     for group in &layout.groups {
         for (index, function) in group.functions.iter().enumerate() {
+            let label = iat_label_for(&group.dll, &function.name);
+            if !shadowed && artifact.text_labels.contains_key(label.as_str()) {
+                shadowed = true;
+            }
             targets.insert(
-                std::borrow::Cow::Owned(iat_label_for(&group.dll, &function.name)),
+                std::borrow::Cow::Owned(label),
                 data_rva + group.iat + index * 8,
             );
         }
     }
-    for name in artifact.rodata.labels.keys() {
-        if artifact.text_labels.contains_key(name.as_str()) {
-            return Err(format!("label {:?} is bound in two sections", name));
-        }
-    }
-    for name in artifact.writable_labels.keys() {
-        if artifact.text_labels.contains_key(name.as_str()) {
-            return Err(format!("label {:?} is bound in two sections", name));
-        }
-    }
     for (name, offset) in &artifact.writable_labels {
+        if artifact.text_labels.contains_key(name.as_str()) {
+            return Err(format!("label {:?} is bound in two sections", name));
+        }
         targets.insert(std::borrow::Cow::Borrowed(&*name), writable_base + offset);
     }
-    let shadowed = targets.keys()
-        .any(|name| artifact.text_labels.contains_key(name.as_ref()));
     let resolve = |name: &str| -> Option<usize> {
         if shadowed {
             targets.get(name).copied()
@@ -379,7 +380,7 @@ pub fn link(artifact: &Artifact) -> Result<Vec<u8>, String> {
     image.reserve_exact(text_raw + rdata_raw + data_raw);
     image.extend_from_slice(&artifact.text);
     let text = &mut image[text_start..];
-    const TARGET_CACHE_ENTRIES: usize = 64;
+    const TARGET_CACHE_ENTRIES: usize = 256;
     let mut target_cache = [(0usize, 0usize); TARGET_CACHE_ENTRIES];
     for (offset, target) in &artifact.fixups {
         let pointer = std::rc::Rc::as_ptr(target) as *const u8 as usize;

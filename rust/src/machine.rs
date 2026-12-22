@@ -7,6 +7,12 @@ use std::rc::Rc;
 
 use crate::image::FastMap;
 
+#[cold]
+#[inline(never)]
+fn unknown_name(kind: &str, name: &str) -> ! {
+    panic!("unknown {} {}", kind, name)
+}
+
 /// General-purpose register codes.
 pub fn register(name: &str) -> u8 {
     match name {
@@ -14,7 +20,7 @@ pub fn register(name: &str) -> u8 {
         "rsp" => 4, "rbp" => 5, "rsi" => 6, "rdi" => 7,
         "r8" => 8, "r9" => 9, "r10" => 10, "r11" => 11,
         "r12" => 12, "r13" => 13, "r14" => 14, "r15" => 15,
-        other => panic!("unknown register {}", other),
+        other => unknown_name("register", other),
     }
 }
 
@@ -30,7 +36,7 @@ pub fn eight_bit(name: &str) -> u8 {
         "al" => 0, "cl" => 1, "dl" => 2, "bl" => 3,
         "spl" => 4, "bpl" => 5, "sil" => 6, "dil" => 7,
         "r8b" => 8, "r9b" => 9, "r10b" => 10, "r11b" => 11,
-        other => panic!("unknown 8-bit register {}", other),
+        other => unknown_name("8-bit register", other),
     }
 }
 
@@ -43,7 +49,7 @@ pub fn xmm_register(name: &str) -> u8 {
         "xmm4" => 4, "xmm5" => 5, "xmm6" => 6, "xmm7" => 7,
         "xmm8" => 8, "xmm9" => 9, "xmm10" => 10, "xmm11" => 11,
         "xmm12" => 12, "xmm13" => 13, "xmm14" => 14, "xmm15" => 15,
-        other => panic!("unknown xmm register {}", other),
+        other => unknown_name("xmm register", other),
     }
 }
 
@@ -60,7 +66,7 @@ pub fn condition(name: &str) -> u8 {
         "g" => 0xF, "ge" => 0xD, "s" => 0x8, "ns" => 0x9,
         "c" | "b" => 0x2, "nc" | "ae" => 0x3, "a" => 0x7, "be" => 0x6,
         "p" => 0xA, "np" => 0xB,
-        other => panic!("unknown condition {}", other),
+        other => unknown_name("condition", other),
     }
 }
 
@@ -70,7 +76,7 @@ pub fn cmov_condition(name: &str) -> u8 {
         "e" => 0x40, "ne" => 0x45, "l" => 0x4C, "le" => 0x4E,
         "g" => 0x4F, "ge" => 0x4D, "s" => 0x48, "ns" => 0x49,
         "c" => 0x42, "nc" => 0x43, "o" => 0x40, "no" => 0x41,
-        other => panic!("unknown cmov condition {}", other),
+        other => unknown_name("cmov condition", other),
     }
 }
 
