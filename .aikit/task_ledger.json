@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797951785.39607,
-    "completed_head": "f5c51ae8d2adc9f45732cc245bca2837caff1e0c",
-    "completed_tree": "4dccae1f2a921913de46d93272b2ba728f9a2b94",
+    "completed_at": 1797956007.101,
+    "completed_head": "02ab317022d9bde60986aef3cb2fa8748c51f496",
+    "completed_tree": "1a7c903002c9401bc405a3b57a5cdc0c6fdac54c",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797958614.23031,
+    "lease_until": 1797963099.57937,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-machine-batch-emit-wave",
-    "updated_at": 1797951414.23031,
+    "task_id": "cairn-machine-peephole-batch-wave",
+    "updated_at": 1797955899.57937,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,67 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "acpRegistry:t3",
-      "description": "[1/3] Measure removing parser token clones",
-      "files_affected": [],
-      "head": "0cf4d7ccc939311821b993f9896ca238f8164dc7",
-      "impact_assessment": {
-        "benefits": "Lower token-copy work on array, pointer and named type parsing while preserving parser diagnostics and output.",
-        "mitigation": "Establish a parse-specific A/B baseline at c2becaf; move only tokens that are consumed on valid paths; keep the corpus, compare all 591 golden hashes and 47 benchmark images, run the full project gates and G-004 sweep.",
-        "risks": "contract: invalid-type diagnostic text, spans and precedence must stay exact; dependency: std only; concurrency: single-threaded parser ownership; state: no workspace artifacts or benchmark targets may drift.",
-        "why": "Type parsing clones a full Token before advancing it; eliminating that copy may reduce the parse cost on the library workload."
-      },
-      "phase": "in_progress",
-      "phase_num": 2,
-      "plan_digest": "a73a7920de9b0abba2906ec6bef292833710402fc196b713314b2876fde60378",
-      "status": "in_progress",
-      "task_id": "cairn-parser-token-moves",
-      "timestamp": 1797888688.28271,
-      "timestamp_str": "2026-12-22 00:31:28"
-    },
-    {
-      "agent": "acpRegistry:t3",
-      "delivery": {
-        "forced": true,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-parser-token-moves' completed successfully.",
-      "head": "c2becaf8b16f623a4ebac66840b0c983df5d7e02",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-parser-token-moves",
-      "timestamp": 1797888930.55859,
-      "timestamp_str": "2026-12-22 00:35:30"
-    },
-    {
-      "agent": "antigravity:neon",
-      "description": "[1/4] Optimize FastMap word-wise hasher (image.rs); [2/4] single-dispatch lexer and inline u64 parsing (lexer.rs); [3/4] de-monomorphize LabelName emitters and reduce binary size / build artifact overhead; [4/4] full gates, G-004 benchmark check, ADRs, and delivery.",
-      "files_affected": [],
-      "head": "bc5c1d2a1fab89221856dbc2991aa2e250f9c7d3",
-      "impact_assessment": {
-        "benefits": "Faster parse/analyze/generate/link phases, smaller cairn-rs.exe across profiles, and cleaner build artifacts.",
-        "mitigation": "Interleaved A/B probes against fixed bc5c1d2 baseline, SHA-256 verification on walk/compile/47 benchmarks, and full 9/9 AIKit gates.",
-        "risks": "contract: byte-identical PE output on 591 golden hashes and 47 benchmarks; dependency: zero external deps; concurrency: single-threaded compiler phases; state: none.",
-        "why": "Improve Cairn compiler speed, compile time, binary size, and build artifacts without changing emitted PE bytes."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "dd9a8ae0f6122757375e0e94240b16a97c9b6cfd3b81599f3c8d2d0b50e78c8c",
-      "status": "in_progress",
-      "task_id": "cairn-speed-size-wave",
-      "timestamp": 1797927532.14368,
-      "timestamp_str": "2026-12-22 11:18:52",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "antigravity:neon",
       "description": "[4/4] Word-wise FastMap hasher, single-dispatch lexer, de-monomorphized assembler, and ThinLTO dev profile (ADR-668); 9/9 gates green, 47/47 benchmark images byte-identical; checklists: passed",
@@ -447,6 +386,70 @@
       "task_id": "cairn-machine-batch-emit-wave",
       "timestamp": 1797951785.39607,
       "timestamp_str": "2026-12-22 18:03:05"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/3] Replace O(N) full-table scans of labels and fixups in drop_redundant_source_move with O(1) reverse tail scans (machine.rs); [2/3] batch setcc, add_rsp, sub_rsp, group1_imm, imul_imm, movzx, divide32, mov_store_rsp_disp, mov_load_rsp_disp into single emit_bytes calls and replace ZF slice scans with matches! (machine.rs); [3/3] verify against dd0eef6 baseline, 47/47 benchmark parity, ADR-674, and 9/9 strict gates.",
+      "files_affected": [],
+      "head": "dd0eef673a136d9ffdb032e2d0dd4687e94316d8",
+      "impact_assessment": {
+        "benefits": "Faster code generation and smaller machine.rs binary footprint with 100% byte-identical output.",
+        "mitigation": "Interleaved A/B probes against fixed dd0eef6 baseline, 47/47 benchmark PE parity, 591 golden hashes, and 9/9 AIKit gates.",
+        "risks": "contract: byte-identical PE output and label/fixup offsets; dependency: none; concurrency: single-threaded; state: none.",
+        "why": "Eliminate quadratic label/fixup rescans on redundant-move drops and finish batching hot multi-part x86-64 emissions."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "fc7506d30ee07f03fb2c0b252b750ac51864fe1c90e18258b857215ab518ea39",
+      "status": "in_progress",
+      "task_id": "cairn-machine-peephole-batch-wave",
+      "timestamp": 1797955361.00722,
+      "timestamp_str": "2026-12-22 19:02:41",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[4/4] O(1) tail scans in drop_redundant_source_move and remaining batched x86-64 emitters (ADR-674); 47/47 benchmark images byte-identical; checklists: passed",
+      "files_affected": [
+        "rust/src/machine.rs",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "dd0eef673a136d9ffdb032e2d0dd4687e94316d8",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-machine-peephole-batch-wave",
+      "timestamp": 1797955899.57937,
+      "timestamp_str": "2026-12-22 19:11:39",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-machine-peephole-batch-wave' completed successfully.",
+      "head": "02ab317022d9bde60986aef3cb2fa8748c51f496",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-machine-peephole-batch-wave",
+      "timestamp": 1797956007.101,
+      "timestamp_str": "2026-12-22 19:13:27"
     }
   ],
   "version": 1
