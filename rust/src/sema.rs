@@ -228,7 +228,7 @@ pub struct Analyzer {
     /// The return type of the function being checked.
     current_return: String,
     bindings: FastMap<Cow<'static, str>, Binding>,
-    binding_cache: [Option<(Cow<'static, str>, Binding)>; 2],
+    binding_cache: [Option<(Cow<'static, str>, Binding)>; 4],
     binding_cache_slot: usize,
     slots: i64,
     loop_depth: usize,
@@ -256,7 +256,7 @@ impl Analyzer {
             extern_pointer_first: [0; 4],
             current_return: "i64".to_string(),
             bindings: FastMap::default(),
-            binding_cache: [None, None],
+            binding_cache: [None, None, None, None],
             binding_cache_slot: 0,
             slots: 0,
             loop_depth: 0,
@@ -1547,12 +1547,12 @@ impl Analyzer {
 
     /// Drop cached binding lookups after any scope or binding mutation.
     fn forget_binding_cache(&mut self) {
-        self.binding_cache = [None, None];
+        self.binding_cache = [None, None, None, None];
         self.binding_cache_slot = 0;
     }
 
-    /// Resolve a name through a two-entry cache before falling back to the map.
-    /// Generated straight-line code repeats the same one or two names, so this
+    /// Resolve a name through a four-entry cache before falling back to the map.
+    /// Generated straight-line code repeats the same few names, so this
     /// removes most of the hash lookups without changing any diagnostic path.
     fn lookup_binding(&mut self, name: &Cow<'static, str>) -> Option<Binding> {
         for entry in &self.binding_cache {
@@ -1564,7 +1564,7 @@ impl Analyzer {
         }
         let found = self.bindings.get(name).copied();
         if let Some(binding) = found {
-            let slot = self.binding_cache_slot & 1;
+            let slot = self.binding_cache_slot & 3;
             self.binding_cache[slot] = Some((name.clone(), binding));
             self.binding_cache_slot = slot + 1;
         }

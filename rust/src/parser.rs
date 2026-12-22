@@ -5,6 +5,7 @@
 //! `var` introduce names, and every other expression statement must be a call.
 
 use crate::diagnostics::{fail, DiagnosticError, Span};
+use crate::image::FastMap;
 use std::mem::ManuallyDrop;
 use std::borrow::Cow;
 use crate::lexer::{Lexer, Token};
@@ -91,7 +92,7 @@ pub struct Parser {
     depth: u32,
     /// Struct names declared anywhere in the file, collected before parsing so
     /// a struct is a valid type name in every position.
-    declared_structs: std::collections::BTreeSet<String>,
+    declared_structs: FastMap<Cow<'static, str>, ()>,
     /// True while parsing without a prescan: type names not yet declared are
     /// recorded in `pending_types` instead of failing at once.
     deferred_types: bool,
@@ -203,9 +204,16 @@ fn next_simple_token(bytes: &[u8], mut index: usize) -> Result<Option<(SimpleKin
     }
 }
 
+fn default_declared_structs() -> FastMap<Cow<'static, str>, ()> {
+    let mut map = FastMap::with_capacity_and_hasher(8, Default::default());
+    map.insert(Cow::Borrowed("Buf"), ());
+    map.insert(Cow::Borrowed("Map"), ());
+    map
+}
+
 /// The byte-level shortcut for `prescan_struct_names`: identical answers on
 /// ordinary ASCII sources, false when the full lexer must decide.
-fn quick_prescan_struct_names(source: &str, declared: &mut std::collections::BTreeSet<String>) -> bool {
+fn quick_prescan_struct_names(source: &str, declared: &mut FastMap<Cow<'static, str>, ()>) -> bool {
     let bytes = source.as_bytes();
     let mut prefix: Option<String> = None;
     let mut pending: Option<String> = None;
@@ -252,7 +260,7 @@ fn quick_prescan_struct_names(source: &str, declared: &mut std::collections::BTr
                             Some(module) => format!("{}::{}", module, name),
                             None => name,
                         };
-                        declared.insert(qualified);
+                        declared.insert(Cow::Owned(qualified), ());
                     }
                 }
             }
@@ -267,7 +275,7 @@ fn quick_prescan_struct_names(source: &str, declared: &mut std::collections::BTr
 /// with structs or enums can stay on the streaming path. Returns false when the
 /// source has a lexical error; the caller then keeps the built-in names, which
 /// is what the old materialised-then-fallback path did.
-fn prescan_struct_names(lexer: &mut Lexer, declared: &mut std::collections::BTreeSet<String>) -> bool {
+fn prescan_struct_names(lexer: &mut Lexer, declared: &mut FastMap<Cow<'static, str>, ()>) -> bool {
     let mut prefix: Option<String> = None;
     let mut pending: Option<String> = None;
     let mut depth = 0usize;
@@ -305,7 +313,7 @@ fn prescan_struct_names(lexer: &mut Lexer, declared: &mut std::collections::BTre
                 Some(module) => format!("{}::{}", module, name),
                 None => name,
             };
-            declared.insert(qualified);
+            declared.insert(Cow::Owned(qualified), ());
         }
         look = ahead;
     }
@@ -336,7 +344,7 @@ impl Parser {
             eof_at: 0,
             last_span: Span::point(0, 1, 1),
             depth: 0,
-            declared_structs: std::collections::BTreeSet::from(["Buf".to_string(), "Map".to_string()]),
+            declared_structs: default_declared_structs(),
             deferred_types: false,
             pending_types: Vec::new(),
         }
@@ -344,8 +352,7 @@ impl Parser {
 
     /// Streaming parser: only a six-token window is ever materialised.
     pub fn from_source(source: &'static str, path: &str) -> Self {
-        let mut declared_structs =
-            std::collections::BTreeSet::from(["Buf".to_string(), "Map".to_string()]);
+        let mut declared_structs = default_declared_structs();
         if source.contains("struct") || source.contains("enum") {
             let mut names = declared_structs.clone();
             if quick_prescan_struct_names(source, &mut names) {
@@ -364,13 +371,12 @@ impl Parser {
     /// Streaming parser without the struct prescan: a type name that is not yet
     /// declared is resolved after the whole file is parsed.
     fn from_source_deferred(source: &'static str, path: &str) -> Self {
-        let declared_structs =
-            std::collections::BTreeSet::from(["Buf".to_string(), "Map".to_string()]);
+        let declared_structs = default_declared_structs();
         Self::from_source_with(source, path, declared_structs, true)
     }
 
     fn from_source_with(source: &'static str, path: &str,
-                        declared_structs: std::collections::BTreeSet<String>,
+                        declared_structs: FastMap<Cow<'static, str>, ()>,
                         deferred_types: bool) -> Self {
         let eof = Token { kind: "eof", text: std::borrow::Cow::Borrowed(""),
                           span: Span::point(0, 1, 1), value: 0 };
@@ -481,7 +487,7 @@ impl Parser {
                 let declared = self.parse_struct()?;
                 if first_span.is_none() { first_span = Some(declared.span); }
                 last_span = Some(declared.span);
-                self.declared_structs.insert(declared.name.to_string());
+                self.declared_structs.insert(declared.name.clone(), ());
                 structs.push(declared);
             } else if self.peek().is_keyword("extern") {
                 let declared = self.parse_extern()?;
@@ -497,17 +503,17 @@ impl Parser {
                 let declared = self.parse_enum()?;
                 if first_span.is_none() { first_span = Some(declared.span); }
                 last_span = Some(declared.span);
-                self.declared_structs.insert(declared.name.to_string());
+                self.declared_structs.insert(declared.name.clone(), ());
                 enums.push(declared);
             } else if self.peek().is_keyword("mod") {
                 let declared = self.parse_mod()?;
                 if first_span.is_none() { first_span = Some(declared.span); }
                 last_span = Some(declared.span);
                 for item in &declared.structs {
-                    self.declared_structs.insert(item.name.to_string());
+                    self.declared_structs.insert(item.name.clone(), ());
                 }
                 for item in &declared.enums {
-                    self.declared_structs.insert(item.name.to_string());
+                    self.declared_structs.insert(item.name.clone(), ());
                 }
                 functions.extend(declared.functions);
                 structs.extend(declared.structs);
@@ -568,7 +574,7 @@ impl Parser {
                     Some(module) => format!("{}::{}", module, name),
                     None => name,
                 };
-                self.declared_structs.insert(qualified);
+                self.declared_structs.insert(Cow::Owned(qualified), ());
             }
         }
     }
@@ -930,7 +936,7 @@ impl Parser {
         {
             let member = self.nth(3).unwrap().clone();
             let qualified = format!("{}::{}", token.text, member.text);
-            if !self.declared_structs.contains(&qualified) {
+            if !self.declared_structs.contains_key(qualified.as_str()) {
                 if self.deferred_types {
                     self.pending_types.push(Cow::Owned(qualified.clone()));
                 } else {
@@ -950,8 +956,8 @@ impl Parser {
             return Ok((None, qualified));
         }
         // A struct name is a valid type in every position; anything else is a typo.
-        if !TYPE_NAMES.contains(&token.text.as_ref())
-            && !self.declared_structs.contains(token.text.as_ref())
+        if !matches!(token.text.as_ref(), "i64" | "f64" | "usize" | "u8" | "u32" | "u64")
+            && !self.declared_structs.contains_key(token.text.as_ref())
         {
             if self.deferred_types {
                 self.pending_types.push(token.text.clone());
@@ -1732,7 +1738,7 @@ pub fn parse_owned(source: String, path: &str) -> Result<Program, DiagnosticErro
     if parser.lex_error.is_none() {
         if let Ok(program) = outcome {
             if parser.pending_types.iter()
-                .all(|name| parser.declared_structs.contains(name.as_ref()))
+                .all(|name| parser.declared_structs.contains_key(name.as_ref()))
             {
                 return Ok(program);
             }

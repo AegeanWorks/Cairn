@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `1932`
 - **Total Rust Types**: `47`
 - **Total Rust Public Functions**: `328`
-- **Total Rust Source Lines**: `31204`
+- **Total Rust Source Lines**: `31291`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`8` module(s)), rust (`79` module(s))
@@ -295,7 +295,7 @@
 > The canonical formatter (ADR-390, ADR-414): one layout, no options.
 - **Functions**: `format_source`, `normalize`
 
-### `rust/src/generator.rs` (12380 lines)
+### `rust/src/generator.rs` (12461 lines)
 > Code generation, first slice: the entry stub and frameless functions with simple expressions.
 - **Types**: `CodeGenerator`
 - **Functions**: `for_target`, `new`, `generate_size`, `generate`
@@ -335,7 +335,7 @@
 - **Types**: `Job`, `Outcome`
 - **Functions**: `run`
 
-### `rust/src/parser.rs` (1752 lines)
+### `rust/src/parser.rs` (1758 lines)
 > Parser: recursive descent over the token list.
 - **Types**: `Parser`
 - **Functions**: `new`, `from_source`, `parse_program`, `parse`, `parse_owned`

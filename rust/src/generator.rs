@@ -27,10 +27,91 @@ fn collect_arrays(block: &crate::syntax::Block, found: &mut Vec<(i64, usize)>) {
     }
 }
 
+/// Inline bitset for dense non-negative frame slot indices (0..63 in one u64,
+/// spilling to Vec<u64> for larger frames). Replaces BTreeSet<i64> to eliminate
+/// per-function heap allocations and O(log N) probes.
+#[derive(Default, Clone)]
+struct SlotSet {
+    low: u64,
+    high: Vec<u64>,
+}
+
+impl SlotSet {
+    #[inline]
+    fn insert(&mut self, slot: i64) {
+        if slot < 0 {
+            return;
+        }
+        let idx = slot as usize;
+        if idx < 64 {
+            self.low |= 1u64 << idx;
+        } else {
+            let word = (idx - 64) / 64;
+            if word >= self.high.len() {
+                self.high.resize(word + 1, 0);
+            }
+            self.high[word] |= 1u64 << ((idx - 64) & 63);
+        }
+    }
+
+    #[inline]
+    fn remove(&mut self, slot: &i64) {
+        if *slot < 0 {
+            return;
+        }
+        let idx = *slot as usize;
+        if idx < 64 {
+            self.low &= !(1u64 << idx);
+        } else {
+            let word = (idx - 64) / 64;
+            if let Some(entry) = self.high.get_mut(word) {
+                *entry &= !(1u64 << ((idx - 64) & 63));
+            }
+        }
+    }
+
+    #[inline]
+    fn contains(&self, slot: &i64) -> bool {
+        if *slot < 0 {
+            return false;
+        }
+        let idx = *slot as usize;
+        if idx < 64 {
+            (self.low >> idx) & 1 != 0
+        } else {
+            let word = (idx - 64) / 64;
+            self.high
+                .get(word)
+                .is_some_and(|w| (*w >> ((idx - 64) & 63)) & 1 != 0)
+        }
+    }
+
+    #[inline]
+    fn is_empty(&self) -> bool {
+        self.low == 0 && self.high.iter().all(|&w| w == 0)
+    }
+
+    #[inline]
+    fn clear(&mut self) {
+        self.low = 0;
+        self.high.clear();
+    }
+}
+
+impl std::iter::FromIterator<i64> for SlotSet {
+    fn from_iter<T: IntoIterator<Item = i64>>(iter: T) -> Self {
+        let mut set = Self::default();
+        for slot in iter {
+            set.insert(slot);
+        }
+        set
+    }
+}
+
 /// The base slots of one function's `[N]f64` arrays: loads and stores through
 /// these elements move scalar doubles, not i64 words.
 fn collect_float_arrays(block: &crate::syntax::Block,
-                        found: &mut std::collections::BTreeSet<i64>) {
+                        found: &mut SlotSet) {
     for statement in &block.statements {
         match statement {
             Stmt::Let { slot, array_size: Some(_), type_name, .. }
@@ -50,7 +131,7 @@ fn collect_float_arrays(block: &crate::syntax::Block,
 /// The f64 bindings inside a `for` body: the one construct the combined
 /// analysis walk leaves to the standalone collectors.
 fn collect_float_slots_block(block: &crate::syntax::Block,
-                             found: &mut std::collections::BTreeSet<i64>) {
+                             found: &mut SlotSet) {
     for statement in &block.statements {
         match statement {
             Stmt::Let { slot, type_name, array_size: None, .. }
@@ -998,7 +1079,7 @@ pub struct CodeGenerator<'a> {
     array_widths: std::collections::BTreeMap<i64, u8>,
     /// Base slots of the current function's `[N]f64` arrays, local or
     /// parameter: element access moves scalar doubles through xmm.
-    float_arrays: std::collections::BTreeSet<i64>,
+    float_arrays: SlotSet,
     /// Per-loop invariant big-literal hoists, keyed by the While statement address.
     hoist_plans: std::collections::BTreeMap<usize, Vec<(i128, String)>>,
     /// Active value -> spare home map while a hoisted loop body lowers.
@@ -1041,7 +1122,7 @@ pub struct CodeGenerator<'a> {
     /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
     pure_functions: FastMap<Cow<'static, str>, ()>,
     /// Slots provably non-negative by literal seeding and non-negative increments.
-    nonnegative_slots: std::collections::BTreeSet<i64>,
+    nonnegative_slots: SlotSet,
     /// The second parameter of a pair-mode function, rebound across inline copies.
     value_slot: i64,
     /// Nesting depth of pair chain loops, for parking the counter register.
@@ -1072,7 +1153,7 @@ pub struct CodeGenerator<'a> {
     extra_homes: Vec<&'static str>,
     /// The current function's f64 slots; their loads and stores ride xmm0
     /// and they never take a general-purpose home.
-    float_slots: std::collections::BTreeSet<i64>,
+    float_slots: SlotSet,
     /// The float slots that hold an xmm home (slot -> xmm4+ register). A
     /// callee-preserved home removes the frame round trip from every float
     /// load and store; a function that makes calls saves its homes in the
@@ -1095,14 +1176,14 @@ pub struct CodeGenerator<'a> {
 /// Whole-function facts collected in one traversal, replacing seven separate walks.
 struct FunctionFacts {
     arrays: Vec<(i64, usize)>,
-    nonnegative_slots: std::collections::BTreeSet<i64>,
+    nonnegative_slots: SlotSet,
     body_assigns: bool,
     may_hold: bool,
     makes_calls: bool,
     reads_stdin: bool,
     all_calls_builtin: bool,
-    float_slots: std::collections::BTreeSet<i64>,
-    float_arrays: std::collections::BTreeSet<i64>,
+    float_slots: SlotSet,
+    float_arrays: SlotSet,
     array_widths: std::collections::BTreeMap<i64, u8>,
     string_bounds: std::collections::BTreeMap<i64, i64>,
     ranks: Vec<u32>,
@@ -1110,7 +1191,7 @@ struct FunctionFacts {
 }
 
 fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
-    fn nonneg(value: &Expr, slot: i64, found: &mut std::collections::BTreeSet<i64>) {
+    fn nonneg(value: &Expr, slot: i64, found: &mut SlotSet) {
         match crate::optimize::peel_parens(Some(value)).unwrap() {
             Expr::IntLiteral { value, .. } if *value >= 0 => { found.insert(slot); }
             Expr::Binary { op, children, .. }
@@ -1267,7 +1348,7 @@ fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
 
     let mut facts = FunctionFacts {
         arrays: Vec::new(),
-        nonnegative_slots: std::collections::BTreeSet::new(),
+        nonnegative_slots: SlotSet::default(),
         body_assigns: false,
         may_hold: false,
         makes_calls: false,
@@ -1331,7 +1412,7 @@ impl<'a> CodeGenerator<'a> {
             arrays: Vec::new(),
             ref_arrays: Vec::new(),
             array_widths: std::collections::BTreeMap::new(),
-            float_arrays: std::collections::BTreeSet::new(),
+            float_arrays: SlotSet::default(),
             hoist_plans: std::collections::BTreeMap::new(),
             hoist_imm: std::collections::BTreeMap::new(),
             hoist_homes: Vec::new(),
@@ -1355,7 +1436,7 @@ impl<'a> CodeGenerator<'a> {
             extern_first: FirstByteFilter::default(),
             extern_dlls: FastMap::default(),
             pure_functions: FastMap::default(),
-            nonnegative_slots: std::collections::BTreeSet::new(),
+            nonnegative_slots: SlotSet::default(),
             value_slot: -1,
             chain_loop_depth: 0,
             temporaries: 0,
@@ -1367,7 +1448,7 @@ impl<'a> CodeGenerator<'a> {
             copy_return: None,
             pad_slot_active: false,
             extra_homes: Vec::new(),
-            float_slots: std::collections::BTreeSet::new(),
+            float_slots: SlotSet::default(),
             float_homes: Vec::new(),
             current_return_float: false,
             current_return_slice: false,
