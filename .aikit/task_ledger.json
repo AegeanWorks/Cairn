@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797960815.49388,
-    "completed_head": "6211ed737a44d074d597d765c92098074db55b82",
-    "completed_tree": "cbaaa34458bb221d9c9d3d1f70a5a2bcca2e1371",
+    "completed_at": 1797971094.26391,
+    "completed_head": "df26ff5655649db6dec270a45ea45eeee2567bf1",
+    "completed_tree": "4d6eace24e693228eae2dcc2ee46cb81e7944f22",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797967908.34558,
+    "lease_until": 1797978124.97946,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-generator-smallmap-wave",
-    "updated_at": 1797960708.34558,
+    "task_id": "cairn-btree-elimination-wave",
+    "updated_at": 1797970924.97946,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,70 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:neon",
-      "description": "[4/4] Generator Rc<str> labels, static register homes, guarded return probes, and has_while hoist skip (ADR-670); 47/47 benchmark images byte-identical; checklists: passed",
-      "files_affected": [
-        "rust/src/generator.rs",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "d2fb670b4a94344714b69932f4b8d2caa8433665",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-generator-fastpaths-wave",
-      "timestamp": 1797935825.51672,
-      "timestamp_str": "2026-12-22 13:37:05",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:neon",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-generator-fastpaths-wave' completed successfully.",
-      "head": "489b3ef7beb21d4a60c8042d7302053994004c96",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-generator-fastpaths-wave",
-      "timestamp": 1797935913.71221,
-      "timestamp_str": "2026-12-22 13:38:33"
-    },
-    {
-      "agent": "antigravity:neon",
-      "description": "[1/3] Add zero-thread Stdio::inherit() execution path for non-JSON cairn-rs run (main.rs); [2/3] switch generator pure_functions to FastMap and stdin_*/hoist_homes to &'static str (generator.rs); [3/3] verify against f98d906 baseline, 47/47 benchmark parity, ADR-671, and 9/9 strict gates.",
-      "files_affected": [],
-      "head": "f98d906d37dceb00e4d299ce0698121c1a4c0859",
-      "impact_assessment": {
-        "benefits": "Faster end-to-end cairn-rs run latency (including speed_budget) and cleaner CodeGenerator state with byte-identical output.",
-        "mitigation": "Interleaved A/B probes against fixed f98d906 baseline, 47/47 benchmark PE parity, full 476-test suite, and 9/9 AIKit gates.",
-        "risks": "contract: identical stdout/stderr/exit-code/timeout on cairn-rs run and byte-identical PE images; dependency: none; concurrency: removes 2 threads on non-JSON run; state: none.",
-        "why": "Eliminate per-run OS thread/pipe overhead on cairn-rs run and remaining O(log N)/String allocations in CodeGenerator."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "81e01f87ee75aca04b057fb899b333745d4ea091ac6677a8ef026575342a4cbc",
-      "status": "in_progress",
-      "task_id": "cairn-run-pure-fastpaths-wave",
-      "timestamp": 1797936655.23272,
-      "timestamp_str": "2026-12-22 13:50:55",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "antigravity:neon",
       "description": "[4/4] Zero-thread inherited-stdio non-JSON run path, FastMap pure_functions and static register homes (ADR-671); 47/47 benchmark images byte-identical; checklists: passed",
@@ -448,6 +384,72 @@
       "task_id": "cairn-generator-smallmap-wave",
       "timestamp": 1797960815.49388,
       "timestamp_str": "2026-12-22 20:33:35"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/3] Promote SmallMap and SlotSet to pub(crate) in image.rs and eliminate all remaining BTreeMap/BTreeSet uses in generator.rs and optimize.rs; [2/3] Measure debug/release/compact binary sizes, verify 47/47 benchmark PE byte-identity and A/B compile speed against baseline-09d13d7.exe, and run G-004 sweep; [3/3] Append ADR-677, update KB, commit, and deliver.",
+      "files_affected": [],
+      "head": "09d13d75336ab706f1623de07101583581731c01",
+      "impact_assessment": {
+        "benefits": "Smaller binary across all three profiles, fewer heap allocations during optimization and codegen, and faster compile times with byte-identical PE output.",
+        "mitigation": "Sort and dedup Vec replacements for hoist_used and linear terms; verify 100% byte-identical PE output across walk, compile, 591 golden parity hashes, and all 47 benchmarks.",
+        "risks": "Contract: none (internal data structures); Dependency: none; Concurrency: none (single-threaded); State: iteration order for hoist_used and strength_reduction_plan terms must stay sorted to preserve byte-identical PE output.",
+        "why": "Eliminate remaining BTreeMap/BTreeSet monomorphizations in generator.rs and optimize.rs to further shrink debug/release/compact binaries and reduce per-function heap allocations."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "a3f9c0cddb94eba131ece6b15231fa88c8e6233dbdd23fb0a0e5da15a6b0ce7c",
+      "status": "in_progress",
+      "task_id": "cairn-btree-elimination-wave",
+      "timestamp": 1797970056.10984,
+      "timestamp_str": "2026-12-22 23:07:36",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[3/3] Eliminated all remaining BTreeMap/BTreeSet uses in generator.rs and optimize.rs via shared SmallMap/SlotSet in image.rs; verified 47/47 PE byte-identity, -102.4 KB debug / -59.9 KB release / -42.5 KB compact, -3.95%/-5.30% build median, and ADR-677; checklists: passed",
+      "files_affected": [
+        "rust/src/image.rs",
+        "rust/src/generator.rs",
+        "rust/src/optimize.rs",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "09d13d75336ab706f1623de07101583581731c01",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-btree-elimination-wave",
+      "timestamp": 1797970924.97946,
+      "timestamp_str": "2026-12-22 23:22:04",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-btree-elimination-wave' completed successfully.",
+      "head": "df26ff5655649db6dec270a45ea45eeee2567bf1",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-btree-elimination-wave",
+      "timestamp": 1797971094.26391,
+      "timestamp_str": "2026-12-22 23:24:54"
     }
   ],
   "version": 1
