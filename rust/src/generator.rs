@@ -27,6 +27,66 @@ fn collect_arrays(block: &crate::syntax::Block, found: &mut Vec<(i64, usize)>) {
     }
 }
 
+/// Compact linear-scan map backed by `Vec<(K, V)>` for small per-function
+/// tables (typically 0-3 entries): zero heap allocation when empty and avoids
+/// BTreeMap monomorphization bloat.
+#[derive(Clone)]
+struct SmallMap<K, V>(Vec<(K, V)>);
+
+impl<K, V> Default for SmallMap<K, V> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<K: PartialEq, V> SmallMap<K, V> {
+    #[inline]
+    fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    #[inline]
+    fn get(&self, key: &K) -> Option<&V> {
+        for (k, v) in &self.0 {
+            if k == key {
+                return Some(v);
+            }
+        }
+        None
+    }
+
+    #[inline]
+    fn insert(&mut self, key: K, value: V) {
+        for (k, v) in &mut self.0 {
+            if *k == key {
+                *v = value;
+                return;
+            }
+        }
+        self.0.push((key, value));
+    }
+
+    #[inline]
+    fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    #[inline]
+    fn values(&self) -> impl Iterator<Item = &V> {
+        self.0.iter().map(|(_, v)| v)
+    }
+}
+
+impl<K: PartialEq, V> std::iter::FromIterator<(K, V)> for SmallMap<K, V> {
+    fn from_iter<T: IntoIterator<Item = (K, V)>>(iter: T) -> Self {
+        let mut map = Self::new();
+        for (k, v) in iter {
+            map.insert(k, v);
+        }
+        map
+    }
+}
+
 /// Inline bitset for dense non-negative frame slot indices (0..63 in one u64,
 /// spilling to Vec<u64> for larger frames). Replaces BTreeSet<i64> to eliminate
 /// per-function heap allocations and O(log N) probes.
@@ -257,7 +317,7 @@ fn scale_of(element: i64) -> u8 {
     }
 }
 
-fn collect_array_widths(block: &crate::syntax::Block, found: &mut std::collections::BTreeMap<i64, u8>) {
+fn collect_array_widths(block: &crate::syntax::Block, found: &mut SmallMap<i64, u8>) {
     for statement in &block.statements {
         match statement {
             Stmt::Let { slot, type_name, array_size: Some(_), .. } => {
@@ -1082,18 +1142,18 @@ pub struct CodeGenerator<'a> {
     /// frame, and every rbp-relative array fast path must check it first.
     ref_arrays: Vec<(i64, usize)>,
     /// Element width of every array slot in the function: 1 = u8, 2 = u32, 0 = 8-byte.
-    array_widths: std::collections::BTreeMap<i64, u8>,
+    array_widths: SmallMap<i64, u8>,
     /// Base slots of the current function's `[N]f64` arrays, local or
     /// parameter: element access moves scalar doubles through xmm.
     float_arrays: SlotSet,
     /// Per-loop invariant big-literal hoists, keyed by the While statement address.
-    hoist_plans: std::collections::BTreeMap<usize, Vec<(i128, String)>>,
+    hoist_plans: SmallMap<usize, Vec<(i128, String)>>,
     /// Active value -> spare home map while a hoisted loop body lowers.
-    hoist_imm: std::collections::BTreeMap<i128, String>,
+    hoist_imm: SmallMap<i128, String>,
     /// Spare homes saved by the frameless prologue for hoisted constants.
     hoist_homes: Vec<&'static str>,
     /// Index slot -> string pointer slot for `str_byte` calls inside a str_len guard.
-    string_bounds: std::collections::BTreeMap<i64, i64>,
+    string_bounds: SmallMap<i64, i64>,
     /// Spare homes promoted to hold the stdin buffer base, cursor and count word.
     stdin_base: Option<&'static str>,
     stdin_cursor: Option<&'static str>,
@@ -1174,9 +1234,9 @@ pub struct CodeGenerator<'a> {
     /// f64 literal bits -> the `.rodata` label that materializes them.
     float_labels: FastMap<u64, std::rc::Rc<str>>,
     /// Per-loop float hoist plans (statement pointer -> bits + xmm hoist register).
-    float_hoist_plans: std::collections::BTreeMap<usize, Vec<(u64, String)>>,
+    float_hoist_plans: SmallMap<usize, Vec<(u64, String)>>,
     /// The active loop nest's hoisted float constants: bits -> hoist register.
-    float_hoist_imm: std::collections::BTreeMap<u64, String>,
+    float_hoist_imm: SmallMap<u64, String>,
 }
 
 /// Whole-function facts collected in one traversal, replacing seven separate walks.
@@ -1190,8 +1250,8 @@ struct FunctionFacts {
     all_calls_builtin: bool,
     float_slots: SlotSet,
     float_arrays: SlotSet,
-    array_widths: std::collections::BTreeMap<i64, u8>,
-    string_bounds: std::collections::BTreeMap<i64, i64>,
+    array_widths: SmallMap<i64, u8>,
+    string_bounds: SmallMap<i64, i64>,
     ranks: Vec<u32>,
     has_while: bool,
 }
@@ -1215,7 +1275,7 @@ fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
         }
     }
 
-    fn str_len(value: &Expr, slot: i64, found: &mut std::collections::BTreeMap<i64, i64>) {
+    fn str_len(value: &Expr, slot: i64, found: &mut SmallMap<i64, i64>) {
         if let Expr::Call { name, arguments, .. } = value {
             if name == "str_len" {
                 if let Some(pointer) = arguments.first().and_then(expr_slot) {
@@ -1289,7 +1349,7 @@ fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
     }
 
     fn block(body: &crate::syntax::Block, facts: &mut FunctionFacts,
-             str_lens: &mut std::collections::BTreeMap<i64, i64>, bounds: &mut Vec<(i64, i64)>,
+             str_lens: &mut SmallMap<i64, i64>, bounds: &mut Vec<(i64, i64)>,
              depth: usize) {
         for statement in &body.statements {
             match statement {
@@ -1372,11 +1432,11 @@ fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
             .filter(|p| p.array_size.is_some())
             .map(|p| (p.slot, compact_width(&p.type_name)))
             .collect(),
-        string_bounds: std::collections::BTreeMap::new(),
+        string_bounds: SmallMap::new(),
         ranks: vec![0; function.slots],
         has_while: false,
     };
-    let mut str_lens = std::collections::BTreeMap::new();
+    let mut str_lens = SmallMap::new();
     let mut bounds: Vec<(i64, i64)> = Vec::new();
     block(&function.body, &mut facts, &mut str_lens, &mut bounds, 0);
     for (index, length) in bounds {
@@ -1417,12 +1477,12 @@ impl<'a> CodeGenerator<'a> {
             empty_body,
             arrays: Vec::new(),
             ref_arrays: Vec::new(),
-            array_widths: std::collections::BTreeMap::new(),
+            array_widths: SmallMap::new(),
             float_arrays: SlotSet::default(),
-            hoist_plans: std::collections::BTreeMap::new(),
-            hoist_imm: std::collections::BTreeMap::new(),
+            hoist_plans: SmallMap::new(),
+            hoist_imm: SmallMap::new(),
             hoist_homes: Vec::new(),
-            string_bounds: std::collections::BTreeMap::new(),
+            string_bounds: SmallMap::new(),
             stdin_base: None,
             stdin_cursor: None,
             stdin_count: None,
@@ -1460,8 +1520,8 @@ impl<'a> CodeGenerator<'a> {
             current_return_slice: false,
             current_return_aggregate: 0,
             float_labels: FastMap::default(),
-            float_hoist_plans: std::collections::BTreeMap::new(),
-            float_hoist_imm: std::collections::BTreeMap::new(),
+            float_hoist_plans: SmallMap::new(),
+            float_hoist_imm: SmallMap::new(),
         }
     }
 
