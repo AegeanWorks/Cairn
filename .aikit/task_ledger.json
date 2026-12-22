@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797934658.56969,
-    "completed_head": "b1e8773810780e3317f6b2fa2591a901b7113ceb",
-    "completed_tree": "d923d44261e7bdab676497f72919ee9d8edc1323",
+    "completed_at": 1797935913.71221,
+    "completed_head": "489b3ef7beb21d4a60c8042d7302053994004c96",
+    "completed_tree": "790ebc692ca09b0fba7c0ee340f0287a8ff3ed16",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797941787.86538,
+    "lease_until": 1797943025.51672,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-front-link-machine-wave",
-    "updated_at": 1797934587.86538,
+    "task_id": "cairn-generator-fastpaths-wave",
+    "updated_at": 1797935825.51672,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,67 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "acpRegistry:t3",
-      "checklists": "passed",
-      "description": "[2/2] Done. ADR-656..659 landed: assembler label methods take a LabelName trait so interned Rc<str> labels reuse the Rc without name-table lookups; parse_owned parses optimistically with deferred type names and falls back to the exact prescan parser on any error or unresolved name; sema stores one ParamSignature per function and hoists extern pointer flags out of the argument loop. Interleaved A/Bs against ebe308b: phase total 15.54->14.29 ms (-8.0%) walk and 15.58->13.97 ms (-10.3%) compile; parse -11.2/-11.6%, analyze -11.7/-13.7%, generate -8.8/-8.3%; build probe 23.97->22.51 ms (-6.1%) and 23.62->22.52 ms (-4.7%) walk, 23.95->22.56 (-5.8%) and 22.64->21.64 (-4.4%) compile; run probe 38.76->37.48 (-3.3%) and 37.08->37.04 (-0.1%) walk, 41.89->40.49 (-3.3%) and 41.42->40.46 (-2.3%) compile. Emitted images byte-identical on walk/compile probes and all 47 benchmarks; 591 golden hashes, 476 tests (1 ignored), 9/9 gates pass. Debug binary 2,985,984 vs 2,999,808 bytes. G-004 sweep saved a case-disturbed record which was deleted per ADR-240/649, documented in ADR-659; history unchanged at 106 records. (Baseline is ebe308b; the phase-2 plan text 4b3d08d reference was the previous wave base.)",
-      "files_affected": [],
-      "head": "e40686520db6813368293b963dddda415584c617",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-frontend-hotpaths",
-      "timestamp": 1797853815.39463,
-      "timestamp_str": "2026-12-21 14:50:15",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "acpRegistry:t3",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-frontend-hotpaths' completed successfully.",
-      "head": "e40686520db6813368293b963dddda415584c617",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-frontend-hotpaths",
-      "timestamp": 1797853817.15325,
-      "timestamp_str": "2026-12-21 14:50:17"
-    },
-    {
-      "agent": "acpRegistry:t3",
-      "description": "[1/2] Plan: replace the generator's per-program BTree maps for struct_slots, enum_slots, const_tables and externs with FNV FastMaps, give parameter_word_count a scalar fast path, reuse one function_index lookup across emit_call/call_takes_multiword/call_takes_float/emit_ordered_call, and cache fn.<name> labels as Rc<str> handles so call sites pass them through the LabelName trait without rebuilding or re-hashing them. Target fixed before the wave: generate -5 percent, phase total -2 percent, build probe -2 percent and run probe -1 percent against 9e5b4c6, with byte-identical images and unchanged budgets.",
-      "files_affected": [],
-      "head": "9e5b4c61824e66e73c263372b891e77ce06fb792",
-      "impact_assessment": {
-        "benefits": "Faster generator: ~-7.5 percent generate phase, ~-3.2 percent phase total, ~-2.2 to -3.3 percent build probe and ~-1.3 to -1.7 percent run probe; debug binary ~12 KB smaller.",
-        "mitigation": "Interleaved A/B phase probe and build/run probes against fresh 9e5b4c6 binaries; byte-identical walk/compile and all 47 benchmark images; 591 golden parity hashes and full cargo test; 9 project gates; G-004 sweep documented in its own ADR.",
-        "risks": "contract: golden parity (591 hashes) pins emitted bytes and diagnostics; dependency: none; concurrency: none; state: FastMap and BTreeMap have identical lookup semantics for these names, function labels are still the same fn.<name> strings and call-site Rc reuse keeps the same interned content.",
-        "why": "Profiling the library probe showed emit_call on every call checking externs via BTreeSet, struct_slots/enum_slots via BTreeMap on every Let/Assign guard, const_tables via BTreeMap per argument, duplicate function_index hash lookups per call, and each of ~3,989 call sites rebuilding and interning a fn.<name> label String."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "3e0df38bc573604810d83d5f0036443e79d159d2cf58f9ef7c8fec91829ba1fe",
-      "status": "in_progress",
-      "task_id": "cairn-generator-lookups",
-      "timestamp": 1797863473.32296,
-      "timestamp_str": "2026-12-21 17:31:13",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "acpRegistry:t3",
       "description": "checklists: passed; [2/2] Done: generator FastMap name tables, single callee index lookup and cached fn.<name> Rc label handles (ADR-660, ADR-661). Phase-probe A/B vs 9e5b4c6: generate 5.33 -> 4.93 ms (-7.5%) walk and 5.32 -> 4.89 ms (-8.1%) compile; phase total -3.2% on both; build probe -2.2% walk and -3.3% compile; run probe -1.7% walk and -1.3% compile; debug binary 2,973,696 vs 2,985,984 bytes. Byte-identical walk/compile images and all 47 benchmark images; 591 golden parity hashes; 476 tests pass, 1 ignored; 9/9 gates pass; speed budget 36/40 ms against 100/100; arena budget unchanged. G-004 sweep saved a case-disturbed record (C controls mirrored the swings) and was deleted per ADR-240/649, documented in ADR-662; history stays 106 records.",
@@ -411,6 +350,70 @@
       "task_id": "cairn-front-link-machine-wave",
       "timestamp": 1797934658.56969,
       "timestamp_str": "2026-12-22 13:17:38"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/3] Change epilogue/str_labels/float_labels to Rc<str> + FastMap, extra_homes/float_homes to &'static str, and guard return-type aggregate probes (generator.rs); [2/3] track has_while/has_float_literal in analyze_function to skip redundant plan_float_hoists and plan_constant_hoists AST walks; [3/3] verify against d2fb670 baseline, 47/47 benchmark parity, ADR-670, and 9/9 strict gates.",
+      "files_affected": [],
+      "head": "d2fb670b4a94344714b69932f4b8d2caa8433665",
+      "impact_assessment": {
+        "benefits": "Faster compile time and smaller runtime footprint in CodeGenerator with byte-identical output.",
+        "mitigation": "Interleaved A/B probes against fixed d2fb670 baseline, 47/47 benchmark PE parity, and 9/9 AIKit gates.",
+        "risks": "contract: byte-identical PE images; dependency: none; concurrency: single-threaded; state: none.",
+        "why": "Cut generate-phase allocations, hash lookups, and redundant per-function AST traversals."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "5bd1d2ef4ecfcf10d78bd9c291794c6d007e2e67878f6244b369aa2c754fd18d",
+      "status": "in_progress",
+      "task_id": "cairn-generator-fastpaths-wave",
+      "timestamp": 1797935283.32891,
+      "timestamp_str": "2026-12-22 13:28:03",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[4/4] Generator Rc<str> labels, static register homes, guarded return probes, and has_while hoist skip (ADR-670); 47/47 benchmark images byte-identical; checklists: passed",
+      "files_affected": [
+        "rust/src/generator.rs",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "d2fb670b4a94344714b69932f4b8d2caa8433665",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-generator-fastpaths-wave",
+      "timestamp": 1797935825.51672,
+      "timestamp_str": "2026-12-22 13:37:05",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-generator-fastpaths-wave' completed successfully.",
+      "head": "489b3ef7beb21d4a60c8042d7302053994004c96",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-generator-fastpaths-wave",
+      "timestamp": 1797935913.71221,
+      "timestamp_str": "2026-12-22 13:38:33"
     }
   ],
   "version": 1
