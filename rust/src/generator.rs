@@ -87,6 +87,12 @@ impl SlotSet {
     }
 
     #[inline]
+    fn len(&self) -> usize {
+        self.low.count_ones() as usize
+            + self.high.iter().map(|w| w.count_ones() as usize).sum::<usize>()
+    }
+
+    #[inline]
     fn is_empty(&self) -> bool {
         self.low == 0 && self.high.iter().all(|&w| w == 0)
     }
@@ -150,8 +156,8 @@ fn collect_float_slots_block(block: &crate::syntax::Block,
     }
 }
 
-fn assigned_slots(block: &crate::syntax::Block) -> std::collections::BTreeSet<i64> {
-    let mut found = std::collections::BTreeSet::new();
+fn assigned_slots(block: &crate::syntax::Block) -> SlotSet {
+    let mut found = SlotSet::default();
     for statement in &block.statements {
         match statement {
             Stmt::Let { slot, .. } | Stmt::Assign { slot, .. } => {
@@ -2104,14 +2110,14 @@ impl<'a> CodeGenerator<'a> {
                         }
                     }
                 }
-                let homed: std::collections::BTreeSet<i64> =
-                    homes.iter().map(|(slot, _)| *slot).collect();
-                let frame_slots: Vec<i64> = (0..function.slots as i64)
-                    .filter(|slot| !homed.contains(slot) && !assigned.contains(slot))
-                    .collect();
-                if !frame_slots.is_empty() {
-                    self.assembler.xor_zero("rax");
-                    for slot in frame_slots {
+                let homed: SlotSet = homes.iter().map(|(slot, _)| *slot).collect();
+                let mut zeroed_rax = false;
+                for slot in 0..function.slots as i64 {
+                    if !homed.contains(&slot) && !assigned.contains(&slot) {
+                        if !zeroed_rax {
+                            self.assembler.xor_zero("rax");
+                            zeroed_rax = true;
+                        }
                         self.assembler.mov_store_rbp(
                             crate::codegen::slot_offset(slot), "rax");
                     }

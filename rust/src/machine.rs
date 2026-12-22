@@ -169,11 +169,34 @@ impl Assembler {
 
     fn emit_rbp_displacement(&mut self, reg: u8, offset: i64) {
         if (-128..=127).contains(&offset) {
-            self.emit([0x40 | ((reg & 7) << 3) | 5, (offset as u8 & 0xFF)]);
+            self.emit_bytes(&[0x40 | ((reg & 7) << 3) | 5, offset as u8]);
         } else {
-            self.emit([0x80 | ((reg & 7) << 3) | 5]);
-            self.emit(((offset as u32) & 0xFFFFFFFF).to_le_bytes());
+            let d = (offset as u32).to_le_bytes();
+            self.emit_bytes(&[0x80 | ((reg & 7) << 3) | 5, d[0], d[1], d[2], d[3]]);
         }
+    }
+
+    /// Emit `REX.W + opcode + rbp-relative ModRM + disp8/disp32` in one write.
+    fn emit_rex_op_rbp(&mut self, opcode: u8, reg: u8, offset: i64) {
+        let r = rex(true, reg >> 3, 0, 0);
+        if (-128..=127).contains(&offset) {
+            self.emit_bytes(&[r, opcode, 0x40 | ((reg & 7) << 3) | 5, offset as u8]);
+        } else {
+            let d = (offset as u32).to_le_bytes();
+            self.emit_bytes(&[r, opcode, 0x80 | ((reg & 7) << 3) | 5, d[0], d[1], d[2], d[3]]);
+        }
+    }
+
+    /// Emit a short instruction prefix followed by a 4-byte rel32 placeholder in one write.
+    fn emit_with_rel32(&mut self, prefix: &[u8], text: &str, interned: Option<&Rc<str>>) {
+        if !self.size_only {
+            let key = self.resolve_label(text, interned);
+            self.fixups.push((self.here() + prefix.len(), key));
+        }
+        let mut buf = [0u8; 12];
+        let total = prefix.len() + 4;
+        buf[..prefix.len()].copy_from_slice(prefix);
+        self.emit_bytes(&buf[..total]);
     }
 
     /// The current offset in the code buffer.
@@ -278,8 +301,7 @@ impl Assembler {
     }
 
     fn call_inner(&mut self, text: &str, interned: Option<&Rc<str>>) {
-        self.emit_bytes(&[0xE8]);
-        self.rel32_inner(text, interned);
+        self.emit_with_rel32(&[0xE8], text, interned);
     }
 
     #[inline]
@@ -288,8 +310,7 @@ impl Assembler {
     }
 
     fn call_indirect_inner(&mut self, text: &str, interned: Option<&Rc<str>>) {
-        self.emit_bytes(&[0xFF, 0x15]);
-        self.rel32_inner(text, interned);
+        self.emit_with_rel32(&[0xFF, 0x15], text, interned);
     }
 
     /// Call through the IAT slot for an import. In size-only mode the fixup
@@ -337,8 +358,7 @@ impl Assembler {
                 return;
             }
         }
-        self.emit_bytes(&[0xE9]);
-        self.rel32_inner(text, interned);
+        self.emit_with_rel32(&[0xE9], text, interned);
     }
 
     #[inline]
@@ -355,24 +375,25 @@ impl Assembler {
                 return;
             }
         }
-        self.emit_bytes(&[0x0F, 0x80 | code]);
-        self.rel32_inner(text, interned);
+        self.emit_with_rel32(&[0x0F, 0x80 | code], text, interned);
     }
 
     pub fn push(&mut self, reg: &str) {
         let code = register(reg);
         if code >= 8 {
-            self.emit([0x41]);
+            self.emit_bytes(&[0x41, 0x50 + (code & 7)]);
+        } else {
+            self.emit_bytes(&[0x50 + code]);
         }
-        self.emit([0x50 + (code & 7)]);
     }
 
     pub fn pop(&mut self, reg: &str) {
         let code = register(reg);
         if code >= 8 {
-            self.emit([0x41]);
+            self.emit_bytes(&[0x41, 0x58 + (code & 7)]);
+        } else {
+            self.emit_bytes(&[0x58 + code]);
         }
-        self.emit([0x58 + (code & 7)]);
     }
 
     pub fn lea_imm(&mut self, destination: &str, base: &str, offset: i64) {
@@ -441,45 +462,45 @@ impl Assembler {
         // the upper half, so this doubles as an explicit zero-extend.
         let dst = register(destination);
         let src = register(source);
+        let modrm = modrm_byte(3, src, dst);
         if dst >= 8 || src >= 8 {
-            self.emit([rex(false, src >> 3, 0, dst >> 3)]);
+            self.emit_bytes(&[rex(false, src >> 3, 0, dst >> 3), 0x89, modrm]);
+        } else {
+            self.emit_bytes(&[0x89, modrm]);
         }
-        self.emit([0x89, modrm_byte(3, src, dst)]);
     }
 
     pub fn mov_imm64(&mut self, reg: &str, value: i64) {
         let code = register(reg);
-        let prefix = [rex(true, 0, 0, code >> 3)];
-        self.emit(if code >= 8 { prefix.as_slice() } else { &[0x48] });
-        self.emit([0xB8 + (code & 7)]);
-        self.emit((value as u64).to_le_bytes());
+        let imm = (value as u64).to_le_bytes();
+        self.emit_bytes(&[
+            if code >= 8 { rex(true, 0, 0, code >> 3) } else { 0x48 },
+            0xB8 + (code & 7),
+            imm[0], imm[1], imm[2], imm[3], imm[4], imm[5], imm[6], imm[7],
+        ]);
     }
 
     pub fn mov_imm32(&mut self, reg: &str, value: i64) {
         let code = register(reg);
+        let imm = (value as u32).to_le_bytes();
         if code >= 8 {
-            self.emit([rex(false, 0, 0, code >> 3)]);
+            self.emit_bytes(&[rex(false, 0, 0, code >> 3), 0xB8 + (code & 7),
+                              imm[0], imm[1], imm[2], imm[3]]);
+        } else {
+            self.emit_bytes(&[0xB8 + code, imm[0], imm[1], imm[2], imm[3]]);
         }
-        self.emit([0xB8 + (code & 7)]);
-        self.emit(((value as u32) & 0xFFFFFFFF).to_le_bytes());
     }
 
     pub fn mov_load_rbp(&mut self, destination: &str, offset: i64) {
-        let dst = register(destination);
-        self.emit([rex(true, dst >> 3, 0, 0), 0x8B]);
-        self.emit_rbp_displacement(dst, offset);
+        self.emit_rex_op_rbp(0x8B, register(destination), offset);
     }
 
     pub fn mov_store_rbp(&mut self, offset: i64, source: &str) {
-        let src = register(source);
-        self.emit([rex(true, src >> 3, 0, 0), 0x89]);
-        self.emit_rbp_displacement(src, offset);
+        self.emit_rex_op_rbp(0x89, register(source), offset);
     }
 
     pub fn binary_store_rbp(&mut self, opcode: u8, offset: i64, source: &str) {
-        let src = register(source);
-        self.emit([rex(true, src >> 3, 0, 0), opcode]);
-        self.emit_rbp_displacement(src, offset);
+        self.emit_rex_op_rbp(opcode, register(source), offset);
     }
 
     pub fn group1_store_rbp_imm(&mut self, extension: u8, offset: i64, value: i64) {
@@ -496,9 +517,9 @@ impl Assembler {
     }
 
     pub fn mov_store_rsp_imm32(&mut self, offset: i64, value: i64) {
-        self.emit([0x48, 0xC7, 0x84, 0x24]);
-        self.emit((offset as u32).to_le_bytes());
-        self.emit(((value as u32) & 0xFFFFFFFF).to_le_bytes());
+        let o = (offset as u32).to_le_bytes();
+        let v = (value as u32).to_le_bytes();
+        self.emit_bytes(&[0x48, 0xC7, 0x84, 0x24, o[0], o[1], o[2], o[3], v[0], v[1], v[2], v[3]]);
     }
 
     pub fn mov_store_rsp(&mut self, source: &str) {
@@ -536,15 +557,12 @@ impl Assembler {
     }
 
     pub fn lea_rbp(&mut self, destination: &str, offset: i64) {
-        let dst = register(destination);
-        self.emit([rex(true, dst >> 3, 0, 0), 0x8D]);
-        self.emit_rbp_displacement(dst, offset);
+        self.emit_rex_op_rbp(0x8D, register(destination), offset);
     }
 
     fn rip_gp_op(&mut self, reg: &str, opcode: u8, text: &str, interned: Option<&Rc<str>>) {
         let code = register(reg);
-        self.emit_bytes(&[rex(true, code >> 3, 0, 0), opcode, (code & 7) << 3 | 5]);
-        self.rel32_inner(text, interned);
+        self.emit_with_rel32(&[rex(true, code >> 3, 0, 0), opcode, (code & 7) << 3 | 5], text, interned);
     }
 
     #[inline]
@@ -1108,9 +1126,11 @@ impl Assembler {
     fn rip_xmm_op(&mut self, destination: &str, prefix: u8, opcode: u8,
                   text: &str, interned: Option<&Rc<str>>) {
         let dst = xmm_register(destination);
-        self.emit_bytes(&[prefix, rex(false, dst >> 3, 0, 0), 0x0F, opcode,
-                          (dst & 7) << 3 | 5]);
-        self.rel32_inner(text, interned);
+        self.emit_with_rel32(
+            &[prefix, rex(false, dst >> 3, 0, 0), 0x0F, opcode, (dst & 7) << 3 | 5],
+            text,
+            interned,
+        );
     }
 
     /// movsd xmm, [rip+target]: load a scalar double constant from `.rodata`.
