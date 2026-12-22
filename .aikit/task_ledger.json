@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797942476.65823,
-    "completed_head": "b173a05fc86a3e0b4c9390c724fe420da464ee49",
-    "completed_tree": "84e185fbbfe0079aada4047c6911f40cfe0c45ed",
+    "completed_at": 1797951785.39607,
+    "completed_head": "f5c51ae8d2adc9f45732cc245bca2837caff1e0c",
+    "completed_tree": "4dccae1f2a921913de46d93272b2ba728f9a2b94",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797949578.676,
+    "lease_until": 1797958614.23031,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-slotset-cache-wave",
-    "updated_at": 1797942378.676,
+    "task_id": "cairn-machine-batch-emit-wave",
+    "updated_at": 1797951414.23031,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,55 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "acpRegistry:t3",
-      "description": "[2/3] Record output-preserving generator and sema fast paths; retain the clean G-004 baseline and discard the disturbed candidate record",
-      "files_affected": [
-        "rust/src/generator.rs"
-      ],
-      "head": "c3d7a5f6ae0d35923d5015734bcffc1e6ad8f6f2",
-      "phase": "in_progress",
-      "phase_num": 3,
-      "status": "in_progress",
-      "task_id": "cairn-generator-sema-fastpaths",
-      "timestamp": 1797884288.78514,
-      "timestamp_str": "2026-12-21 23:18:08"
-    },
-    {
-      "agent": "acpRegistry:t3",
-      "description": "[3/3] checklists: passed; all 9 gates and byte parity pass; G-004 outlier justified in ADR-667",
-      "files_affected": [
-        ".aikit/benchmark_history.jsonl",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md",
-        "rust/src/generator.rs",
-        "rust/src/sema.rs"
-      ],
-      "head": "c3d7a5f6ae0d35923d5015734bcffc1e6ad8f6f2",
-      "phase": "in_progress",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-generator-sema-fastpaths",
-      "timestamp": 1797884401.96632,
-      "timestamp_str": "2026-12-21 23:20:01"
-    },
-    {
-      "agent": "acpRegistry:t3",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-generator-sema-fastpaths' completed successfully.",
-      "head": "47b841df4f149b2e1824cbd09a898d91e4562994",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-generator-sema-fastpaths",
-      "timestamp": 1797884430.69873,
-      "timestamp_str": "2026-12-21 23:20:30"
-    },
     {
       "agent": "acpRegistry:t3",
       "description": "[1/3] Measure removing parser token clones",
@@ -431,6 +382,71 @@
       "task_id": "cairn-slotset-cache-wave",
       "timestamp": 1797942476.65823,
       "timestamp_str": "2026-12-22 15:27:56"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/3] Batch multi-part x86 emissions (mov_load_rbp, mov_store_rbp, binary_store_rbp, lea_rbp, mov_imm64, mov_imm32, push, pop, mov_reg_reg32, emit_rbp_displacement, and rel32-suffixed ops) into single emit_bytes calls (machine.rs); [2/3] replace remaining per-function BTreeSet<i64> (assigned_slots, homed) with SlotSet (generator.rs); [3/3] verify against b105a23 baseline, 47/47 benchmark parity, ADR-673, and 9/9 strict gates.",
+      "files_affected": [],
+      "head": "b105a2345d4a63aa6b4956cfdcfd8b2aba0950da",
+      "impact_assessment": {
+        "benefits": "Faster code generation and smaller machine.rs codegen footprint with 100% byte-identical output.",
+        "mitigation": "Interleaved A/B probes against fixed b105a23 baseline, 47/47 benchmark PE parity, 591 golden hashes, and 9/9 AIKit gates.",
+        "risks": "contract: byte-identical x86-64 encoding and PE output; dependency: none; concurrency: single-threaded; state: none.",
+        "why": "Halve Assembler::emit_bytes calls across the hottest x86-64 emitters and eliminate remaining per-function BTreeSet<i64> allocations."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "ee5262b69b3072b3312ba2c8953c4b4f321be3ab0122d7bd69abeb030e0d6fb4",
+      "status": "in_progress",
+      "task_id": "cairn-machine-batch-emit-wave",
+      "timestamp": 1797950968.21488,
+      "timestamp_str": "2026-12-22 17:49:28",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[4/4] Batched single-write x86-64 emissions and SlotSet for assigned/homed frame slots (ADR-673); 47/47 benchmark images byte-identical; checklists: passed",
+      "files_affected": [
+        "rust/src/machine.rs",
+        "rust/src/generator.rs",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "b105a2345d4a63aa6b4956cfdcfd8b2aba0950da",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-machine-batch-emit-wave",
+      "timestamp": 1797951414.23031,
+      "timestamp_str": "2026-12-22 17:56:54",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-machine-batch-emit-wave' completed successfully.",
+      "head": "f5c51ae8d2adc9f45732cc245bca2837caff1e0c",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-machine-batch-emit-wave",
+      "timestamp": 1797951785.39607,
+      "timestamp_str": "2026-12-22 18:03:05"
     }
   ],
   "version": 1
