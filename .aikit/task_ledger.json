@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797972659.03456,
-    "completed_head": "36642dc89de1dc9294e4de9dcea5aef35f3fec13",
-    "completed_tree": "035507dadb4b2485979db8b4e1c82a5846b5671e",
+    "completed_at": 1797973387.03197,
+    "completed_head": "56c5b83137713bfeb15a7b56ad194db576dfdc3e",
+    "completed_tree": "4886bada1cb7e72388537ae7b12d05939fe41a55",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797979679.46428,
+    "lease_until": 1797980479.33593,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave2",
-    "updated_at": 1797972479.46428,
+    "task_id": "cairn-stdlib-wave3",
+    "updated_at": 1797973279.33593,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,71 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:neon",
-      "description": "[4/4] Batched single-write x86-64 emissions and SlotSet for assigned/homed frame slots (ADR-673); 47/47 benchmark images byte-identical; checklists: passed",
-      "files_affected": [
-        "rust/src/machine.rs",
-        "rust/src/generator.rs",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "b105a2345d4a63aa6b4956cfdcfd8b2aba0950da",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-machine-batch-emit-wave",
-      "timestamp": 1797951414.23031,
-      "timestamp_str": "2026-12-22 17:56:54",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:neon",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-machine-batch-emit-wave' completed successfully.",
-      "head": "f5c51ae8d2adc9f45732cc245bca2837caff1e0c",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-machine-batch-emit-wave",
-      "timestamp": 1797951785.39607,
-      "timestamp_str": "2026-12-22 18:03:05"
-    },
-    {
-      "agent": "antigravity:neon",
-      "description": "[1/3] Replace O(N) full-table scans of labels and fixups in drop_redundant_source_move with O(1) reverse tail scans (machine.rs); [2/3] batch setcc, add_rsp, sub_rsp, group1_imm, imul_imm, movzx, divide32, mov_store_rsp_disp, mov_load_rsp_disp into single emit_bytes calls and replace ZF slice scans with matches! (machine.rs); [3/3] verify against dd0eef6 baseline, 47/47 benchmark parity, ADR-674, and 9/9 strict gates.",
-      "files_affected": [],
-      "head": "dd0eef673a136d9ffdb032e2d0dd4687e94316d8",
-      "impact_assessment": {
-        "benefits": "Faster code generation and smaller machine.rs binary footprint with 100% byte-identical output.",
-        "mitigation": "Interleaved A/B probes against fixed dd0eef6 baseline, 47/47 benchmark PE parity, 591 golden hashes, and 9/9 AIKit gates.",
-        "risks": "contract: byte-identical PE output and label/fixup offsets; dependency: none; concurrency: single-threaded; state: none.",
-        "why": "Eliminate quadratic label/fixup rescans on redundant-move drops and finish batching hot multi-part x86-64 emissions."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "fc7506d30ee07f03fb2c0b252b750ac51864fe1c90e18258b857215ab518ea39",
-      "status": "in_progress",
-      "task_id": "cairn-machine-peephole-batch-wave",
-      "timestamp": 1797955361.00722,
-      "timestamp_str": "2026-12-22 19:02:41",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "antigravity:neon",
       "description": "[4/4] O(1) tail scans in drop_redundant_source_move and remaining batched x86-64 emitters (ADR-674); 47/47 benchmark images byte-identical; checklists: passed",
@@ -460,6 +395,76 @@
       "task_id": "cairn-stdlib-wave2",
       "timestamp": 1797972659.03456,
       "timestamp_str": "2026-12-22 23:50:59"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/3] Add failing-first tests for 6 stdlib Wave 3 builtins (time_ms, sleep_ms, file_write, file_read, file_exists, file_remove); [2/3] Implement all 6 cross-platform builtins in sema.rs, generator.rs (with lazy Win32 IAT imports), capabilities.rs, README.md, LLM_SYSTEM.md; [3/3] Verify 100% test pass, 47/47 benchmark PE byte-identity, update golden capabilities hash, ADR-680, update-kb, commit, and deliver.",
+      "files_affected": [],
+      "head": "5f562f1aa4ca1dce94b45b7e2c17a050b1d7a4d0",
+      "impact_assessment": {
+        "benefits": "Unlocks real CLI and file-processing programs on both Windows PE32+ and Linux ELF64 while lazily importing Win32 APIs so existing binaries stay 100% byte-identical.",
+        "mitigation": "Failing-first tests verify file round-trip, missing-file error handling, file_exists/file_remove lifecycle, and time_ms/sleep_ms monotonicity; 47/47 benchmark PE images and 590/591 golden hashes stay byte-identical.",
+        "risks": "Contract: expands BUILTINS and capabilities manifest; Dependency: none (lazy kernel32.dll IAT entries on Windows, raw syscalls on Linux); Concurrency: none; State: Win32 calls require 16-byte stack alignment, 32-byte shadow space, and CloseHandle on all paths.",
+        "why": "Add cross-platform file I/O (file_write, file_read, file_exists, file_remove) and OS clock/sleep (time_ms, sleep_ms) so Cairn programs can read/write files and measure time without hand-rolling extern Win32 or raw Linux syscalls."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "e1663f1005aeb63feeb99f3f720baa2818e8b39e7227222744961e529894246f",
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave3",
+      "timestamp": 1797972950.86924,
+      "timestamp_str": "2026-12-22 23:55:50",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[3/3] Implemented 6 cross-platform OS/FS builtins (fs_write, fs_read, fs_exists, fs_remove, time_ms, sleep_ms) with lazy Win32 IAT imports and extra_homes preservation, updated capabilities/README/LLM_SYSTEM/golden.sha256/ADR-680, verified 591/591 golden checks and 47/47 PE byte-identity; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "5f562f1aa4ca1dce94b45b7e2c17a050b1d7a4d0",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave3",
+      "timestamp": 1797973279.33593,
+      "timestamp_str": "2026-12-23 00:01:19",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-stdlib-wave3' completed successfully.",
+      "head": "56c5b83137713bfeb15a7b56ad194db576dfdc3e",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-stdlib-wave3",
+      "timestamp": 1797973387.03197,
+      "timestamp_str": "2026-12-23 00:03:07"
     }
   ],
   "version": 1
