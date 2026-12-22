@@ -400,20 +400,24 @@ impl Assembler {
         let dst = register(destination);
         let base_code = register(base);
         assert_ne!(base_code, register("rsp"));
-        let wide = (-128..=127).contains(&offset);
-        self.emit([
-            rex(true, dst >> 3, 0, base_code >> 3),
-            0x8D,
-            modrm_byte(if wide { 1 } else { 2 }, dst, base_code),
-        ]);
+        let disp8 = (-128..=127).contains(&offset);
+        let mut buf = [0u8; 8];
+        buf[0] = rex(true, dst >> 3, 0, base_code >> 3);
+        buf[1] = 0x8D;
+        buf[2] = modrm_byte(if disp8 { 1 } else { 2 }, dst, base_code);
+        let mut len = 3;
         if base_code & 7 == 4 {
-            self.emit([0x24]);
+            buf[len] = 0x24;
+            len += 1;
         }
-        if wide {
-            self.emit([offset as u8 & 0xFF]);
+        if disp8 {
+            buf[len] = offset as u8;
+            len += 1;
         } else {
-            self.emit(((offset as u32) & 0xFFFFFFFF).to_le_bytes());
+            buf[len..len + 4].copy_from_slice(&(offset as u32).to_le_bytes());
+            len += 4;
         }
+        self.emit_bytes(&buf[..len]);
     }
 
     pub fn lea_scale(&mut self, destination: &str, base: &str, index: &str,
@@ -424,16 +428,14 @@ impl Assembler {
         assert_ne!(base_code, register("rsp"));
         assert_ne!(index_code, register("rsp"));
         let wide = !(-128..=127).contains(&displacement);
-        self.emit([
-            rex(true, dst >> 3, index_code >> 3, base_code >> 3),
-            0x8D,
-            modrm_byte(if wide { 2 } else { 1 }, dst, 4),
-            (scale_log2 << 6) | ((index_code & 7) << 3) | (base_code & 7),
-        ]);
+        let r = rex(true, dst >> 3, index_code >> 3, base_code >> 3);
+        let modrm = modrm_byte(if wide { 2 } else { 1 }, dst, 4);
+        let sib = (scale_log2 << 6) | ((index_code & 7) << 3) | (base_code & 7);
         if wide {
-            self.emit(((displacement as u32) & 0xFFFFFFFF).to_le_bytes());
+            let d = (displacement as u32).to_le_bytes();
+            self.emit_bytes(&[r, 0x8D, modrm, sib, d[0], d[1], d[2], d[3]]);
         } else {
-            self.emit([displacement as u8 & 0xFF]);
+            self.emit_bytes(&[r, 0x8D, modrm, sib, displacement as u8]);
         }
     }
 
@@ -442,13 +444,14 @@ impl Assembler {
         let dst = register(destination);
         let index_code = register(index);
         assert!(![register("rsp"), register("rbp")].contains(&index_code));
-        self.emit([
+        let d = (displacement as u32).to_le_bytes();
+        self.emit_bytes(&[
             rex(true, dst >> 3, index_code >> 3, 0),
             0x8D,
             modrm_byte(0, dst, 4),
             (scale_log2 << 6) | ((index_code & 7) << 3) | 0b101,
+            d[0], d[1], d[2], d[3],
         ]);
-        self.emit(((displacement as u32) & 0xFFFFFFFF).to_le_bytes());
     }
 
     pub fn mov_reg_reg(&mut self, destination: &str, source: &str) {
@@ -614,11 +617,12 @@ impl Assembler {
         let base_code = register(base);
         assert_ne!(base_code, register("rsp"));
         let prefix = rex(true, 0, 0, base_code >> 3);
+        let modrm = modrm_byte(0, extension, base_code);
         if (-128..=127).contains(&value) {
-            self.emit([prefix, 0x83, modrm_byte(0, extension, base_code), value as u8 & 0xFF]);
+            self.emit_bytes(&[prefix, 0x83, modrm, value as u8]);
         } else {
-            self.emit([prefix, 0x81, modrm_byte(0, extension, base_code)]);
-            self.emit(((value as u32) & 0xFFFFFFFF).to_le_bytes());
+            let imm = (value as u32).to_le_bytes();
+            self.emit_bytes(&[prefix, 0x81, modrm, imm[0], imm[1], imm[2], imm[3]]);
         }
     }
 
@@ -627,12 +631,13 @@ impl Assembler {
         let dst = register(destination);
         let base_code = register(base);
         let wide = !(-128..=127).contains(&displacement);
-        self.emit([rex(false, dst >> 3, 0, base_code >> 3), 0x0F, 0xB6,
-                   modrm_byte(if wide { 2 } else { 1 }, dst, base_code)]);
+        let r = rex(false, dst >> 3, 0, base_code >> 3);
+        let modrm = modrm_byte(if wide { 2 } else { 1 }, dst, base_code);
         if wide {
-            self.emit(((displacement as u32) & 0xFFFFFFFF).to_le_bytes());
+            let d = (displacement as u32).to_le_bytes();
+            self.emit_bytes(&[r, 0x0F, 0xB6, modrm, d[0], d[1], d[2], d[3]]);
         } else {
-            self.emit([displacement as u8 & 0xFF]);
+            self.emit_bytes(&[r, 0x0F, 0xB6, modrm, displacement as u8]);
         }
     }
 
@@ -654,12 +659,13 @@ impl Assembler {
     fn memory_base(&mut self, opcode: u8, reg: u8, base: &str, displacement: i64, rex_w: bool) {
         let base_code = register(base);
         let wide = !(-128..=127).contains(&displacement);
-        self.emit([rex(rex_w, reg >> 3, 0, base_code >> 3), opcode,
-                   modrm_byte(if wide { 2 } else { 1 }, reg, base_code)]);
+        let r = rex(rex_w, reg >> 3, 0, base_code >> 3);
+        let modrm = modrm_byte(if wide { 2 } else { 1 }, reg, base_code);
         if wide {
-            self.emit(((displacement as u32) & 0xFFFFFFFF).to_le_bytes());
+            let d = (displacement as u32).to_le_bytes();
+            self.emit_bytes(&[r, opcode, modrm, d[0], d[1], d[2], d[3]]);
         } else {
-            self.emit([displacement as u8 & 0xFF]);
+            self.emit_bytes(&[r, opcode, modrm, displacement as u8]);
         }
     }
 
@@ -705,16 +711,14 @@ impl Assembler {
         assert_ne!(base_code, register("rsp"));
         assert_ne!(index_code, register("rsp"));
         let wide = !(-128..=127).contains(&displacement);
-        self.emit([
-            rex(true, reg >> 3, index_code >> 3, base_code >> 3),
-            opcode,
-            modrm_byte(if wide { 2 } else { 1 }, reg, 4),
-            (scale_log2 << 6) | ((index_code & 7) << 3) | (base_code & 7),
-        ]);
+        let r = rex(true, reg >> 3, index_code >> 3, base_code >> 3);
+        let modrm = modrm_byte(if wide { 2 } else { 1 }, reg, 4);
+        let sib = (scale_log2 << 6) | ((index_code & 7) << 3) | (base_code & 7);
         if wide {
-            self.emit(((displacement as u32) & 0xFFFFFFFF).to_le_bytes());
+            let d = (displacement as u32).to_le_bytes();
+            self.emit_bytes(&[r, opcode, modrm, sib, d[0], d[1], d[2], d[3]]);
         } else {
-            self.emit([displacement as u8 & 0xFF]);
+            self.emit_bytes(&[r, opcode, modrm, sib, displacement as u8]);
         }
     }
 
@@ -722,10 +726,12 @@ impl Assembler {
         let dst = register(destination);
         let base_code = register(base);
         assert_ne!(base_code, register("rsp"));
+        let modrm = modrm_byte(0, dst, base_code);
         if dst >= 8 || base_code >= 8 {
-            self.emit([rex(false, dst >> 3, 0, base_code >> 3)]);
+            self.emit_bytes(&[rex(false, dst >> 3, 0, base_code >> 3), 0x0F, 0xB6, modrm]);
+        } else {
+            self.emit_bytes(&[0x0F, 0xB6, modrm]);
         }
-        self.emit([0x0F, 0xB6, modrm_byte(0, dst, base_code)]);
     }
 
     pub fn movzx_load8_sib(&mut self, destination: &str, base: &str, index: &str) {
@@ -735,14 +741,22 @@ impl Assembler {
         assert_ne!(base_code, register("rsp"));
         assert_ne!(index_code, register("rsp"));
         let forced = base_code & 7 == 5;
+        let mut buf = [0u8; 6];
+        let mut len = 0;
         if dst >= 8 || index_code >= 8 || base_code >= 8 {
-            self.emit([rex(false, dst >> 3, index_code >> 3, base_code >> 3)]);
+            buf[len] = rex(false, dst >> 3, index_code >> 3, base_code >> 3);
+            len += 1;
         }
-        self.emit([0x0F, 0xB6, modrm_byte(if forced { 1 } else { 0 }, dst, 4),
-                   ((index_code & 7) << 3) | (base_code & 7)]);
+        buf[len] = 0x0F;
+        buf[len + 1] = 0xB6;
+        buf[len + 2] = modrm_byte(if forced { 1 } else { 0 }, dst, 4);
+        buf[len + 3] = ((index_code & 7) << 3) | (base_code & 7);
+        len += 4;
         if forced {
-            self.emit([0x00]);
+            buf[len] = 0x00;
+            len += 1;
         }
+        self.emit_bytes(&buf[..len]);
     }
 
     pub fn movzx_from8(&mut self, destination: &str, source: &str) {

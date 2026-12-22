@@ -183,6 +183,8 @@ impl fmt::Display for DiagnosticError {
 impl std::error::Error for DiagnosticError {}
 
 /// One diagnostic as an error, for the stage that cannot continue past it.
+#[cold]
+#[inline(never)]
 pub fn fail(code: &str, message: &str, fix: &str, span: Span, path: &str) -> DiagnosticError {
     DiagnosticError { diagnostics: vec![Diagnostic::new(code, message, fix, span, path)] }
 }

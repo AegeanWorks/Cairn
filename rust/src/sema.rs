@@ -282,6 +282,8 @@ impl Analyzer {
         }
     }
 
+    #[cold]
+    #[inline(never)]
     fn report(&mut self, code: &str, message: &str, fix: &str, span: Span, path: &str) {
         self.diagnostics.push(Diagnostic::new(code, message, fix, span, path));
     }
