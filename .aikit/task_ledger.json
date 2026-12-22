@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797928929.14147,
-    "completed_head": "28cdd09c4cab710ee02d33ebf7890f42f9f714cc",
-    "completed_tree": "4000a822f18f2e2fa34052b6d114937492ff2774",
+    "completed_at": 1797934658.56969,
+    "completed_head": "b1e8773810780e3317f6b2fa2591a901b7113ceb",
+    "completed_tree": "d923d44261e7bdab676497f72919ee9d8edc1323",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797936040.06044,
+    "lease_until": 1797941787.86538,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-speed-size-wave",
-    "updated_at": 1797928840.06044,
+    "task_id": "cairn-front-link-machine-wave",
+    "updated_at": 1797934587.86538,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,67 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "acpRegistry:t3",
-      "checklists": "passed",
-      "description": "[2/2] Done. ADR-650..655 landed: the byte struct prescan classifies only struct/enum/mod; analyze_function uses sema::builtin_arity and pure_functions walks each body once with reverse-call propagation; Assembler pre-sizes labels, fixups and code from the function count; pe::link resolves fixups directly against text_labels plus a small non-text map; the run cache key hashes 8-byte words. Interleaved A/Bs against 4b3d08d: phase total 16.90->14.51 ms (-14.1%) walk and 17.04->14.59 ms (-14.4%) compile; parse -9.4 to -9.6%, generate -15.8 to -17.2%, link -60.5 to -62.5%; build probe 24.64->21.24 ms (-13.8%) and 24.61->21.10 ms (-14.2%); run probe 37.77->34.03 ms (-9.9%) and 40.76->36.81 ms (-9.7%). Emitted images byte-identical (walk SHA-256 3AC9A0AF9CE3336CF9797C27BCD2C45E44C04457693E47D4557594755EA077A8, compile 9F442A4F5E06A3BE93E0F863ADDABDD2D82A9AA7583C5210E85AE4B3D83EDC3A) and all 47 benchmark images match 4b3d08d; 591 golden hashes, 476 tests (1 ignored), 9/9 gates pass. G-004 sweep was refused/contaminated and its record deleted per ADR-240/649, documented in ADR-655.",
-      "files_affected": [],
-      "head": "a95ef7e48b3776f7d006ca5eb2bd0868ccc229e6",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-compile-pipeline",
-      "timestamp": 1797838902.59309,
-      "timestamp_str": "2026-12-21 10:41:42",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "acpRegistry:t3",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-compile-pipeline' completed successfully.",
-      "head": "a95ef7e48b3776f7d006ca5eb2bd0868ccc229e6",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-compile-pipeline",
-      "timestamp": 1797838903.10024,
-      "timestamp_str": "2026-12-21 10:41:43"
-    },
-    {
-      "agent": "acpRegistry:t3",
-      "description": "[1/2] Plan: trim three front-end hot paths with byte-identical output: (1) assembler label methods take a LabelName trait so interned Rc<str> labels reuse the existing Rc without name-table lookups; (2) parse_owned first parses with a deferred-type streaming parser that records not-yet-declared type names instead of running the byte-level struct prescan, and falls back to the exact prescan parser on any parse error, lex error or unresolved type name; (3) sema stores each function's parameter facts in one ParamSignature entry and hoists the extern-pointer lookup out of the argument loop. Target fixed before the wave: phase-probe total -5 percent with parse -8 percent, analyze -8 percent and generate -8 percent; build probe -5 percent; run probe -2 percent; images byte-identical and budgets unchanged.",
-      "files_affected": [],
-      "head": "ebe308b1143e114fb62d04089b581772ac19eea5",
-      "impact_assessment": {
-        "benefits": "Lower front-end time on every compile: parse about -10 percent, analyze about -13 percent, generate about -9 percent; phase total about -8 percent; end-to-end build and run probes improve with byte-identical images.",
-        "mitigation": "Interleaved A/B phase probe against the 4b3d08d compiler; byte-identical walk, compile and 47 benchmark images; 591 golden parity hashes and full cargo test; 9 project gates; G-004 sweep documented in its own ADR.",
-        "risks": "contract: golden parity (591 hashes) pins emitted bytes and diagnostics; dependency: none; concurrency: none; state: the deferred parser is used only for successful parses, and any parse error, lex error or unresolved type name reruns the exact prescan parser so diagnostics stay unchanged; interned Rc<str> labels are already unique and labels stay keyed by string content.",
-        "why": "Profiling the library probe showed parse at 5.0 ms with a 0.75 ms struct prescan, generate at 5.6 ms with 30,998 name intern hits (one per label bind and rel32) and 15,571 label lookups, and analyze at 2.0 ms performing four parameter-map lookups per call plus a per-argument extern-pointer lookup."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "1c39cf63a3e5356991573de15a748a2b28b0efa6b08e79a6cba6318e15a591b4",
-      "status": "in_progress",
-      "task_id": "cairn-frontend-hotpaths",
-      "timestamp": 1797853154.59914,
-      "timestamp_str": "2026-12-21 14:39:14",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "acpRegistry:t3",
       "checklists": "passed",
@@ -406,6 +345,72 @@
       "task_id": "cairn-speed-size-wave",
       "timestamp": 1797928929.14147,
       "timestamp_str": "2026-12-22 11:42:09"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/4] Optimize parser statement/expression/primary dispatch and cold error paths (parser.rs); [2/4] remove redundant pe::link checks, pre-size targets map, and widen fixup cache (pe.rs); [3/4] inline register/condition lookups with cold panic helpers (machine.rs); [4/4] full gates, 47-benchmark parity, ADR-669, and delivery.",
+      "files_affected": [],
+      "head": "d885b250a7b0574ae0b12156af3c0cd2aa12de3a",
+      "impact_assessment": {
+        "benefits": "Faster parse, generate, and link phases with smaller codegen from cold error/panic outlining.",
+        "mitigation": "Interleaved A/B probes against fixed d885b25 baseline, 47/47 benchmark PE parity, and 9/9 AIKit gates.",
+        "risks": "contract: byte-identical PE output and identical diagnostics; dependency: none; concurrency: single-threaded; state: none.",
+        "why": "Further reduce Cairn compile time, runtime, and compiler binary size while preserving byte-identical output."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "52680d24158fae09c078e5c827ab8ae4edd5f270f791f8b8bea87f34100c827a",
+      "status": "in_progress",
+      "task_id": "cairn-front-link-machine-wave",
+      "timestamp": 1797934171.82863,
+      "timestamp_str": "2026-12-22 13:09:31",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[4/4] Parser single-dispatch hot paths, pe::link cleanup and 256-entry fixup cache, cold machine lookup panics (ADR-669); 47/47 benchmark images byte-identical; checklists: passed",
+      "files_affected": [
+        "rust/src/parser.rs",
+        "rust/src/pe.rs",
+        "rust/src/machine.rs",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "d885b250a7b0574ae0b12156af3c0cd2aa12de3a",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-front-link-machine-wave",
+      "timestamp": 1797934587.86538,
+      "timestamp_str": "2026-12-22 13:16:27",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-front-link-machine-wave' completed successfully.",
+      "head": "b1e8773810780e3317f6b2fa2591a901b7113ceb",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-front-link-machine-wave",
+      "timestamp": 1797934658.56969,
+      "timestamp_str": "2026-12-22 13:17:38"
     }
   ],
   "version": 1
