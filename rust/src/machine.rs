@@ -534,25 +534,25 @@ impl Assembler {
 
     pub fn mov_store_rsp_disp(&mut self, offset: i64, source: &str) {
         let src = register(source);
+        let r = rex(true, src >> 3, 0, 0);
         if (-128..=127).contains(&offset) {
-            self.emit([rex(true, src >> 3, 0, 0), 0x89, 0x44 | ((src & 7) << 3), 0x24,
-                       offset as u8 & 0xFF]);
+            self.emit_bytes(&[r, 0x89, 0x44 | ((src & 7) << 3), 0x24, offset as u8]);
         } else {
             // A displacement past 127 needs the 32-bit form; truncating to disp8
             // silently wrote below rsp instead of into the outgoing area.
-            self.emit([rex(true, src >> 3, 0, 0), 0x89, 0x84 | ((src & 7) << 3), 0x24]);
-            self.emit((offset as i32).to_le_bytes());
+            let d = (offset as i32).to_le_bytes();
+            self.emit_bytes(&[r, 0x89, 0x84 | ((src & 7) << 3), 0x24, d[0], d[1], d[2], d[3]]);
         }
     }
 
     pub fn mov_load_rsp_disp(&mut self, offset: i64, destination: &str) {
         let dst = register(destination);
+        let r = rex(true, dst >> 3, 0, 0);
         if (-128..=127).contains(&offset) {
-            self.emit([rex(true, dst >> 3, 0, 0), 0x8B, 0x44 | ((dst & 7) << 3), 0x24,
-                       offset as u8 & 0xFF]);
+            self.emit_bytes(&[r, 0x8B, 0x44 | ((dst & 7) << 3), 0x24, offset as u8]);
         } else {
-            self.emit([rex(true, dst >> 3, 0, 0), 0x8B, 0x84 | ((dst & 7) << 3), 0x24]);
-            self.emit((offset as i32).to_le_bytes());
+            let d = (offset as i32).to_le_bytes();
+            self.emit_bytes(&[r, 0x8B, 0x84 | ((dst & 7) << 3), 0x24, d[0], d[1], d[2], d[3]]);
         }
     }
 
@@ -772,17 +772,30 @@ impl Assembler {
             if self.size_only {
                 self.code_len = new_length;
                 self.tail = [0; 3];
+                for (_, offset) in self.labels.iter_mut() {
+                    if *offset > new_length {
+                        *offset = new_length;
+                    }
+                }
             } else {
                 self.code.truncate(new_length);
-            }
-            for (_, offset) in self.labels.iter_mut() {
-                if *offset > new_length {
-                    *offset = new_length;
+                // Labels and fixups are appended in monotonic offset order, so only
+                // trailing entries can exceed `new_length`.
+                for name in self.label_order.iter().rev() {
+                    if let Some(offset) = self.labels.get_mut(name) {
+                        if *offset > new_length {
+                            *offset = new_length;
+                        } else {
+                            break;
+                        }
+                    }
                 }
-            }
-            for entry in self.fixups.iter_mut() {
-                if entry.0 > new_length {
-                    entry.0 = new_length;
+                for entry in self.fixups.iter_mut().rev() {
+                    if entry.0 > new_length {
+                        entry.0 = new_length;
+                    } else {
+                        break;
+                    }
                 }
             }
         }
@@ -791,25 +804,24 @@ impl Assembler {
     fn movzx(&mut self, extension: u8, destination: &str, source: &str) {
         let dst = register(destination);
         let src = register(source);
+        let modrm = modrm_byte(3, dst, src);
         if dst >= 8 || src >= 8 {
-            self.emit([rex(false, dst >> 3, 0, src >> 3)]);
+            self.emit_bytes(&[rex(false, dst >> 3, 0, src >> 3), 0x0F, extension, modrm]);
+        } else {
+            self.emit_bytes(&[0x0F, extension, modrm]);
         }
-        self.emit([0x0F, extension, modrm_byte(3, dst, src)]);
     }
 
     pub fn xor_zero(&mut self, reg: &str) {
         let code = register(reg);
-        self.emit([rex(false, code >> 3, 0, code >> 3), 0x31, modrm_byte(3, code, code)]);
+        self.emit_bytes(&[rex(false, code >> 3, 0, code >> 3), 0x31, modrm_byte(3, code, code)]);
     }
-
-    /// `add, or, and, sub, xor` set ZF from the result.
-    const ZF_SETTERS: &'static [u8] = &[0x01, 0x09, 0x21, 0x29, 0x31];
 
     pub fn binary(&mut self, opcode: u8, destination: &str, source: &str) {
         let dst = register(destination);
         let src = register(source);
-        self.emit([rex(true, src >> 3, 0, dst >> 3), opcode, modrm_byte(3, src, dst)]);
-        if Self::ZF_SETTERS.contains(&opcode) {
+        self.emit_bytes(&[rex(true, src >> 3, 0, dst >> 3), opcode, modrm_byte(3, src, dst)]);
+        if matches!(opcode, 0x01 | 0x09 | 0x21 | 0x29 | 0x31) {
             self.zf_status = Some(REGISTER_NAMES[dst as usize]);
         }
     }
@@ -818,17 +830,18 @@ impl Assembler {
         self.binary(0x39, left, right);
     }
 
-    fn group1_imm(&mut self, extension: u8, reg: &str, value: i64) {
+    fn group1_imm(&mut self, extension: u8, reg: &str, value: i64) -> u8 {
         assert!((-0x80000000..=0x7FFFFFFF).contains(&value), "immediate does not fit in 32 signed bits");
         let code = register(reg);
         let prefix = rex(true, 0, 0, code >> 3);
         let modrm = 0xC0 | (extension << 3) | (code & 7);
         if (-128..=127).contains(&value) {
-            self.emit([prefix, 0x83, modrm, value as u8 & 0xFF]);
+            self.emit_bytes(&[prefix, 0x83, modrm, value as u8]);
         } else {
-            self.emit([prefix, 0x81, modrm]);
-            self.emit(((value as u32) & 0xFFFFFFFF).to_le_bytes());
+            let imm = (value as u32).to_le_bytes();
+            self.emit_bytes(&[prefix, 0x81, modrm, imm[0], imm[1], imm[2], imm[3]]);
         }
+        code
     }
 
     pub fn add_imm(&mut self, reg: &str, value: i64) {
@@ -847,7 +860,7 @@ impl Assembler {
         let code = cmov_condition(cond);
         let dst = register(destination);
         let src = register(source);
-        self.emit([rex(true, dst >> 3, 0, src >> 3), 0x0F, code, modrm_byte(3, dst, src)]);
+        self.emit_bytes(&[rex(true, dst >> 3, 0, src >> 3), 0x0F, code, modrm_byte(3, dst, src)]);
     }
 
     pub fn cmp_imm(&mut self, reg: &str, value: i64) {
@@ -855,28 +868,29 @@ impl Assembler {
     }
 
     pub fn arith_imm(&mut self, extension: u8, reg: &str, value: i64) {
-        self.group1_imm(extension, reg, value);
-        if ZF_IMM_EXTENSIONS.contains(&extension) {
-            self.zf_status = Some(REGISTER_NAMES[register(reg) as usize]);
+        let code = self.group1_imm(extension, reg, value);
+        if matches!(extension, 0 | 1 | 4 | 5 | 6) {
+            self.zf_status = Some(REGISTER_NAMES[code as usize]);
         }
     }
 
     pub fn imul(&mut self, destination: &str, source: &str) {
         let dst = register(destination);
         let src = register(source);
-        self.emit([rex(true, dst >> 3, 0, src >> 3), 0x0F, 0xAF, modrm_byte(3, dst, src)]);
+        self.emit_bytes(&[rex(true, dst >> 3, 0, src >> 3), 0x0F, 0xAF, modrm_byte(3, dst, src)]);
     }
 
     pub fn imul_imm(&mut self, destination: &str, source: &str, literal: i64) {
         let dst = register(destination);
         let src = register(source);
         if (-2i64.pow(31)..2i64.pow(31)).contains(&literal) {
+            let r = rex(true, dst >> 3, 0, src >> 3);
+            let modrm = modrm_byte(3, dst, src);
             if (-128..128).contains(&literal) {
-                self.emit([rex(true, dst >> 3, 0, src >> 3), 0x6B, modrm_byte(3, dst, src),
-                           literal as u8 & 0xFF]);
+                self.emit_bytes(&[r, 0x6B, modrm, literal as u8]);
             } else {
-                self.emit([rex(true, dst >> 3, 0, src >> 3), 0x69, modrm_byte(3, dst, src)]);
-                self.emit((literal as i32).to_le_bytes());
+                let imm = (literal as i32).to_le_bytes();
+                self.emit_bytes(&[r, 0x69, modrm, imm[0], imm[1], imm[2], imm[3]]);
             }
             return;
         }
@@ -901,26 +915,27 @@ impl Assembler {
     }
 
     pub fn setcc(&mut self, cond: &str) {
-        self.emit([0x0F, 0x90 | condition(cond), 0xC0]);
-        self.emit([0x48, 0x0F, 0xB6, 0xC0]);
+        self.emit_bytes(&[0x0F, 0x90 | condition(cond), 0xC0, 0x48, 0x0F, 0xB6, 0xC0]);
     }
 
     pub fn cqo(&mut self) {
-        self.emit([0x48, 0x99]);
+        self.emit_bytes(&[0x48, 0x99]);
     }
 
     pub fn divide(&mut self, reg: &str, signed: bool) {
         let code = register(reg);
         let extension = if signed { 0x7 } else { 0x6 };
-        self.emit([rex(true, 0, 0, code >> 3), 0xF7, 0xC0 | (extension << 3) | (code & 7)]);
+        self.emit_bytes(&[rex(true, 0, 0, code >> 3), 0xF7, 0xC0 | (extension << 3) | (code & 7)]);
     }
 
     pub fn divide32(&mut self, reg: &str) {
         let code = register(reg);
+        let modrm = 0xC0 | (0x6 << 3) | (code & 7);
         if code >= 8 {
-            self.emit([rex(false, 0, 0, code >> 3)]);
+            self.emit_bytes(&[rex(false, 0, 0, code >> 3), 0xF7, modrm]);
+        } else {
+            self.emit_bytes(&[0xF7, modrm]);
         }
-        self.emit([0xF7, 0xC0 | (0x6 << 3) | (code & 7)]);
     }
 
     pub fn unary(&mut self, extension: u8, reg: &str) {
@@ -1016,13 +1031,13 @@ impl Assembler {
     }
 
     pub fn add_rsp(&mut self, amount: i64) {
-        self.emit([0x48, 0x81, 0xC4]);
-        self.emit((amount as u32).to_le_bytes());
+        let a = (amount as u32).to_le_bytes();
+        self.emit_bytes(&[0x48, 0x81, 0xC4, a[0], a[1], a[2], a[3]]);
     }
 
     pub fn sub_rsp(&mut self, amount: i64) {
-        self.emit([0x48, 0x81, 0xEC]);
-        self.emit((amount as u32).to_le_bytes());
+        let a = (amount as u32).to_le_bytes();
+        self.emit_bytes(&[0x48, 0x81, 0xEC, a[0], a[1], a[2], a[3]]);
     }
 
     pub fn align_rsp(&mut self) {
