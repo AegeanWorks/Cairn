@@ -106,6 +106,7 @@ Floats: `sqrt(f)`, `floor(f)`, `ceil(f)`, `fabs(f)`, `ftrunc(f)`, `fround(f)` (f
 `f64_bits(f)` (f64 -> i64 raw pattern), `f64_from_bits(i)` (i64 -> f64).
 Arena/Buf/Map: `arena_mark() -> i64`, `arena_reset(mark) -> i64` (traps exit 3 out of range);
 `buf_len(b) -> i64`, `buf_clear(b) -> Buf`; `map_len(m) -> i64`, `map_del(m, key) -> Map`.
+Memory/Parse/Stderr: `mem_set(dst, byte, n)`, `mem_copy(dst, src, n)`, `mem_cmp(a, b, n)` (-1/0/1, bounds-checked over `[]u8`); `parse_i64(s)` / `is_i64(s)` (signed decimal `[]u8`); `eprint_str(s)` (writes `[]u8` to stderr).
 Slices: `[]T` is data plus element count; every index is checked and an out-of-range access exits 3; `a[..]` slices an array, `b"..."` is a byte-literal slice; `slice_len(s)` answers the count; stride is 1/4/8 by element type. Slice arguments and returns are two words: address then count, returned in rax/rdx.
 Unsigned: `ucmp_lt/le/gt/ge(a, b)` return 1/0 for unsigned order; `udiv(a, b)` and
 `umod(a, b)` are unsigned division and remainder; `ushr(a, n)` is a logical right shift.

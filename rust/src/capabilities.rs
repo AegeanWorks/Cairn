@@ -219,6 +219,12 @@ fn capabilities() -> Json {
             ("map_has", Json::string("map_has(m, key) -> 1/0, so a stored zero is distinguishable")),
             ("map_len", Json::string("map_len(m) -> i64; current entry count")),
             ("map_del", Json::string("map_del(m, key) -> Map; swap-removes key if present")),
+            ("mem_set", Json::string("mem_set(dst, byte, count) -> i64; checked byte fill over []u8")),
+            ("mem_copy", Json::string("mem_copy(dst, src, count) -> i64; checked byte copy over []u8")),
+            ("mem_cmp", Json::string("mem_cmp(a, b, count) -> -1/0/1; checked unsigned byte compare over []u8")),
+            ("parse_i64", Json::string("parse_i64(s) -> i64; parses signed decimal []u8 (0 if invalid)")),
+            ("is_i64", Json::string("is_i64(s) -> 1/0; validates signed decimal []u8")),
+            ("eprint_str", Json::string("eprint_str(s) -> i64; writes []u8 directly to stderr")),
             ("release", Json::string("arena-wide at a scope boundary; a view is invalid afterwards")),
         ])),        ("layout", object(vec![
             ("slot", Json::string("8 bytes; the frame unit")),

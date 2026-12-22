@@ -286,3 +286,70 @@ fn map_len_and_map_del_update_entries() {
         "0\n3\n3\n2\n0\n100\n300\n3\n400\n"
     );
 }
+
+#[test]
+fn mem_set_copy_and_cmp_work_and_bounds_check() {
+    let source = "fn main() -> i64 {\n\
+        let a: []u8 = arena_alloc(8);\n\
+        let b: []u8 = arena_alloc(8);\n\
+        print(mem_set(a, 65, 4));\n\
+        print(mem_set(b, 65, 4));\n\
+        print(mem_cmp(a, b, 4));\n\
+        let c: []u8 = b\"ABZD\";\n\
+        print(mem_copy(b, c, 4));\n\
+        print(mem_cmp(a, b, 4));\n\
+        print(mem_cmp(b, a, 4));\n\
+        print(b[2]);\n\
+        return 0;\n\
+    }";
+    assert_eq!(run_source("mem-ops", source), "4\n4\n0\n4\n-1\n1\n90\n");
+
+    let (code, _stdout, stderr) = run_output(
+        "mem-set-oob",
+        "fn main() -> i64 {\n\
+            let a: []u8 = arena_alloc(4);\n\
+            print(mem_set(a, 1, 5));\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+}
+
+#[test]
+fn parse_i64_and_is_i64_handle_signs_min_and_invalid() {
+    let source = "fn main() -> i64 {\n\
+        print(is_i64(b\"42\"));\n\
+        print(is_i64(b\"-12345\"));\n\
+        print(is_i64(b\"+99\"));\n\
+        print(is_i64(b\"\"));\n\
+        print(is_i64(b\"-\"));\n\
+        print(is_i64(b\"12a\"));\n\
+        print(parse_i64(b\"0\"));\n\
+        print(parse_i64(b\"42\"));\n\
+        print(parse_i64(b\"-12345\"));\n\
+        print(parse_i64(b\"+99\"));\n\
+        print(parse_i64(b\"-9223372036854775808\"));\n\
+        print(parse_i64(b\"bad\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("parse-i64", source),
+        "1\n1\n1\n0\n0\n0\n0\n42\n-12345\n99\n-9223372036854775808\n0\n"
+    );
+}
+
+#[test]
+fn eprint_str_writes_to_stderr_without_touching_stdout() {
+    let (code, stdout, stderr) = run_output(
+        "eprint-str",
+        "fn main() -> i64 {\n\
+            print(1);\n\
+            let n: i64 = eprint_str(b\"err-msg\\n\");\n\
+            print(n);\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(0));
+    assert_eq!(stdout, "1\n8\n");
+    assert_eq!(stderr, "err-msg\n");
+}

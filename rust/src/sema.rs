@@ -96,6 +96,12 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("map_has", 2),
     ("map_len", 1),
     ("map_del", 2),
+    ("mem_set", 3),
+    ("mem_copy", 3),
+    ("mem_cmp", 3),
+    ("parse_i64", 1),
+    ("is_i64", 1),
+    ("eprint_str", 1),
     ("syscall", 4),
 ];
 
@@ -125,9 +131,10 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "str_rchr" | "str_starts_with" | "str_ends_with" | "ucmp_lt" | "ucmp_le"
         | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr" | "fmin" | "fmax" => Some(2),
         "slice_len" | "slice_data" | "arena_alloc" | "arena_reset" | "buf_new"
-        | "buf_view" | "buf_len" | "buf_clear" | "map_new" | "map_len" => Some(1),
+        | "buf_view" | "buf_len" | "buf_clear" | "map_new" | "map_len"
+        | "parse_i64" | "is_i64" | "eprint_str" => Some(1),
         "slice_from" | "buf_push" | "buf_at" | "map_get" | "map_has" | "map_del" => Some(2),
-        "buf_set" => Some(3),
+        "buf_set" | "mem_set" | "mem_copy" | "mem_cmp" => Some(3),
         "map_set" => Some(3),
         "syscall" => Some(4),
         _ => None,

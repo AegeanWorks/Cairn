@@ -134,7 +134,9 @@ fn main() -> i64 {
   intrinsics; `is_nan(f)` and `is_inf(f)` classify IEEE-754 specials (1/0); `f64_bits` /
   `f64_from_bits` reinterpret raw bits. `arena_mark()` / `arena_reset(m)` snapshot and
   reclaim the bump arena; `buf_len`/`buf_clear` and `map_len`/`map_del` inspect and reset
-  or delete entries in `Buf` and `Map`.
+  or delete entries in `Buf` and `Map`; `mem_set`/`mem_copy`/`mem_cmp` provide checked
+  byte-slice memory ops; `parse_i64`/`is_i64` parse and validate signed decimal `[]u8`
+  slices; `eprint_str(s)` writes a byte slice to stderr.
   `popcount(x)` returns the number of set bits in `x`'s unsigned 64-bit reading.
   `clz(x)` returns the number of leading zeros in that reading (64 for zero).
   `ctz(x)` returns the number of trailing zeros in that reading (64 for zero).
