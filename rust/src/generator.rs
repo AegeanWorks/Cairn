@@ -977,10 +977,10 @@ pub struct CodeGenerator<'a> {
     pub assembler: Assembler,
     pub rodata: ReadOnlyData,
     pub writable: WritableData,
-    str_labels: std::collections::BTreeMap<String, String>,
+    str_labels: FastMap<String, std::rc::Rc<str>>,
     counter: usize,
     depth: i64,
-    epilogue: String,
+    epilogue: std::rc::Rc<str>,
     delta_slot: i64,
     delta_value: i64,
     inline_depth: usize,
@@ -1068,7 +1068,7 @@ pub struct CodeGenerator<'a> {
     /// Whether the current frame reserved a pad slot usable as a call left-hold.
     pad_slot_active: bool,
     /// Caller-saved extra homes that must be preserved across machine calls.
-    extra_homes: Vec<String>,
+    extra_homes: Vec<&'static str>,
     /// The current function's f64 slots; their loads and stores ride xmm0
     /// and they never take a general-purpose home.
     float_slots: std::collections::BTreeSet<i64>,
@@ -1076,7 +1076,7 @@ pub struct CodeGenerator<'a> {
     /// callee-preserved home removes the frame round trip from every float
     /// load and store; a function that makes calls saves its homes in the
     /// frame's save area, a leaf needs no save.
-    float_homes: Vec<(i64, String)>,
+    float_homes: Vec<(i64, &'static str)>,
     /// Whether the current function returns an f64 (in xmm0).
     current_return_float: bool,
     /// Whether the current function returns a slice: data in rax, length in rdx.
@@ -1084,7 +1084,7 @@ pub struct CodeGenerator<'a> {
     /// The current function's aggregate return width in words, or 0 (ADR-395).
     current_return_aggregate: i64,
     /// f64 literal bits -> the `.rodata` label that materializes them.
-    float_labels: std::collections::BTreeMap<u64, String>,
+    float_labels: FastMap<u64, std::rc::Rc<str>>,
     /// Per-loop float hoist plans (statement pointer -> bits + xmm hoist register).
     float_hoist_plans: std::collections::BTreeMap<usize, Vec<(u64, String)>>,
     /// The active loop nest's hoisted float constants: bits -> hoist register.
@@ -1105,6 +1105,7 @@ struct FunctionFacts {
     array_widths: std::collections::BTreeMap<i64, u8>,
     string_bounds: std::collections::BTreeMap<i64, i64>,
     ranks: Vec<u32>,
+    has_while: bool,
 }
 
 fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
@@ -1236,6 +1237,7 @@ fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
                     }
                 }
                 Stmt::While { condition, body, .. } => {
+                    facts.has_while = true;
                     expression(condition, facts, true, depth + 1);
                     if let Expr::Binary { op, children, .. } =
                         crate::optimize::peel_parens(Some(condition)).unwrap()
@@ -1284,6 +1286,7 @@ fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
             .collect(),
         string_bounds: std::collections::BTreeMap::new(),
         ranks: vec![0; function.slots],
+        has_while: false,
     };
     let mut str_lens = std::collections::BTreeMap::new();
     let mut bounds: Vec<(i64, i64)> = Vec::new();
@@ -1314,10 +1317,10 @@ impl<'a> CodeGenerator<'a> {
             assembler: Assembler::new(),
             rodata: ReadOnlyData::default(),
             writable: WritableData::default(),
-            str_labels: std::collections::BTreeMap::new(),
+            str_labels: FastMap::default(),
             counter: 0,
             depth: 0,
-            epilogue: String::new(),
+            epilogue: std::rc::Rc::from(""),
             delta_slot: -1,
             delta_value: 0,
             inline_depth: 0,
@@ -1368,7 +1371,7 @@ impl<'a> CodeGenerator<'a> {
             current_return_float: false,
             current_return_slice: false,
             current_return_aggregate: 0,
-            float_labels: std::collections::BTreeMap::new(),
+            float_labels: FastMap::default(),
             float_hoist_plans: std::collections::BTreeMap::new(),
             float_hoist_imm: std::collections::BTreeMap::new(),
         }
@@ -1682,15 +1685,15 @@ impl<'a> CodeGenerator<'a> {
         }
     }
 
-    fn string_label(&mut self, text: &str) -> String {
+    fn string_label(&mut self, text: &str) -> std::rc::Rc<str> {
         if let Some(label) = self.str_labels.get(text) {
-            return label.clone();
+            return std::rc::Rc::clone(label);
         }
-        let label = format!("cairn.str.{}", self.str_labels.len());
+        let label: std::rc::Rc<str> = std::rc::Rc::from(format!("cairn.str.{}", self.str_labels.len()));
         let mut bytes = text.as_bytes().to_vec();
         bytes.push(0);
         self.rodata.add(&label, &bytes);
-        self.str_labels.insert(text.to_string(), label.clone());
+        self.str_labels.insert(text.to_string(), std::rc::Rc::clone(&label));
         label
     }
 
@@ -1807,17 +1810,27 @@ impl<'a> CodeGenerator<'a> {
         let mut epilogue = String::with_capacity(function_name.len() + 9);
         epilogue.push_str(&function_name);
         epilogue.push_str(".epilogue");
-        self.epilogue = epilogue;
+        self.epilogue = std::rc::Rc::from(epilogue);
         self.assembler.label(&function_name);
         let mut facts = analyze_function(function);
         self.arrays = std::mem::take(&mut facts.arrays);
         self.float_slots = std::mem::take(&mut facts.float_slots);
         self.current_return_float = function.return_type == "f64";
         self.current_return_slice = function.return_type.starts_with("[]");
-        self.current_return_aggregate = self.struct_slots.get(&function.return_type)
-            .or_else(|| self.enum_slots.get(&function.return_type))
-            .map(|slots| *slots as i64)
-            .unwrap_or(0);
+        self.current_return_aggregate = if self.struct_first.allows(&function.return_type) {
+            self.struct_slots.get(&function.return_type).copied()
+        } else {
+            None
+        }
+        .or_else(|| {
+            if self.enum_first.allows(&function.return_type) {
+                self.enum_slots.get(&function.return_type).copied()
+            } else {
+                None
+            }
+        })
+        .map(|slots| slots as i64)
+        .unwrap_or(0);
         let mut ranked = Self::home_slots(function, &self.arrays, &facts.ranks);
         // A float slot never takes a general-purpose home (routing its value
         // through rax would lose the low bits); it takes an xmm home instead,
@@ -1834,7 +1847,7 @@ impl<'a> CodeGenerator<'a> {
         });
         self.float_homes = float_ranked.iter()
             .zip(crate::codegen::FLOAT_HOME_REGISTERS.iter())
-            .map(|(slot, register)| (*slot, register.to_string()))
+            .map(|(slot, register)| (*slot, *register))
             .collect();
         let callee_homes = crate::codegen::HOME_REGISTERS.len();
         let callee_count = ranked.len().min(callee_homes);
@@ -1845,7 +1858,7 @@ impl<'a> CodeGenerator<'a> {
             .map(|(slot, register)| (*slot, *register))
             .collect();
         self.extra_homes = crate::codegen::EXTRA_HOME_REGISTERS.iter()
-            .take(extra_count).map(|name| name.to_string()).collect();
+            .take(extra_count).copied().collect();
         homes.extend(
             ranked[callee_count..callee_count + extra_count]
                 .iter()
@@ -1900,14 +1913,19 @@ impl<'a> CodeGenerator<'a> {
         let body: &crate::syntax::Block = &function.body;
         self.string_bounds = std::mem::take(&mut facts.string_bounds);
         self.nonnegative_slots = std::mem::take(&mut facts.nonnegative_slots);
-        if !frame_function && !delta_eligible && self.inline_depth == 0 {
+        if facts.has_while && !frame_function && !delta_eligible && self.inline_depth == 0 {
             self.plan_constant_hoists(body, callee_count);
         } else {
             self.hoist_plans.clear();
             self.hoist_imm.clear();
             self.hoist_homes.clear();
         }
-        self.plan_float_hoists(body);
+        if facts.has_while {
+            self.plan_float_hoists(body);
+        } else {
+            self.float_hoist_plans.clear();
+            self.float_hoist_imm.clear();
+        }
         self.stdin_base = None;
         self.stdin_cursor = None;
         self.stdin_count = None;
@@ -2056,7 +2074,7 @@ impl<'a> CodeGenerator<'a> {
             let parameter_float = self.float_slots.contains(&parameter.slot);
             let float_home = self.float_homes.iter()
                 .find(|(slot, _)| *slot == parameter.slot)
-                .map(|(_, register)| register.clone());
+                .map(|(_, register)| *register);
             if parameter_words > 1 {
                 // A slice, struct or enum arrives as one word per value slot
                 // (ADR-391, ADR-394); the first four ride the argument registers.
@@ -3865,7 +3883,7 @@ impl<'a> CodeGenerator<'a> {
                 // One scalar in both lanes: load it once, then broadcast.
                 if let Some(home) = self.float_homes.iter()
                     .find(|(found, _)| found == slot)
-                    .map(|(_, register)| register.as_str())
+                    .map(|(_, register)| *register)
                 {
                     self.assembler.movapd_reg(destination, home);
                 } else {
@@ -5110,7 +5128,7 @@ Some((*slot, *index_slot))
             Expr::Name { slot, .. } => {
                 if let Some(home) = self.float_homes.iter()
                     .find(|(found, _)| found == slot)
-                    .map(|(_, register)| register.as_str())
+                    .map(|(_, register)| *register)
                 {
                     self.assembler.movapd_reg(destination, home);
                 } else {
@@ -5166,7 +5184,7 @@ Some((*slot, *index_slot))
                     if a == b {
                         if let Some(home) = self.float_homes.iter()
                             .find(|(found, _)| found == a)
-                            .map(|(_, register)| register.as_str())
+                            .map(|(_, register)| *register)
                         {
                             if home != destination {
                                 self.assembler.movapd_reg(destination, home);
@@ -5276,7 +5294,7 @@ Some((*slot, *index_slot))
         match crate::optimize::peel_parens(Some(expr)).unwrap() {
             Expr::Name { slot, .. } => self.float_homes.iter()
                 .find(|(found, _)| found == slot)
-                .map(|(_, register)| register.clone()),
+                .map(|(_, register)| (*register).to_string()),
             Expr::FLit { value, .. } => self.float_hoist_imm.get(&value.to_bits()).cloned(),
             _ => None,
         }
@@ -5287,7 +5305,7 @@ Some((*slot, *index_slot))
     fn store_float_slot(&mut self, slot: i64) {
         if let Some(home) = self.float_homes.iter()
             .find(|(found, _)| *found == slot)
-            .map(|(_, register)| register.as_str())
+            .map(|(_, register)| *register)
         {
             self.assembler.movapd_reg(home, "xmm0");
         } else {
@@ -5322,7 +5340,7 @@ Some((*slot, *index_slot))
     fn emit_float_assignment(&mut self, slot: i64, value: &Expr, homes: &[(i64, &str)]) {
         let home = self.float_homes.iter()
             .find(|(found, _)| *found == slot)
-            .map(|(_, register)| register.clone());
+            .map(|(_, register)| *register);
         let compound = matches!(
             crate::optimize::peel_parens(Some(value)).unwrap(),
             Expr::FBinary { .. },
@@ -5371,14 +5389,14 @@ Some((*slot, *index_slot))
     }
 
     /// Materialize a float literal once in `.rodata`, deduplicated by its bits.
-    fn float_label(&mut self, value: f64) -> String {
+    fn float_label(&mut self, value: f64) -> std::rc::Rc<str> {
         let bits = value.to_bits();
         if let Some(label) = self.float_labels.get(&bits) {
-            return label.clone();
+            return std::rc::Rc::clone(label);
         }
-        let label = format!("cairn.flt.{}", self.float_labels.len());
+        let label: std::rc::Rc<str> = std::rc::Rc::from(format!("cairn.flt.{}", self.float_labels.len()));
         self.rodata.add(&label, &bits.to_le_bytes());
-        self.float_labels.insert(bits, label.clone());
+        self.float_labels.insert(bits, std::rc::Rc::clone(&label));
         label
     }
 
@@ -5461,7 +5479,7 @@ Some((*slot, *index_slot))
                 .find(|(found, _)| found == slot).is_some() => {
                 let home = self.float_homes.iter()
                     .find(|(found, _)| found == slot)
-                    .map(|(_, register)| register.as_str()).unwrap();
+                    .map(|(_, register)| *register).unwrap();
                 self.assembler.movapd_reg("xmm1", home);
             }
             _ => self.emit_float_expr_into(left, "xmm1", homes),
@@ -5481,7 +5499,7 @@ Some((*slot, *index_slot))
                         .find(|(found, _)| found == slot).is_some() => {
                         let home = self.float_homes.iter()
                             .find(|(found, _)| found == slot)
-                            .map(|(_, register)| register.as_str()).unwrap();
+                            .map(|(_, register)| *register).unwrap();
                         self.assembler.movapd_reg("xmm0", home);
                         self.assembler.ucomisd("xmm1", "xmm0");
                     }
@@ -5549,7 +5567,7 @@ Some((*slot, *index_slot))
                 .find(|(found, _)| found == slot).is_some() => {
                 let home = self.float_homes.iter()
                     .find(|(found, _)| found == slot)
-                    .map(|(_, register)| register.as_str()).unwrap();
+                    .map(|(_, register)| *register).unwrap();
                 self.assembler.movapd_reg("xmm1", home);
             }
             _ => self.emit_float_expr_into(left, "xmm1", homes),
@@ -5563,7 +5581,7 @@ Some((*slot, *index_slot))
             Expr::Name { slot, .. } => {
                 let home = self.float_homes.iter()
                     .find(|(found, _)| found == slot)
-                    .map(|(_, register)| register.as_str());
+                    .map(|(_, register)| *register);
                 match home {
                     Some(found) => Some(found.to_string()),
                     None => {
@@ -6017,7 +6035,7 @@ Some((*slot, *index_slot))
         let saved_delta = self.delta_value;
         let saved_depth = self.inline_depth;
         self.epilogue = self.fresh(&format!(
-            "{}.pair", crate::codegen::function_label(&self.current_name))).to_string();
+            "{}.pair", crate::codegen::function_label(&self.current_name)));
         self.delta_value -= delta;
         self.inline_depth += 1;
         let body = std::rc::Rc::clone(&self.current_body);
@@ -6096,7 +6114,7 @@ Some((*slot, *index_slot))
         let saved_value = self.delta_value;
         let saved_depth = self.inline_depth;
         let label = self.fresh(&format!("{}.delta", function_label(&self.current_name)));
-        self.epilogue = label.to_string();
+        self.epilogue = label;
         self.inline_depth += 1;
         self.delta_value -= delta;
         let body = std::rc::Rc::clone(&self.current_body);
@@ -6368,7 +6386,7 @@ Some((*slot, *index_slot))
         );
         self.current_name = callee.name.clone();
         self.current_body = std::rc::Rc::new(callee.body.clone());
-        self.epilogue = self.fresh(&format!("{}.copy", crate::codegen::function_label(name))).to_string();
+        self.epilogue = self.fresh(&format!("{}.copy", crate::codegen::function_label(name)));
         self.inline_depth += 1;
         self.delta_slot = -1;
         self.delta_value = 0;
@@ -6959,7 +6977,7 @@ Some((*slot, *index_slot))
                 match &arguments[0] {
                     Expr::Name { slot, .. } => self.load_slot(*slot, "rax", homes),
                     Expr::StrLiteral { text, bytes, .. } => {
-                        let label = if *bytes { self.bytes_label(text).to_string() } else { self.string_label(text) };
+                        let label = if *bytes { self.bytes_label(text) } else { self.string_label(text) };
                         self.assembler.lea_rip("rax", &label);
                     }
                     _ => self.emit_expression(&arguments[0], homes),
@@ -7042,7 +7060,7 @@ Some((*slot, *index_slot))
                 if self.temporaries == 0
                     && matches!(&arguments[0], Expr::IntLiteral { value, .. } if *value == 0)
                     && !expr_has_call(index)
-                    && !self.extra_homes.iter().any(|home| home == "r10" || home == "r11") {
+                    && !self.extra_homes.iter().any(|home| *home == "r10" || *home == "r11") {
                     let miss = self.fresh("arg_byte.miss");
                     let done = self.fresh("arg_byte.done");
                     self.emit_expression(index, homes);
