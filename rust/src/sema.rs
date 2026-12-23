@@ -128,6 +128,12 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("bytes_to_upper", 1),
     ("bytes_chr", 2),
     ("bytes_rchr", 2),
+    ("bytes_sub", 3),
+    ("bytes_concat", 2),
+    ("hash_fnv64", 1),
+    ("map_key_at", 2),
+    ("map_val_at", 2),
+    ("print_bytes", 1),
     ("epoch_ms", 0),
     ("fs_append", 2),
     ("fs_size", 1),
@@ -162,15 +168,16 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr" | "fmin" | "fmax" => Some(2),
         "slice_len" | "slice_data" | "arena_alloc" | "arena_reset" | "buf_new"
         | "buf_view" | "buf_len" | "buf_clear" | "map_new" | "map_len"
-        | "parse_i64" | "is_i64" | "eprint_str" | "sleep_ms" | "fs_read"
-        | "fs_exists" | "fs_remove" | "fs_mkdir" | "fs_rmdir" | "fs_chdir"
-        | "fs_size" | "proc_run" | "env_get" | "bytes_trim"
-        | "bytes_to_lower" | "bytes_to_upper" => Some(1),
+        | "parse_i64" | "is_i64" | "eprint_str" | "print_bytes" | "sleep_ms"
+        | "fs_read" | "fs_exists" | "fs_remove" | "fs_mkdir" | "fs_rmdir"
+        | "fs_chdir" | "fs_size" | "proc_run" | "env_get" | "bytes_trim"
+        | "bytes_to_lower" | "bytes_to_upper" | "hash_fnv64" => Some(1),
         "slice_from" | "buf_push" | "buf_at" | "buf_push_str" | "buf_push_i64"
-        | "buf_push_hex" | "map_get" | "map_has" | "map_del" | "fs_write"
-        | "fs_append" | "fs_rename" | "env_set" | "slice_eq" | "bytes_find"
-        | "bytes_starts_with" | "bytes_ends_with" | "bytes_chr" | "bytes_rchr" => Some(2),
-        "buf_set" | "mem_set" | "mem_copy" | "mem_cmp" => Some(3),
+        | "buf_push_hex" | "map_get" | "map_has" | "map_del" | "map_key_at"
+        | "map_val_at" | "fs_write" | "fs_append" | "fs_rename" | "env_set"
+        | "slice_eq" | "bytes_find" | "bytes_starts_with" | "bytes_ends_with"
+        | "bytes_chr" | "bytes_rchr" | "bytes_concat" => Some(2),
+        "buf_set" | "mem_set" | "mem_copy" | "mem_cmp" | "bytes_sub" => Some(3),
         "map_set" => Some(3),
         "syscall" => Some(4),
         _ => None,
@@ -537,7 +544,8 @@ impl Analyzer {
             | "buf_push_str" | "buf_push_i64" | "buf_push_hex" => Some("Buf"),
             "map_new" | "map_set" | "map_del" => Some("Map"),
             "arena_alloc" | "slice_from" | "buf_view" | "fs_read" | "env_get"
-            | "fs_cwd" | "bytes_trim" | "bytes_to_lower" | "bytes_to_upper" => Some("[]u8"),
+            | "fs_cwd" | "bytes_trim" | "bytes_to_lower" | "bytes_to_upper"
+            | "bytes_sub" | "bytes_concat" => Some("[]u8"),
             _ => None,
         }
     }
@@ -2483,7 +2491,8 @@ impl Analyzer {
         let aggregate_first = match name.as_ref() {
             "buf_push" | "buf_view" | "buf_set" | "buf_len" | "buf_clear"
             | "buf_push_str" | "buf_push_i64" | "buf_push_hex" => Some("Buf"),
-            "map_set" | "map_get" | "map_has" | "map_len" | "map_del" => Some("Map"),
+            "map_set" | "map_get" | "map_has" | "map_len" | "map_del"
+            | "map_key_at" | "map_val_at" => Some("Map"),
             _ => None,
         };
         if let Some(want) = aggregate_first {

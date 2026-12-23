@@ -74,13 +74,13 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-686 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+687 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (84): 8, 9, 26, 29, 31, 45, 54, 107, 112, 118, 141, 145, 146, 147, 161, 167, 203, 209, 216, 227, 250, 253, 276, 277, 278, 310, 340, 351, 376, 377, 386, 389, 394, 395, 400, 409, 415, 422, 423, 431, 433, 434, 435, 436, 437, 438, 453, 458, 461, 479, 480, 486, 487, 489, 490, 491, 493, 496, 497, 505, 538, 545, 547, 548, 551, 559, 562, 570, 592, 605, 608, 618, 626, 630, 631, 632, 633, 638, 647, 649, 651, 665, 679, 685
 - **git** (34): 6, 10, 19, 20, 21, 24, 28, 29, 31, 38, 63, 70, 76, 86, 90, 139, 161, 222, 244, 318, 365, 436, 442, 453, 496, 499, 523, 524, 590, 621, 636, 639, 640, 686
-- **knowledge** (31): 21, 43, 64, 77, 93, 97, 152, 153, 156, 157, 202, 229, 353, 378, 401, 506, 558, 588, 598, 621, 640, 641, 642, 647, 660, 668, 671, 672, 676, 677, 678
+- **knowledge** (32): 21, 43, 64, 77, 93, 97, 152, 153, 156, 157, 202, 229, 353, 378, 401, 506, 558, 588, 598, 621, 640, 641, 642, 647, 660, 668, 671, 672, 676, 677, 678, 687
 - **ledger** (1): 45
 - **license** (7): 60, 284, 600, 656, 660, 661, 683
 - **other** (466): 1, 2, 4, 5, 7, 11, 12, 13, 15, 17, 18, 22, 23, 25, 27, 30, 32, 33, 34, 36, 37, 39, 40, 41, 44, 46, 47, 48, 49, 50, 51, 52, 53, 55, 56, 57, 58, 59, 61, 65, 66, 67, 68, 69, 71, 72, 73, 74, 75, 78, 79, 81, 82, 83, 84, 85, 87, 88, 91, 92, 94, 95, 96, 98, 99, 100, 102, 103, 104, 105, 106, 109, 113, 116, 117, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 132, 134, 135, 136, 137, 140, 143, 144, 149, 150, 151, 154, 155, 158, 159, 160, 162, 163, 164, 165, 166, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 192, 193, 194, 195, 196, 197, 198, 200, 201, 204, 205, 206, 207, 208, 210, 211, 212, 214, 215, 217, 218, 219, 220, 221, 223, 224, 225, 226, 228, 230, 232, 233, 234, 235, 236, 237, 239, 240, 241, 242, 243, 248, 252, 254, 255, 256, 257, 258, 259, 260, 261, 262, 264, 266, 268, 269, 270, 271, 272, 273, 274, 275, 280, 281, 282, 283, 285, 286, 287, 288, 289, 291, 292, 293, 294, 295, 297, 298, 300, 301, 302, 304, 305, 306, 307, 308, 309, 311, 312, 313, 314, 315, 316, 317, 319, 320, 321, 322, 325, 326, 327, 328, 329, 330, 331, 334, 335, 336, 337, 338, 339, 341, 343, 344, 347, 348, 350, 352, 355, 357, 358, 359, 360, 361, 362, 363, 364, 366, 368, 369, 371, 372, 373, 374, 375, 379, 380, 381, 382, 383, 385, 387, 388, 390, 391, 392, 393, 396, 397, 398, 399, 402, 403, 404, 405, 406, 407, 408, 410, 411, 412, 413, 414, 416, 417, 418, 420, 421, 426, 427, 428, 429, 430, 432, 439, 440, 441, 443, 444, 445, 446, 448, 449, 450, 451, 452, 454, 455, 456, 457, 459, 460, 462, 463, 464, 465, 466, 467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 481, 482, 483, 484, 485, 488, 494, 498, 500, 501, 502, 503, 504, 507, 509, 510, 511, 512, 513, 515, 516, 517, 520, 521, 522, 525, 529, 530, 531, 534, 535, 536, 537, 539, 540, 541, 542, 543, 544, 546, 549, 550, 552, 553, 554, 555, 556, 557, 561, 563, 564, 565, 566, 567, 568, 569, 571, 572, 573, 574, 575, 576, 577, 578, 580, 581, 582, 583, 584, 585, 586, 587, 589, 593, 594, 595, 596, 597, 599, 601, 603, 604, 606, 609, 610, 611, 613, 614, 616, 617, 619, 620, 622, 623, 624, 625, 627, 628, 629, 634, 635, 637, 643, 645, 646, 648, 650, 652, 653, 654, 655, 657, 658, 659, 662, 663, 664, 666, 667, 669, 670, 673, 674, 681, 682, 684
@@ -17107,3 +17107,17 @@ external compiler and was verified end to end.
      - `bytes_chr(s, byte) -> i64` and `bytes_rchr(s, byte) -> i64` (binary-safe forward/reverse byte search returning index or `-1`)
   2. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests in `rust/tests/suite/arena.rs`.
 - **Consequences**: Programs that do not call Wave 8 builtins keep the exact same baseline IAT and remain 100% byte-identical across all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images. All 495 tests (1 ignored) and 9/9 strict AIKit gates pass.
+
+### ADR-687: Stdlib Wave 9 — hash_fnv64, Map iteration (map_key_at/map_val_at), bytes_sub/bytes_concat, and print_bytes
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Context**: Cairn programs lacked a built-in byte-slice hash (`hash_fnv64`), indexed iteration over `Map` entries (`map_key_at`, `map_val_at`), bounds-checked sub-slicing (`bytes_sub`), arena-allocated byte-slice concatenation (`bytes_concat`), and direct binary-safe stdout writing of `[]u8` slices (`print_bytes`).
+- **Decision**:
+  1. Add six inline builtins in `sema.rs`, `generator.rs`, `capabilities.rs`, `README.md`, and `LLM_SYSTEM.md`:
+     - `hash_fnv64(s) -> i64` (64-bit FNV-1a over `[]u8`: offset basis `0xcbf29ce484222325`, prime `0x100000001b3`)
+     - `map_key_at(m, index) -> i64` and `map_val_at(m, index) -> i64` (bounds-checked `0 <= index < count` access into `Map` parallel key/value arrays; returns `0` out of bounds)
+     - `bytes_sub(s, start, len) -> []u8` (zero-allocation bounds-checked sub-slice; clamps `start`/`len` to `[0, s.len]`)
+     - `bytes_concat(a, b) -> []u8` (arena-allocated concatenation via `rep movsb` preserving immutability of inputs)
+     - `print_bytes(s) -> i64` (binary-safe stdout write via `OUT_APPEND_LABEL`, returning byte count written)
+  2. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests in `rust/tests/suite/arena.rs`.
+- **Consequences**: Programs that do not call Wave 9 builtins keep the exact same baseline IAT and remain 100% byte-identical across all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images. All 496 tests (1 ignored) and 9/9 strict AIKit gates pass.

@@ -577,3 +577,43 @@ fn epoch_ms_buf_push_hex_case_and_bytes_chr_work() {
         "1\n1\n1\n1\n1\n5\n-1\n-1\n"
     );
 }
+
+#[test]
+fn hash_fnv64_map_iter_bytes_sub_concat_and_print_bytes_work() {
+    let source = "fn main() -> i64 {\n\
+        print(hash_fnv64(b\"\") == -3750763034362895579);\n\
+        print(hash_fnv64(b\"hello\") == hash_fnv64(b\"hello\"));\n\
+        print(hash_fnv64(b\"hello\") != hash_fnv64(b\"world\"));\n\
+        var m: Map = map_new(4);\n\
+        m = map_set(m, 10, 100);\n\
+        m = map_set(m, 20, 200);\n\
+        var sum_k: i64 = 0;\n\
+        var sum_v: i64 = 0;\n\
+        for i in 0..map_len(m) {\n\
+            sum_k = sum_k + map_key_at(m, i);\n\
+            sum_v = sum_v + map_val_at(m, i);\n\
+        }\n\
+        print(sum_k);\n\
+        print(sum_v);\n\
+        let sub: []u8 = bytes_sub(b\"abcdef\", 2, 3);\n\
+        print(slice_eq(sub, b\"cde\"));\n\
+        let joined: []u8 = bytes_concat(b\"foo-\", sub);\n\
+        print(print_bytes(joined));\n\
+        print_char(10);\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave9-stdlib", source),
+        "1\n1\n1\n30\n300\n1\nfoo-cde7\n\n"
+    );
+
+    let (code, _stdout, stderr) = run_output(
+        "bytes-sub-oob",
+        "fn main() -> i64 {\n\
+            let bad: []u8 = bytes_sub(b\"abc\", 2, 5);\n\
+            print(slice_len(bad));\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+}
