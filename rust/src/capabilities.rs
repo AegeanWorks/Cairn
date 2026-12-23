@@ -260,7 +260,13 @@ fn capabilities() -> Json {
             ("epoch_ms", Json::string("epoch_ms() -> i64; UTC Unix epoch milliseconds")),
             ("fs_append", Json::string("fs_append(path, data) -> i64; appends []u8 to file, -1 on error")),
             ("fs_size", Json::string("fs_size(path) -> i64; file byte size or -1 on error")),
+            ("fs_is_dir", Json::string("fs_is_dir(path) -> 1/0; whether path is an existing directory")),
             ("proc_run", Json::string("proc_run(cmd) -> i64; runs subprocess and returns exit code, -1 on spawn error")),
+            ("proc_pid", Json::string("proc_pid() -> i64; current OS process ID")),
+            ("parse_hex", Json::string("parse_hex(s) -> i64; parses unsigned hex []u8 with optional 0x/0X prefix (0 if invalid)")),
+            ("is_hex", Json::string("is_hex(s) -> 1/0; validates hex []u8 with optional 0x/0X prefix")),
+            ("bytes_count", Json::string("bytes_count(hay, needle) -> i64; counts non-overlapping occurrences")),
+            ("bytes_replace", Json::string("bytes_replace(s, from, to) -> []u8; replaces all non-overlapping occurrences in arena")),
             ("release", Json::string("arena-wide at a scope boundary; a view is invalid afterwards")),
         ])),        ("layout", object(vec![
             ("slot", Json::string("8 bytes; the frame unit")),

@@ -617,3 +617,40 @@ fn hash_fnv64_map_iter_bytes_sub_concat_and_print_bytes_work() {
     );
     assert_eq!(code, Some(3), "stderr: {stderr}");
 }
+
+#[test]
+fn fs_is_dir_proc_pid_parse_hex_bytes_count_and_bytes_replace_work() {
+    let source = "fn main() -> i64 {\n\
+        let dir: []u8 = b\"cairn_w10_dir_test\";\n\
+        let file: []u8 = b\"cairn_w10_dir_test/f.txt\";\n\
+        fs_remove(file);\n\
+        fs_rmdir(dir);\n\
+        print(fs_is_dir(dir));\n\
+        fs_mkdir(dir);\n\
+        print(fs_is_dir(dir));\n\
+        fs_write(file, b\"hi\");\n\
+        print(fs_is_dir(file));\n\
+        fs_remove(file);\n\
+        fs_rmdir(dir);\n\
+        let pid: i64 = proc_pid();\n\
+        print(pid > 0);\n\
+        print(pid == proc_pid());\n\
+        print(parse_hex(b\"0xFF\"));\n\
+        print(parse_hex(b\"0X1a2B\"));\n\
+        print(parse_hex(b\"deadbeef\"));\n\
+        print(parse_hex(b\"\") + parse_hex(b\"0x\") + parse_hex(b\"zz\"));\n\
+        print(is_hex(b\"0xFF\") * 1000 + is_hex(b\"0x\") * 100 + is_hex(b\"\") * 10 + is_hex(b\"1g\"));\n\
+        print(bytes_count(b\"banana\", b\"an\"));\n\
+        print(bytes_count(b\"aaaa\", b\"aa\"));\n\
+        print(bytes_count(b\"abc\", b\"\") + bytes_count(b\"abc\", b\"z\"));\n\
+        print(slice_eq(bytes_replace(b\"foo bar foo\", b\"foo\", b\"quux\"), b\"quux bar quux\"));\n\
+        print(slice_eq(bytes_replace(b\"a--b--c\", b\"--\", b\":\"), b\"a:b:c\"));\n\
+        print(slice_eq(bytes_replace(b\"hello\", b\"z\", b\"x\"), b\"hello\"));\n\
+        print(slice_eq(bytes_replace(b\"abc\", b\"\", b\"x\"), b\"abc\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave10-stdlib", source),
+        "0\n1\n0\n1\n1\n255\n6699\n3735928559\n0\n1000\n2\n2\n0\n1\n1\n1\n1\n"
+    );
+}
