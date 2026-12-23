@@ -454,3 +454,47 @@ fn env_get_and_rand_u64_work() {
     }";
     assert_eq!(run_source("env-rand", source), "0\n1\n1\n");
 }
+
+#[test]
+fn fs_cwd_chdir_and_env_set_work() {
+    let dir = std::env::temp_dir().join(format!("cairn-cwd-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir(&dir);
+    let d_str = dir.to_string_lossy().replace('\\', "/");
+    let source = format!(
+        "fn main() -> i64 {{\n\
+            let orig: []u8 = fs_cwd();\n\
+            print(slice_len(orig) > 0);\n\
+            print(fs_mkdir(b\"{d_str}\"));\n\
+            print(fs_chdir(b\"{d_str}\"));\n\
+            let cur: []u8 = fs_cwd();\n\
+            print(bytes_find(cur, b\"cairn-cwd-test-\") >= 0);\n\
+            print(fs_chdir(orig));\n\
+            print(fs_rmdir(b\"{d_str}\"));\n\
+            print(env_set(b\"CAIRN_WAVE6_VAR\", b\"ok123\"));\n\
+            let v: []u8 = env_get(b\"CAIRN_WAVE6_VAR\");\n\
+            print(slice_eq(v, b\"ok123\"));\n\
+            return 0;\n\
+        }}"
+    );
+    assert_eq!(run_source("cwd-env-set", &source), "1\n1\n1\n1\n1\n1\n1\n1\n");
+    let _ = std::fs::remove_dir(&dir);
+}
+
+#[test]
+fn buf_push_str_bytes_find_and_bytes_trim_work() {
+    let source = "fn main() -> i64 {\n\
+        var b: Buf = buf_new(4);\n\
+        b = buf_push_str(b, b\"  hello\");\n\
+        b = buf_push_str(b, b\" world!\\t\\n\");\n\
+        let v: []u8 = buf_view(b);\n\
+        print(slice_len(v));\n\
+        let t: []u8 = bytes_trim(v);\n\
+        print(slice_eq(t, b\"hello world!\"));\n\
+        print(bytes_find(t, b\"world\"));\n\
+        print(bytes_find(t, b\"xyz\"));\n\
+        print(bytes_find(t, b\"\"));\n\
+        print(slice_len(bytes_trim(b\"   \\t\\n  \")));\n\
+        return 0;\n\
+    }";
+    assert_eq!(run_source("buf-bytes-ops", source), "16\n1\n6\n-1\n0\n0\n");
+}
