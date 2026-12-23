@@ -58,6 +58,51 @@ fn arena_alloc_returns_a_checked_slice() {
 }
 
 #[test]
+fn an_arena_size_out_of_range_traps_instead_of_moving_the_cursor_back() {
+    // Each size wraps the bump, so the next allocation would overlap `kept`.
+    for (name, size, request) in [
+        ("alloc-negative", "0 - 8", "let r: []u8 = arena_alloc(n);"),
+        ("buf-negative", "0 - 8", "let r: Buf = buf_new(n);"),
+        ("map-negative", "0 - 1", "let r: Map = map_new(n);"),
+        ("map-wrapping", "1 << 61", "let r: Map = map_new(n);"),
+        ("alloc-literal", "0", "let r: []u8 = arena_alloc(0 - 8);"),
+    ] {
+        let (code, stdout, _) = run_output(name, &format!(
+            "fn main() -> i64 {{\n\
+                var n: i64 = {size};\n\
+                let kept: []u8 = arena_alloc(16);\n\
+                print(slice_len(kept));\n\
+                {request}\n\
+                print(1);\n\
+                return 0;\n\
+            }}"
+        ));
+        assert_eq!((code, stdout.as_str()), (Some(3), "16\n"), "{name}");
+    }
+}
+
+#[test]
+fn arena_sizes_at_the_bounds_still_succeed() {
+    assert_eq!(
+        run_source(
+            "size-bounds",
+            "fn main() -> i64 {\n\
+                var none: i64 = 0;\n\
+                var all: i64 = 16777216;\n\
+                print(slice_len(arena_alloc(none)));\n\
+                var b: Buf = buf_new(none);\n\
+                b = buf_push(b, 65);\n\
+                print(buf_len(b));\n\
+                arena_reset(0);\n\
+                print(slice_len(arena_alloc(all)));\n\
+                return 0;\n\
+            }",
+        ),
+        "0\n1\n16777216\n"
+    );
+}
+
+#[test]
 fn slice_from_builds_a_slice_from_an_address() {
     assert_eq!(
         run_source(
