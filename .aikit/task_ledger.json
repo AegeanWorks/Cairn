@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798004453.68398,
-    "completed_head": "73ba9c7e1909fc936fb293a7c9103d71fd190d54",
-    "completed_tree": "d6dd69d7f9fe2e0e89bf6344c60098271614dea8",
+    "completed_at": 1798012323.24543,
+    "completed_head": "8e849cfad617cdd957312c196938cc03912cb56a",
+    "completed_tree": "ecda64e7ade86327245fdd12680ffbf367e378d8",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798011576.80297,
+    "lease_until": 1798019461.6026,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave8",
-    "updated_at": 1798004376.80297,
+    "task_id": "cairn-stdlib-wave9",
+    "updated_at": 1798012261.6026,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,76 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:neon",
-      "description": "[3/3] Implemented 6 cross-platform OS/FS builtins (fs_write, fs_read, fs_exists, fs_remove, time_ms, sleep_ms) with lazy Win32 IAT imports and extra_homes preservation, updated capabilities/README/LLM_SYSTEM/golden.sha256/ADR-680, verified 591/591 golden checks and 47/47 PE byte-identity; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "5f562f1aa4ca1dce94b45b7e2c17a050b1d7a4d0",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave3",
-      "timestamp": 1797973279.33593,
-      "timestamp_str": "2026-12-23 00:01:19",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:neon",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-stdlib-wave3' completed successfully.",
-      "head": "56c5b83137713bfeb15a7b56ad194db576dfdc3e",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-stdlib-wave3",
-      "timestamp": 1797973387.03197,
-      "timestamp_str": "2026-12-23 00:03:07"
-    },
-    {
-      "agent": "antigravity:neon",
-      "description": "[1/3] Add failing-first tests for multi-file import directive (basic, diamond dedup, cycle detection, missing file, check --json); [2/3] Implement expand_imports in builder.rs and wire into compile_source_for/owned and cli::check_json/owned, plus update README.md and LLM_SYSTEM.md; [3/3] Verify 100% test pass, 591/591 golden parity, 47/47 benchmark PE byte-identity, ADR-681, update-kb, commit, and deliver.",
-      "files_affected": [],
-      "head": "a8f78782bdab53254c82256e1ace6b59cc86d779",
-      "impact_assessment": {
-        "benefits": "Supports real multi-file codebases with deterministic diamond deduplication, cycle detection, and zero overhead on single-file programs.",
-        "mitigation": "Fast-path skips allocation when no import directive is present; failing-first tests cover basic import, diamond dedup, cycle error, missing-file error, and check --json; all 591 golden checks and 47/47 benchmark PE images stay byte-identical.",
-        "risks": "Contract: adds top-level import directive syntax; Dependency: none; Concurrency: none; State: path canonicalization and cycle tracking must handle Windows/POSIX separators and report clean diagnostics without infinite recursion.",
-        "why": "Enable multi-file Cairn projects via top-level import directives so programs can share modules and libraries without manual file concatenation."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "e8b2a10b4e3d5a05f277c83d2a34aaa1e129af887ae8315257d91bf0cff7e1ed",
-      "status": "in_progress",
-      "task_id": "cairn-multifile-imports",
-      "timestamp": 1797973518.97337,
-      "timestamp_str": "2026-12-23 00:05:18",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "antigravity:neon",
       "description": "[3/3] Implemented multi-file top-level import directives in builder.rs and cli.rs with diamond dedup and cycle detection, updated README/LLM_SYSTEM/ADR-681, verified new tests and 591/591 golden checks; checklists: passed",
@@ -480,6 +410,76 @@
       "task_id": "cairn-stdlib-wave8",
       "timestamp": 1798004453.68398,
       "timestamp_str": "2026-12-23 08:40:53"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/3] Add failing-first tests for 6 stdlib Wave 9 builtins (hash_fnv64, map_key_at, map_val_at, bytes_sub, bytes_concat, print_bytes); [2/3] Implement all 6 cross-platform builtins in sema.rs, generator.rs, capabilities.rs, README.md, LLM_SYSTEM.md; [3/3] Verify 100% test pass, 591/591 golden parity, ADR-687, update-kb, commit, and deliver.",
+      "files_affected": [],
+      "head": "d6295425f7b41c62b315b3bfb4f5c41eb020cf38",
+      "impact_assessment": {
+        "benefits": "Completes Map iteration, string-keyed hashing, safe slice manipulation, and stdout slice output across Windows PE32+ and Linux ELF64 with zero overhead on existing binaries.",
+        "mitigation": "Failing-first tests verify FNV-1a known vectors, map iteration + OOB trap, bytes_sub + OOB trap, bytes_concat, and print_bytes; all 590/591 golden hashes stay byte-identical.",
+        "risks": "Contract: expands BUILTINS and capabilities manifest; Dependency: none (reuses existing OUT_APPEND_LABEL and arena); Concurrency: none; State: map_key_at/map_val_at and bytes_sub must bounds-check unsigned and trap exit 3 on violation.",
+        "why": "Add 64-bit FNV-1a hashing (hash_fnv64), bounds-checked Map iteration (map_key_at/map_val_at), safe sub-slicing/concatenation (bytes_sub/bytes_concat), and binary-safe stdout slice printing (print_bytes)."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "1600e547511d632bb18a2a4c49ea9dc2d03d7ff8be24f74d9bcf5d64306a8ab8",
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave9",
+      "timestamp": 1798011897.48851,
+      "timestamp_str": "2026-12-23 10:44:57",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[3/3] Implemented hash_fnv64, map_key_at, map_val_at, bytes_sub, bytes_concat, print_bytes; 496/496 tests + golden hashes pass; ADR-687; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "d6295425f7b41c62b315b3bfb4f5c41eb020cf38",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave9",
+      "timestamp": 1798012261.6026,
+      "timestamp_str": "2026-12-23 10:51:01",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-stdlib-wave9' completed successfully.",
+      "head": "8e849cfad617cdd957312c196938cc03912cb56a",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-stdlib-wave9",
+      "timestamp": 1798012323.24543,
+      "timestamp_str": "2026-12-23 10:52:03"
     }
   ],
   "version": 1
