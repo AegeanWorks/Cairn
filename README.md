@@ -136,9 +136,9 @@ fn main() -> i64 {
   reclaim the bump arena; `buf_len`/`buf_clear` and `map_len`/`map_del` inspect and reset
   or delete entries in `Buf` and `Map`; `mem_set`/`mem_copy`/`mem_cmp` provide checked
   byte-slice memory ops; `parse_i64`/`is_i64` parse and validate signed decimal `[]u8`
-  slices; `parse_hex`/`is_hex` parse and validate hexadecimal `[]u8` slices; `eprint_str(s)` writes a byte slice to stderr; `fs_write`/`fs_append`/`fs_read`/`fs_size`/`fs_exists`/`fs_is_dir`/`fs_remove`/`fs_mkdir`/`fs_rmdir`/`fs_rename`/`fs_cwd`/`fs_chdir`
+  slices; `parse_hex`/`is_hex` parse and validate hexadecimal `[]u8` slices; `eprint_str(s)` writes a byte slice to stderr; `stdin_read_all()` reads all remaining stdin into the arena; `fs_write`/`fs_append`/`fs_read`/`fs_size`/`fs_exists`/`fs_is_dir`/`fs_is_file`/`fs_copy`/`fs_remove`/`fs_mkdir`/`fs_rmdir`/`fs_rename`/`fs_cwd`/`fs_chdir`
   provide cross-platform file and directory I/O; `proc_run(cmd)`/`proc_pid()` run subprocesses and query PID; `env_get`/`env_set` read and write environment variables;
-  `rand_u64()` returns 64-bit OS randomness; `hash_fnv64(s)` hashes byte slices; `map_key_at`/`map_val_at` iterate `Map` entries; `buf_push_str`/`buf_push_i64`/`buf_push_hex`/`print_bytes`/`slice_eq`/`bytes_find`/`bytes_count`/`bytes_replace`/`bytes_trim`/`bytes_starts_with`/`bytes_ends_with`/`bytes_to_lower`/`bytes_to_upper`/`bytes_chr`/`bytes_rchr`/`bytes_sub`/`bytes_concat` operate on byte slices and buffers; `time_ms()`/`epoch_ms()`/`sleep_ms(ms)` provide monotonic/UTC clocks and sleep.
+  `rand_u64()` returns 64-bit OS randomness; `hash_fnv64(s)` hashes byte slices; `map_key_at`/`map_val_at` iterate `Map` entries; `buf_push_str`/`buf_push_i64`/`buf_push_hex`/`print_bytes`/`slice_eq`/`bytes_cmp`/`bytes_find`/`bytes_count`/`bytes_replace`/`bytes_repeat`/`bytes_reverse`/`bytes_trim`/`bytes_starts_with`/`bytes_ends_with`/`bytes_to_lower`/`bytes_to_upper`/`bytes_chr`/`bytes_rchr`/`bytes_sub`/`bytes_concat` operate on byte slices and buffers; `time_ms()`/`epoch_ms()`/`sleep_ms(ms)` provide monotonic/UTC clocks and sleep.
   `popcount(x)` returns the number of set bits in `x`'s unsigned 64-bit reading.
   `clz(x)` returns the number of leading zeros in that reading (64 for zero).
   `ctz(x)` returns the number of trailing zeros in that reading (64 for zero).

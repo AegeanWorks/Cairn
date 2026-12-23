@@ -654,3 +654,88 @@ fn fs_is_dir_proc_pid_parse_hex_bytes_count_and_bytes_replace_work() {
         "0\n1\n0\n1\n1\n255\n6699\n3735928559\n0\n1000\n2\n2\n0\n1\n1\n1\n1\n"
     );
 }
+
+#[test]
+fn map_set_small_keys_and_wave11_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        var m: Map = map_new(8);\n\
+        for k in 0..8 {\n\
+            m = map_set(m, k, k * 10 + 1);\n\
+        }\n\
+        print(map_len(m));\n\
+        print(map_get(m, 0));\n\
+        print(map_get(m, 7));\n\
+        print(slice_eq(bytes_repeat(b\"ab\", 3), b\"ababab\"));\n\
+        print(slice_len(bytes_repeat(b\"ab\", 0)) + slice_len(bytes_repeat(b\"ab\", -2)) + slice_len(bytes_repeat(b\"\", 5)));\n\
+        print(slice_eq(bytes_reverse(b\"abcdef\"), b\"fedcba\"));\n\
+        print(slice_len(bytes_reverse(b\"\")));\n\
+        print(bytes_cmp(b\"abc\", b\"abc\"));\n\
+        print(bytes_cmp(b\"abc\", b\"abd\"));\n\
+        print(bytes_cmp(b\"abd\", b\"abc\"));\n\
+        print(bytes_cmp(b\"ab\", b\"abc\"));\n\
+        print(bytes_cmp(b\"abc\", b\"ab\"));\n\
+        let dir: []u8 = b\"cairn_w11_test_dir\";\n\
+        let src: []u8 = b\"cairn_w11_test_dir/a.txt\";\n\
+        let dst: []u8 = b\"cairn_w11_test_dir/b.txt\";\n\
+        fs_remove(src);\n\
+        fs_remove(dst);\n\
+        fs_rmdir(dir);\n\
+        fs_mkdir(dir);\n\
+        fs_write(src, b\"hello copy\");\n\
+        print(fs_is_file(dir));\n\
+        print(fs_is_file(src));\n\
+        print(fs_copy(src, dst));\n\
+        print(fs_is_file(dst));\n\
+        print(slice_eq(fs_read(dst), b\"hello copy\"));\n\
+        print(fs_copy(b\"cairn_w11_no_such_file\", dst));\n\
+        fs_remove(src);\n\
+        fs_remove(dst);\n\
+        fs_rmdir(dir);\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave11-stdlib", source),
+        "8\n1\n71\n1\n0\n1\n0\n0\n-1\n1\n-1\n1\n0\n1\n1\n1\n1\n0\n"
+    );
+
+    // Verify stdin_read_all with piped input
+    let folder = scratch("wave11-stdin");
+    let src_path = folder.join("stdin_test.crn");
+    let exe_path = folder.join(if cfg!(windows) { "stdin_test.exe" } else { "stdin_test" });
+    std::fs::write(
+        &src_path,
+        "fn main() -> i64 {\n\
+            let data: []u8 = stdin_read_all();\n\
+            print(slice_len(data));\n\
+            print(slice_eq(data, b\"hello\\nworld!\"));\n\
+            return 0;\n\
+        }",
+    )
+    .unwrap();
+    let build = std::process::Command::new(binary())
+        .arg("build")
+        .arg(&src_path)
+        .arg("-o")
+        .arg(&exe_path)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let mut child = std::process::Command::new(&exe_path)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        child.stdin.as_mut().unwrap().write_all(b"hello\nworld!").unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "12\n1\n");
+}

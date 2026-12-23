@@ -92,8 +92,8 @@ fn uses_arena(program: &Program) -> bool {
             | "buf_push_str" | "buf_push_i64" | "buf_push_hex"
             | "map_new" | "map_set" | "map_get" | "map_has" | "map_len" | "map_del"
             | "map_key_at" | "map_val_at"
-            | "fs_read" | "env_get" | "fs_cwd" | "bytes_to_lower" | "bytes_to_upper"
-            | "bytes_concat" | "bytes_replace")
+            | "fs_read" | "env_get" | "fs_cwd" | "stdin_read_all" | "bytes_to_lower" | "bytes_to_upper"
+            | "bytes_concat" | "bytes_replace" | "bytes_repeat" | "bytes_reverse")
     }
     fn scan_expression(expression: &Expr) -> bool {
         match expression {
@@ -7297,6 +7297,36 @@ Some((*slot, *index_slot))
                 self.emit_bytes_replace(arguments, homes);
                 return;
             }
+            "bytes_repeat" => {
+                self.emit_bytes_repeat(arguments, homes);
+                return;
+            }
+            "bytes_reverse" => {
+                self.emit_bytes_reverse(arguments, homes);
+                return;
+            }
+            "bytes_cmp" => {
+                self.emit_bytes_cmp(arguments, homes);
+                return;
+            }
+            "fs_is_file" => {
+                self.push_extra_homes();
+                self.emit_fs_is_file(arguments, homes);
+                self.pop_extra_homes();
+                return;
+            }
+            "fs_copy" => {
+                self.push_extra_homes();
+                self.emit_fs_copy(arguments, homes);
+                self.pop_extra_homes();
+                return;
+            }
+            "stdin_read_all" => {
+                self.push_extra_homes();
+                self.emit_stdin_read_all();
+                self.pop_extra_homes();
+                return;
+            }
             "syscall" => self.emit_syscall(arguments, homes),
             // `slice_data(s)` answers the data word: the address a sub-slice
             // starts from (ADR-407).
@@ -10881,7 +10911,8 @@ Some((*slot, *index_slot))
             self.assembler.syscall();
             self.assembler.test("rax");
             self.assembler.jcc("nz", &no);
-            self.assembler.mov_load32("rax", "rsp", 24); // st_mode
+            self.assembler.mov_reg_reg("rcx", "rsp");
+            self.assembler.mov_load32("rax", "rcx", 24); // st_mode
             self.assembler.mov_imm32("rcx", 0o170000);
             self.assembler.binary(0x21, "rax", "rcx");
             self.assembler.cmp_imm("rax", 0o040000);
@@ -11200,6 +11231,375 @@ Some((*slot, *index_slot))
         self.depth -= 80;
     }
 
+    fn emit_bytes_repeat(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rax"); // s.ptr
+        self.assembler.push("rdx"); // s.len
+        self.depth += 16;
+        self.emit_expression(&arguments[1], homes); // count
+        let empty = self.fresh("brep.empty");
+        let loop_lbl = self.fresh("brep.loop");
+        let copy_done = self.fresh("brep.cdone");
+        let done = self.fresh("brep.done");
+        self.assembler.test("rax");
+        self.assembler.jcc("le", &empty);
+        self.assembler.mov_load_rsp("rdx"); // s.len
+        self.assembler.test("rdx");
+        self.assembler.jcc("z", &empty);
+        self.assembler.push("rax"); // count
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.assembler.imul("rcx", "rdx"); // total = count * s.len
+        self.assembler.push("rcx"); // total
+        self.depth += 16;
+        self.emit_arena_bump(); // rax = dst
+        self.assembler.push("rdi");
+        self.depth += 8;
+        // Stack: [rsp+0]=rdi, [rsp+8]=total, [rsp+16]=count, [rsp+24]=s.len, [rsp+32]=s.ptr
+        self.assembler.mov_reg_reg("rdi", "rax");
+        self.assembler.mov_load_rsp_disp(16, "r8"); // rem = count
+        self.assembler.label(&loop_lbl);
+        self.assembler.test("r8");
+        self.assembler.jcc("z", &copy_done);
+        self.assembler.mov_load_rsp_disp(32, "rsi");
+        self.assembler.mov_load_rsp_disp(24, "rcx");
+        self.assembler.rep_movsb();
+        self.assembler.sub_imm("r8", 1);
+        self.assembler.jmp(&loop_lbl);
+        self.assembler.label(&copy_done);
+        self.assembler.pop("rdi");
+        self.assembler.pop("rdx"); // total
+        self.assembler.add_rsp(24);
+        self.depth -= 40;
+        self.assembler.jmp(&done);
+        self.assembler.label(&empty);
+        self.assembler.add_rsp(16);
+        self.assembler.xor_zero("rax");
+        self.assembler.xor_zero("rdx");
+        self.assembler.label(&done);
+    }
+
+    fn emit_bytes_reverse(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        let loop_lbl = self.fresh("brev.loop");
+        let done = self.fresh("brev.done");
+        self.assembler.test("rdx");
+        self.assembler.jcc("z", &done);
+        self.assembler.push("rax"); // s.ptr
+        self.assembler.push("rdx"); // s.len
+        self.depth += 16;
+        self.assembler.mov_reg_reg("rcx", "rdx");
+        self.emit_arena_bump(); // rax = dst
+        self.assembler.pop("rdx"); // s.len
+        self.assembler.pop("r8");  // s.ptr
+        self.depth -= 16;
+        self.assembler.mov_reg_reg("r9", "rax"); // write_ptr
+        self.assembler.mov_reg_reg("rcx", "rdx"); // rem
+        self.assembler.label(&loop_lbl);
+        self.assembler.test("rcx");
+        self.assembler.jcc("z", &done);
+        self.assembler.sub_imm("rcx", 1);
+        self.assembler.movzx_load8_sib("rsi", "r8", "rcx");
+        self.assembler.mov_store8("r9", 0, "rsi");
+        self.assembler.add_imm("r9", 1);
+        self.assembler.jmp(&loop_lbl);
+        self.assembler.label(&done);
+    }
+
+    fn emit_bytes_cmp(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rax"); // a.ptr
+        self.assembler.push("rdx"); // a.len
+        self.depth += 16;
+        self.emit_slice_into_rax_rdx(&arguments[1], homes);
+        self.assembler.mov_reg_reg("r8", "rax"); // b.ptr
+        self.assembler.mov_reg_reg("r9", "rdx"); // b.len
+        self.assembler.pop("rdx"); // a.len
+        self.assembler.pop("rax"); // a.ptr
+        self.depth -= 16;
+        let have_min = self.fresh("bcmp.min");
+        let loop_lbl = self.fresh("bcmp.loop");
+        let cmp_lens = self.fresh("bcmp.lens");
+        let less = self.fresh("bcmp.lt");
+        let greater = self.fresh("bcmp.gt");
+        let done = self.fresh("bcmp.done");
+        self.assembler.mov_reg_reg("rcx", "rdx");
+        self.assembler.cmp_reg_reg("rcx", "r9");
+        self.assembler.jcc("be", &have_min);
+        self.assembler.mov_reg_reg("rcx", "r9");
+        self.assembler.label(&have_min);
+        self.assembler.push("rdi");
+        self.assembler.push("rcx"); // [rsp+0] = min_len
+        self.depth += 16;
+        self.assembler.xor_zero("rsi");
+        self.assembler.label(&loop_lbl);
+        self.assembler.mov_load_rsp("rcx");
+        self.assembler.cmp_reg_reg("rsi", "rcx");
+        self.assembler.jcc("ae", &cmp_lens);
+        self.assembler.movzx_load8_sib("rcx", "rax", "rsi");
+        self.assembler.movzx_load8_sib("rdi", "r8", "rsi");
+        self.assembler.cmp_reg_reg("rcx", "rdi");
+        self.assembler.jcc("b", &less);
+        self.assembler.jcc("a", &greater);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.jmp(&loop_lbl);
+        self.assembler.label(&cmp_lens);
+        self.assembler.cmp_reg_reg("rdx", "r9");
+        self.assembler.jcc("b", &less);
+        self.assembler.jcc("a", &greater);
+        self.assembler.xor_zero("rax");
+        self.assembler.jmp(&done);
+        self.assembler.label(&less);
+        self.assembler.mov_imm64("rax", -1);
+        self.assembler.jmp(&done);
+        self.assembler.label(&greater);
+        self.assembler.mov_imm32("rax", 1);
+        self.assembler.label(&done);
+        self.assembler.add_rsp(8);
+        self.assembler.pop("rdi");
+        self.depth -= 16;
+    }
+
+    fn emit_fs_is_file(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        let no = self.fresh("isfile.no");
+        let done = self.fresh("isfile.done");
+        if self.target == crate::target::Target::Linux {
+            self.assembler.push("rdi");
+            self.assembler.push("r10");
+            self.assembler.sub_rsp(160);
+            self.depth += 176;
+            self.assembler.mov_reg_reg("rsi", "rax");
+            self.assembler.mov_imm64("rdi", -100); // AT_FDCWD
+            self.assembler.mov_reg_reg("rdx", "rsp");
+            self.assembler.xor_zero("r10");
+            self.assembler.mov_imm32("rax", 262); // SYS_newfstatat
+            self.assembler.syscall();
+            self.assembler.test("rax");
+            self.assembler.jcc("nz", &no);
+            self.assembler.mov_reg_reg("rcx", "rsp");
+            self.assembler.mov_load32("rax", "rcx", 24); // st_mode
+            self.assembler.mov_imm32("rcx", 0o170000);
+            self.assembler.binary(0x21, "rax", "rcx");
+            self.assembler.cmp_imm("rax", 0o100000); // S_IFREG
+            self.assembler.setcc("e");
+            self.assembler.jmp(&done);
+            self.assembler.label(&no);
+            self.assembler.xor_zero("rax");
+            self.assembler.label(&done);
+            self.assembler.add_rsp(160);
+            self.assembler.pop("r10");
+            self.assembler.pop("rdi");
+            self.depth -= 176;
+        } else {
+            self.need_kernel32("GetFileAttributesA");
+            let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+            let frame = 32 + pad;
+            self.assembler.sub_rsp(frame);
+            self.assembler.mov_reg_reg("rcx", "rax");
+            self.assembler.call_indirect_iat("GetFileAttributesA");
+            self.assembler.add_rsp(frame);
+            self.assembler.mov_imm64("rcx", 0xFFFF_FFFF);
+            self.assembler.cmp_reg_reg("rax", "rcx");
+            self.assembler.jcc("e", &no);
+            self.assembler.test_imm("rax", 0x10); // not FILE_ATTRIBUTE_DIRECTORY
+            self.assembler.setcc("z");
+            self.assembler.jmp(&done);
+            self.assembler.label(&no);
+            self.assembler.xor_zero("rax");
+            self.assembler.label(&done);
+        }
+    }
+
+    fn emit_fs_copy(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rax"); // src.ptr
+        self.depth += 8;
+        self.emit_slice_into_rax_rdx(&arguments[1], homes);
+        self.assembler.push("rax"); // dst.ptr
+        self.depth += 8;
+        if self.target == crate::target::Target::Linux {
+            let loop_lbl = self.fresh("fscpy.loop");
+            let ok = self.fresh("fscpy.ok");
+            let close_both_fail = self.fresh("fscpy.cbfail");
+            let close_src_fail = self.fresh("fscpy.csfail");
+            let fail = self.fresh("fscpy.fail");
+            let done = self.fresh("fscpy.done");
+            self.assembler.push("rdi");
+            self.assembler.push("r10");
+            self.assembler.sub_rsp(4112); // [0..4096]=buf, [4096]=src_fd, [4104]=dst_fd
+            self.depth += 4128;
+            // dst.ptr at [rsp+4128], src.ptr at [rsp+4136]
+            self.assembler.mov_imm64("rdi", -100);
+            self.assembler.mov_load_rsp_disp(4136, "rsi");
+            self.assembler.xor_zero("rdx"); // O_RDONLY
+            self.assembler.xor_zero("r10");
+            self.assembler.mov_imm32("rax", 257); // SYS_openat
+            self.assembler.syscall();
+            self.assembler.test("rax");
+            self.assembler.jcc("s", &fail);
+            self.assembler.mov_store_rsp_disp(4096, "rax");
+            self.assembler.mov_imm64("rdi", -100);
+            self.assembler.mov_load_rsp_disp(4128, "rsi");
+            self.assembler.mov_imm32("rdx", 0x241); // O_WRONLY|O_CREAT|O_TRUNC
+            self.assembler.mov_imm32("r10", 0o644);
+            self.assembler.mov_imm32("rax", 257);
+            self.assembler.syscall();
+            self.assembler.test("rax");
+            self.assembler.jcc("s", &close_src_fail);
+            self.assembler.mov_store_rsp_disp(4104, "rax");
+            self.assembler.label(&loop_lbl);
+            self.assembler.mov_load_rsp_disp(4096, "rdi");
+            self.assembler.mov_reg_reg("rsi", "rsp");
+            self.assembler.mov_imm32("rdx", 4096);
+            self.assembler.xor_zero("rax"); // SYS_read
+            self.assembler.syscall();
+            self.assembler.test("rax");
+            self.assembler.jcc("z", &ok);
+            self.assembler.jcc("s", &close_both_fail);
+            self.assembler.mov_reg_reg("rdx", "rax");
+            self.assembler.mov_load_rsp_disp(4104, "rdi");
+            self.assembler.mov_reg_reg("rsi", "rsp");
+            self.assembler.mov_imm32("rax", 1); // SYS_write
+            self.assembler.syscall();
+            self.assembler.test("rax");
+            self.assembler.jcc("s", &close_both_fail);
+            self.assembler.jmp(&loop_lbl);
+            self.assembler.label(&ok);
+            self.assembler.mov_load_rsp_disp(4104, "rdi");
+            self.assembler.mov_imm32("rax", 3);
+            self.assembler.syscall();
+            self.assembler.mov_load_rsp_disp(4096, "rdi");
+            self.assembler.mov_imm32("rax", 3);
+            self.assembler.syscall();
+            self.assembler.mov_imm32("rax", 1);
+            self.assembler.jmp(&done);
+            self.assembler.label(&close_both_fail);
+            self.assembler.mov_load_rsp_disp(4104, "rdi");
+            self.assembler.mov_imm32("rax", 3);
+            self.assembler.syscall();
+            self.assembler.label(&close_src_fail);
+            self.assembler.mov_load_rsp_disp(4096, "rdi");
+            self.assembler.mov_imm32("rax", 3);
+            self.assembler.syscall();
+            self.assembler.label(&fail);
+            self.assembler.xor_zero("rax");
+            self.assembler.label(&done);
+            self.assembler.add_rsp(4112);
+            self.assembler.pop("r10");
+            self.assembler.pop("rdi");
+            self.assembler.add_rsp(16);
+            self.depth -= 4144;
+        } else {
+            self.need_kernel32("CopyFileA");
+            let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+            let frame = 32 + pad;
+            self.assembler.sub_rsp(frame);
+            self.assembler.mov_load_rsp_disp(frame + 8, "rcx"); // src
+            self.assembler.mov_load_rsp_disp(frame, "rdx");     // dst
+            self.assembler.xor_zero("r8");                      // bFailIfExists = FALSE
+            self.assembler.call_indirect_iat("CopyFileA");
+            self.assembler.add_rsp(frame + 16);
+            self.depth -= 16;
+            self.assembler.test("rax");
+            self.assembler.setcc("nz");
+        }
+    }
+
+    fn emit_stdin_read_all(&mut self) {
+        let loop_lbl = self.fresh("stdin.loop");
+        let done = self.fresh("stdin.done");
+        if self.target == crate::target::Target::Linux {
+            self.assembler.push("rdi");
+            self.assembler.sub_rsp(16); // [rsp+0]=start, [rsp+8]=total
+            self.depth += 24;
+            self.assembler.mov_load_rip("rax", crate::runtime::ARENA_CURSOR_LABEL);
+            self.assembler.mov_store_rsp("rax");
+            self.assembler.xor_zero("rax");
+            self.assembler.mov_store_rsp_disp(8, "rax");
+            self.assembler.label(&loop_lbl);
+            self.assembler.mov_load_rsp("rax");
+            self.assembler.mov_load_rsp_disp(8, "rcx");
+            self.assembler.binary(0x01, "rax", "rcx"); // cur = start + total
+            self.assembler.mov_imm32("rdx", crate::runtime::ARENA_SIZE);
+            self.assembler.binary(0x29, "rdx", "rax"); // avail = ARENA_SIZE - cur
+            self.assembler.test("rdx");
+            self.assembler.jcc("le", &done);
+            self.assembler.lea_rip("rsi", crate::runtime::ARENA_LABEL);
+            self.assembler.lea_scale("rsi", "rsi", "rax", 0, 0);
+            self.assembler.xor_zero("rdi"); // STDIN_FILENO
+            self.assembler.xor_zero("rax"); // SYS_read
+            self.assembler.syscall();
+            self.assembler.test("rax");
+            self.assembler.jcc("le", &done);
+            self.assembler.mov_load_rsp_disp(8, "rcx");
+            self.assembler.binary(0x01, "rcx", "rax");
+            self.assembler.mov_store_rsp_disp(8, "rcx");
+            self.assembler.jmp(&loop_lbl);
+            self.assembler.label(&done);
+            self.assembler.mov_load_rsp("rcx");        // start
+            self.assembler.mov_load_rsp_disp(8, "rdx"); // total
+            self.assembler.lea_scale("rax", "rcx", "rdx", 0, 0);
+            self.assembler.mov_store_rip("rax", crate::runtime::ARENA_CURSOR_LABEL);
+            self.assembler.lea_rip("rax", crate::runtime::ARENA_LABEL);
+            self.assembler.lea_scale("rax", "rax", "rcx", 0, 0);
+            self.assembler.add_rsp(16);
+            self.assembler.pop("rdi");
+            self.depth -= 24;
+        } else {
+            self.need_kernel32("GetStdHandle");
+            self.need_kernel32("ReadFile");
+            let have_chunk = self.fresh("stdin.chunk");
+            let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+            let frame = 80 + pad;
+            self.assembler.sub_rsp(frame);
+            self.assembler.mov_imm64("rcx", -10); // STD_INPUT_HANDLE
+            self.assembler.call_indirect_iat("GetStdHandle");
+            self.assembler.mov_store_rsp_disp(48, "rax"); // hStdin
+            self.assembler.mov_load_rip("rax", crate::runtime::ARENA_CURSOR_LABEL);
+            self.assembler.mov_store_rsp_disp(56, "rax"); // start
+            self.assembler.xor_zero("rax");
+            self.assembler.mov_store_rsp_disp(64, "rax"); // total
+            self.assembler.label(&loop_lbl);
+            self.assembler.mov_load_rsp_disp(56, "rax");
+            self.assembler.mov_load_rsp_disp(64, "rcx");
+            self.assembler.binary(0x01, "rax", "rcx"); // cur = start + total
+            self.assembler.mov_imm32("r8", crate::runtime::ARENA_SIZE);
+            self.assembler.binary(0x29, "r8", "rax"); // avail = ARENA_SIZE - cur
+            self.assembler.test("r8");
+            self.assembler.jcc("le", &done);
+            self.assembler.cmp_imm("r8", 65536);
+            self.assembler.jcc("be", &have_chunk);
+            self.assembler.mov_imm32("r8", 65536);
+            self.assembler.label(&have_chunk);
+            self.assembler.lea_rip("rdx", crate::runtime::ARENA_LABEL);
+            self.assembler.lea_scale("rdx", "rdx", "rax", 0, 0);
+            self.assembler.mov_load_rsp_disp(48, "rcx"); // hStdin
+            self.assembler.mov_reg_reg("r9", "rsp");
+            self.assembler.add_imm("r9", 40); // &bytes_read
+            self.assembler.xor_zero("rax");
+            self.assembler.mov_store_rsp_disp(32, "rax"); // lpOverlapped = NULL
+            self.assembler.mov_store_rsp_disp(40, "rax"); // zero bytes_read
+            self.assembler.call_indirect_iat("ReadFile");
+            self.assembler.test("rax");
+            self.assembler.jcc("z", &done);
+            self.assembler.mov_load_rsp_disp(40, "rax");
+            self.assembler.test("rax");
+            self.assembler.jcc("z", &done);
+            self.assembler.mov_load_rsp_disp(64, "rcx");
+            self.assembler.binary(0x01, "rcx", "rax");
+            self.assembler.mov_store_rsp_disp(64, "rcx");
+            self.assembler.jmp(&loop_lbl);
+            self.assembler.label(&done);
+            self.assembler.mov_load_rsp_disp(56, "rcx"); // start
+            self.assembler.mov_load_rsp_disp(64, "rdx"); // total
+            self.assembler.lea_scale("rax", "rcx", "rdx", 0, 0);
+            self.assembler.mov_store_rip("rax", crate::runtime::ARENA_CURSOR_LABEL);
+            self.assembler.lea_rip("rax", crate::runtime::ARENA_LABEL);
+            self.assembler.lea_scale("rax", "rax", "rcx", 0, 0);
+            self.assembler.add_rsp(frame);
+        }
+    }
+
     fn emit_slice_from(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
         self.emit_expression(&arguments[0], homes);
         self.assembler.push("rax");
@@ -11345,7 +11745,8 @@ Some((*slot, *index_slot))
         self.assembler.label(&full);
         self.emit_arena_trap();
         self.assembler.label(&done);
-        self.assembler.add_rsp(24);
+        self.assembler.pop("r9");
+        self.assembler.add_rsp(16);
         self.depth -= 24;
         self.assembler.mov_reg_reg("rax", "rcx");
     }
