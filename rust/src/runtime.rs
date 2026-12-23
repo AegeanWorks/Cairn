@@ -12,6 +12,11 @@ pub const DIV_ZERO_MESSAGE: &[u8] = b"cairn: runtime error: divide by zero\n";
 pub const ARENA_LABEL: &str = "cairn.arena";
 pub const ARENA_CURSOR_LABEL: &str = "cairn.arena.cursor";
 pub const ARENA_SIZE: i64 = 16 << 20;
+/// The buffers that hold slices passed to the OS as NUL-terminated texts. Two,
+/// because renaming takes two paths. The size is the longest command line
+/// Windows accepts, terminator included.
+pub const C_STRING_LABELS: [&str; 2] = ["cairn.cstring.0", "cairn.cstring.1"];
+pub const C_STRING_SIZE: i64 = 32768;
 
 pub const PRINT_LABEL: &str = "cairn.runtime.print_i64";
 pub const PRINT_FLOAT_LABEL: &str = "cairn.runtime.print_float";

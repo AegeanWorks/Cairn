@@ -1045,6 +1045,8 @@ pub struct CodeGenerator<'a> {
     extern_dlls: FastMap<String, String>,
     /// Extra Win32 imports requested lazily by OS/FS builtins (ADR-680, ADR-682).
     builtin_imports: Vec<(&'static str, &'static str)>,
+    /// Whether a builtin copied a slice into the C string buffers.
+    c_strings: bool,
     /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
     pure_functions: FastMap<Cow<'static, str>, ()>,
     /// Slots provably non-negative by literal seeding and non-negative increments.
@@ -1362,6 +1364,7 @@ impl<'a> CodeGenerator<'a> {
             extern_first: FirstByteFilter::default(),
             extern_dlls: FastMap::default(),
             builtin_imports: Vec::new(),
+            c_strings: false,
             pure_functions: FastMap::default(),
             nonnegative_slots: SlotSet::default(),
             value_slot: -1,
@@ -9517,8 +9520,40 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
     }
 
+    /// Evaluate a `[]u8` the OS reads as a NUL-terminated text: pointer in rax.
+    fn emit_c_string_argument(&mut self, argument: &Expr, homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(argument, homes);
+        self.emit_c_string_copy(argument, 0);
+    }
+
+    /// Turn the slice in rax/rdx into a NUL-terminated text: pointer in rax. A
+    /// slice carries no terminator, so it is copied into the numbered buffer; a
+    /// literal already ends in one. The copy must follow the evaluation of every
+    /// argument, since a nested call may use the same buffer. A text that does
+    /// not fit traps like an exhausted arena.
+    fn emit_c_string_copy(&mut self, argument: &Expr, buffer: usize) {
+        if matches!(crate::optimize::peel_parens(Some(argument)), Some(Expr::StrLiteral { .. })) {
+            return;
+        }
+        self.c_strings = true;
+        let label = crate::runtime::C_STRING_LABELS[buffer];
+        let ok = self.fresh("cstring.ok");
+        self.assembler.cmp_imm("rdx", crate::runtime::C_STRING_SIZE - 1);
+        self.assembler.jcc("be", &ok);
+        self.emit_arena_trap();
+        self.assembler.label(&ok);
+        self.assembler.push("rdi");
+        self.assembler.mov_reg_reg("rsi", "rax");
+        self.assembler.mov_reg_reg("rcx", "rdx");
+        self.assembler.lea_rip("rdi", label);
+        self.assembler.rep_movsb();
+        self.assembler.store_byte_imm("rdi", 0);
+        self.assembler.pop("rdi");
+        self.assembler.lea_rip("rax", label);
+    }
+
     fn emit_fs_exists(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
-        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.emit_c_string_argument(&arguments[0], homes);
         if self.target == crate::target::Target::Linux {
             self.assembler.push("rdi");
             self.depth += 8;
@@ -9545,7 +9580,7 @@ Some((*slot, *index_slot))
     }
 
     fn emit_fs_remove(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
-        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.emit_c_string_argument(&arguments[0], homes);
         if self.target == crate::target::Target::Linux {
             self.assembler.push("rdi");
             self.depth += 8;
@@ -9571,13 +9606,18 @@ Some((*slot, *index_slot))
 
     fn emit_fs_write(&mut self, arguments: &[Expr], homes: &[(i64, &str)], append: bool) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rdx");
         self.assembler.push("rax");
-        self.depth += 8;
+        self.depth += 16;
         self.emit_slice_into_rax_rdx(&arguments[1], homes);
         self.assembler.push("rax");
         self.assembler.push("rdx");
         self.depth += 16;
-        // Stack: [rsp]=data.len, [rsp+8]=data.ptr, [rsp+16]=path.ptr
+        // Stack: [rsp]=data.len, [rsp+8]=data.ptr, [rsp+16]=path.ptr, [rsp+24]=path.len
+        self.assembler.mov_load_rsp_disp(16, "rax");
+        self.assembler.mov_load_rsp_disp(24, "rdx");
+        self.emit_c_string_copy(&arguments[0], 0);
+        self.assembler.mov_store_rsp_disp(16, "rax");
         if self.target == crate::target::Target::Linux {
             let fail = self.fresh("fswrite.fail");
             let done = self.fresh("fswrite.done");
@@ -9609,8 +9649,8 @@ Some((*slot, *index_slot))
             self.assembler.label(&done);
             self.assembler.pop("r10");
             self.assembler.pop("rdi");
-            self.assembler.add_rsp(24);
-            self.depth -= 40;
+            self.assembler.add_rsp(32);
+            self.depth -= 48;
         } else {
             self.need_kernel32("CreateFileA");
             self.need_kernel32("CloseHandle");
@@ -9654,13 +9694,13 @@ Some((*slot, *index_slot))
             self.assembler.label(&fail);
             self.assembler.mov_imm64("rax", -1);
             self.assembler.label(&done);
-            self.assembler.add_rsp(frame + 24);
-            self.depth -= 24;
+            self.assembler.add_rsp(frame + 32);
+            self.depth -= 32;
         }
     }
 
     fn emit_fs_read(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
-        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.emit_c_string_argument(&arguments[0], homes);
         self.assembler.push("rax");
         self.depth += 8;
         if self.target == crate::target::Target::Linux {
@@ -9787,7 +9827,7 @@ Some((*slot, *index_slot))
     }
 
     fn emit_fs_mkdir(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
-        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.emit_c_string_argument(&arguments[0], homes);
         if self.target == crate::target::Target::Linux {
             self.assembler.push("rdi");
             self.depth += 8;
@@ -9814,7 +9854,7 @@ Some((*slot, *index_slot))
     }
 
     fn emit_fs_rmdir(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
-        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.emit_c_string_argument(&arguments[0], homes);
         if self.target == crate::target::Target::Linux {
             self.assembler.push("rdi");
             self.depth += 8;
@@ -9840,11 +9880,17 @@ Some((*slot, *index_slot))
 
     fn emit_fs_rename(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rdx");
         self.assembler.push("rax");
-        self.depth += 8;
+        self.depth += 16;
         self.emit_slice_into_rax_rdx(&arguments[1], homes);
+        self.emit_c_string_copy(&arguments[1], 1);
         self.assembler.push("rax");
         self.depth += 8;
+        self.assembler.mov_load_rsp_disp(8, "rax");
+        self.assembler.mov_load_rsp_disp(16, "rdx");
+        self.emit_c_string_copy(&arguments[0], 0);
+        self.assembler.mov_store_rsp_disp(8, "rax");
         if self.target == crate::target::Target::Linux {
             self.assembler.push("rdi");
             self.depth += 8;
@@ -9853,8 +9899,8 @@ Some((*slot, *index_slot))
             self.assembler.mov_imm32("rax", 82); // SYS_rename
             self.assembler.syscall();
             self.assembler.pop("rdi");
-            self.assembler.add_rsp(16);
-            self.depth -= 24;
+            self.assembler.add_rsp(24);
+            self.depth -= 32;
             self.assembler.test("rax");
             self.assembler.setcc("z");
         } else {
@@ -9866,8 +9912,8 @@ Some((*slot, *index_slot))
             self.assembler.mov_load_rsp_disp(frame, "rdx");
             self.assembler.mov_imm32("r8", 1); // MOVEFILE_REPLACE_EXISTING
             self.assembler.call_indirect_iat("MoveFileExA");
-            self.assembler.add_rsp(frame + 16);
-            self.depth -= 16;
+            self.assembler.add_rsp(frame + 24);
+            self.depth -= 24;
             self.assembler.test("rax");
             self.assembler.setcc("ne");
         }
@@ -9956,6 +10002,7 @@ Some((*slot, *index_slot))
             self.assembler.label(&done);
         } else {
             self.need_kernel32("GetEnvironmentVariableA");
+            self.emit_c_string_copy(&arguments[0], 0);
             let miss = self.fresh("env.miss");
             let done = self.fresh("env.done");
             self.assembler.push("rax");
@@ -10081,7 +10128,7 @@ Some((*slot, *index_slot))
     }
 
     fn emit_fs_chdir(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
-        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.emit_c_string_argument(&arguments[0], homes);
         if self.target == crate::target::Target::Linux {
             self.assembler.push("rdi");
             self.depth += 8;
@@ -10107,25 +10154,31 @@ Some((*slot, *index_slot))
 
     fn emit_env_set(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rdx");
         self.assembler.push("rax");
-        self.depth += 8;
+        self.depth += 16;
         self.emit_slice_into_rax_rdx(&arguments[1], homes);
-        self.assembler.push("rax");
-        self.depth += 8;
         if self.target == crate::target::Target::Linux {
             self.assembler.add_rsp(16);
             self.depth -= 16;
             self.assembler.xor_zero("rax");
         } else {
             self.need_kernel32("SetEnvironmentVariableA");
+            self.emit_c_string_copy(&arguments[1], 1);
+            self.assembler.push("rax");
+            self.depth += 8;
+            self.assembler.mov_load_rsp_disp(8, "rax");
+            self.assembler.mov_load_rsp_disp(16, "rdx");
+            self.emit_c_string_copy(&arguments[0], 0);
+            self.assembler.mov_store_rsp_disp(8, "rax");
             let pad = if self.depth % 16 != 0 { 8 } else { 0 };
             let frame = 32 + pad;
             self.assembler.sub_rsp(frame);
             self.assembler.mov_load_rsp_disp(frame + 8, "rcx");
             self.assembler.mov_load_rsp_disp(frame, "rdx");
             self.assembler.call_indirect_iat("SetEnvironmentVariableA");
-            self.assembler.add_rsp(frame + 16);
-            self.depth -= 16;
+            self.assembler.add_rsp(frame + 24);
+            self.depth -= 24;
             self.assembler.test("rax");
             self.assembler.setcc("ne");
         }
@@ -10277,7 +10330,7 @@ Some((*slot, *index_slot))
     }
 
     fn emit_fs_size(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
-        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.emit_c_string_argument(&arguments[0], homes);
         if self.target == crate::target::Target::Linux {
             let fail = self.fresh("fssize.fail");
             let done = self.fresh("fssize.done");
@@ -10357,7 +10410,7 @@ Some((*slot, *index_slot))
     }
 
     fn emit_proc_run(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
-        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.emit_c_string_argument(&arguments[0], homes);
         if self.target == crate::target::Target::Linux {
             let child = self.fresh("proc.child");
             let fail = self.fresh("proc.fail");
@@ -10865,7 +10918,7 @@ Some((*slot, *index_slot))
     }
 
     fn emit_fs_is_dir(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
-        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.emit_c_string_argument(&arguments[0], homes);
         let no = self.fresh("isdir.no");
         let done = self.fresh("isdir.done");
         if self.target == crate::target::Target::Linux {
@@ -10881,7 +10934,7 @@ Some((*slot, *index_slot))
             self.assembler.syscall();
             self.assembler.test("rax");
             self.assembler.jcc("nz", &no);
-            self.assembler.mov_load32("rax", "rsp", 24); // st_mode
+            self.assembler.mov_load_rsp_disp(24, "rax"); // st_mode, masked below
             self.assembler.mov_imm32("rcx", 0o170000);
             self.assembler.binary(0x21, "rax", "rcx");
             self.assembler.cmp_imm("rax", 0o040000);
@@ -14726,6 +14779,11 @@ Some((*slot, *index_slot))
         }
         let needs_arena = uses_arena(program);
         emit_runtime(&mut self.assembler, &mut self.rodata, &mut self.writable, needs_arena, self.target);
+        if self.c_strings {
+            for label in crate::runtime::C_STRING_LABELS {
+                self.writable.reserve(label, crate::runtime::C_STRING_SIZE as usize);
+            }
+        }
         // linked_size only asks whether the entry is a .text label, so on the
         // check path collecting thousands of label keys into a tree is waste.
         let text_labels = if self.size_only {
