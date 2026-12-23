@@ -498,3 +498,54 @@ fn buf_push_str_bytes_find_and_bytes_trim_work() {
     }";
     assert_eq!(run_source("buf-bytes-ops", source), "16\n1\n6\n-1\n0\n0\n");
 }
+
+#[test]
+fn buf_push_i64_and_bytes_prefix_suffix_work() {
+    let source = "fn main() -> i64 {\n\
+        var b: Buf = buf_new(4);\n\
+        b = buf_push_i64(b, 0);\n\
+        b = buf_push_str(b, b\",\");\n\
+        b = buf_push_i64(b, 42);\n\
+        b = buf_push_str(b, b\",\");\n\
+        b = buf_push_i64(b, -12345);\n\
+        b = buf_push_str(b, b\",\");\n\
+        b = buf_push_i64(b, -9223372036854775807 - 1);\n\
+        let v: []u8 = buf_view(b);\n\
+        print(slice_eq(v, b\"0,42,-12345,-9223372036854775808\"));\n\
+        print(bytes_starts_with(v, b\"0,42\"));\n\
+        print(bytes_starts_with(v, b\"42\"));\n\
+        print(bytes_ends_with(v, b\"5808\"));\n\
+        print(bytes_ends_with(v, b\"5809\"));\n\
+        print(bytes_starts_with(b\"hi\", b\"hello\"));\n\
+        print(bytes_ends_with(b\"hi\", b\"hello\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(run_source("buf-i64-prefix", source), "1\n1\n0\n1\n0\n0\n0\n");
+}
+
+#[test]
+fn fs_append_fs_size_and_proc_run_work() {
+    let target = std::env::temp_dir().join(format!("cairn-append-test-{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&target);
+    let p_str = target.to_string_lossy().replace('\\', "/");
+    let source = format!(
+        "fn main() -> i64 {{\n\
+            let p: []u8 = b\"{p_str}\";\n\
+            print(fs_size(p));\n\
+            print(fs_append(p, b\"abc\"));\n\
+            print(fs_append(p, b\"defg\"));\n\
+            print(fs_size(p));\n\
+            let got: []u8 = fs_read(p);\n\
+            print(slice_eq(got, b\"abcdefg\"));\n\
+            print(fs_remove(p));\n\
+            print(proc_run(b\"cmd /c exit 0\"));\n\
+            print(proc_run(b\"cmd /c exit 7\"));\n\
+            return 0;\n\
+        }}"
+    );
+    assert_eq!(
+        run_source("fs-append-proc", &source),
+        "-1\n3\n4\n7\n1\n1\n0\n7\n"
+    );
+    let _ = std::fs::remove_file(&target);
+}

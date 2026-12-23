@@ -74,11 +74,11 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-684 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+685 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
-- **gates** (83): 8, 9, 26, 29, 31, 45, 54, 107, 112, 118, 141, 145, 146, 147, 161, 167, 203, 209, 216, 227, 250, 253, 276, 277, 278, 310, 340, 351, 376, 377, 386, 389, 394, 395, 400, 409, 415, 422, 423, 431, 433, 434, 435, 436, 437, 438, 453, 458, 461, 479, 480, 486, 487, 489, 490, 491, 493, 496, 497, 505, 538, 545, 547, 548, 551, 559, 562, 570, 592, 605, 608, 618, 626, 630, 631, 632, 633, 638, 647, 649, 651, 665, 679
+- **gates** (84): 8, 9, 26, 29, 31, 45, 54, 107, 112, 118, 141, 145, 146, 147, 161, 167, 203, 209, 216, 227, 250, 253, 276, 277, 278, 310, 340, 351, 376, 377, 386, 389, 394, 395, 400, 409, 415, 422, 423, 431, 433, 434, 435, 436, 437, 438, 453, 458, 461, 479, 480, 486, 487, 489, 490, 491, 493, 496, 497, 505, 538, 545, 547, 548, 551, 559, 562, 570, 592, 605, 608, 618, 626, 630, 631, 632, 633, 638, 647, 649, 651, 665, 679, 685
 - **git** (33): 6, 10, 19, 20, 21, 24, 28, 29, 31, 38, 63, 70, 76, 86, 90, 139, 161, 222, 244, 318, 365, 436, 442, 453, 496, 499, 523, 524, 590, 621, 636, 639, 640
 - **knowledge** (31): 21, 43, 64, 77, 93, 97, 152, 153, 156, 157, 202, 229, 353, 378, 401, 506, 558, 588, 598, 621, 640, 641, 642, 647, 660, 668, 671, 672, 676, 677, 678
 - **ledger** (1): 45
@@ -17080,3 +17080,17 @@ external compiler and was verified end to end.
      - `bytes_find(hay, needle) -> i64` (binary-safe substring search returning byte offset or `-1`)
   2. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests in `rust/tests/suite/arena.rs`.
 - **Consequences**: Programs that do not call Wave 6 builtins keep the exact same baseline IAT and remain 100% byte-identical across all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images. All 492 tests (1 ignored) and 9/9 strict AIKit gates pass.
+
+### ADR-685: Stdlib Wave 7 — integer formatting into Buf, file append/size, subprocess execution, and prefix/suffix checks
+- **Date**: 2026-12-23
+- **Status**: Accepted
+- **Context**: Cairn programs lacked built-in signed decimal formatting into `Buf` (`buf_push_i64`), file append and metadata-only size queries (`fs_append`, `fs_size`), subprocess execution (`proc_run`), and binary-safe prefix/suffix checks (`bytes_starts_with`, `bytes_ends_with`).
+- **Decision**:
+  1. Add six cross-platform builtins in `sema.rs`, `generator.rs`, `capabilities.rs`, `README.md`, and `LLM_SYSTEM.md`:
+     - `buf_push_i64(b, n) -> Buf` (formats signed 64-bit decimal including `i64::MIN` into a stack scratch buffer, ensures `Buf` capacity via `BUF_ENSURE_LABEL`, and copies via `rep movsb`)
+     - `fs_append(path, data) -> i64` (shares `emit_fs_write` with `FILE_APPEND_DATA`/`OPEN_ALWAYS` on PE and `O_WRONLY|O_CREAT|O_APPEND` on ELF)
+     - `fs_size(path) -> i64` (`CreateFileA(0)`/`GetFileSizeEx`/`CloseHandle` on PE; `openat`/`lseek(SEEK_END)`/`close` on ELF; `-1` on error)
+     - `proc_run(cmd) -> i64` (lazy `CreateProcessA`/`WaitForSingleObject`/`GetExitCodeProcess`/`CloseHandle` on PE; `fork`/`execve("/bin/sh", "-c", cmd)`/`wait4` on ELF; returns exit code or `-1` on spawn error)
+     - `bytes_starts_with(s, prefix) -> 1/0` and `bytes_ends_with(s, suffix) -> 1/0` (shared `emit_bytes_affix`)
+  2. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests in `rust/tests/suite/arena.rs`.
+- **Consequences**: Programs that do not call Wave 7 builtins keep the exact same baseline IAT and remain 100% byte-identical across all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images. All 494 tests (1 ignored) and 9/9 strict AIKit gates pass.
