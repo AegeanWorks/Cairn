@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1797974374.32124,
-    "completed_head": "cc9d44c6e2565a00ccf39d4d75789e29937ae004",
-    "completed_tree": "545f1d76c9a4ba1d49d7677c3a45f5a33128a0a0",
+    "completed_at": 1798003174.56456,
+    "completed_head": "ddcc744539ea0107a1e8a9ff229689b712adf6cb",
+    "completed_tree": "3a15cf7e9046de846ffed2665aac11dbdeeb6c07",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1797981503.5686,
+    "lease_until": 1798010292.11806,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-license-apache2",
-    "updated_at": 1797974303.5686,
+    "task_id": "cairn-stdlib-wave6",
+    "updated_at": 1798003092.11806,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,72 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:neon",
-      "description": "[3/3] Eliminated all remaining BTreeMap/BTreeSet uses in generator.rs and optimize.rs via shared SmallMap/SlotSet in image.rs; verified 47/47 PE byte-identity, -102.4 KB debug / -59.9 KB release / -42.5 KB compact, -3.95%/-5.30% build median, and ADR-677; checklists: passed",
-      "files_affected": [
-        "rust/src/image.rs",
-        "rust/src/generator.rs",
-        "rust/src/optimize.rs",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "09d13d75336ab706f1623de07101583581731c01",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-btree-elimination-wave",
-      "timestamp": 1797970924.97946,
-      "timestamp_str": "2026-12-22 23:22:04",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:neon",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-btree-elimination-wave' completed successfully.",
-      "head": "df26ff5655649db6dec270a45ea45eeee2567bf1",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-btree-elimination-wave",
-      "timestamp": 1797971094.26391,
-      "timestamp_str": "2026-12-22 23:24:54"
-    },
-    {
-      "agent": "antigravity:neon",
-      "description": "[1/3] Add failing-first tests for 13 stdlib builtins (fabs, trunc, round, fmin, fmax, is_nan, is_inf, arena_mark, arena_reset, buf_len, buf_clear, map_len, map_del); [2/3] Implement all 13 builtins in machine.rs, sema.rs, generator.rs, and capabilities.rs and update README.md/LLM_SYSTEM.md; [3/3] Verify 100% test pass, 47/47 benchmark PE byte-identity, G-004 sweep, ADR-678, update-kb, commit, and deliver.",
-      "files_affected": [],
-      "head": "c1218c495c5beeac3db6fc5d94774795bb744328",
-      "impact_assessment": {
-        "benefits": "Adds 7 IEEE-754 float builtins and 6 arena/Buf/Map builtins across both Windows PE and Linux ELF64 with zero runtime overhead for existing programs.",
-        "mitigation": "Failing-first tests cover edge cases (NaN/Inf/-0.0, arena_reset bounds trap, map_del miss/first/last/reuse, E3020 float type checks); existing golden parity and 47/47 benchmark PE images stay byte-identical.",
-        "risks": "Contract: expands BUILTINS and capabilities manifest; Dependency: none; Concurrency: none; State: arena_reset must bounds-check mark <= ARENA_SIZE and map_del must swap-remove safely without corrupting cap or keys.",
-        "why": "Close high-value float math, arena reclamation, and Buf/Map collection gaps toward a complete systems language stdlib."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "55e614df5921a8c88ec944b7282df10b0c742bf836226d9cb0211cab567fb08f",
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave1",
-      "timestamp": 1797971533.16513,
-      "timestamp_str": "2026-12-22 23:32:13",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "antigravity:neon",
       "description": "[3/3] Implemented 13 inline stdlib builtins (fabs, ftrunc, fround, fmin, fmax, is_nan, is_inf, arena_mark, arena_reset, buf_len, buf_clear, map_len, map_del), updated capabilities/README/LLM_SYSTEM/ADR-678, verified 5 new tests and 47/47 PE byte-identity; checklists: passed",
@@ -477,6 +411,76 @@
       "task_id": "cairn-license-apache2",
       "timestamp": 1797974374.32124,
       "timestamp_str": "2026-12-23 00:19:34"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/3] Add failing-first tests for 6 stdlib Wave 6 builtins (fs_cwd, fs_chdir, env_set, buf_push_str, slice_find, slice_trim); [2/3] Implement all 6 cross-platform builtins in sema.rs, generator.rs, capabilities.rs, README.md, LLM_SYSTEM.md; [3/3] Verify 100% test pass, 591/591 golden parity, 47/47 benchmark PE byte-identity, ADR-684, update-kb, commit, and deliver.",
+      "files_affected": [],
+      "head": "2708e9903aa987227b1207b97d38cf968b54f578",
+      "impact_assessment": {
+        "benefits": "Eliminates per-byte Buf append loops and manual whitespace/substring scans while adding cwd/chdir/env_set OS primitives with zero overhead on existing binaries.",
+        "mitigation": "Failing-first tests run in child processes (so chdir/env_set never affect the test runner) and verify all edge cases; 47/47 benchmark PE images and 590/591 golden hashes stay byte-identical.",
+        "risks": "Contract: expands BUILTINS and capabilities manifest; Dependency: none (lazy kernel32.dll IAT entries on Windows, raw syscalls on Linux); Concurrency: none; State: fs_chdir test must restore original cwd so other tests in the process/environment stay clean.",
+        "why": "Add working-directory control (fs_cwd, fs_chdir), environment mutation (env_set), bulk buffer append (buf_push_str), and binary-safe slice search/trim (slice_find, slice_trim)."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "4ba783171ae21abd2d5ddc737b7f7a753447a4282bc104fc870db90cbe1c4b6f",
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave6",
+      "timestamp": 1798002771.58647,
+      "timestamp_str": "2026-12-23 08:12:51",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[3/3] Implemented 6 stdlib Wave 6 builtins (fs_cwd, fs_chdir, env_set, buf_push_str, bytes_find, bytes_trim), updated capabilities/README/LLM_SYSTEM/golden.sha256/ADR-684, verified new tests and 591/591 golden checks; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "2708e9903aa987227b1207b97d38cf968b54f578",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave6",
+      "timestamp": 1798003092.11806,
+      "timestamp_str": "2026-12-23 08:18:12",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-stdlib-wave6' completed successfully.",
+      "head": "ddcc744539ea0107a1e8a9ff229689b712adf6cb",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-stdlib-wave6",
+      "timestamp": 1798003174.56456,
+      "timestamp_str": "2026-12-23 08:19:34"
     }
   ],
   "version": 1
