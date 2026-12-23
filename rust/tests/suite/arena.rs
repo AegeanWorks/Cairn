@@ -316,6 +316,34 @@ fn mem_set_copy_and_cmp_work_and_bounds_check() {
 }
 
 #[test]
+fn numbers_that_do_not_fit_are_invalid() {
+    let cases = [
+        ("i64", "9223372036854775807", Some(i64::MAX)),
+        ("i64", "9223372036854775808", None),
+        ("i64", "-9223372036854775808", Some(i64::MIN)),
+        ("i64", "-9223372036854775809", None),
+        ("i64", "9223372036854775810", None),
+        ("i64", "18446744073709551616", None),
+        ("i64", "-99999999999999999999", None),
+        ("i64", "-0", Some(0)),
+        ("i64", "-0000000000000000000000007", Some(-7)),
+        ("hex", "7fffffffffffffff", Some(i64::MAX)),
+        ("hex", "0xFFFFFFFFFFFFFFFF", Some(-1)),
+        ("hex", "10000000000000000", None),
+        ("hex", "0x1ffffffffffffffff", None),
+        ("hex", "00000000000000000000ff", Some(255)),
+    ];
+    let mut body = String::new();
+    let mut expected = String::new();
+    for (kind, text, value) in cases {
+        body.push_str(&format!("    print(is_{kind}(b\"{text}\")); print(parse_{kind}(b\"{text}\"));\n"));
+        expected.push_str(&format!("{}\n{}\n", value.is_some() as i64, value.unwrap_or(0)));
+    }
+    let source = format!("fn main() -> i64 {{\n{body}    return 0;\n}}");
+    assert_eq!(run_source("parse-range", &source), expected);
+}
+
+#[test]
 fn parse_i64_and_is_i64_handle_signs_min_and_invalid() {
     let source = "fn main() -> i64 {\n\
         print(is_i64(b\"42\"));\n\
