@@ -267,15 +267,20 @@ fn evict_run_cache(folder: &std::path::Path) {
     }
 }
 
+/// Whether the deadline passed. None is a deadline past the clock's range.
+fn expired(deadline: Option<std::time::Instant>) -> bool {
+    matches!(deadline, Some(at) if std::time::Instant::now() >= at)
+}
+
 /// Run a built program inheriting stdio directly (no pipe creation or reader
 /// threads) for the non-JSON `run` path. Returns `None` if spawning fails.
 fn execute_inherited(exe: &Path, timeout_secs: u64) -> Option<(i64, bool)> {
     let mut child = std::process::Command::new(exe).spawn().ok()?;
     let deadline = std::time::Instant::now()
-        + std::time::Duration::from_secs(timeout_secs);
+        .checked_add(std::time::Duration::from_secs(timeout_secs));
     let mut done = None;
     let started = std::time::Instant::now();
-    while std::time::Instant::now() < deadline {
+    while !expired(deadline) {
         // hygiene: allow the run timeout must kill after a deadline and std has no
         // event-driven timed kill.
         match child.try_wait() {
@@ -331,10 +336,10 @@ fn execute(exe: &Path, timeout_secs: u64) -> (i64, bool, Vec<u8>, Vec<u8>) {
                 buffer
             });
             let deadline = std::time::Instant::now()
-                + std::time::Duration::from_secs(timeout_secs);
+                .checked_add(std::time::Duration::from_secs(timeout_secs));
             let mut done = None;
             let started = std::time::Instant::now();
-            while std::time::Instant::now() < deadline {
+            while !expired(deadline) {
                 // hygiene: allow the run timeout must kill after a deadline and std has no
                 // event-driven timed kill. A short program pays the poll's
                 // sleep as pure added latency, so the loop polls hot for the
@@ -1348,6 +1353,12 @@ fn cli_main() {
             }
         }
         return;
+    }
+    if let Some(command) = arguments.get(1) {
+        if !matches!(command.as_str(), "version" | "--version" | "-V" | "help" | "--help" | "-h") {
+            eprintln!("cairn-rs: unknown command or wrong arguments: '{}'; run 'cairn-rs capabilities' for the commands", command);
+            std::process::exit(2);
+        }
     }
     println!("cairn-rs {} ({})", cairn_rs::version::VERSION,
              cairn_rs::version::LANGUAGE_VERSION);
