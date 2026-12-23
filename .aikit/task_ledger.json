@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798012323.24543,
-    "completed_head": "8e849cfad617cdd957312c196938cc03912cb56a",
-    "completed_tree": "ecda64e7ade86327245fdd12680ffbf367e378d8",
+    "completed_at": 1798013943.0215,
+    "completed_head": "ee168d5755297f69db47f6e21d112dbf881aa0d9",
+    "completed_tree": "1fbc20ecac0ff9d200a548dd58dca28e663ab4d7",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798019461.6026,
+    "lease_until": 1798021069.6894,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave9",
-    "updated_at": 1798012261.6026,
+    "task_id": "cairn-stdlib-wave10",
+    "updated_at": 1798013869.6894,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,74 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:neon",
-      "description": "[3/3] Implemented multi-file top-level import directives in builder.rs and cli.rs with diamond dedup and cycle detection, updated README/LLM_SYSTEM/ADR-681, verified new tests and 591/591 golden checks; checklists: passed",
-      "files_affected": [
-        "rust/src/builder.rs",
-        "rust/src/cli.rs",
-        "rust/tests/suite/cli_surface.rs",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "a8f78782bdab53254c82256e1ace6b59cc86d779",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-multifile-imports",
-      "timestamp": 1797973666.52013,
-      "timestamp_str": "2026-12-23 00:07:46",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:neon",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-multifile-imports' completed successfully.",
-      "head": "971cc5a4beb260b969d56f47f685b75dea737b7b",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-multifile-imports",
-      "timestamp": 1797973753.21665,
-      "timestamp_str": "2026-12-23 00:09:13"
-    },
-    {
-      "agent": "antigravity:neon",
-      "description": "[1/3] Add failing-first tests for 6 stdlib Wave 5 builtins (env_get, fs_mkdir, fs_rmdir, fs_rename, rand_u64, slice_eq); [2/3] Implement all 6 cross-platform builtins in sema.rs, generator.rs (with lazy kernel32/advapi32 IAT imports), capabilities.rs, README.md, LLM_SYSTEM.md; [3/3] Verify 100% test pass, 591/591 golden parity, 47/47 benchmark PE byte-identity, ADR-682, update-kb, commit, and deliver.",
-      "files_affected": [],
-      "head": "69a02b67cd73621699e671a6a5c534908e5f50e6",
-      "impact_assessment": {
-        "benefits": "Completes everyday OS/FS and utility stdlib primitives across Windows PE32+ and Linux ELF64 with zero overhead on existing binaries.",
-        "mitigation": "Failing-first tests verify env_get hit/miss, mkdir/rename/rmdir lifecycle, rand_u64 non-constant output, and slice_eq edge cases; 47/47 benchmark PE images and 590/591 golden hashes stay byte-identical.",
-        "risks": "Contract: expands BUILTINS and capabilities manifest; Dependency: none (lazy kernel32.dll and advapi32.dll IAT entries on Windows, raw syscalls on Linux); Concurrency: none; State: extra_homes preserved around all OS/syscall calls.",
-        "why": "Add cross-platform environment lookup (env_get), directory/rename ops (fs_mkdir, fs_rmdir, fs_rename), OS randomness (rand_u64), and slice equality (slice_eq)."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "74e20c51a57946ff8ca55393eb299becd084e153106d85e95ad5e9f6fbacf4d4",
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave5",
-      "timestamp": 1797973949.67504,
-      "timestamp_str": "2026-12-23 00:12:29",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "antigravity:neon",
       "description": "[3/3] Implemented 6 cross-platform Wave 5 builtins (env_get, fs_mkdir, fs_rmdir, fs_rename, rand_u64, slice_eq) with lazy kernel32/advapi32 IAT imports, updated capabilities/README/LLM_SYSTEM/golden.sha256/ADR-682, verified 591/591 golden checks and 47/47 PE byte-identity; checklists: passed",
@@ -480,6 +412,85 @@
       "task_id": "cairn-stdlib-wave9",
       "timestamp": 1798012323.24543,
       "timestamp_str": "2026-12-23 10:52:03"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/3] Add 6 builtins (fs_is_dir, proc_pid, parse_hex, is_hex, bytes_replace, eprint_bytes) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration test in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-688, KB, and deliver",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md"
+      ],
+      "head": "b40c396ba0979d71960d659dd0092632ec5c6d0a",
+      "impact_assessment": {
+        "benefits": "Eliminates manual loops for hex parsing and byte-slice replacement, enables directory detection and PID tagging, and pairs print_bytes with eprint_bytes while keeping baseline PE images 100% byte-identical.",
+        "mitigation": "Verified zero corpus collisions via git grep -w; lazy IAT registration for GetCurrentProcessId/GetFileAttributesA; wrap OS calls in push_extra_homes/pop_extra_homes; save/restore rdi in inline loops; add failing-first tests and verify all 590 golden hashes.",
+        "risks": "contract: new builtins must not collide with corpus identifiers or alter baseline IAT; dependency: zero new crates; concurrency: single-threaded arena/stack ops; state: preserve callee-saved rdi and extra_homes r10/r11 across Win32/syscall calls.",
+        "why": "Complete Cairn's practical stdlib coverage with directory checks, process ID, hex parsing/validation, binary-safe substring replacement, and binary-safe stderr output."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "c2fa55f1ef597c15126d021f0435d147bd5c19c576207c1430935aa4bf560d64",
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave10",
+      "timestamp": 1798013393.99216,
+      "timestamp_str": "2026-12-23 11:09:53",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[3/3] Implemented fs_is_dir, proc_pid, parse_hex, is_hex, bytes_count, bytes_replace; 497/497 tests + 591/591 golden hashes pass; ADR-688; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "b40c396ba0979d71960d659dd0092632ec5c6d0a",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave10",
+      "timestamp": 1798013869.6894,
+      "timestamp_str": "2026-12-23 11:17:49",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-stdlib-wave10' completed successfully.",
+      "head": "ee168d5755297f69db47f6e21d112dbf881aa0d9",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-stdlib-wave10",
+      "timestamp": 1798013943.0215,
+      "timestamp_str": "2026-12-23 11:19:03"
     }
   ],
   "version": 1
