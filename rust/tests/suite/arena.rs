@@ -549,3 +549,31 @@ fn fs_append_fs_size_and_proc_run_work() {
     );
     let _ = std::fs::remove_file(&target);
 }
+
+#[test]
+fn epoch_ms_buf_push_hex_case_and_bytes_chr_work() {
+    let source = "fn main() -> i64 {\n\
+        let now: i64 = epoch_ms();\n\
+        print(now > 1577836800000);\n\
+        var b: Buf = buf_new(4);\n\
+        b = buf_push_hex(b, 0);\n\
+        b = buf_push_str(b, b\",\");\n\
+        b = buf_push_hex(b, 255);\n\
+        b = buf_push_str(b, b\",\");\n\
+        b = buf_push_hex(b, -1);\n\
+        print(slice_eq(buf_view(b), b\"0,ff,ffffffffffffffff\"));\n\
+        let lo: []u8 = bytes_to_lower(b\"HeLLo-123!\");\n\
+        let hi: []u8 = bytes_to_upper(b\"HeLLo-123!\");\n\
+        print(slice_eq(lo, b\"hello-123!\"));\n\
+        print(slice_eq(hi, b\"HELLO-123!\"));\n\
+        print(bytes_chr(b\"abacaba\", 98));\n\
+        print(bytes_rchr(b\"abacaba\", 98));\n\
+        print(bytes_chr(b\"abacaba\", 122));\n\
+        print(bytes_rchr(b\"abacaba\", 122));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("epoch-hex-case-chr", source),
+        "1\n1\n1\n1\n1\n5\n-1\n-1\n"
+    );
+}

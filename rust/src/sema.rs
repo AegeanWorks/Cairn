@@ -119,10 +119,16 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("slice_eq", 2),
     ("buf_push_str", 2),
     ("buf_push_i64", 2),
+    ("buf_push_hex", 2),
     ("bytes_find", 2),
     ("bytes_trim", 1),
     ("bytes_starts_with", 2),
     ("bytes_ends_with", 2),
+    ("bytes_to_lower", 1),
+    ("bytes_to_upper", 1),
+    ("bytes_chr", 2),
+    ("bytes_rchr", 2),
+    ("epoch_ms", 0),
     ("fs_append", 2),
     ("fs_size", 1),
     ("proc_run", 1),
@@ -147,7 +153,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "popcount" | "clz" | "ctz" | "bswap" | "abs" | "sign" | "isqrt"
         | "saturating_abs" | "print_float" | "sqrt" | "floor" | "ceil" | "fabs"
         | "ftrunc" | "fround" | "is_nan" | "is_inf" | "f64_bits" | "f64_from_bits" => Some(1),
-        "argc" | "read_char" | "flush" | "arena_mark" | "time_ms" | "rand_u64" | "fs_cwd" => Some(0),
+        "argc" | "read_char" | "flush" | "arena_mark" | "time_ms" | "epoch_ms" | "rand_u64" | "fs_cwd" => Some(0),
         "clamp" => Some(3),
         "arg_byte" | "str_byte" | "rotl" | "mulhi" | "min" | "max" | "pow" | "gcd"
         | "lcm" | "rotr" | "str_eq" | "str_cmp" | "saturating_add" | "saturating_sub"
@@ -158,11 +164,12 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "buf_view" | "buf_len" | "buf_clear" | "map_new" | "map_len"
         | "parse_i64" | "is_i64" | "eprint_str" | "sleep_ms" | "fs_read"
         | "fs_exists" | "fs_remove" | "fs_mkdir" | "fs_rmdir" | "fs_chdir"
-        | "fs_size" | "proc_run" | "env_get" | "bytes_trim" => Some(1),
+        | "fs_size" | "proc_run" | "env_get" | "bytes_trim"
+        | "bytes_to_lower" | "bytes_to_upper" => Some(1),
         "slice_from" | "buf_push" | "buf_at" | "buf_push_str" | "buf_push_i64"
-        | "map_get" | "map_has" | "map_del" | "fs_write" | "fs_append"
-        | "fs_rename" | "env_set" | "slice_eq" | "bytes_find"
-        | "bytes_starts_with" | "bytes_ends_with" => Some(2),
+        | "buf_push_hex" | "map_get" | "map_has" | "map_del" | "fs_write"
+        | "fs_append" | "fs_rename" | "env_set" | "slice_eq" | "bytes_find"
+        | "bytes_starts_with" | "bytes_ends_with" | "bytes_chr" | "bytes_rchr" => Some(2),
         "buf_set" | "mem_set" | "mem_copy" | "mem_cmp" => Some(3),
         "map_set" => Some(3),
         "syscall" => Some(4),
@@ -527,10 +534,10 @@ impl Analyzer {
     fn builtin_return(&self, callee: &str) -> Option<&'static str> {
         match callee {
             "buf_new" | "buf_push" | "buf_set" | "buf_at" | "buf_clear"
-            | "buf_push_str" | "buf_push_i64" => Some("Buf"),
+            | "buf_push_str" | "buf_push_i64" | "buf_push_hex" => Some("Buf"),
             "map_new" | "map_set" | "map_del" => Some("Map"),
             "arena_alloc" | "slice_from" | "buf_view" | "fs_read" | "env_get"
-            | "fs_cwd" | "bytes_trim" => Some("[]u8"),
+            | "fs_cwd" | "bytes_trim" | "bytes_to_lower" | "bytes_to_upper" => Some("[]u8"),
             _ => None,
         }
     }
@@ -2475,7 +2482,7 @@ impl Analyzer {
         // A builtin that takes a handle needs a binding of that built-in type.
         let aggregate_first = match name.as_ref() {
             "buf_push" | "buf_view" | "buf_set" | "buf_len" | "buf_clear"
-            | "buf_push_str" | "buf_push_i64" => Some("Buf"),
+            | "buf_push_str" | "buf_push_i64" | "buf_push_hex" => Some("Buf"),
             "map_set" | "map_get" | "map_has" | "map_len" | "map_del" => Some("Map"),
             _ => None,
         };
