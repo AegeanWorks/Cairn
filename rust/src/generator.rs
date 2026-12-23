@@ -9364,23 +9364,33 @@ Some((*slot, *index_slot))
         self.assembler.label(&loop_lbl);
         self.assembler.cmp_reg_reg("rsi", "r9");
         self.assembler.jcc("ae", &finish);
+        // Another digit fits in 64 bits only up to here; `finish` checks the sign.
+        self.assembler.mov_imm64("rdx", i64::MAX / 10);
+        self.assembler.cmp_reg_reg("rax", "rdx");
+        self.assembler.jcc("a", &bad);
         self.assembler.movzx_load8_sib("rdx", "r8", "rsi");
         self.assembler.sub_imm("rdx", 48); // '0'
         self.assembler.cmp_imm("rdx", 9);
         self.assembler.jcc("a", &bad);
-        if !check_only {
-            self.assembler.imul_imm("rax", "rax", 10);
-            self.assembler.binary(0x01, "rax", "rdx");
-        }
+        self.assembler.imul_imm("rax", "rax", 10);
+        self.assembler.binary(0x01, "rax", "rdx");
         self.assembler.add_imm("rsi", 1);
         self.assembler.jmp(&loop_lbl);
         self.assembler.label(&finish);
+        let positive = self.fresh("parse.positive");
+        let fits = self.fresh("parse.fits");
+        self.assembler.test("rcx");
+        self.assembler.jcc("z", &positive);
+        self.assembler.unary(3, "rax");
+        self.assembler.test("rax");
+        self.assembler.jcc("g", &bad);
+        self.assembler.jmp(&fits);
+        self.assembler.label(&positive);
+        self.assembler.test("rax");
+        self.assembler.jcc("l", &bad);
+        self.assembler.label(&fits);
         if check_only {
             self.assembler.mov_imm32("rax", 1);
-        } else {
-            self.assembler.test("rcx");
-            self.assembler.jcc("z", &done);
-            self.assembler.unary(3, "rax");
         }
         self.assembler.jmp(&done);
         self.assembler.label(&bad);
@@ -10979,10 +10989,12 @@ Some((*slot, *index_slot))
         self.assembler.label(&hex_letter);
         self.assembler.add_imm("rcx", 10);
         self.assembler.label(&digit);
-        if !check_only {
-            self.assembler.shift_imm(4, "rax", 4); // shl rax, 4
-            self.assembler.binary(0x09, "rax", "rcx"); // or rax, rcx
-        }
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.shift_imm(5, "rdx", 60); // shr rdx, 60
+        self.assembler.test("rdx");
+        self.assembler.jcc("nz", &bad); // the next shift would drop a digit
+        self.assembler.shift_imm(4, "rax", 4); // shl rax, 4
+        self.assembler.binary(0x09, "rax", "rcx"); // or rax, rcx
         self.assembler.add_imm("rsi", 1);
         self.assembler.jmp(&loop_lbl);
         self.assembler.label(&finish);
