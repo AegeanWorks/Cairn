@@ -18,7 +18,7 @@ fn scratch(name: &str) -> PathBuf {
     folder
 }
 
-fn build_linux(hello: &Path, out: &Path) {
+pub(super) fn build_linux(hello: &Path, out: &Path) {
     let status = std::process::Command::new(binary())
         .arg("build").arg(hello).arg("--target").arg("linux").arg("-o").arg(out)
         .status().expect("build the Rust binary before running this test");
@@ -62,13 +62,13 @@ fn the_linux_target_has_no_imports() {
     assert!(build.artifact.imports.iter().all(|import| !build.artifact.text_labels.contains_key(format!("iat.{}", import.name).as_str())));
 }
 
-fn wsl_ready() -> bool {
+pub(super) fn wsl_ready() -> bool {
     std::process::Command::new("wsl").arg("sh").arg("-c").arg("true")
         .output().map(|output| output.status.success()).unwrap_or(false)
 }
 
 /// A Windows path as the WSL mount path for the same file.
-fn wsl_path(path: &Path) -> String {
+pub(super) fn wsl_path(path: &Path) -> String {
     let text = path.display().to_string().replace('\\', "/");
     let bytes = text.as_bytes();
     if bytes.len() > 2 && bytes[1] == b':' {

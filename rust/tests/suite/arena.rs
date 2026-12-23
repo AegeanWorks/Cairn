@@ -354,6 +354,99 @@ fn eprint_str_writes_to_stderr_without_touching_stdout() {
     assert_eq!(stderr, "err-msg\n");
 }
 
+/// Every path, command and variable name here is a view into a longer text, so
+/// a builtin that ignores the slice length acts on the longer name.
+fn slice_path_program(folder: &str, command: &str) -> String {
+    let whole = format!("{folder}/note.txt.bak");
+    let directory = format!("{folder}/dirty");
+    format!(
+        r#"
+fn cut(text: []u8, drop: i64) -> []u8 {{ return slice_from(slice_data(text), slice_len(text) - drop); }}
+fn main() -> i64 {{
+    let whole: []u8 = b"{whole}";
+    let path: []u8 = cut(whole, 4);
+    let stem: []u8 = cut(whole, 8);
+    print(fs_write(whole, b"keep"));
+    print(fs_exists(path));
+    print(fs_write(path, b"x"));
+    print(fs_append(path, b"yz"));
+    print(fs_size(path));
+    print(slice_len(fs_read(path)));
+    print(fs_remove(path));
+    print(fs_exists(path));
+    print(slice_len(fs_read(whole)));
+    print(fs_rename(whole, path));
+    print(fs_rename(path, stem));
+    print(fs_write(path, fs_read(stem)));
+    print(fs_remove(path)); print(fs_remove(stem));
+    let longer: []u8 = b"{directory}";
+    let made: []u8 = cut(longer, 2);
+    print(fs_mkdir(made)); print(fs_exists(longer));
+    print(fs_is_dir(made)); print(fs_is_dir(longer));
+    print(fs_chdir(made)); print(fs_chdir(cut(b"{folder}/x", 2)));
+    print(fs_rmdir(made));
+    if slice_len(env_get(cut(b"PATHS", 1))) > 0 {{ print(1); }} else {{ print(0); }}
+    print(proc_run(cut(b"{command}", 1)));
+    return 0;
+}}
+"#
+    )
+}
+
+const SLICE_PATH_ANSWERS: &str = "4\n0\n1\n2\n3\n3\n1\n0\n4\n1\n1\n4\n1\n1\n1\n0\n1\n0\n1\n1\n1\n1\n7\n";
+
+#[test]
+fn os_builtins_honour_the_slice_length() {
+    let folder = scratch("slice-path-files");
+    let source = slice_path_program(&folder.to_string_lossy().replace('\\', "/"), "cmd /c exit 77");
+    assert_eq!(run_source("slice-path", &source), SLICE_PATH_ANSWERS);
+    let _ = std::fs::remove_dir_all(&folder);
+    // Both arguments of env_set are views as well.
+    assert_eq!(run_source("slice-env", r#"
+fn cut(text: []u8, drop: i64) -> []u8 { return slice_from(slice_data(text), slice_len(text) - drop); }
+fn main() -> i64 {
+    print(env_set(cut(b"CAIRN_VIEW_LONG", 5), cut(b"value!!", 2)));
+    print(slice_eq(env_get(b"CAIRN_VIEW"), b"value"));
+    print(slice_len(env_get(b"CAIRN_VIEW_LONG")));
+    return 0;
+}
+"#), "1\n1\n0\n");
+}
+
+#[test]
+fn os_builtins_honour_the_slice_length_on_linux() {
+    use super::elf::{build_linux, wsl_path, wsl_ready};
+    if !wsl_ready() {
+        eprintln!("no WSL on this host: the Linux slice path check is skipped");
+        return;
+    }
+    let folder = scratch("slice-path-linux");
+    let file = folder.join("paths.crn");
+    let work = format!("/tmp/cairn-slice-path-{}", std::process::id());
+    std::fs::write(&file, slice_path_program(&work, "exit 77")).unwrap();
+    let out = folder.join("paths.elf");
+    build_linux(&file, &out);
+    let script = format!("mkdir -p {work} && cp {} {work}/paths.elf && chmod +x {work}/paths.elf && {work}/paths.elf", wsl_path(&out));
+    let run = std::process::Command::new("wsl").arg("sh").arg("-c").arg(&script).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&run.stdout), SLICE_PATH_ANSWERS);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn an_os_text_past_the_copy_buffer_traps() {
+    let (code, stdout, _) = run_output("slice-path-long", r#"
+fn main() -> i64 {
+    let text: []u8 = arena_alloc(40000);
+    mem_set(text, 97, 40000);
+    print(fs_exists(slice_from(slice_data(text), 32767)));
+    print(fs_exists(slice_from(slice_data(text), 32768)));
+    return 0;
+}
+"#);
+    assert_eq!(code, Some(3));
+    assert_eq!(stdout, "0\n");
+}
+
 #[test]
 fn fs_write_read_exists_and_remove_round_trip() {
     let dir = std::env::temp_dir();
