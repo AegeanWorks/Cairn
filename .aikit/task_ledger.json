@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798013943.0215,
-    "completed_head": "ee168d5755297f69db47f6e21d112dbf881aa0d9",
-    "completed_tree": "1fbc20ecac0ff9d200a548dd58dca28e663ab4d7",
+    "completed_at": 1798016626.23831,
+    "completed_head": "89e60d3c3ce832e5daed78d0e2d423fa9d82d7cc",
+    "completed_tree": "888d30feac9e21f2799048b1b427eb62f93ba0f4",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798021069.6894,
+    "lease_until": 1798023761.74257,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave10",
-    "updated_at": 1798013869.6894,
+    "task_id": "cairn-stdlib-wave11",
+    "updated_at": 1798016561.74257,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,76 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:neon",
-      "description": "[3/3] Implemented 6 cross-platform Wave 5 builtins (env_get, fs_mkdir, fs_rmdir, fs_rename, rand_u64, slice_eq) with lazy kernel32/advapi32 IAT imports, updated capabilities/README/LLM_SYSTEM/golden.sha256/ADR-682, verified 591/591 golden checks and 47/47 PE byte-identity; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "69a02b67cd73621699e671a6a5c534908e5f50e6",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave5",
-      "timestamp": 1797974111.87813,
-      "timestamp_str": "2026-12-23 00:15:11",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:neon",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-stdlib-wave5' completed successfully.",
-      "head": "c92445dd62b165e716f50b78b1357a637e25d8ca",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-stdlib-wave5",
-      "timestamp": 1797974242.90874,
-      "timestamp_str": "2026-12-23 00:17:22"
-    },
-    {
-      "agent": "antigravity:neon",
-      "description": "[1/2] Replace AL-1.1/ACL-1.0 with Apache-2.0 across LICENSE, LICENSES/Apache-2.0.txt, REUSE.toml, rust/Cargo.toml, README.md, remove COMMERCIAL.md and LicenseRef-AL-1.1.txt, and record ADR-683; [2/2] Update KB, commit, deliver, and push.",
-      "files_affected": [],
-      "head": "f8164b446da172541ed1cb369732a508f1cc3af0",
-      "impact_assessment": {
-        "benefits": "Standard OSI-approved Apache-2.0 license with clean SPDX/REUSE metadata and Cargo.toml package license.",
-        "mitigation": "Update README tree entries alongside removing COMMERCIAL.md and renaming LICENSES/Apache-2.0.txt; verify all 9/9 AIKit gates including update-kb --check.",
-        "risks": "Contract: README directory tree must stay synced with filesystem for PRINCIPLE-005 update-kb --check; Dependency: none; Concurrency: none; State: none.",
-        "why": "Switch Cairn repository license from AL-1.1/ACL-1.0 to Apache-2.0 per user request."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "fd69cd3c6c95cd89be8cc27654d8bbd76995985f3ed5c63b0d360049e532c9cf",
-      "status": "in_progress",
-      "task_id": "cairn-license-apache2",
-      "timestamp": 1797974261.25658,
-      "timestamp_str": "2026-12-23 00:17:41",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "antigravity:neon",
       "description": "[2/2] Relicensed Cairn to Apache-2.0 across LICENSE, LICENSES/Apache-2.0.txt, REUSE.toml, rust/Cargo.toml, README.md, removed COMMERCIAL.md and LicenseRef-AL-1.1.txt, recorded ADR-683; checklists: passed",
@@ -491,6 +421,85 @@
       "task_id": "cairn-stdlib-wave10",
       "timestamp": 1798013943.0215,
       "timestamp_str": "2026-12-23 11:19:03"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/3] Fix emit_map_set capacity-clobber bug and add 6 Wave 11 builtins (bytes_repeat, bytes_reverse, bytes_cmp, fs_is_file, fs_copy, stdin_read_all) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first regression and integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-689, KB, and deliver",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md"
+      ],
+      "head": "579dc21d830768383b1ffb34cb53270d0d941de4",
+      "impact_assessment": {
+        "benefits": "Prevents map_set from corrupting Map capacity when inserting small keys like 0, and completes Cairn's core CLI/file/slice stdlib with zero baseline binary overhead.",
+        "mitigation": "Verified zero corpus collisions and zero map_set corpus usage via git grep -w; lazy IAT for CopyFileA/GetFileAttributesA/GetStdHandle/ReadFile; wrap OS calls in push_extra_homes/pop_extra_homes; register bytes_repeat/bytes_reverse/stdin_read_all in uses_arena; add failing-first tests.",
+        "risks": "contract: new builtins must not collide with corpus or alter baseline IAT; dependency: zero new crates; concurrency: single-threaded arena/stack ops; state: preserve callee-saved rdi and extra_homes r10/r11 across Win32/syscall calls and respect arena capacity in stdin_read_all.",
+        "why": "Fix the map_set capacity clobber bug discovered during benchmarking and add missing byte-slice, file-copy/is-file, and bulk stdin reading primitives."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "919c25784a22adb218b52d752c3165f043812ff9fd9c52d5a0ee935cbd7083e4",
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave11",
+      "timestamp": 1798016261.49187,
+      "timestamp_str": "2026-12-23 11:57:41",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[3/3] Fixed emit_map_set capacity clobber + added bytes_repeat, bytes_reverse, bytes_cmp, fs_is_file, fs_copy, stdin_read_all; 498/498 tests + 591/591 golden hashes pass; ADR-689; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "579dc21d830768383b1ffb34cb53270d0d941de4",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave11",
+      "timestamp": 1798016561.74257,
+      "timestamp_str": "2026-12-23 12:02:41",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-stdlib-wave11' completed successfully.",
+      "head": "89e60d3c3ce832e5daed78d0e2d423fa9d82d7cc",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-stdlib-wave11",
+      "timestamp": 1798016626.23831,
+      "timestamp_str": "2026-12-23 12:03:46"
     }
   ],
   "version": 1
