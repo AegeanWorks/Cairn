@@ -89,7 +89,7 @@ fn uses_arena(program: &Program) -> bool {
     fn called(name: &str) -> bool {
         matches!(name, "arena_alloc" | "arena_mark" | "arena_reset" | "slice_from"
             | "buf_new" | "buf_push" | "buf_view" | "buf_at" | "buf_len" | "buf_clear"
-            | "buf_push_str" | "buf_push_i64" | "buf_push_hex" | "buf_push_f64" | "buf_push_repeat" | "buf_push_u32_le" | "buf_push_i64_le"
+            | "buf_push_str" | "buf_push_i64" | "buf_push_hex" | "buf_push_f64" | "buf_push_repeat" | "buf_push_u16_le" | "buf_push_u32_le" | "buf_push_i64_le" | "buf_push_u32_be" | "buf_push_i64_be"
             | "map_new" | "map_set" | "map_get" | "map_has" | "map_len" | "map_del"
             | "map_key_at" | "map_val_at"
             | "fs_read" | "env_get" | "fs_cwd" | "fs_temp_dir" | "stdin_read_all" | "stdin_read_line" | "bytes_to_lower" | "bytes_to_upper"
@@ -7496,24 +7496,54 @@ Some((*slot, *index_slot))
                 self.emit_bytes_split_part_last(arguments, homes, true);
                 return;
             }
+            "buf_push_u16_le" => {
+                self.push_extra_homes();
+                self.emit_buf_push_int(arguments, homes, 2, false);
+                self.pop_extra_homes();
+                return;
+            }
             "buf_push_u32_le" => {
                 self.push_extra_homes();
-                self.emit_buf_push_le(arguments, homes, 4);
+                self.emit_buf_push_int(arguments, homes, 4, false);
                 self.pop_extra_homes();
                 return;
             }
             "buf_push_i64_le" => {
                 self.push_extra_homes();
-                self.emit_buf_push_le(arguments, homes, 8);
+                self.emit_buf_push_int(arguments, homes, 8, false);
                 self.pop_extra_homes();
                 return;
             }
+            "buf_push_u32_be" => {
+                self.push_extra_homes();
+                self.emit_buf_push_int(arguments, homes, 4, true);
+                self.pop_extra_homes();
+                return;
+            }
+            "buf_push_i64_be" => {
+                self.push_extra_homes();
+                self.emit_buf_push_int(arguments, homes, 8, true);
+                self.pop_extra_homes();
+                return;
+            }
+            "bytes_read_u16_le" => {
+                self.emit_bytes_read_int(arguments, homes, 2, false);
+                return;
+            }
             "bytes_read_u32_le" => {
-                self.emit_bytes_read_le(arguments, homes, 4);
+                self.emit_bytes_read_int(arguments, homes, 4, false);
                 return;
             }
             "bytes_read_i64_le" => {
-                self.emit_bytes_read_le(arguments, homes, 8);
+                self.emit_bytes_read_int(arguments, homes, 8, false);
+                return;
+            }
+            "bytes_read_u32_be" => {
+                self.emit_bytes_read_int(arguments, homes, 4, true);
+                return;
+            }
+            "bytes_read_i64_be" => {
+                self.emit_bytes_read_int(arguments, homes, 8, true);
                 return;
             }
             "syscall" => self.emit_syscall(arguments, homes),
@@ -13773,7 +13803,7 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
     }
 
-    fn emit_buf_push_le(&mut self, arguments: &[Expr], homes: &[(i64, &str)], width: i64) {
+    fn emit_buf_push_int(&mut self, arguments: &[Expr], homes: &[(i64, &str)], width: i64, big_endian: bool) {
         let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
         self.emit_expression(&arguments[1], homes);
         self.assembler.push("rax"); // val
@@ -13797,16 +13827,27 @@ Some((*slot, *index_slot))
         self.assembler.lea_scale("rsi", "rcx", "rdx", 0, 0);
         self.assembler.pop("rax"); // val
         self.depth -= 8;
-        if width == 4 {
+        if width == 2 {
+            self.assembler.mov_store8("rsi", 0, "rax");
+            self.assembler.shift_imm(5, "rax", 8);
+            self.assembler.mov_store8("rsi", 1, "rax");
+        } else if width == 4 {
+            if big_endian {
+                self.assembler.bswap("rax");
+                self.assembler.shift_imm(5, "rax", 32);
+            }
             self.assembler.mov_store32("rsi", 0, "rax");
         } else {
+            if big_endian {
+                self.assembler.bswap("rax");
+            }
             self.assembler.mov_store_reg("rsi", "rax");
         }
         self.assembler.mov_reg_reg("rax", "rcx");
         self.assembler.add_imm("rdx", width);
     }
 
-    fn emit_bytes_read_le(&mut self, arguments: &[Expr], homes: &[(i64, &str)], width: i64) {
+    fn emit_bytes_read_int(&mut self, arguments: &[Expr], homes: &[(i64, &str)], width: i64, big_endian: bool) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
         self.assembler.push("rax"); // s.ptr
         self.assembler.push("rdx"); // s.len
@@ -13827,10 +13868,22 @@ Some((*slot, *index_slot))
         self.emit_arena_trap();
         self.assembler.label(&ok);
         self.assembler.lea_scale("rsi", "rdx", "rcx", 0, 0);
-        if width == 4 {
+        if width == 2 {
+            self.assembler.movzx_load8("rax", "rsi");
+            self.assembler.mov_load8_zx("rcx", "rsi", 1);
+            self.assembler.shift_imm(4, "rcx", 8);
+            self.assembler.binary(0x09, "rax", "rcx");
+        } else if width == 4 {
             self.assembler.mov_load32("rax", "rsi", 0);
+            if big_endian {
+                self.assembler.bswap("rax");
+                self.assembler.shift_imm(5, "rax", 32);
+            }
         } else {
             self.assembler.mov_load("rax", "rsi");
+            if big_endian {
+                self.assembler.bswap("rax");
+            }
         }
     }
 

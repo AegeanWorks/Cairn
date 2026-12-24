@@ -1060,3 +1060,33 @@ fn wave18_builtins_work() {
     );
     assert_eq!(code, Some(3), "stderr: {stderr}");
 }
+
+#[test]
+fn wave19_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        var b: Buf = buf_new(4);\n\
+        b = buf_push_u16_le(b, 4660);\n\
+        b = buf_push_u32_be(b, 305419896);\n\
+        b = buf_push_i64_be(b, -1234567890123456);\n\
+        let v: []u8 = buf_view(b);\n\
+        print(slice_len(v));\n\
+        print(slice_eq(hex_encode(bytes_sub(v, 0, 6)), b\"341212345678\"));\n\
+        print(bytes_read_u16_le(v, 0));\n\
+        print(bytes_read_u32_be(v, 2));\n\
+        print(bytes_read_i64_be(v, 6));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave19-stdlib", source),
+        "14\n1\n4660\n305419896\n-1234567890123456\n"
+    );
+
+    let (code, _stdout, stderr) = run_output(
+        "bytes-read-u16-oob",
+        "fn main() -> i64 {\n\
+            print(bytes_read_u16_le(b\"x\", 0));\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+}
