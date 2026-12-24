@@ -74,12 +74,12 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-695 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+696 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (84): 8, 9, 26, 29, 31, 45, 54, 107, 112, 118, 141, 145, 146, 147, 161, 167, 203, 209, 216, 227, 250, 253, 276, 277, 278, 310, 340, 351, 376, 377, 386, 389, 394, 395, 400, 409, 415, 422, 423, 431, 433, 434, 435, 436, 437, 438, 453, 458, 461, 479, 480, 486, 487, 489, 490, 491, 493, 496, 497, 505, 538, 545, 547, 548, 551, 559, 562, 570, 592, 605, 608, 618, 626, 630, 631, 632, 633, 638, 647, 649, 651, 665, 679, 685
-- **git** (36): 6, 10, 19, 20, 21, 24, 28, 29, 31, 38, 63, 70, 76, 86, 90, 139, 161, 222, 244, 318, 365, 436, 442, 453, 496, 499, 523, 524, 590, 621, 636, 639, 640, 686, 692, 694
+- **git** (37): 6, 10, 19, 20, 21, 24, 28, 29, 31, 38, 63, 70, 76, 86, 90, 139, 161, 222, 244, 318, 365, 436, 442, 453, 496, 499, 523, 524, 590, 621, 636, 639, 640, 686, 692, 694, 696
 - **knowledge** (33): 21, 43, 64, 77, 93, 97, 152, 153, 156, 157, 202, 229, 353, 378, 401, 506, 558, 588, 598, 621, 640, 641, 642, 647, 660, 668, 671, 672, 676, 677, 678, 687, 689
 - **ledger** (1): 45
 - **license** (7): 60, 284, 600, 656, 660, 661, 683
@@ -17231,3 +17231,15 @@ external compiler and was verified end to end.
      - `buf_pop(b) -> Buf` and `buf_truncate(b, new_len) -> Buf` (zero-allocation length shrinking clamped to `[0, len]`)
   2. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests in `rust/tests/suite/arena.rs`.
 - **Consequences**: Programs that do not call Wave 17 builtins keep the exact same baseline IAT and remain 100% byte-identical across all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images. All 504 tests (1 ignored) and 9/9 strict AIKit gates pass.
+
+### ADR-696: Stdlib Wave 18 — bytes_before_last/after_last, buf_push_u32_le/i64_le, and bytes_read_u32_le/i64_le
+- **Date**: 2026-12-24
+- **Status**: Accepted
+- **Context**: Cairn programs had forward delimiter splitting (`bytes_before`/`bytes_after`), but lacked reverse delimiter splitting (`bytes_before_last`, `bytes_after_last`) and checked little-endian binary serialization/deserialization (`buf_push_u32_le`, `buf_push_i64_le`, `bytes_read_u32_le`, `bytes_read_i64_le`).
+- **Decision**:
+  1. Add six inline cross-platform builtins in `sema.rs`, `generator.rs`, `capabilities.rs`, `README.md`, and `LLM_SYSTEM.md`:
+     - `bytes_before_last(s, sep) -> []u8` and `bytes_after_last(s, sep) -> []u8` (shared zero-allocation `emit_bytes_split_part_last` with reverse first-byte pre-scan; returns `s` / empty slice when `sep` is absent)
+     - `buf_push_u32_le(b, v) -> Buf` and `buf_push_i64_le(b, v) -> Buf` (shared `emit_buf_push_le` appending 4/8 little-endian bytes via `BUF_ENSURE_LABEL`)
+     - `bytes_read_u32_le(s, offset) -> i64` and `bytes_read_i64_le(s, offset) -> i64` (shared `emit_bytes_read_le` with unsigned bounds check trapping via `emit_arena_trap` on out-of-bounds)
+  2. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests (including OOB trap verification) in `rust/tests/suite/arena.rs`.
+- **Consequences**: Programs that do not call Wave 18 builtins keep the exact same baseline IAT and remain 100% byte-identical across all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images. All 505 tests (1 ignored) and 9/9 strict AIKit gates pass.

@@ -1029,3 +1029,34 @@ fn wave17_builtins_work() {
         "1\n0\n1\n1\n0\n1\n1\n1\n0\n1\n1\n1\n1\n1\n0\n0\n"
     );
 }
+
+#[test]
+fn wave18_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(slice_eq(bytes_before_last(b\"a::b::c\", b\"::\"), b\"a::b\"));\n\
+        print(slice_eq(bytes_after_last(b\"a::b::c\", b\"::\"), b\"c\"));\n\
+        print(slice_eq(bytes_before_last(b\"nosep\", b\"::\"), b\"nosep\"));\n\
+        print(slice_len(bytes_after_last(b\"nosep\", b\"::\")));\n\
+        var b: Buf = buf_new(4);\n\
+        b = buf_push_u32_le(b, 305419896);\n\
+        b = buf_push_i64_le(b, -1234567890123456);\n\
+        let v: []u8 = buf_view(b);\n\
+        print(slice_len(v));\n\
+        print(bytes_read_u32_le(v, 0));\n\
+        print(bytes_read_i64_le(v, 4));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave18-stdlib", source),
+        "1\n1\n1\n0\n12\n305419896\n-1234567890123456\n"
+    );
+
+    let (code, _stdout, stderr) = run_output(
+        "bytes-read-u32-oob",
+        "fn main() -> i64 {\n\
+            print(bytes_read_u32_le(b\"abc\", 0));\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+}
