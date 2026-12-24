@@ -1095,6 +1095,22 @@ impl Assembler {
                    modrm_byte(3, dst, src)]);
     }
 
+    /// cvtsd2ss: scalar double to scalar single, rounding by MXCSR.
+    pub fn cvtsd2ss(&mut self, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0xF2, rex(false, dst >> 3, 0, src >> 3), 0x0F, 0x5A,
+                   modrm_byte(3, dst, src)]);
+    }
+
+    /// cvtss2sd: scalar single to scalar double, exact widening.
+    pub fn cvtss2sd(&mut self, destination: &str, source: &str) {
+        let dst = xmm_register(destination);
+        let src = xmm_register(source);
+        self.emit([0xF3, rex(false, dst >> 3, 0, src >> 3), 0x0F, 0x5A,
+                   modrm_byte(3, dst, src)]);
+    }
+
     /// roundsd: round a scalar double to an integral double (mode: 0
     /// nearest-even, 1 toward -inf, 2 toward +inf, 3 toward zero).
     pub fn roundsd(&mut self, destination: &str, source: &str, mode: u8) {

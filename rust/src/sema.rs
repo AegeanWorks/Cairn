@@ -127,6 +127,8 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("buf_push_f64", 3),
     ("buf_push_f64_le", 2),
     ("buf_push_f64_be", 2),
+    ("buf_push_f32_le", 2),
+    ("buf_push_f32_be", 2),
     ("buf_push_repeat", 3),
     ("buf_push_u32_le", 2),
     ("buf_push_i64_le", 2),
@@ -203,6 +205,8 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("bytes_read_u16_le", 2),
     ("bytes_read_f64_le", 2),
     ("bytes_read_f64_be", 2),
+    ("bytes_read_f32_le", 2),
+    ("bytes_read_f32_be", 2),
     ("bytes_read_u32_be", 2),
     ("bytes_read_i64_be", 2),
     ("bytes_read_u16_be", 2),
@@ -214,6 +218,8 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("bytes_write_i64_be", 3),
     ("bytes_write_f64_le", 3),
     ("bytes_write_f64_be", 3),
+    ("bytes_write_f32_le", 3),
+    ("bytes_write_f32_be", 3),
     ("url_encode", 1),
     ("url_decode", 1),
     ("syscall", 4),
@@ -251,11 +257,11 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "fs_chdir" | "fs_size" | "fs_mtime" | "proc_run" | "env_get" | "env_unset" | "bytes_trim" | "bytes_trim_left" | "bytes_trim_right"
         | "bytes_to_lower" | "bytes_to_upper" | "bytes_reverse" | "bytes_is_ascii" | "hash_fnv64" | "hash_crc32" | "arg_slice" | "parse_hex" | "is_hex" | "parse_f64" | "is_f64" | "hex_encode" | "hex_decode" | "base64_encode" | "base64_decode" | "url_encode" | "url_decode" | "path_ext" | "path_basename" | "path_dirname" | "path_stem" => Some(1),
         "slice_from" | "buf_push" | "buf_at" | "buf_truncate" | "buf_push_str" | "buf_push_i64"
-        | "buf_push_hex" | "buf_push_f64_le" | "buf_push_f64_be" | "buf_push_u16_le" | "buf_push_u16_be" | "buf_push_u32_le" | "buf_push_i64_le" | "buf_push_u32_be" | "buf_push_i64_be" | "map_get" | "map_has" | "map_del" | "map_key_at"
+        | "buf_push_hex" | "buf_push_f64_le" | "buf_push_f64_be" | "buf_push_f32_le" | "buf_push_f32_be" | "buf_push_u16_le" | "buf_push_u16_be" | "buf_push_u32_le" | "buf_push_i64_le" | "buf_push_u32_be" | "buf_push_i64_be" | "map_get" | "map_has" | "map_del" | "map_key_at"
         | "map_val_at" | "fs_write" | "fs_append" | "fs_rename" | "fs_copy" | "env_set"
-        | "slice_eq" | "bytes_find" | "bytes_rfind" | "bytes_contains" | "bytes_count" | "bytes_cmp" | "bytes_eq_ignore_case" | "bytes_repeat" | "bytes_starts_with" | "bytes_ends_with" | "bytes_strip_prefix" | "bytes_strip_suffix" | "bytes_before" | "bytes_after" | "bytes_before_last" | "bytes_after_last" | "bytes_read_u16_le" | "bytes_read_f64_le" | "bytes_read_f64_be" | "bytes_read_u32_le" | "bytes_read_i64_le" | "bytes_read_u32_be" | "bytes_read_i64_be" | "bytes_read_u16_be"
+        | "slice_eq" | "bytes_find" | "bytes_rfind" | "bytes_contains" | "bytes_count" | "bytes_cmp" | "bytes_eq_ignore_case" | "bytes_repeat" | "bytes_starts_with" | "bytes_ends_with" | "bytes_strip_prefix" | "bytes_strip_suffix" | "bytes_before" | "bytes_after" | "bytes_before_last" | "bytes_after_last" | "bytes_read_u16_le" | "bytes_read_f64_le" | "bytes_read_f64_be" | "bytes_read_f32_le" | "bytes_read_f32_be" | "bytes_read_u32_le" | "bytes_read_i64_le" | "bytes_read_u32_be" | "bytes_read_i64_be" | "bytes_read_u16_be"
         | "bytes_chr" | "bytes_rchr" | "bytes_concat" | "rand_range" | "path_join" => Some(2),
-        "buf_set" | "buf_set_u16_le" | "buf_set_u32_le" | "buf_set_u16_be" | "buf_set_u32_be" | "buf_push_f64" | "buf_push_repeat" | "mem_set" | "mem_copy" | "mem_cmp" | "bytes_sub" | "bytes_replace" | "bytes_pad_left" | "bytes_pad_right" | "bytes_write_u32_le" | "bytes_write_i64_le" | "bytes_write_u16_le" | "bytes_write_u16_be" | "bytes_write_u32_be" | "bytes_write_i64_be" | "bytes_write_f64_le" | "bytes_write_f64_be" => Some(3),
+        "buf_set" | "buf_set_u16_le" | "buf_set_u32_le" | "buf_set_u16_be" | "buf_set_u32_be" | "buf_push_f64" | "buf_push_repeat" | "mem_set" | "mem_copy" | "mem_cmp" | "bytes_sub" | "bytes_replace" | "bytes_pad_left" | "bytes_pad_right" | "bytes_write_u32_le" | "bytes_write_i64_le" | "bytes_write_u16_le" | "bytes_write_u16_be" | "bytes_write_u32_be" | "bytes_write_i64_be" | "bytes_write_f64_le" | "bytes_write_f64_be" | "bytes_write_f32_le" | "bytes_write_f32_be" => Some(3),
         "map_set" => Some(3),
         "syscall" => Some(4),
         _ => None,
@@ -619,7 +625,7 @@ impl Analyzer {
     fn builtin_return(&self, callee: &str) -> Option<&'static str> {
         match callee {
             "buf_new" | "buf_push" | "buf_set" | "buf_set_u16_le" | "buf_set_u32_le" | "buf_set_u16_be" | "buf_set_u32_be" | "buf_at" | "buf_clear" | "buf_pop" | "buf_truncate"
-            | "buf_push_str" | "buf_push_i64" | "buf_push_hex" | "buf_push_f64" | "buf_push_f64_le" | "buf_push_f64_be" | "buf_push_repeat" | "buf_push_u16_le" | "buf_push_u16_be" | "buf_push_u32_le" | "buf_push_i64_le" | "buf_push_u32_be" | "buf_push_i64_be" => Some("Buf"),
+            | "buf_push_str" | "buf_push_i64" | "buf_push_hex" | "buf_push_f64" | "buf_push_f64_le" | "buf_push_f64_be" | "buf_push_f32_le" | "buf_push_f32_be" | "buf_push_repeat" | "buf_push_u16_le" | "buf_push_u16_be" | "buf_push_u32_le" | "buf_push_i64_le" | "buf_push_u32_be" | "buf_push_i64_be" => Some("Buf"),
             "map_new" | "map_set" | "map_del" => Some("Map"),
             "arena_alloc" | "slice_from" | "buf_view" | "fs_read" | "env_get" | "arg_slice"
             | "fs_cwd" | "fs_temp_dir" | "stdin_read_all" | "stdin_read_line" | "bytes_trim" | "bytes_trim_left" | "bytes_trim_right" | "bytes_to_lower" | "bytes_to_upper"
@@ -2300,7 +2306,7 @@ impl Analyzer {
             Expr::Call { name, .. } => {
                 matches!(name.as_ref(),
                     "sqrt" | "floor" | "ceil" | "fabs" | "ftrunc" | "fround"
-                    | "fmin" | "fmax" | "f64_from_bits" | "parse_f64" | "bytes_read_f64_le" | "bytes_read_f64_be")
+                    | "fmin" | "fmax" | "f64_from_bits" | "parse_f64" | "bytes_read_f64_le" | "bytes_read_f64_be" | "bytes_read_f32_le" | "bytes_read_f32_be")
                     || self.returns.get(name).map_or(false, |t| t == "f64")
             }
             _ => false,
@@ -2675,7 +2681,7 @@ impl Analyzer {
                 path,
             );
         }
-        if matches!(&**name, "buf_push_f64_le" | "buf_push_f64_be") && arguments.len() == 2 && !self.float_of(&arguments[1]) {
+        if matches!(&**name, "buf_push_f64_le" | "buf_push_f64_be" | "buf_push_f32_le" | "buf_push_f32_be") && arguments.len() == 2 && !self.float_of(&arguments[1]) {
             self.report(
                 "E3020",
                 &format!("argument 2 of '{name}' must be f64"),
@@ -2684,7 +2690,7 @@ impl Analyzer {
                 path,
             );
         }
-        if matches!(&**name, "bytes_write_f64_le" | "bytes_write_f64_be") && arguments.len() == 3 && !self.float_of(&arguments[2]) {
+        if matches!(&**name, "bytes_write_f64_le" | "bytes_write_f64_be" | "bytes_write_f32_le" | "bytes_write_f32_be") && arguments.len() == 3 && !self.float_of(&arguments[2]) {
             self.report(
                 "E3020",
                 &format!("argument 3 of '{name}' must be f64"),

@@ -1290,3 +1290,75 @@ fn wave22_builtins_work() {
     );
     assert_eq!(code, Some(3), "stderr: {stderr}");
 }
+
+#[test]
+fn wave23_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        var b: Buf = buf_new(4);\n\
+        b = buf_push_f32_le(b, 1.5);\n\
+        b = buf_push_f32_le(b, -2.25);\n\
+        b = buf_push_f32_be(b, 1.5);\n\
+        let v: []u8 = buf_view(b);\n\
+        print(slice_len(v));\n\
+        print(slice_eq(hex_encode(bytes_sub(v, 0, 4)), b\"0000c03f\"));\n\
+        print(slice_eq(hex_encode(bytes_sub(v, 4, 4)), b\"000010c0\"));\n\
+        print(slice_eq(hex_encode(bytes_sub(v, 8, 4)), b\"3fc00000\"));\n\
+        print(f64_bits(bytes_read_f32_le(v, 0)) == f64_bits(1.5));\n\
+        print((bytes_read_f32_le(v, 4) * 4.0) as i64);\n\
+        print(f64_bits(bytes_read_f32_be(v, 8)) == f64_bits(1.5));\n\
+        var r: Buf = buf_new(4);\n\
+        r = buf_push_f32_le(r, 0.1);\n\
+        let rv: []u8 = buf_view(r);\n\
+        print((bytes_read_f32_le(rv, 0) - 0.1) < 0.0000001);\n\
+        print((bytes_read_f32_le(rv, 0) - 0.1) > 0.0);\n\
+        var w: Buf = buf_new(8);\n\
+        w = buf_push_repeat(w, 0, 8);\n\
+        let s: []u8 = buf_view(w);\n\
+        print(bytes_write_f32_le(s, 0, 1.5));\n\
+        print(bytes_write_f32_be(s, 4, -2.25));\n\
+        print(slice_eq(hex_encode(s), b\"0000c03fc0100000\"));\n\
+        print(f64_bits(bytes_read_f32_le(s, 0)) == f64_bits(1.5));\n\
+        print((bytes_read_f32_be(s, 4) * 4.0) as i64);\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave23-stdlib", source),
+        "12\n1\n1\n1\n1\n-9\n1\n1\n1\n4\n4\n1\n1\n-9\n"
+    );
+
+    let (code, _stdout, stderr) = run_output(
+        "bytes-read-f32-le-oob",
+        "fn main() -> i64 {\n\
+            print((bytes_read_f32_le(b\"abc\", 0) * 2.0) as i64);\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+
+    let (code, _stdout, stderr) = run_output(
+        "bytes-read-f32-be-offset-oob",
+        "fn main() -> i64 {\n\
+            print((bytes_read_f32_be(b\"1234\", 1) * 2.0) as i64);\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+
+    let (code, _stdout, stderr) = run_output(
+        "bytes-write-f32-le-oob",
+        "fn main() -> i64 {\n\
+            print(bytes_write_f32_le(b\"123\", 0, 1.5));\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+
+    let (code, _stdout, stderr) = run_output(
+        "bytes-write-f32-be-offset-oob",
+        "fn main() -> i64 {\n\
+            print(bytes_write_f32_be(b\"1234\", 1, -2.25));\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+}
