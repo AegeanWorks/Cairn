@@ -90,7 +90,7 @@ fn uses_arena(program: &Program) -> bool {
         matches!(name, "arena_alloc" | "arena_mark" | "arena_reset" | "slice_from"
             | "buf_new" | "buf_push" | "buf_view" | "buf_at" | "buf_len" | "buf_clear"
             | "buf_push_str" | "buf_push_i64" | "buf_push_hex" | "buf_push_f64" | "buf_push_f64_le" | "buf_push_f64_be" | "buf_push_f32_le" | "buf_push_f32_be" | "buf_push_repeat" | "buf_push_u16_le" | "buf_push_u16_be" | "buf_push_u32_le" | "buf_push_i64_le" | "buf_push_u32_be" | "buf_push_i64_be"
-            | "buf_set_u16_le" | "buf_set_u32_le" | "buf_set_u16_be" | "buf_set_u32_be"
+            | "buf_set_u16_le" | "buf_set_u32_le" | "buf_set_u16_be" | "buf_set_u32_be" | "buf_set_u64_le" | "buf_set_u64_be" | "buf_set_f32_le" | "buf_set_f32_be" | "buf_set_f64_le" | "buf_set_f64_be"
             | "map_new" | "map_set" | "map_get" | "map_has" | "map_len" | "map_del"
             | "map_key_at" | "map_val_at"
             | "fs_read" | "env_get" | "fs_cwd" | "fs_temp_dir" | "stdin_read_all" | "stdin_read_line" | "bytes_to_lower" | "bytes_to_upper"
@@ -7051,6 +7051,30 @@ Some((*slot, *index_slot))
             }
             "buf_set_u32_be" => {
                 self.emit_buf_set_int(arguments, homes, 4, true);
+                return;
+            }
+            "buf_set_u64_le" => {
+                self.emit_buf_set_int(arguments, homes, 8, false);
+                return;
+            }
+            "buf_set_u64_be" => {
+                self.emit_buf_set_int(arguments, homes, 8, true);
+                return;
+            }
+            "buf_set_f32_le" => {
+                self.emit_buf_set_float(arguments, homes, 4, false);
+                return;
+            }
+            "buf_set_f32_be" => {
+                self.emit_buf_set_float(arguments, homes, 4, true);
+                return;
+            }
+            "buf_set_f64_le" => {
+                self.emit_buf_set_float(arguments, homes, 8, false);
+                return;
+            }
+            "buf_set_f64_be" => {
+                self.emit_buf_set_float(arguments, homes, 8, true);
                 return;
             }
             "buf_len" => {
@@ -14215,13 +14239,31 @@ Some((*slot, *index_slot))
     }
 
     /// `buf_set_u16_le(b, offset, v) -> Buf` and endian siblings: checked
-    /// random-access 16/32-bit integer writes into a `Buf` (ADR-700).
+    /// random-access integer writes into a `Buf` (ADR-700, ADR-702).
     fn emit_buf_set_int(&mut self, arguments: &[Expr], homes: &[(i64, &str)], width: i64, big_endian: bool) {
+        self.emit_buf_set_value(arguments, homes, width, big_endian, false);
+    }
+
+    /// `buf_set_f32_le(b, offset, x) -> Buf` and siblings: checked random-access
+    /// IEEE-754 float writes into a `Buf` (ADR-702).
+    fn emit_buf_set_float(&mut self, arguments: &[Expr], homes: &[(i64, &str)], width: i64, big_endian: bool) {
+        self.emit_buf_set_value(arguments, homes, width, big_endian, true);
+    }
+
+    fn emit_buf_set_value(&mut self, arguments: &[Expr], homes: &[(i64, &str)], width: i64, big_endian: bool, float: bool) {
         let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
         self.emit_expression(&arguments[1], homes);
         self.assembler.push("rax");
         self.depth += 8;
-        self.emit_expression(&arguments[2], homes);
+        if float {
+            self.emit_float_expr(&arguments[2], homes);
+            if width == 4 {
+                self.assembler.cvtsd2ss("xmm0", "xmm0");
+            }
+            self.assembler.movq_to_reg("rax", "xmm0");
+        } else {
+            self.emit_expression(&arguments[2], homes);
+        }
         self.assembler.push("rax");
         self.depth += 8;
         self.load_slot(slot, "rcx", homes);

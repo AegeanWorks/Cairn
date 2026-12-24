@@ -1362,3 +1362,106 @@ fn wave23_builtins_work() {
     );
     assert_eq!(code, Some(3), "stderr: {stderr}");
 }
+
+#[test]
+fn wave24_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        var b: Buf = buf_new(8);\n\
+        b = buf_push_repeat(b, 0, 8);\n\
+        b = buf_set_f32_le(b, 0, 1.5);\n\
+        b = buf_set_f32_be(b, 4, -2.25);\n\
+        let v: []u8 = buf_view(b);\n\
+        print(buf_len(b));\n\
+        print(slice_eq(hex_encode(v), b\"0000c03fc0100000\"));\n\
+        print(f64_bits(bytes_read_f32_le(v, 0)) == f64_bits(1.5));\n\
+        print((bytes_read_f32_be(v, 4) * 4.0) as i64);\n\
+        var d: Buf = buf_new(16);\n\
+        d = buf_push_repeat(d, 0, 16);\n\
+        d = buf_set_f64_le(d, 0, 1.5);\n\
+        d = buf_set_f64_be(d, 8, -2.25);\n\
+        let dv: []u8 = buf_view(d);\n\
+        print(slice_eq(hex_encode(dv), b\"000000000000f83fc002000000000000\"));\n\
+        print(f64_bits(bytes_read_f64_le(dv, 0)) == f64_bits(1.5));\n\
+        print((bytes_read_f64_be(dv, 8) * 4.0) as i64);\n\
+        var u: Buf = buf_new(16);\n\
+        u = buf_push_repeat(u, 0, 16);\n\
+        u = buf_set_u64_le(u, 0, -1234567890123456);\n\
+        u = buf_set_u64_be(u, 8, -1234567890123456);\n\
+        let uv: []u8 = buf_view(u);\n\
+        print(slice_eq(hex_encode(bytes_sub(uv, 0, 8)), b\"404575c32a9dfbff\"));\n\
+        print(slice_eq(hex_encode(bytes_sub(uv, 8, 8)), b\"fffb9d2ac3754540\"));\n\
+        print(bytes_read_i64_le(uv, 0));\n\
+        print(bytes_read_i64_be(uv, 8));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave24-stdlib", source),
+        "8\n1\n1\n-9\n1\n1\n-9\n1\n1\n-1234567890123456\n-1234567890123456\n"
+    );
+
+    let (code, _stdout, stderr) = run_output(
+        "buf-set-f32-le-oob",
+        "fn main() -> i64 {\n\
+            var b: Buf = buf_new(3);\n\
+            b = buf_push_repeat(b, 0, 3);\n\
+            b = buf_set_f32_le(b, 0, 1.5);\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+
+    let (code, _stdout, stderr) = run_output(
+        "buf-set-f32-be-negative-oob",
+        "fn main() -> i64 {\n\
+            var b: Buf = buf_new(8);\n\
+            b = buf_push_repeat(b, 0, 8);\n\
+            b = buf_set_f32_be(b, -1, 1.5);\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+
+    let (code, _stdout, stderr) = run_output(
+        "buf-set-f64-le-oob",
+        "fn main() -> i64 {\n\
+            var b: Buf = buf_new(4);\n\
+            b = buf_push_repeat(b, 0, 4);\n\
+            b = buf_set_f64_le(b, 0, 1.5);\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+
+    let (code, _stdout, stderr) = run_output(
+        "buf-set-f64-be-offset-oob",
+        "fn main() -> i64 {\n\
+            var b: Buf = buf_new(8);\n\
+            b = buf_push_repeat(b, 0, 8);\n\
+            b = buf_set_f64_be(b, 1, 1.5);\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+
+    let (code, _stdout, stderr) = run_output(
+        "buf-set-u64-le-oob",
+        "fn main() -> i64 {\n\
+            var b: Buf = buf_new(7);\n\
+            b = buf_push_repeat(b, 0, 7);\n\
+            b = buf_set_u64_le(b, 0, 9);\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+
+    let (code, _stdout, stderr) = run_output(
+        "buf-set-u64-be-offset-oob",
+        "fn main() -> i64 {\n\
+            var b: Buf = buf_new(16);\n\
+            b = buf_push_repeat(b, 0, 16);\n\
+            b = buf_set_u64_be(b, 9, 9);\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+}

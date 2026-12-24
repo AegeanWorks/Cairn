@@ -74,11 +74,11 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-701 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+702 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
-- **gates** (85): 8, 9, 26, 29, 31, 45, 54, 107, 112, 118, 141, 145, 146, 147, 161, 167, 203, 209, 216, 227, 250, 253, 276, 277, 278, 310, 340, 351, 376, 377, 386, 389, 394, 395, 400, 409, 415, 422, 423, 431, 433, 434, 435, 436, 437, 438, 453, 458, 461, 479, 480, 486, 487, 489, 490, 491, 493, 496, 497, 505, 538, 545, 547, 548, 551, 559, 562, 570, 592, 605, 608, 618, 626, 630, 631, 632, 633, 638, 647, 649, 651, 665, 679, 685, 700
+- **gates** (86): 8, 9, 26, 29, 31, 45, 54, 107, 112, 118, 141, 145, 146, 147, 161, 167, 203, 209, 216, 227, 250, 253, 276, 277, 278, 310, 340, 351, 376, 377, 386, 389, 394, 395, 400, 409, 415, 422, 423, 431, 433, 434, 435, 436, 437, 438, 453, 458, 461, 479, 480, 486, 487, 489, 490, 491, 493, 496, 497, 505, 538, 545, 547, 548, 551, 559, 562, 570, 592, 605, 608, 618, 626, 630, 631, 632, 633, 638, 647, 649, 651, 665, 679, 685, 700, 702
 - **git** (37): 6, 10, 19, 20, 21, 24, 28, 29, 31, 38, 63, 70, 76, 86, 90, 139, 161, 222, 244, 318, 365, 436, 442, 453, 496, 499, 523, 524, 590, 621, 636, 639, 640, 686, 692, 694, 696
 - **knowledge** (33): 21, 43, 64, 77, 93, 97, 152, 153, 156, 157, 202, 229, 353, 378, 401, 506, 558, 588, 598, 621, 640, 641, 642, 647, 660, 668, 671, 672, 676, 677, 678, 687, 689
 - **ledger** (1): 45
@@ -17302,3 +17302,14 @@ external compiler and was verified end to end.
      Big-endian 4-byte paths reuse the existing 64-bit `bswap` + right-shift-32 sequence from the integer helpers, which also discards the upper 32 bits of the double preserved by `cvtsd2ss xmm0, xmm0`.
   2. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests (including exact f32 byte-order hex for 1.5/-2.25, round-trip reads, a 0.1 rounding check, and OOB trap checks) in `rust/tests/suite/arena.rs`.
 - **Consequences**: Programs that do not call Wave 23 builtins keep the exact same baseline IAT and remain 100% byte-identical across all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images. All 510 tests (1 ignored) and 9/9 strict AIKit gates pass.
+
+### ADR-702: Stdlib Wave 24 — checked Buf random-access f32/f64 and u64 writes
+- **Date**: 2026-12-24
+- **Status**: Accepted
+- **Context**: Wave 22 added checked random-access `Buf` writes for 16/32-bit integers (`buf_set_u16_le`, `buf_set_u32_le`, `buf_set_u16_be`, `buf_set_u32_be`) and Wave 23 added f32 slice I/O, but `Buf` still lacked checked in-place float writes (`f32`/`f64`) and 64-bit integer writes. The library already defines user functions `buf_set_i64_le` and `buf_put_i64_le` in `lib/core.crn`, so the 8-byte integer setters use the free `u64` names `buf_set_u64_le`/`buf_set_u64_be` (same 64 raw bits, works for signed values too).
+- **Decision**:
+  1. Refactor `emit_buf_set_int` in `rust/src/generator.rs` into a shared `emit_buf_set_value(arguments, homes, width, big_endian, float)` with `emit_buf_set_int` and `emit_buf_set_float` wrappers; the float path evaluates argument 3 via `emit_float_expr`, converts with `cvtsd2ss` when `width == 4`, and moves the bits to `r9` with `movq_to_reg` before the shared unsigned bounds check and store. Expose six builtins across `sema.rs`, `generator.rs`, `capabilities.rs`, `README.md`, and `LLM_SYSTEM.md`:
+     - `buf_set_u64_le(b, offset, v) -> Buf` and `buf_set_u64_be(b, offset, v) -> Buf` (checked in-place 8-byte little-/big-endian integer writes preserving the `Buf` handle; trap exit 3 when `len < width` or offset exceeds `len - width` unsigned)
+     - `buf_set_f32_le(b, offset, x) -> Buf`, `buf_set_f32_be(b, offset, x) -> Buf`, `buf_set_f64_le(b, offset, x) -> Buf`, and `buf_set_f64_be(b, offset, x) -> Buf` (checked in-place IEEE-754 float writes preserving the `Buf` handle; `sema.rs` requires an f64 argument 3; trap exit 3 on OOB or negative offset in an unsigned comparison; registered in `uses_arena` and as `Buf`-returning builtins)
+  2. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests (including exact hex byte layout for f32/f64/u64 LE and BE, round-trip reads, and six OOB trap checks) in `rust/tests/suite/arena.rs`.
+- **Consequences**: Programs that do not call Wave 24 builtins keep the exact same baseline IAT and remain 100% byte-identical across all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images. All 511 tests (1 ignored) and 9/9 strict AIKit gates pass.
