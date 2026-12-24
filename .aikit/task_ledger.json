@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798128393.60092,
-    "completed_head": "d8629adb9efe23105825047e742ed5b14bbd141d",
-    "completed_tree": "610f1a26039c3bd3a8baa971fcbe4b03ed06d644",
+    "completed_at": 1798131073.98233,
+    "completed_head": "59ce41d781dfa56b17d05c9753508dec3cb97335",
+    "completed_tree": "e5f53d3cca46e6242ff23e16f63f67fb8a16a5dc",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798135463.46657,
+    "lease_until": 1798137958.88337,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave14",
-    "updated_at": 1798128263.46657,
+    "task_id": "cairn-stdlib-wave15",
+    "updated_at": 1798130758.88337,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,76 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:neon",
-      "description": "[3/3] Implemented 6 stdlib Wave 8 builtins (epoch_ms, buf_push_hex, bytes_to_lower, bytes_to_upper, bytes_chr, bytes_rchr), updated capabilities/README/LLM_SYSTEM/golden.sha256/ADR-686, verified new test and 591/591 golden checks; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "76c53fa9aa2bdc2c707a37b7e28f2509d3e1cfb6",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave8",
-      "timestamp": 1798004376.80297,
-      "timestamp_str": "2026-12-23 08:39:36",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:neon",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-stdlib-wave8' completed successfully.",
-      "head": "73ba9c7e1909fc936fb293a7c9103d71fd190d54",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-stdlib-wave8",
-      "timestamp": 1798004453.68398,
-      "timestamp_str": "2026-12-23 08:40:53"
-    },
-    {
-      "agent": "antigravity:neon",
-      "description": "[1/3] Add failing-first tests for 6 stdlib Wave 9 builtins (hash_fnv64, map_key_at, map_val_at, bytes_sub, bytes_concat, print_bytes); [2/3] Implement all 6 cross-platform builtins in sema.rs, generator.rs, capabilities.rs, README.md, LLM_SYSTEM.md; [3/3] Verify 100% test pass, 591/591 golden parity, ADR-687, update-kb, commit, and deliver.",
-      "files_affected": [],
-      "head": "d6295425f7b41c62b315b3bfb4f5c41eb020cf38",
-      "impact_assessment": {
-        "benefits": "Completes Map iteration, string-keyed hashing, safe slice manipulation, and stdout slice output across Windows PE32+ and Linux ELF64 with zero overhead on existing binaries.",
-        "mitigation": "Failing-first tests verify FNV-1a known vectors, map iteration + OOB trap, bytes_sub + OOB trap, bytes_concat, and print_bytes; all 590/591 golden hashes stay byte-identical.",
-        "risks": "Contract: expands BUILTINS and capabilities manifest; Dependency: none (reuses existing OUT_APPEND_LABEL and arena); Concurrency: none; State: map_key_at/map_val_at and bytes_sub must bounds-check unsigned and trap exit 3 on violation.",
-        "why": "Add 64-bit FNV-1a hashing (hash_fnv64), bounds-checked Map iteration (map_key_at/map_val_at), safe sub-slicing/concatenation (bytes_sub/bytes_concat), and binary-safe stdout slice printing (print_bytes)."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "1600e547511d632bb18a2a4c49ea9dc2d03d7ff8be24f74d9bcf5d64306a8ab8",
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave9",
-      "timestamp": 1798011897.48851,
-      "timestamp_str": "2026-12-23 10:44:57",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "antigravity:neon",
       "description": "[3/3] Implemented hash_fnv64, map_key_at, map_val_at, bytes_sub, bytes_concat, print_bytes; 496/496 tests + golden hashes pass; ADR-687; checklists: passed",
@@ -529,6 +459,85 @@
       "task_id": "cairn-stdlib-wave14",
       "timestamp": 1798128393.60092,
       "timestamp_str": "2026-12-24 19:06:33"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/3] Add 6 Wave 15 builtins (hex_encode, hex_decode, base64_encode, base64_decode, path_join, path_ext) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-693, KB, and deliver",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md"
+      ],
+      "head": "be8e8e2a5ef35cdbeed1b5074dee52a9f79e6cc0",
+      "impact_assessment": {
+        "benefits": "Enables real-world serialization, token/checksum formatting, and portable path assembly directly in Cairn with zero libc or external dependencies and zero baseline binary overhead.",
+        "mitigation": "Verified zero corpus collisions via git grep -w; register arena-allocating builtins in uses_arena; validate inputs before/during decode returning empty slice on error; add failing-first tests covering RFC 4648 test vectors and path edge cases.",
+        "risks": "contract: new builtins must not collide with corpus or alter baseline IAT; dependency: zero new crates; concurrency: single-threaded arena/stack ops; state: preserve callee-saved rdi and extra_homes r10/r11, handle invalid hex/base64 inputs safely without arena leaks or traps, and NUL-terminate path_join for fs_* compatibility.",
+        "why": "Add standard binary-to-text encodings (hex, RFC 4648 Base64) and path manipulation primitives (path_join, path_ext) to Cairn's stdlib."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "864510afac5b177c373901b8766b8c8a753f0bc0a7a3934dcfba15ea3adca048",
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave15",
+      "timestamp": 1798130528.48427,
+      "timestamp_str": "2026-12-24 19:42:08",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[3/3] Implemented hex_encode, hex_decode, base64_encode, base64_decode, path_join, path_ext; 502/502 tests + 591/591 golden hashes pass; ADR-693; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "be8e8e2a5ef35cdbeed1b5074dee52a9f79e6cc0",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave15",
+      "timestamp": 1798130758.88337,
+      "timestamp_str": "2026-12-24 19:45:58",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-stdlib-wave15' completed successfully.",
+      "head": "59ce41d781dfa56b17d05c9753508dec3cb97335",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-stdlib-wave15",
+      "timestamp": 1798131073.98233,
+      "timestamp_str": "2026-12-24 19:51:13"
     }
   ],
   "version": 1
