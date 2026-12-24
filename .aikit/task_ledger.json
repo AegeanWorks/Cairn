@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798122186.91995,
-    "completed_head": "df5ed7e0da0ea1249ca23f88e0fafeadb29d6c77",
-    "completed_tree": "73ba56e7ce91f81e73ac65d7b472252b99aab01c",
+    "completed_at": 1798126656.24002,
+    "completed_head": "c01186b9ef8166aed6f14e1b98942c3352208baf",
+    "completed_tree": "425168c84159e7cf467650aed2f7a40be6eb20ed",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798128907.60006,
+    "lease_until": 1798133426.22023,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave12",
-    "updated_at": 1798121707.60006,
+    "task_id": "cairn-stdlib-wave13",
+    "updated_at": 1798126226.22023,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,76 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:neon",
-      "description": "[3/3] Implemented 6 stdlib Wave 6 builtins (fs_cwd, fs_chdir, env_set, buf_push_str, bytes_find, bytes_trim), updated capabilities/README/LLM_SYSTEM/golden.sha256/ADR-684, verified new tests and 591/591 golden checks; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "2708e9903aa987227b1207b97d38cf968b54f578",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave6",
-      "timestamp": 1798003092.11806,
-      "timestamp_str": "2026-12-23 08:18:12",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:neon",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-stdlib-wave6' completed successfully.",
-      "head": "ddcc744539ea0107a1e8a9ff229689b712adf6cb",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-stdlib-wave6",
-      "timestamp": 1798003174.56456,
-      "timestamp_str": "2026-12-23 08:19:34"
-    },
-    {
-      "agent": "antigravity:neon",
-      "description": "[1/3] Add failing-first tests for 6 stdlib Wave 7 builtins (buf_push_i64, fs_append, fs_size, proc_run, bytes_starts_with, bytes_ends_with); [2/3] Implement all 6 cross-platform builtins in sema.rs, generator.rs, capabilities.rs, README.md, LLM_SYSTEM.md; [3/3] Verify 100% test pass, 591/591 golden parity, ADR-685, update-kb, commit, and deliver.",
-      "files_affected": [],
-      "head": "91dd975df19e97f52cd483e0f3679a8076001876",
-      "impact_assessment": {
-        "benefits": "Enables Cairn programs to format numbers into buffers, append/stat files, run subprocesses and check exit codes, and inspect byte-slice prefixes/suffixes with zero overhead on existing binaries.",
-        "mitigation": "Failing-first tests verify buf_push_i64 (including 0, negative, i64::MIN), fs_append+fs_size, proc_run exit code 0 and non-zero, and bytes_starts_with/ends_with; all 590/591 golden hashes stay byte-identical.",
-        "risks": "Contract: expands BUILTINS and capabilities manifest; Dependency: none (lazy kernel32.dll IAT entries on Windows, raw syscalls on Linux); Concurrency: none; State: CreateProcessA requires zeroed 104-byte STARTUPINFOA with cb=104 and CloseHandle on both hProcess and hThread.",
-        "why": "Add signed integer formatting into Buf (buf_push_i64), file append/size (fs_append, fs_size), subprocess execution (proc_run), and binary-safe prefix/suffix checks (bytes_starts_with, bytes_ends_with)."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "c65100d15d5116aed9d5f3af9a9ce5fb05f010be7f09cb7a349926a8b610165b",
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave7",
-      "timestamp": 1798003462.0531,
-      "timestamp_str": "2026-12-23 08:24:22",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "antigravity:neon",
       "description": "[3/3] Implemented 6 stdlib Wave 7 builtins (buf_push_i64, fs_append, fs_size, proc_run, bytes_starts_with, bytes_ends_with), updated capabilities/README/LLM_SYSTEM/golden.sha256/ADR-685, verified new tests and 591/591 golden checks; checklists: passed",
@@ -511,6 +441,85 @@
       "task_id": "cairn-stdlib-wave12",
       "timestamp": 1798122186.91995,
       "timestamp_str": "2026-12-24 17:23:06"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/3] Optimize bytes_find/bytes_count/bytes_replace with first-byte pre-scan and add 6 Wave 13 builtins (bytes_trim_left, bytes_trim_right, bytes_contains, bytes_rfind, rand_range, fs_mtime) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-691, KB, and deliver",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md"
+      ],
+      "head": "ac72b1fe2aea2c8976e49daf1a90d5c50bad5635",
+      "impact_assessment": {
+        "benefits": "Eliminates inner-loop setup on non-matching bytes in bytes_find/count/replace and completes Cairn's string search/trim and file-metadata stdlib with zero baseline binary overhead.",
+        "mitigation": "Verified zero corpus collisions via git grep -w; lazy IAT for GetFileTime/CreateFileA/CloseHandle/SystemFunction036; wrap OS calls in push_extra_homes/pop_extra_homes; add failing-first tests and verify all 590 golden hashes.",
+        "risks": "contract: new builtins must not collide with corpus or alter baseline IAT; dependency: zero new crates; concurrency: single-threaded arena/stack ops; state: preserve callee-saved rdi and extra_homes r10/r11 across Win32/syscall calls and handle edge cases (hi<=lo, empty needle, missing file).",
+        "why": "Speed up substring search/count/replace loops using a first-byte pre-scan and add missing trim, containment, reverse-find, bounded random, and file mtime builtins."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "9caf2eee5ceaafb7e786f11128d7588124becabd9ae6884b223e89a229f9780a",
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave13",
+      "timestamp": 1798125923.58255,
+      "timestamp_str": "2026-12-24 18:25:23",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[3/3] Optimized bytes_find/bytes_count with first-byte pre-scan and added bytes_trim_left, bytes_trim_right, bytes_contains, bytes_rfind, rand_range, fs_mtime; 500/500 tests + 591/591 golden hashes pass; ADR-691; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "ac72b1fe2aea2c8976e49daf1a90d5c50bad5635",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave13",
+      "timestamp": 1798126226.22023,
+      "timestamp_str": "2026-12-24 18:30:26",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-stdlib-wave13' completed successfully.",
+      "head": "c01186b9ef8166aed6f14e1b98942c3352208baf",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-stdlib-wave13",
+      "timestamp": 1798126656.24002,
+      "timestamp_str": "2026-12-24 18:37:36"
     }
   ],
   "version": 1
