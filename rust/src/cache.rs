@@ -1,9 +1,10 @@
 //! The incremental build cache (ADR-424).
 //!
 //! A build is identified by everything that can change its bytes: the compiler
-//! version, the target, the optimisation flag and the normalized source. The
-//! key is a SHA-256 over exactly those, so a changed source or target is a
-//! different key and a stale image can never be reused.
+//! version, the target, the optimisation flag and the normalized source with
+//! its imports expanded. The key is a SHA-256 over exactly those, so a changed
+//! source, import or target is a different key and a stale image can never be
+//! reused.
 //!
 //! The cache is opt-in (`--cache DIR`) and holds one file per key. Writes go to
 //! a temporary name and are renamed into place, so a crash cannot leave a
@@ -15,7 +16,7 @@ use std::path::{Path, PathBuf};
 /// The cache format version. Bump it when the key recipe changes.
 pub const VERSION: &str = "cairn-cache/1";
 
-/// The cache key for one build.
+/// The cache key for one build. `source` must already have its imports expanded.
 pub fn key(source: &str, target: Target, optimise: bool) -> String {
     let mut material = String::with_capacity(source.len() + 128);
     material.push_str(VERSION);
