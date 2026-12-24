@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798133590.83418,
-    "completed_head": "a3b9d7fe383ec99d1ea37e2cd2b97c7e11ac28a5",
-    "completed_tree": "a0bd3faba00d59de7454941ca701411f17e598f2",
+    "completed_at": 1798138559.51478,
+    "completed_head": "147fe1011cf43fb1b1bdc351c126d53f340c2ffd",
+    "completed_tree": "bdb597d2843f9944bbd777741500719e87416db7",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798140414.02241,
-    "owner": "antigravity:neon",
-    "started_by": "antigravity:neon",
+    "lease_until": 1798145505.68347,
+    "owner": "kilo:deepseek",
+    "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave19",
-    "updated_at": 1798133214.02241,
+    "task_id": "cairn-stdlib-wave20",
+    "updated_at": 1798138305.68347,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,85 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:neon",
-      "description": "[3/3] Optimized bytes_find/bytes_count with first-byte pre-scan and added bytes_trim_left, bytes_trim_right, bytes_contains, bytes_rfind, rand_range, fs_mtime; 500/500 tests + 591/591 golden hashes pass; ADR-691; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "ac72b1fe2aea2c8976e49daf1a90d5c50bad5635",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave13",
-      "timestamp": 1798126226.22023,
-      "timestamp_str": "2026-12-24 18:30:26",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:neon",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-stdlib-wave13' completed successfully.",
-      "head": "c01186b9ef8166aed6f14e1b98942c3352208baf",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-stdlib-wave13",
-      "timestamp": 1798126656.24002,
-      "timestamp_str": "2026-12-24 18:37:36"
-    },
-    {
-      "agent": "antigravity:neon",
-      "description": "[1/3] Add 6 Wave 14 builtins (arg_slice, bytes_is_ascii, hash_crc32, bytes_pad_left, bytes_pad_right, buf_push_f64) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-692, KB, and deliver",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md"
-      ],
-      "head": "b4cce68bed748bb9673106ce26bbfe8518ac2dea",
-      "impact_assessment": {
-        "benefits": "Makes CLI argument handling ergonomic with arg_slice, pairs parse_f64 with buf_push_f64, and adds CRC-32 + padding + ASCII checks with zero baseline binary overhead.",
-        "mitigation": "Verified zero corpus collisions via git grep -w; reuse existing ARGV_TABLE_LABEL/ARG_COUNT_LABEL for zero-copy arg_slice; register bytes_pad_left/bytes_pad_right/buf_push_f64 in uses_arena; wrap buf_push_f64 in push_extra_homes/pop_extra_homes; add failing-first tests.",
-        "risks": "contract: new builtins must not collide with corpus or alter baseline IAT; dependency: zero new crates; concurrency: single-threaded arena/stack ops; state: preserve callee-saved rdi and extra_homes r10/r11 across BUF_ENSURE_LABEL calls and handle NaN/Inf/negative values in buf_push_f64.",
-        "why": "Enable zero-copy CLI argument slices, ASCII validation, IEEE CRC-32 hashing, byte-slice padding, and floating-point formatting into Buf."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "5020fa2c8ba92bb4b956a5677c7713be24e9b1a2e27e5ef2d89b621a04cb555f",
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave14",
-      "timestamp": 1798127916.23683,
-      "timestamp_str": "2026-12-24 18:58:36",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "antigravity:neon",
       "description": "[3/3] Implemented arg_slice, bytes_is_ascii, hash_crc32, bytes_pad_left, bytes_pad_right, buf_push_f64; 501/501 tests + 591/591 golden hashes pass; ADR-692; checklists: passed",
@@ -538,6 +459,86 @@
       "task_id": "cairn-stdlib-wave19",
       "timestamp": 1798133590.83418,
       "timestamp_str": "2026-12-24 20:33:10"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/3] Add 6 Wave 20 builtins (buf_push_u16_be, bytes_read_u16_be, buf_push_f64_le, bytes_read_f64_le, bytes_write_u32_le, bytes_write_i64_le) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-698, KB, and deliver",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md"
+      ],
+      "head": "edf5bccfb9e19b09bf2f2d625f17f2af07b23e92",
+      "impact_assessment": {
+        "benefits": "Enables full host/network-endian binary I/O and raw f64 serialization with bounds-checked inline x86-64 codegen and zero baseline binary overhead.",
+        "mitigation": "Verified zero corpus collisions via git grep -w; extend shared emit_buf_push_int and emit_bytes_read_int helpers; add emit_bytes_write_int and emit_buf_push_f64_le; register buf_push_f64_le in uses_arena and wrap in push_extra_homes/pop_extra_homes; register bytes_read_f64_le as float-returning in sema.rs and generator.rs; add failing-first tests including OOB trap checks.",
+        "risks": "contract: new builtins must not collide with corpus or alter baseline IAT; dependency: zero new crates; concurrency: single-threaded arena/stack ops; state: preserve extra_homes r10/r11 across BUF_ENSURE_LABEL, preserve XMM result convention for f64, and enforce strict unsigned bounds checks on reads/writes.",
+        "why": "Complete Cairn's binary/float stdlib: 16-bit big-endian push/read, raw IEEE-754 f64 Buf/slice round-trip, and in-place checked u32/i64 little-endian slice writes."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "c011b78460bec825801aa7e88cd895fbca5a89f71a5bcb70ccc510867f76a0d9",
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave20",
+      "timestamp": 1798136890.40867,
+      "timestamp_str": "2026-12-24 21:28:10",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[3/3] Implemented buf_push_u16_be, bytes_read_u16_be, buf_push_f64_le, bytes_read_f64_le, bytes_write_u32_le, bytes_write_i64_le; 507/507 tests + 591/591 golden hashes pass; ADR-698; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "147fe1011cf43fb1b1bdc351c126d53f340c2ffd",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave20",
+      "timestamp": 1798138305.68347,
+      "timestamp_str": "2026-12-24 21:51:45",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-stdlib-wave20' completed successfully.",
+      "head": "147fe1011cf43fb1b1bdc351c126d53f340c2ffd",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-stdlib-wave20",
+      "timestamp": 1798138559.51478,
+      "timestamp_str": "2026-12-24 21:55:59"
     }
   ],
   "version": 1
