@@ -995,3 +995,37 @@ fn wave16_builtins_work() {
         "1\n1\n1\n0\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n"
     );
 }
+
+#[test]
+fn wave17_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(slice_eq(url_encode(b\"hello world! a-z_0.9~\"), b\"hello%20world%21%20a-z_0.9~\"));\n\
+        print(slice_len(url_encode(b\"\")));\n\
+        print(slice_eq(url_decode(b\"hello%20world%21%20a-z_0.9~\"), b\"hello world! a-z_0.9~\"));\n\
+        print(slice_eq(url_decode(b\"%61%62%63\"), b\"abc\"));\n\
+        print(slice_len(url_decode(b\"bad%2\")) + slice_len(url_decode(b\"bad%zz\")));\n\
+        print(slice_eq(bytes_before(b\"key=val=extra\", b\"=\"), b\"key\"));\n\
+        print(slice_eq(bytes_after(b\"key=val=extra\", b\"=\"), b\"val=extra\"));\n\
+        print(slice_eq(bytes_before(b\"nosep\", b\"=\"), b\"nosep\"));\n\
+        print(slice_len(bytes_after(b\"nosep\", b\"=\")));\n\
+        print(slice_eq(bytes_before(b\"a::b::c\", b\"::\"), b\"a\"));\n\
+        print(slice_eq(bytes_after(b\"a::b::c\", b\"::\"), b\"b::c\"));\n\
+        var b: Buf = buf_new(16);\n\
+        b = buf_push_str(b, b\"abcdef\");\n\
+        b = buf_pop(b);\n\
+        print(slice_eq(buf_view(b), b\"abcde\"));\n\
+        b = buf_truncate(b, 3);\n\
+        print(slice_eq(buf_view(b), b\"abc\"));\n\
+        b = buf_truncate(b, 10);\n\
+        print(slice_eq(buf_view(b), b\"abc\"));\n\
+        b = buf_truncate(b, -5);\n\
+        print(buf_len(b));\n\
+        b = buf_pop(b);\n\
+        print(buf_len(b));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave17-stdlib", source),
+        "1\n0\n1\n1\n0\n1\n1\n1\n0\n1\n1\n1\n1\n1\n0\n0\n"
+    );
+}
