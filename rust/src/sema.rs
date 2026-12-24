@@ -134,6 +134,10 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("buf_push_u16_be", 2),
     ("buf_push_u32_be", 2),
     ("buf_push_i64_be", 2),
+    ("buf_set_u16_le", 3),
+    ("buf_set_u32_le", 3),
+    ("buf_set_u16_be", 3),
+    ("buf_set_u32_be", 3),
     ("bytes_find", 2),
     ("bytes_rfind", 2),
     ("bytes_contains", 2),
@@ -208,6 +212,8 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("bytes_write_u16_be", 3),
     ("bytes_write_u32_be", 3),
     ("bytes_write_i64_be", 3),
+    ("bytes_write_f64_le", 3),
+    ("bytes_write_f64_be", 3),
     ("url_encode", 1),
     ("url_decode", 1),
     ("syscall", 4),
@@ -249,7 +255,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "map_val_at" | "fs_write" | "fs_append" | "fs_rename" | "fs_copy" | "env_set"
         | "slice_eq" | "bytes_find" | "bytes_rfind" | "bytes_contains" | "bytes_count" | "bytes_cmp" | "bytes_eq_ignore_case" | "bytes_repeat" | "bytes_starts_with" | "bytes_ends_with" | "bytes_strip_prefix" | "bytes_strip_suffix" | "bytes_before" | "bytes_after" | "bytes_before_last" | "bytes_after_last" | "bytes_read_u16_le" | "bytes_read_f64_le" | "bytes_read_f64_be" | "bytes_read_u32_le" | "bytes_read_i64_le" | "bytes_read_u32_be" | "bytes_read_i64_be" | "bytes_read_u16_be"
         | "bytes_chr" | "bytes_rchr" | "bytes_concat" | "rand_range" | "path_join" => Some(2),
-        "buf_set" | "buf_push_f64" | "buf_push_repeat" | "mem_set" | "mem_copy" | "mem_cmp" | "bytes_sub" | "bytes_replace" | "bytes_pad_left" | "bytes_pad_right" | "bytes_write_u32_le" | "bytes_write_i64_le" | "bytes_write_u16_le" | "bytes_write_u16_be" | "bytes_write_u32_be" | "bytes_write_i64_be" => Some(3),
+        "buf_set" | "buf_set_u16_le" | "buf_set_u32_le" | "buf_set_u16_be" | "buf_set_u32_be" | "buf_push_f64" | "buf_push_repeat" | "mem_set" | "mem_copy" | "mem_cmp" | "bytes_sub" | "bytes_replace" | "bytes_pad_left" | "bytes_pad_right" | "bytes_write_u32_le" | "bytes_write_i64_le" | "bytes_write_u16_le" | "bytes_write_u16_be" | "bytes_write_u32_be" | "bytes_write_i64_be" | "bytes_write_f64_le" | "bytes_write_f64_be" => Some(3),
         "map_set" => Some(3),
         "syscall" => Some(4),
         _ => None,
@@ -612,7 +618,7 @@ impl Analyzer {
     /// The declared result type of a builtin that produces a value, if any.
     fn builtin_return(&self, callee: &str) -> Option<&'static str> {
         match callee {
-            "buf_new" | "buf_push" | "buf_set" | "buf_at" | "buf_clear" | "buf_pop" | "buf_truncate"
+            "buf_new" | "buf_push" | "buf_set" | "buf_set_u16_le" | "buf_set_u32_le" | "buf_set_u16_be" | "buf_set_u32_be" | "buf_at" | "buf_clear" | "buf_pop" | "buf_truncate"
             | "buf_push_str" | "buf_push_i64" | "buf_push_hex" | "buf_push_f64" | "buf_push_f64_le" | "buf_push_f64_be" | "buf_push_repeat" | "buf_push_u16_le" | "buf_push_u16_be" | "buf_push_u32_le" | "buf_push_i64_le" | "buf_push_u32_be" | "buf_push_i64_be" => Some("Buf"),
             "map_new" | "map_set" | "map_del" => Some("Map"),
             "arena_alloc" | "slice_from" | "buf_view" | "fs_read" | "env_get" | "arg_slice"
@@ -2675,6 +2681,15 @@ impl Analyzer {
                 &format!("argument 2 of '{name}' must be f64"),
                 "Cast it: 'expr as f64'.",
                 arguments[1].span(),
+                path,
+            );
+        }
+        if matches!(&**name, "bytes_write_f64_le" | "bytes_write_f64_be") && arguments.len() == 3 && !self.float_of(&arguments[2]) {
+            self.report(
+                "E3020",
+                &format!("argument 3 of '{name}' must be f64"),
+                "Cast it: 'expr as f64'.",
+                arguments[2].span(),
                 path,
             );
         }

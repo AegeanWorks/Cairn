@@ -90,6 +90,7 @@ fn uses_arena(program: &Program) -> bool {
         matches!(name, "arena_alloc" | "arena_mark" | "arena_reset" | "slice_from"
             | "buf_new" | "buf_push" | "buf_view" | "buf_at" | "buf_len" | "buf_clear"
             | "buf_push_str" | "buf_push_i64" | "buf_push_hex" | "buf_push_f64" | "buf_push_f64_le" | "buf_push_f64_be" | "buf_push_repeat" | "buf_push_u16_le" | "buf_push_u16_be" | "buf_push_u32_le" | "buf_push_i64_le" | "buf_push_u32_be" | "buf_push_i64_be"
+            | "buf_set_u16_le" | "buf_set_u32_le" | "buf_set_u16_be" | "buf_set_u32_be"
             | "map_new" | "map_set" | "map_get" | "map_has" | "map_len" | "map_del"
             | "map_key_at" | "map_val_at"
             | "fs_read" | "env_get" | "fs_cwd" | "fs_temp_dir" | "stdin_read_all" | "stdin_read_line" | "bytes_to_lower" | "bytes_to_upper"
@@ -7036,6 +7037,22 @@ Some((*slot, *index_slot))
             "buf_push" => self.emit_buf_push(arguments, homes),
             "buf_view" => self.emit_buf_view(arguments, homes),
             "buf_set" => self.emit_buf_set(arguments, homes),
+            "buf_set_u16_le" => {
+                self.emit_buf_set_int(arguments, homes, 2, false);
+                return;
+            }
+            "buf_set_u32_le" => {
+                self.emit_buf_set_int(arguments, homes, 4, false);
+                return;
+            }
+            "buf_set_u16_be" => {
+                self.emit_buf_set_int(arguments, homes, 2, true);
+                return;
+            }
+            "buf_set_u32_be" => {
+                self.emit_buf_set_int(arguments, homes, 4, true);
+                return;
+            }
             "buf_len" => {
                 let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
                 self.load_slot(slot + 1, "rax", homes);
@@ -7598,6 +7615,14 @@ Some((*slot, *index_slot))
             }
             "bytes_write_i64_be" => {
                 self.emit_bytes_write_int(arguments, homes, 8, true);
+                return;
+            }
+            "bytes_write_f64_le" => {
+                self.emit_bytes_write_f64(arguments, homes, false);
+                return;
+            }
+            "bytes_write_f64_be" => {
+                self.emit_bytes_write_f64(arguments, homes, true);
                 return;
             }
             "syscall" => self.emit_syscall(arguments, homes),
@@ -13960,6 +13985,27 @@ Some((*slot, *index_slot))
         self.assembler.pop("r8");  // s.len
         self.assembler.pop("rdx"); // s.ptr
         self.depth -= 24;
+        self.emit_bytes_write_store(width, big_endian);
+    }
+
+    fn emit_bytes_write_f64(&mut self, arguments: &[Expr], homes: &[(i64, &str)], big_endian: bool) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rax"); // s.ptr
+        self.assembler.push("rdx"); // s.len
+        self.depth += 16;
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.push("rax"); // offset
+        self.depth += 8;
+        self.emit_float_expr(&arguments[2], homes);
+        self.assembler.movq_to_reg("r9", "xmm0"); // bits
+        self.assembler.pop("rcx"); // offset
+        self.assembler.pop("r8");  // s.len
+        self.assembler.pop("rdx"); // s.ptr
+        self.depth -= 24;
+        self.emit_bytes_write_store(8, big_endian);
+    }
+
+    fn emit_bytes_write_store(&mut self, width: i64, big_endian: bool) {
         let ok = self.fresh("bwle.ok");
         let trap = self.fresh("bwle.trap");
         self.assembler.cmp_imm("r8", width);
@@ -14120,6 +14166,61 @@ Some((*slot, *index_slot))
         self.assembler.label(&ok);
         self.assembler.lea_scale("rsi", "rcx", "rsi", 0, 0);
         self.assembler.mov_store8("rsi", 0, "r9");
+        self.assembler.mov_reg_reg("rax", "rcx");
+    }
+
+    /// `buf_set_u16_le(b, offset, v) -> Buf` and endian siblings: checked
+    /// random-access 16/32-bit integer writes into a `Buf` (ADR-700).
+    fn emit_buf_set_int(&mut self, arguments: &[Expr], homes: &[(i64, &str)], width: i64, big_endian: bool) {
+        let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.emit_expression(&arguments[2], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.load_slot(slot, "rcx", homes);
+        self.load_slot(slot + 1, "rdx", homes);
+        self.load_slot(slot + 2, "r8", homes);
+        self.assembler.pop("r9");
+        self.depth -= 8;
+        self.assembler.pop("rsi");
+        self.depth -= 8;
+        let ok = self.fresh("bset.ok");
+        let trap = self.fresh("bset.trap");
+        self.assembler.cmp_imm("rdx", width);
+        self.assembler.jcc("b", &trap);
+        self.assembler.mov_reg_reg("rax", "rdx");
+        self.assembler.sub_imm("rax", width);
+        self.assembler.cmp_reg_reg("rsi", "rax");
+        self.assembler.jcc("be", &ok);
+        self.assembler.label(&trap);
+        self.emit_arena_trap();
+        self.assembler.label(&ok);
+        self.assembler.lea_scale("rsi", "rcx", "rsi", 0, 0);
+        if width == 2 {
+            self.assembler.mov_reg_reg("rax", "r9");
+            if big_endian {
+                self.assembler.shift_imm(5, "r9", 8);
+                self.assembler.mov_store8("rsi", 0, "r9");
+                self.assembler.mov_store8("rsi", 1, "rax");
+            } else {
+                self.assembler.shift_imm(5, "rax", 8);
+                self.assembler.mov_store8("rsi", 0, "r9");
+                self.assembler.mov_store8("rsi", 1, "rax");
+            }
+        } else if width == 4 {
+            if big_endian {
+                self.assembler.bswap("r9");
+                self.assembler.shift_imm(5, "r9", 32);
+            }
+            self.assembler.mov_store32("rsi", 0, "r9");
+        } else {
+            if big_endian {
+                self.assembler.bswap("r9");
+            }
+            self.assembler.mov_store_reg("rsi", "r9");
+        }
         self.assembler.mov_reg_reg("rax", "rcx");
     }
     fn emit_map_new(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {

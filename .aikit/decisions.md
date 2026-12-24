@@ -74,11 +74,11 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-699 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+700 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
-- **gates** (84): 8, 9, 26, 29, 31, 45, 54, 107, 112, 118, 141, 145, 146, 147, 161, 167, 203, 209, 216, 227, 250, 253, 276, 277, 278, 310, 340, 351, 376, 377, 386, 389, 394, 395, 400, 409, 415, 422, 423, 431, 433, 434, 435, 436, 437, 438, 453, 458, 461, 479, 480, 486, 487, 489, 490, 491, 493, 496, 497, 505, 538, 545, 547, 548, 551, 559, 562, 570, 592, 605, 608, 618, 626, 630, 631, 632, 633, 638, 647, 649, 651, 665, 679, 685
+- **gates** (85): 8, 9, 26, 29, 31, 45, 54, 107, 112, 118, 141, 145, 146, 147, 161, 167, 203, 209, 216, 227, 250, 253, 276, 277, 278, 310, 340, 351, 376, 377, 386, 389, 394, 395, 400, 409, 415, 422, 423, 431, 433, 434, 435, 436, 437, 438, 453, 458, 461, 479, 480, 486, 487, 489, 490, 491, 493, 496, 497, 505, 538, 545, 547, 548, 551, 559, 562, 570, 592, 605, 608, 618, 626, 630, 631, 632, 633, 638, 647, 649, 651, 665, 679, 685, 700
 - **git** (37): 6, 10, 19, 20, 21, 24, 28, 29, 31, 38, 63, 70, 76, 86, 90, 139, 161, 222, 244, 318, 365, 436, 442, 453, 496, 499, 523, 524, 590, 621, 636, 639, 640, 686, 692, 694, 696
 - **knowledge** (33): 21, 43, 64, 77, 93, 97, 152, 153, 156, 157, 202, 229, 353, 378, 401, 506, 558, 588, 598, 621, 640, 641, 642, 647, 660, 668, 671, 672, 676, 677, 678, 687, 689
 - **ledger** (1): 45
@@ -17278,3 +17278,14 @@ external compiler and was verified end to end.
      - `buf_push_f64_be(b, x) -> Buf` (registered in `uses_arena`; `sema.rs` requires an f64 argument) and `bytes_read_f64_be(s, offset) -> f64` (registered as float-returning in `sema.rs` `float_of` and `generator.rs` `returns_float`; result moved from `rax` to `xmm0`)
   2. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests (including big-endian IEEE-754 hex, round-trip reads, and OOB trap checks for 16/32/64-bit writes and f64 reads) in `rust/tests/suite/arena.rs`.
 - **Consequences**: Programs that do not call Wave 21 builtins keep the exact same baseline IAT and remain 100% byte-identical across all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images. All 508 tests (1 ignored) and 9/9 strict AIKit gates pass.
+
+### ADR-700: Stdlib Wave 22 — in-place f64 slice writes and checked Buf random-access integer writes
+- **Date**: 2026-12-24
+- **Status**: Accepted
+- **Context**: Wave 21 completed big-endian slice writes and f64 Buf/slice I/O, but there was no bounds-checked in-place f64 slice writer (`bytes_write_f64_le`/`bytes_write_f64_be`) and `Buf` only had the single-byte checked `buf_set`, with no 16/32-bit little- or big-endian random-access integer writes (`buf_set_u16_le`, `buf_set_u32_le`, `buf_set_u16_be`, `buf_set_u32_be`). The library already defines a user function named `buf_set_i64_le` in `lib/core.crn`, so the `buf_set_i64_le` builtin name was deliberately avoided.
+- **Decision**:
+  1. Factor the checked bounds/store tail of `emit_bytes_write_int` into `emit_bytes_write_store(width, big_endian)` and add `emit_bytes_write_f64(arguments, homes, big_endian)` in `rust/src/generator.rs` (evaluates the f64 via `emit_float_expr` and moves bits to `r9` with `movq_to_reg`), plus `emit_buf_set_int(arguments, homes, width, big_endian)` for `Buf` random writes (uses `rax` as the bounds temp so `rdx` length and `r8` capacity stay intact for the returned `Buf` handle). Expose six builtins across `sema.rs`, `generator.rs`, `capabilities.rs`, `README.md`, and `LLM_SYSTEM.md`:
+     - `bytes_write_f64_le(s, offset, x) -> i64` and `bytes_write_f64_be(s, offset, x) -> i64` (in-place 8-byte IEEE-754 double writes returning 8; `sema.rs` requires an f64 third argument; trap exit 3 on OOB or negative offset in an unsigned comparison)
+     - `buf_set_u16_le(b, offset, v) -> Buf`, `buf_set_u32_le(b, offset, v) -> Buf`, `buf_set_u16_be(b, offset, v) -> Buf`, and `buf_set_u32_be(b, offset, v) -> Buf` (checked in-place writes preserving the `Buf` handle; trap exit 3 when `len < width` or offset exceeds `len - width` unsigned; registered in `uses_arena` and as `Buf`-returning builtins)
+  2. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests (including IEEE-754 hex, round-trip reads, `Buf` layout/read-back, and OOB trap checks) in `rust/tests/suite/arena.rs`.
+- **Consequences**: Programs that do not call Wave 22 builtins keep the exact same baseline IAT and remain 100% byte-identical across all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images. All 509 tests (1 ignored) and 9/9 strict AIKit gates pass.
