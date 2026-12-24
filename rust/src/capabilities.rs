@@ -291,6 +291,12 @@ fn capabilities() -> Json {
             ("bytes_pad_left", Json::string("bytes_pad_left(s, width, fill) -> []u8; left-pads []u8 to width in arena")),
             ("bytes_pad_right", Json::string("bytes_pad_right(s, width, fill) -> []u8; right-pads []u8 to width in arena")),
             ("arg_slice", Json::string("arg_slice(index) -> []u8; command-line argument as zero-copy byte slice")),
+            ("hex_encode", Json::string("hex_encode(s) -> []u8; lowercase hex encoding in arena")),
+            ("hex_decode", Json::string("hex_decode(s) -> []u8; hex decoding in arena (empty slice on invalid input)")),
+            ("base64_encode", Json::string("base64_encode(s) -> []u8; RFC 4648 Base64 encoding in arena")),
+            ("base64_decode", Json::string("base64_decode(s) -> []u8; RFC 4648 Base64 decoding in arena (empty slice on invalid input)")),
+            ("path_join", Json::string("path_join(a, b) -> []u8; joins two path segments with '/' in arena (NUL-terminated)")),
+            ("path_ext", Json::string("path_ext(path) -> []u8; file extension after last '.' in final component without allocation")),
             ("release", Json::string("arena-wide at a scope boundary; a view is invalid afterwards")),
         ])),        ("layout", object(vec![
             ("slot", Json::string("8 bytes; the frame unit")),

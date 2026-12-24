@@ -168,6 +168,12 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("bytes_pad_left", 3),
     ("bytes_pad_right", 3),
     ("hash_crc32", 1),
+    ("hex_encode", 1),
+    ("hex_decode", 1),
+    ("base64_encode", 1),
+    ("base64_decode", 1),
+    ("path_join", 2),
+    ("path_ext", 1),
     ("syscall", 4),
 ];
 
@@ -201,12 +207,12 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "parse_i64" | "is_i64" | "eprint_str" | "print_bytes" | "sleep_ms"
         | "fs_read" | "fs_exists" | "fs_is_dir" | "fs_is_file" | "fs_remove" | "fs_mkdir" | "fs_rmdir"
         | "fs_chdir" | "fs_size" | "fs_mtime" | "proc_run" | "env_get" | "env_unset" | "bytes_trim" | "bytes_trim_left" | "bytes_trim_right"
-        | "bytes_to_lower" | "bytes_to_upper" | "bytes_reverse" | "bytes_is_ascii" | "hash_fnv64" | "hash_crc32" | "arg_slice" | "parse_hex" | "is_hex" | "parse_f64" | "is_f64" => Some(1),
+        | "bytes_to_lower" | "bytes_to_upper" | "bytes_reverse" | "bytes_is_ascii" | "hash_fnv64" | "hash_crc32" | "arg_slice" | "parse_hex" | "is_hex" | "parse_f64" | "is_f64" | "hex_encode" | "hex_decode" | "base64_encode" | "base64_decode" | "path_ext" => Some(1),
         "slice_from" | "buf_push" | "buf_at" | "buf_push_str" | "buf_push_i64"
         | "buf_push_hex" | "map_get" | "map_has" | "map_del" | "map_key_at"
         | "map_val_at" | "fs_write" | "fs_append" | "fs_rename" | "fs_copy" | "env_set"
         | "slice_eq" | "bytes_find" | "bytes_rfind" | "bytes_contains" | "bytes_count" | "bytes_cmp" | "bytes_eq_ignore_case" | "bytes_repeat" | "bytes_starts_with" | "bytes_ends_with"
-        | "bytes_chr" | "bytes_rchr" | "bytes_concat" | "rand_range" => Some(2),
+        | "bytes_chr" | "bytes_rchr" | "bytes_concat" | "rand_range" | "path_join" => Some(2),
         "buf_set" | "buf_push_f64" | "mem_set" | "mem_copy" | "mem_cmp" | "bytes_sub" | "bytes_replace" | "bytes_pad_left" | "bytes_pad_right" => Some(3),
         "map_set" => Some(3),
         "syscall" => Some(4),
@@ -575,7 +581,7 @@ impl Analyzer {
             "map_new" | "map_set" | "map_del" => Some("Map"),
             "arena_alloc" | "slice_from" | "buf_view" | "fs_read" | "env_get" | "arg_slice"
             | "fs_cwd" | "fs_temp_dir" | "stdin_read_all" | "stdin_read_line" | "bytes_trim" | "bytes_trim_left" | "bytes_trim_right" | "bytes_to_lower" | "bytes_to_upper"
-            | "bytes_sub" | "bytes_concat" | "bytes_replace" | "bytes_repeat" | "bytes_reverse" | "bytes_pad_left" | "bytes_pad_right" => Some("[]u8"),
+            | "bytes_sub" | "bytes_concat" | "bytes_replace" | "bytes_repeat" | "bytes_reverse" | "bytes_pad_left" | "bytes_pad_right" | "hex_encode" | "hex_decode" | "base64_encode" | "base64_decode" | "path_join" | "path_ext" => Some("[]u8"),
             _ => None,
         }
     }

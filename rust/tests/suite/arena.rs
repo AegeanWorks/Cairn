@@ -928,3 +928,37 @@ fn wave14_builtins_work() {
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&out.stdout), "1\n1\n0\n0\n");
 }
+
+#[test]
+fn wave15_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(slice_eq(hex_encode(b\"Hi!\"), b\"486921\"));\n\
+        print(slice_len(hex_encode(b\"\")));\n\
+        print(slice_eq(hex_decode(b\"486921\"), b\"Hi!\"));\n\
+        print(slice_eq(hex_decode(b\"4A6b\"), b\"Jk\"));\n\
+        print(slice_len(hex_decode(b\"abc\")) + slice_len(hex_decode(b\"zz\")));\n\
+        print(slice_len(base64_encode(b\"\")));\n\
+        print(slice_eq(base64_encode(b\"f\"), b\"Zg==\"));\n\
+        print(slice_eq(base64_encode(b\"fo\"), b\"Zm8=\"));\n\
+        print(slice_eq(base64_encode(b\"foo\"), b\"Zm9v\"));\n\
+        print(slice_eq(base64_encode(b\"foobar\"), b\"Zm9vYmFy\"));\n\
+        print(slice_eq(base64_decode(b\"Zg==\"), b\"f\"));\n\
+        print(slice_eq(base64_decode(b\"Zm8=\"), b\"fo\"));\n\
+        print(slice_eq(base64_decode(b\"Zm9v\"), b\"foo\"));\n\
+        print(slice_eq(base64_decode(b\"Zm9vYmFy\"), b\"foobar\"));\n\
+        print(slice_len(base64_decode(b\"abc\")) + slice_len(base64_decode(b\"!!!!\")));\n\
+        print(slice_eq(path_join(b\"dir\", b\"file.txt\"), b\"dir/file.txt\"));\n\
+        print(slice_eq(path_join(b\"dir/\", b\"file.txt\"), b\"dir/file.txt\"));\n\
+        print(slice_eq(path_join(b\"dir\", b\"/file.txt\"), b\"dir/file.txt\"));\n\
+        print(slice_eq(path_join(b\"\", b\"file.txt\"), b\"file.txt\"));\n\
+        print(slice_eq(path_join(b\"dir\", b\"\"), b\"dir\"));\n\
+        print(slice_eq(path_ext(b\"a/b/archive.tar.gz\"), b\"gz\"));\n\
+        print(slice_eq(path_ext(b\"foo.crn\"), b\"crn\"));\n\
+        print(slice_len(path_ext(b\"a.b/readme\")) + slice_len(path_ext(b\".gitignore\")) + slice_len(path_ext(b\"dir/.env\")));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave15-stdlib", source),
+        "1\n0\n1\n1\n0\n0\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n0\n"
+    );
+}
