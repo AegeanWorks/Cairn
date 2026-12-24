@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798016626.23831,
-    "completed_head": "89e60d3c3ce832e5daed78d0e2d423fa9d82d7cc",
-    "completed_tree": "888d30feac9e21f2799048b1b427eb62f93ba0f4",
+    "completed_at": 1798122186.91995,
+    "completed_head": "df5ed7e0da0ea1249ca23f88e0fafeadb29d6c77",
+    "completed_tree": "73ba56e7ce91f81e73ac65d7b472252b99aab01c",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798023761.74257,
+    "lease_until": 1798128907.60006,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave11",
-    "updated_at": 1798016561.74257,
+    "task_id": "cairn-stdlib-wave12",
+    "updated_at": 1798121707.60006,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,74 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:neon",
-      "description": "[2/2] Relicensed Cairn to Apache-2.0 across LICENSE, LICENSES/Apache-2.0.txt, REUSE.toml, rust/Cargo.toml, README.md, removed COMMERCIAL.md and LicenseRef-AL-1.1.txt, recorded ADR-683; checklists: passed",
-      "files_affected": [
-        "LICENSE",
-        "LICENSES/Apache-2.0.txt",
-        "REUSE.toml",
-        "rust/Cargo.toml",
-        "README.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "f8164b446da172541ed1cb369732a508f1cc3af0",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-license-apache2",
-      "timestamp": 1797974303.5686,
-      "timestamp_str": "2026-12-23 00:18:23",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:neon",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-license-apache2' completed successfully.",
-      "head": "cc9d44c6e2565a00ccf39d4d75789e29937ae004",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-license-apache2",
-      "timestamp": 1797974374.32124,
-      "timestamp_str": "2026-12-23 00:19:34"
-    },
-    {
-      "agent": "antigravity:neon",
-      "description": "[1/3] Add failing-first tests for 6 stdlib Wave 6 builtins (fs_cwd, fs_chdir, env_set, buf_push_str, slice_find, slice_trim); [2/3] Implement all 6 cross-platform builtins in sema.rs, generator.rs, capabilities.rs, README.md, LLM_SYSTEM.md; [3/3] Verify 100% test pass, 591/591 golden parity, 47/47 benchmark PE byte-identity, ADR-684, update-kb, commit, and deliver.",
-      "files_affected": [],
-      "head": "2708e9903aa987227b1207b97d38cf968b54f578",
-      "impact_assessment": {
-        "benefits": "Eliminates per-byte Buf append loops and manual whitespace/substring scans while adding cwd/chdir/env_set OS primitives with zero overhead on existing binaries.",
-        "mitigation": "Failing-first tests run in child processes (so chdir/env_set never affect the test runner) and verify all edge cases; 47/47 benchmark PE images and 590/591 golden hashes stay byte-identical.",
-        "risks": "Contract: expands BUILTINS and capabilities manifest; Dependency: none (lazy kernel32.dll IAT entries on Windows, raw syscalls on Linux); Concurrency: none; State: fs_chdir test must restore original cwd so other tests in the process/environment stay clean.",
-        "why": "Add working-directory control (fs_cwd, fs_chdir), environment mutation (env_set), bulk buffer append (buf_push_str), and binary-safe slice search/trim (slice_find, slice_trim)."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "4ba783171ae21abd2d5ddc737b7f7a753447a4282bc104fc870db90cbe1c4b6f",
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave6",
-      "timestamp": 1798002771.58647,
-      "timestamp_str": "2026-12-23 08:12:51",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "antigravity:neon",
       "description": "[3/3] Implemented 6 stdlib Wave 6 builtins (fs_cwd, fs_chdir, env_set, buf_push_str, bytes_find, bytes_trim), updated capabilities/README/LLM_SYSTEM/golden.sha256/ADR-684, verified new tests and 591/591 golden checks; checklists: passed",
@@ -500,6 +432,85 @@
       "task_id": "cairn-stdlib-wave11",
       "timestamp": 1798016626.23831,
       "timestamp_str": "2026-12-23 12:03:46"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/3] Add 6 Wave 12 builtins (bytes_eq_ignore_case, env_unset, fs_temp_dir, stdin_read_line, parse_f64, is_f64) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-690, KB, and deliver",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md"
+      ],
+      "head": "cdd7c7054ca49bccb493ac0fa1f0633d5291d8fd",
+      "impact_assessment": {
+        "benefits": "Enables real-world float data parsing, line-by-line CLI tools, portable temp paths, and zero-alloc case-insensitive matching while keeping baseline PE images 100% byte-identical.",
+        "mitigation": "Verified zero corpus collisions via git grep -w; lazy IAT for GetTempPathA/SetEnvironmentVariableA; wrap OS calls in push_extra_homes/pop_extra_homes; register fs_temp_dir/stdin_read_line in uses_arena; register parse_f64 as float-returning in sema.rs and generator.rs; add failing-first tests.",
+        "risks": "contract: new builtins must not collide with corpus or alter baseline IAT; dependency: zero new crates; concurrency: single-threaded arena/stack ops; state: preserve callee-saved rdi and extra_homes r10/r11 across Win32/syscall calls and handle parse_f64 sign/decimal edge cases cleanly.",
+        "why": "Complete Cairn's practical CLI/data stdlib with decimal float parsing/validation, line-oriented stdin reading, OS temp dir discovery, env unsetting, and case-insensitive byte-slice equality."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "f012508bf67b8b8c5431a0582fad808bcd8ae5a38faf885cfba7690f1d320102",
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave12",
+      "timestamp": 1798121145.53386,
+      "timestamp_str": "2026-12-24 17:05:45",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[3/3] Implemented parse_f64, is_f64, stdin_read_line, fs_temp_dir, env_unset, bytes_eq_ignore_case; 499/499 tests + 591/591 golden hashes pass; ADR-690; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "cdd7c7054ca49bccb493ac0fa1f0633d5291d8fd",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave12",
+      "timestamp": 1798121707.60006,
+      "timestamp_str": "2026-12-24 17:15:07",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-stdlib-wave12' completed successfully.",
+      "head": "df5ed7e0da0ea1249ca23f88e0fafeadb29d6c77",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-stdlib-wave12",
+      "timestamp": 1798122186.91995,
+      "timestamp_str": "2026-12-24 17:23:06"
     }
   ],
   "version": 1
