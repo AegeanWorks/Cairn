@@ -7214,11 +7214,27 @@ Some((*slot, *index_slot))
                 return;
             }
             "bytes_trim" => {
-                self.emit_bytes_trim(arguments, homes);
+                self.emit_bytes_trim(arguments, homes, true, true);
+                return;
+            }
+            "bytes_trim_left" => {
+                self.emit_bytes_trim(arguments, homes, true, false);
+                return;
+            }
+            "bytes_trim_right" => {
+                self.emit_bytes_trim(arguments, homes, false, true);
                 return;
             }
             "bytes_find" => {
-                self.emit_bytes_find(arguments, homes);
+                self.emit_bytes_find(arguments, homes, false);
+                return;
+            }
+            "bytes_contains" => {
+                self.emit_bytes_find(arguments, homes, true);
+                return;
+            }
+            "bytes_rfind" => {
+                self.emit_bytes_rfind(arguments, homes);
                 return;
             }
             "bytes_starts_with" => {
@@ -7355,6 +7371,18 @@ Some((*slot, *index_slot))
             }
             "is_f64" => {
                 self.emit_parse_f64(arguments, homes, true);
+                return;
+            }
+            "rand_range" => {
+                self.push_extra_homes();
+                self.emit_rand_range(arguments, homes);
+                self.pop_extra_homes();
+                return;
+            }
+            "fs_mtime" => {
+                self.push_extra_homes();
+                self.emit_fs_mtime(arguments, homes);
+                self.pop_extra_homes();
                 return;
             }
             "syscall" => self.emit_syscall(arguments, homes),
@@ -10229,49 +10257,53 @@ Some((*slot, *index_slot))
         self.depth -= 16;
     }
 
-    fn emit_bytes_trim(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+    fn emit_bytes_trim(&mut self, arguments: &[Expr], homes: &[(i64, &str)], left: bool, right: bool) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
         let lead = self.fresh("trim.lead");
         let lead_ws = self.fresh("trim.lws");
         let trail = self.fresh("trim.trail");
         let trail_ws = self.fresh("trim.tws");
         let done = self.fresh("trim.done");
-        self.assembler.label(&lead);
-        self.assembler.test("rdx");
-        self.assembler.jcc("z", &done);
-        self.assembler.movzx_load8("rcx", "rax");
-        self.assembler.cmp_imm("rcx", 32);
-        self.assembler.jcc("e", &lead_ws);
-        self.assembler.cmp_imm("rcx", 9);
-        self.assembler.jcc("e", &lead_ws);
-        self.assembler.cmp_imm("rcx", 10);
-        self.assembler.jcc("e", &lead_ws);
-        self.assembler.cmp_imm("rcx", 13);
-        self.assembler.jcc("ne", &trail);
-        self.assembler.label(&lead_ws);
-        self.assembler.add_imm("rax", 1);
-        self.assembler.sub_imm("rdx", 1);
-        self.assembler.jmp(&lead);
-        self.assembler.label(&trail);
-        self.assembler.test("rdx");
-        self.assembler.jcc("z", &done);
-        self.assembler.lea_imm("rsi", "rdx", -1);
-        self.assembler.movzx_load8_sib("rcx", "rax", "rsi");
-        self.assembler.cmp_imm("rcx", 32);
-        self.assembler.jcc("e", &trail_ws);
-        self.assembler.cmp_imm("rcx", 9);
-        self.assembler.jcc("e", &trail_ws);
-        self.assembler.cmp_imm("rcx", 10);
-        self.assembler.jcc("e", &trail_ws);
-        self.assembler.cmp_imm("rcx", 13);
-        self.assembler.jcc("ne", &done);
-        self.assembler.label(&trail_ws);
-        self.assembler.sub_imm("rdx", 1);
-        self.assembler.jmp(&trail);
+        if left {
+            self.assembler.label(&lead);
+            self.assembler.test("rdx");
+            self.assembler.jcc("z", &done);
+            self.assembler.movzx_load8("rcx", "rax");
+            self.assembler.cmp_imm("rcx", 32);
+            self.assembler.jcc("e", &lead_ws);
+            self.assembler.cmp_imm("rcx", 9);
+            self.assembler.jcc("e", &lead_ws);
+            self.assembler.cmp_imm("rcx", 10);
+            self.assembler.jcc("e", &lead_ws);
+            self.assembler.cmp_imm("rcx", 13);
+            self.assembler.jcc("ne", if right { &trail } else { &done });
+            self.assembler.label(&lead_ws);
+            self.assembler.add_imm("rax", 1);
+            self.assembler.sub_imm("rdx", 1);
+            self.assembler.jmp(&lead);
+        }
+        if right {
+            self.assembler.label(&trail);
+            self.assembler.test("rdx");
+            self.assembler.jcc("z", &done);
+            self.assembler.lea_imm("rsi", "rdx", -1);
+            self.assembler.movzx_load8_sib("rcx", "rax", "rsi");
+            self.assembler.cmp_imm("rcx", 32);
+            self.assembler.jcc("e", &trail_ws);
+            self.assembler.cmp_imm("rcx", 9);
+            self.assembler.jcc("e", &trail_ws);
+            self.assembler.cmp_imm("rcx", 10);
+            self.assembler.jcc("e", &trail_ws);
+            self.assembler.cmp_imm("rcx", 13);
+            self.assembler.jcc("ne", &done);
+            self.assembler.label(&trail_ws);
+            self.assembler.sub_imm("rdx", 1);
+            self.assembler.jmp(&trail);
+        }
         self.assembler.label(&done);
     }
 
-    fn emit_bytes_find(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+    fn emit_bytes_find(&mut self, arguments: &[Expr], homes: &[(i64, &str)], contains_only: bool) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
         self.assembler.push("rax"); // hay.ptr
         self.assembler.push("rdx"); // hay.len
@@ -10285,8 +10317,11 @@ Some((*slot, *index_slot))
         let empty = self.fresh("bfind.empty");
         let miss = self.fresh("bfind.miss");
         let outer = self.fresh("bfind.outer");
+        let check_rest = self.fresh("bfind.rest");
         let inner = self.fresh("bfind.inner");
-        let next = self.fresh("bfind.next");
+        let next_reload = self.fresh("bfind.nrel");
+        let found = self.fresh("bfind.found");
+        let not_found = self.fresh("bfind.nf");
         let done = self.fresh("bfind.done");
         self.assembler.test("r9");
         self.assembler.jcc("z", &empty);
@@ -10297,30 +10332,41 @@ Some((*slot, *index_slot))
         self.assembler.push("rcx"); // [rsp+8] = max_pos
         self.assembler.push("r9");  // [rsp+0] = needle.len
         self.depth += 24;
-        self.assembler.xor_zero("rsi"); // pos = 0
+        self.assembler.mov_reg_reg("rax", "rcx"); // rax = max_pos during outer scan
+        self.assembler.movzx_load8("r9", "r8");   // r9 = needle[0] during outer scan
+        self.assembler.xor_zero("rsi");           // pos = 0
         self.assembler.label(&outer);
-        self.assembler.mov_load_rsp_disp(8, "rcx");
-        self.assembler.cmp_reg_reg("rsi", "rcx");
-        let not_found = self.fresh("bfind.nf");
+        self.assembler.cmp_reg_reg("rsi", "rax");
         self.assembler.jcc("a", &not_found);
+        self.assembler.movzx_load8_sib("rcx", "rdx", "rsi");
+        self.assembler.cmp_reg_reg("rcx", "r9");
+        self.assembler.jcc("e", &check_rest);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.jmp(&outer);
+        self.assembler.label(&check_rest);
         self.assembler.lea_scale("rax", "rdx", "rsi", 0, 0); // hay.ptr + pos
-        self.assembler.xor_zero("rdi"); // j = 0
+        self.assembler.mov_imm32("rdi", 1);
         self.assembler.label(&inner);
         self.assembler.mov_load_rsp("r9");
         self.assembler.cmp_reg_reg("rdi", "r9");
-        let found = self.fresh("bfind.found");
         self.assembler.jcc("ae", &found);
         self.assembler.movzx_load8_sib("rcx", "rax", "rdi");
         self.assembler.movzx_load8_sib("r9", "r8", "rdi");
         self.assembler.cmp_reg_reg("rcx", "r9");
-        self.assembler.jcc("ne", &next);
+        self.assembler.jcc("ne", &next_reload);
         self.assembler.add_imm("rdi", 1);
         self.assembler.jmp(&inner);
-        self.assembler.label(&next);
+        self.assembler.label(&next_reload);
+        self.assembler.mov_load_rsp_disp(8, "rax");
+        self.assembler.movzx_load8("r9", "r8");
         self.assembler.add_imm("rsi", 1);
         self.assembler.jmp(&outer);
         self.assembler.label(&found);
-        self.assembler.mov_reg_reg("rax", "rsi");
+        if contains_only {
+            self.assembler.mov_imm32("rax", 1);
+        } else {
+            self.assembler.mov_reg_reg("rax", "rsi");
+        }
         self.assembler.add_rsp(16);
         self.assembler.pop("rdi");
         self.depth -= 24;
@@ -10329,10 +10375,90 @@ Some((*slot, *index_slot))
         self.assembler.add_rsp(16);
         self.assembler.pop("rdi");
         self.assembler.label(&miss);
+        if contains_only {
+            self.assembler.xor_zero("rax");
+        } else {
+            self.assembler.mov_imm64("rax", -1);
+        }
+        self.assembler.jmp(&done);
+        self.assembler.label(&empty);
+        if contains_only {
+            self.assembler.mov_imm32("rax", 1);
+        } else {
+            self.assembler.xor_zero("rax");
+        }
+        self.assembler.label(&done);
+    }
+
+    fn emit_bytes_rfind(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rax"); // hay.ptr
+        self.assembler.push("rdx"); // hay.len
+        self.depth += 16;
+        self.emit_slice_into_rax_rdx(&arguments[1], homes);
+        self.assembler.mov_reg_reg("r8", "rax"); // needle.ptr
+        self.assembler.mov_reg_reg("r9", "rdx"); // needle.len
+        self.assembler.pop("rcx"); // hay.len
+        self.assembler.pop("rdx"); // hay.ptr
+        self.depth -= 16;
+        let empty = self.fresh("brfind.empty");
+        let miss = self.fresh("brfind.miss");
+        let outer = self.fresh("brfind.outer");
+        let check_rest = self.fresh("brfind.rest");
+        let inner = self.fresh("brfind.inner");
+        let next_reload = self.fresh("brfind.nrel");
+        let found = self.fresh("brfind.found");
+        let not_found = self.fresh("brfind.nf");
+        let done = self.fresh("brfind.done");
+        self.assembler.test("r9");
+        self.assembler.jcc("z", &empty);
+        self.assembler.cmp_reg_reg("r9", "rcx");
+        self.assembler.jcc("a", &miss);
+        self.assembler.binary(0x29, "rcx", "r9"); // pos = hay.len - needle.len
+        self.assembler.push("rdi");
+        self.assembler.push("r9"); // [rsp+0] = needle.len
+        self.depth += 16;
+        self.assembler.mov_reg_reg("rsi", "rcx"); // pos starts at max_pos
+        self.assembler.movzx_load8("r9", "r8");   // needle[0]
+        self.assembler.label(&outer);
+        self.assembler.test("rsi");
+        self.assembler.jcc("s", &not_found);
+        self.assembler.movzx_load8_sib("rcx", "rdx", "rsi");
+        self.assembler.cmp_reg_reg("rcx", "r9");
+        self.assembler.jcc("e", &check_rest);
+        self.assembler.sub_imm("rsi", 1);
+        self.assembler.jmp(&outer);
+        self.assembler.label(&check_rest);
+        self.assembler.lea_scale("rax", "rdx", "rsi", 0, 0);
+        self.assembler.mov_imm32("rdi", 1);
+        self.assembler.label(&inner);
+        self.assembler.mov_load_rsp("r9");
+        self.assembler.cmp_reg_reg("rdi", "r9");
+        self.assembler.jcc("ae", &found);
+        self.assembler.movzx_load8_sib("rcx", "rax", "rdi");
+        self.assembler.movzx_load8_sib("r9", "r8", "rdi");
+        self.assembler.cmp_reg_reg("rcx", "r9");
+        self.assembler.jcc("ne", &next_reload);
+        self.assembler.add_imm("rdi", 1);
+        self.assembler.jmp(&inner);
+        self.assembler.label(&next_reload);
+        self.assembler.movzx_load8("r9", "r8");
+        self.assembler.sub_imm("rsi", 1);
+        self.assembler.jmp(&outer);
+        self.assembler.label(&found);
+        self.assembler.mov_reg_reg("rax", "rsi");
+        self.assembler.add_rsp(8);
+        self.assembler.pop("rdi");
+        self.depth -= 16;
+        self.assembler.jmp(&done);
+        self.assembler.label(&not_found);
+        self.assembler.add_rsp(8);
+        self.assembler.pop("rdi");
+        self.assembler.label(&miss);
         self.assembler.mov_imm64("rax", -1);
         self.assembler.jmp(&done);
         self.assembler.label(&empty);
-        self.assembler.xor_zero("rax");
+        self.assembler.mov_reg_reg("rax", "rcx"); // empty needle matches at hay.len
         self.assembler.label(&done);
     }
 
@@ -11069,8 +11195,9 @@ Some((*slot, *index_slot))
         self.depth -= 16;
         let zero = self.fresh("bcnt.zero");
         let outer = self.fresh("bcnt.outer");
+        let check_rest = self.fresh("bcnt.rest");
         let inner = self.fresh("bcnt.inner");
-        let next = self.fresh("bcnt.next");
+        let next_reload = self.fresh("bcnt.nrel");
         let matched = self.fresh("bcnt.match");
         let finish = self.fresh("bcnt.finish");
         let done = self.fresh("bcnt.done");
@@ -11085,13 +11212,20 @@ Some((*slot, *index_slot))
         self.assembler.xor_zero("rax");
         self.assembler.push("rax"); // [rsp+0]  = count
         self.depth += 32;
-        self.assembler.xor_zero("rsi"); // pos = 0
+        self.assembler.mov_reg_reg("rax", "rcx"); // rax = max_pos during outer scan
+        self.assembler.movzx_load8("r9", "r8");   // r9 = needle[0] during outer scan
+        self.assembler.xor_zero("rsi");           // pos = 0
         self.assembler.label(&outer);
-        self.assembler.mov_load_rsp_disp(16, "rcx");
-        self.assembler.cmp_reg_reg("rsi", "rcx");
+        self.assembler.cmp_reg_reg("rsi", "rax");
         self.assembler.jcc("a", &finish);
+        self.assembler.movzx_load8_sib("rcx", "rdx", "rsi");
+        self.assembler.cmp_reg_reg("rcx", "r9");
+        self.assembler.jcc("e", &check_rest);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.jmp(&outer);
+        self.assembler.label(&check_rest);
         self.assembler.lea_scale("rax", "rdx", "rsi", 0, 0);
-        self.assembler.xor_zero("rdi");
+        self.assembler.mov_imm32("rdi", 1);
         self.assembler.label(&inner);
         self.assembler.mov_load_rsp_disp(8, "r9");
         self.assembler.cmp_reg_reg("rdi", "r9");
@@ -11099,10 +11233,12 @@ Some((*slot, *index_slot))
         self.assembler.movzx_load8_sib("rcx", "rax", "rdi");
         self.assembler.movzx_load8_sib("r9", "r8", "rdi");
         self.assembler.cmp_reg_reg("rcx", "r9");
-        self.assembler.jcc("ne", &next);
+        self.assembler.jcc("ne", &next_reload);
         self.assembler.add_imm("rdi", 1);
         self.assembler.jmp(&inner);
-        self.assembler.label(&next);
+        self.assembler.label(&next_reload);
+        self.assembler.mov_load_rsp_disp(16, "rax");
+        self.assembler.movzx_load8("r9", "r8");
         self.assembler.add_imm("rsi", 1);
         self.assembler.jmp(&outer);
         self.assembler.label(&matched);
@@ -11111,6 +11247,8 @@ Some((*slot, *index_slot))
         self.assembler.mov_store_rsp("rax");
         self.assembler.mov_load_rsp_disp(8, "r9");
         self.assembler.binary(0x01, "rsi", "r9");
+        self.assembler.mov_load_rsp_disp(16, "rax");
+        self.assembler.movzx_load8("r9", "r8");
         self.assembler.jmp(&outer);
         self.assembler.label(&finish);
         self.assembler.pop("rax");
@@ -11985,6 +12123,109 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
         self.assembler.pop("rdi");
         self.depth -= 8;
+    }
+
+    fn emit_rand_range(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_expression(&arguments[0], homes);
+        self.assembler.push("rax"); // lo
+        self.depth += 8;
+        self.emit_expression(&arguments[1], homes); // hi
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.assembler.pop("r8"); // lo
+        self.depth -= 8;
+        let ret_lo = self.fresh("rrange.lo");
+        let done = self.fresh("rrange.done");
+        self.assembler.cmp_reg_reg("rcx", "r8");
+        self.assembler.jcc("le", &ret_lo);
+        self.assembler.binary(0x29, "rcx", "r8"); // span = hi - lo
+        self.assembler.push("r8");  // [rsp+8] = lo
+        self.assembler.push("rcx"); // [rsp+0] = span
+        self.depth += 16;
+        self.emit_rand_u64(); // rax = random u64
+        self.assembler.xor_zero("rdx");
+        self.assembler.pop("rcx"); // span
+        self.assembler.divide("rcx", false); // rdx = rand % span
+        self.assembler.pop("r8");  // lo
+        self.depth -= 16;
+        self.assembler.lea_scale("rax", "r8", "rdx", 0, 0);
+        self.assembler.jmp(&done);
+        self.assembler.label(&ret_lo);
+        self.assembler.mov_reg_reg("rax", "r8");
+        self.assembler.label(&done);
+    }
+
+    fn emit_fs_mtime(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        let fail = self.fresh("mtime.fail");
+        let done = self.fresh("mtime.done");
+        if self.target == crate::target::Target::Linux {
+            self.assembler.push("rdi");
+            self.assembler.push("r10");
+            self.assembler.sub_rsp(160);
+            self.depth += 176;
+            self.assembler.mov_reg_reg("rsi", "rax");
+            self.assembler.mov_imm64("rdi", -100); // AT_FDCWD
+            self.assembler.mov_reg_reg("rdx", "rsp");
+            self.assembler.xor_zero("r10");
+            self.assembler.mov_imm32("rax", 262); // SYS_newfstatat
+            self.assembler.syscall();
+            self.assembler.test("rax");
+            self.assembler.jcc("nz", &fail);
+            self.assembler.mov_load_rsp_disp(88, "rax"); // st_mtime (seconds)
+            self.assembler.jmp(&done);
+            self.assembler.label(&fail);
+            self.assembler.mov_imm64("rax", -1);
+            self.assembler.label(&done);
+            self.assembler.add_rsp(160);
+            self.assembler.pop("r10");
+            self.assembler.pop("rdi");
+            self.depth -= 176;
+        } else {
+            self.need_kernel32("CreateFileA");
+            self.need_kernel32("GetFileTime");
+            self.need_kernel32("CloseHandle");
+            let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+            let frame = 80 + pad;
+            self.assembler.sub_rsp(frame);
+            self.assembler.mov_reg_reg("rcx", "rax"); // lpFileName
+            self.assembler.xor_zero("rdx");           // dwDesiredAccess = 0 (metadata only)
+            self.assembler.mov_imm32("r8", 7);        // FILE_SHARE_READ|WRITE|DELETE
+            self.assembler.xor_zero("r9");            // lpSecurityAttributes = NULL
+            self.assembler.mov_imm32("rax", 3);       // OPEN_EXISTING
+            self.assembler.mov_store_rsp_disp(32, "rax");
+            self.assembler.mov_imm32("rax", 0x80);    // FILE_ATTRIBUTE_NORMAL
+            self.assembler.mov_store_rsp_disp(40, "rax");
+            self.assembler.xor_zero("rax");
+            self.assembler.mov_store_rsp_disp(48, "rax");
+            self.assembler.call_indirect_iat("CreateFileA");
+            self.assembler.mov_imm64("rcx", -1);
+            self.assembler.cmp_reg_reg("rax", "rcx");
+            self.assembler.jcc("e", &fail);
+            self.assembler.mov_store_rsp_disp(56, "rax"); // hFile
+            self.assembler.mov_reg_reg("rcx", "rax");
+            self.assembler.xor_zero("rdx");
+            self.assembler.xor_zero("r8");
+            self.assembler.mov_reg_reg("r9", "rsp");
+            self.assembler.add_imm("r9", 64); // &lastWriteTime
+            self.assembler.call_indirect_iat("GetFileTime");
+            self.assembler.mov_store_rsp_disp(72, "rax"); // ok flag
+            self.assembler.mov_load_rsp_disp(56, "rcx");
+            self.assembler.call_indirect_iat("CloseHandle");
+            self.assembler.mov_load_rsp_disp(72, "rax");
+            self.assembler.test("rax");
+            self.assembler.jcc("z", &fail);
+            self.assembler.mov_load_rsp_disp(64, "rax"); // FILETIME (100ns since 1601)
+            self.assembler.mov_imm64("rcx", 116_444_736_000_000_000);
+            self.assembler.binary(0x29, "rax", "rcx"); // 100ns since 1970
+            self.assembler.xor_zero("rdx");
+            self.assembler.mov_imm32("rcx", 10_000_000);
+            self.assembler.divide("rcx", false); // Unix seconds
+            self.assembler.jmp(&done);
+            self.assembler.label(&fail);
+            self.assembler.mov_imm64("rax", -1);
+            self.assembler.label(&done);
+            self.assembler.add_rsp(frame);
+        }
     }
 
     fn emit_slice_from(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {

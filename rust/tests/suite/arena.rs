@@ -818,3 +818,39 @@ fn wave12_builtins_work() {
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&out.stdout), "1\n1\n1\n0\n");
 }
+
+#[test]
+fn wave13_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(slice_eq(bytes_trim_left(b\"  \\t\\nhi  \"), b\"hi  \"));\n\
+        print(slice_eq(bytes_trim_right(b\"  hi  \\t\\n\"), b\"  hi\"));\n\
+        print(slice_len(bytes_trim_left(b\"   \")) + slice_len(bytes_trim_right(b\"   \")));\n\
+        print(bytes_contains(b\"hello world\", b\"world\"));\n\
+        print(bytes_contains(b\"hello world\", b\"xyz\"));\n\
+        print(bytes_contains(b\"hello\", b\"\"));\n\
+        print(bytes_rfind(b\"ab-cd-ab-ef\", b\"ab\"));\n\
+        print(bytes_rfind(b\"ab-cd-ab-ef\", b\"zz\"));\n\
+        print(bytes_rfind(b\"hello\", b\"\"));\n\
+        var ok: i64 = 1;\n\
+        for i in 0..32 {\n\
+            let r: i64 = rand_range(10, 20);\n\
+            if r < 10 || r >= 20 {\n\
+                ok = 0;\n\
+            }\n\
+        }\n\
+        print(ok);\n\
+        print(rand_range(42, 42));\n\
+        print(rand_range(42, 10));\n\
+        let f: []u8 = b\"cairn_w13_mtime_test.txt\";\n\
+        fs_write(f, b\"mtime\");\n\
+        let mt: i64 = fs_mtime(f);\n\
+        print(mt > 1700000000);\n\
+        fs_remove(f);\n\
+        print(fs_mtime(f));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave13-stdlib", source),
+        "1\n1\n0\n1\n0\n1\n6\n-1\n5\n1\n42\n42\n1\n-1\n"
+    );
+}
