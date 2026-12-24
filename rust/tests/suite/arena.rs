@@ -739,3 +739,82 @@ fn map_set_small_keys_and_wave11_builtins_work() {
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&out.stdout), "12\n1\n");
 }
+
+#[test]
+fn wave12_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(bytes_eq_ignore_case(b\"Hello, World!\", b\"hELLo, wORld!\"));\n\
+        print(bytes_eq_ignore_case(b\"abc\", b\"abd\"));\n\
+        print(bytes_eq_ignore_case(b\"ab\", b\"abc\"));\n\
+        env_set(b\"CAIRN_W12_VAR\", b\"ok\");\n\
+        print(slice_eq(env_get(b\"CAIRN_W12_VAR\"), b\"ok\"));\n\
+        print(env_unset(b\"CAIRN_W12_VAR\"));\n\
+        print(slice_len(env_get(b\"CAIRN_W12_VAR\")));\n\
+        let td: []u8 = fs_temp_dir();\n\
+        print(slice_len(td) > 0);\n\
+        print(fs_is_dir(td));\n\
+        print(parse_f64(b\"3.25\") == 3.25);\n\
+        print(parse_f64(b\"-12.5\") == -12.5);\n\
+        print(parse_f64(b\"42\") == 42.0);\n\
+        print(parse_f64(b\".5\") == 0.5);\n\
+        print(parse_f64(b\"bad\") == 0.0);\n\
+        print(is_f64(b\"-3.14\") * 1000 + is_f64(b\"42\") * 100 + is_f64(b\".5\") * 10 + is_f64(b\"1.2.3\"));\n\
+        print(is_f64(b\"\") + is_f64(b\".\") + is_f64(b\"-\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave12-stdlib", source),
+        "1\n0\n0\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1110\n0\n"
+    );
+
+    // Verify stdin_read_line with piped multi-line CRLF/LF/EOF input
+    let folder = scratch("wave12-readline");
+    let src_path = folder.join("readline_test.crn");
+    let exe_path = folder.join(if cfg!(windows) { "readline_test.exe" } else { "readline_test" });
+    std::fs::write(
+        &src_path,
+        "fn main() -> i64 {\n\
+            let l1: []u8 = stdin_read_line();\n\
+            let l2: []u8 = stdin_read_line();\n\
+            let l3: []u8 = stdin_read_line();\n\
+            let l4: []u8 = stdin_read_line();\n\
+            print(slice_eq(l1, b\"first line\"));\n\
+            print(slice_eq(l2, b\"second line\"));\n\
+            print(slice_eq(l3, b\"third\"));\n\
+            print(slice_len(l4));\n\
+            return 0;\n\
+        }",
+    )
+    .unwrap();
+    let build = std::process::Command::new(binary())
+        .arg("build")
+        .arg(&src_path)
+        .arg("-o")
+        .arg(&exe_path)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let mut child = std::process::Command::new(&exe_path)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(b"first line\r\nsecond line\nthird")
+            .unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "1\n1\n1\n0\n");
+}
