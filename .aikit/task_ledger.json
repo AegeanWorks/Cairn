@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798126656.24002,
-    "completed_head": "c01186b9ef8166aed6f14e1b98942c3352208baf",
-    "completed_tree": "425168c84159e7cf467650aed2f7a40be6eb20ed",
+    "completed_at": 1798128393.60092,
+    "completed_head": "d8629adb9efe23105825047e742ed5b14bbd141d",
+    "completed_tree": "610f1a26039c3bd3a8baa971fcbe4b03ed06d644",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798133426.22023,
+    "lease_until": 1798135463.46657,
     "owner": "antigravity:neon",
     "started_by": "antigravity:neon",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave13",
-    "updated_at": 1798126226.22023,
+    "task_id": "cairn-stdlib-wave14",
+    "updated_at": 1798128263.46657,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,76 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "antigravity:neon",
-      "description": "[3/3] Implemented 6 stdlib Wave 7 builtins (buf_push_i64, fs_append, fs_size, proc_run, bytes_starts_with, bytes_ends_with), updated capabilities/README/LLM_SYSTEM/golden.sha256/ADR-685, verified new tests and 591/591 golden checks; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "91dd975df19e97f52cd483e0f3679a8076001876",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave7",
-      "timestamp": 1798003638.11453,
-      "timestamp_str": "2026-12-23 08:27:18",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "antigravity:neon",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-stdlib-wave7' completed successfully.",
-      "head": "60f13b72a9af5c01d4ad3b5d0b6915f1020eea0b",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-stdlib-wave7",
-      "timestamp": 1798003721.48185,
-      "timestamp_str": "2026-12-23 08:28:41"
-    },
-    {
-      "agent": "antigravity:neon",
-      "description": "[1/3] Add failing-first tests for 6 stdlib Wave 8 builtins (epoch_ms, buf_push_hex, bytes_to_lower, bytes_to_upper, bytes_chr, bytes_rchr); [2/3] Implement all 6 cross-platform builtins in sema.rs, generator.rs, capabilities.rs, README.md, LLM_SYSTEM.md; [3/3] Verify 100% test pass, 591/591 golden parity, ADR-686, update-kb, commit, and deliver.",
-      "files_affected": [],
-      "head": "76c53fa9aa2bdc2c707a37b7e28f2509d3e1cfb6",
-      "impact_assessment": {
-        "benefits": "Completes everyday timestamping, hex formatting, case folding, and binary-safe byte scanning across Windows PE32+ and Linux ELF64 with zero overhead on existing binaries.",
-        "mitigation": "Failing-first tests verify epoch_ms (> 2020-01-01 UTC), buf_push_hex (0, 255, -1), bytes_to_lower/upper, and bytes_chr/rchr; all 590/591 golden hashes stay byte-identical.",
-        "risks": "Contract: expands BUILTINS and capabilities manifest; Dependency: none (lazy GetSystemTimeAsFileTime on Windows, CLOCK_REALTIME on Linux); Concurrency: none; State: bytes_to_lower/upper allocate in arena without mutating source literals.",
-        "why": "Add UTC wall-clock time (epoch_ms), hex buffer formatting (buf_push_hex), ASCII case conversion (bytes_to_lower/bytes_to_upper), and binary-safe byte search (bytes_chr/bytes_rchr)."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "0c331c30eea134cb51efef856013d97d90f52bccde3d74abb25cf1808d29e883",
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave8",
-      "timestamp": 1798004234.25726,
-      "timestamp_str": "2026-12-23 08:37:14",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "antigravity:neon",
       "description": "[3/3] Implemented 6 stdlib Wave 8 builtins (epoch_ms, buf_push_hex, bytes_to_lower, bytes_to_upper, bytes_chr, bytes_rchr), updated capabilities/README/LLM_SYSTEM/golden.sha256/ADR-686, verified new test and 591/591 golden checks; checklists: passed",
@@ -520,6 +450,85 @@
       "task_id": "cairn-stdlib-wave13",
       "timestamp": 1798126656.24002,
       "timestamp_str": "2026-12-24 18:37:36"
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[1/3] Add 6 Wave 14 builtins (arg_slice, bytes_is_ascii, hash_crc32, bytes_pad_left, bytes_pad_right, buf_push_f64) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-692, KB, and deliver",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md"
+      ],
+      "head": "b4cce68bed748bb9673106ce26bbfe8518ac2dea",
+      "impact_assessment": {
+        "benefits": "Makes CLI argument handling ergonomic with arg_slice, pairs parse_f64 with buf_push_f64, and adds CRC-32 + padding + ASCII checks with zero baseline binary overhead.",
+        "mitigation": "Verified zero corpus collisions via git grep -w; reuse existing ARGV_TABLE_LABEL/ARG_COUNT_LABEL for zero-copy arg_slice; register bytes_pad_left/bytes_pad_right/buf_push_f64 in uses_arena; wrap buf_push_f64 in push_extra_homes/pop_extra_homes; add failing-first tests.",
+        "risks": "contract: new builtins must not collide with corpus or alter baseline IAT; dependency: zero new crates; concurrency: single-threaded arena/stack ops; state: preserve callee-saved rdi and extra_homes r10/r11 across BUF_ENSURE_LABEL calls and handle NaN/Inf/negative values in buf_push_f64.",
+        "why": "Enable zero-copy CLI argument slices, ASCII validation, IEEE CRC-32 hashing, byte-slice padding, and floating-point formatting into Buf."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "5020fa2c8ba92bb4b956a5677c7713be24e9b1a2e27e5ef2d89b621a04cb555f",
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave14",
+      "timestamp": 1798127916.23683,
+      "timestamp_str": "2026-12-24 18:58:36",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "description": "[3/3] Implemented arg_slice, bytes_is_ascii, hash_crc32, bytes_pad_left, bytes_pad_right, buf_push_f64; 501/501 tests + 591/591 golden hashes pass; ADR-692; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "b4cce68bed748bb9673106ce26bbfe8518ac2dea",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave14",
+      "timestamp": 1798128263.46657,
+      "timestamp_str": "2026-12-24 19:04:23",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "antigravity:neon",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-stdlib-wave14' completed successfully.",
+      "head": "d8629adb9efe23105825047e742ed5b14bbd141d",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-stdlib-wave14",
+      "timestamp": 1798128393.60092,
+      "timestamp_str": "2026-12-24 19:06:33"
     }
   ],
   "version": 1
