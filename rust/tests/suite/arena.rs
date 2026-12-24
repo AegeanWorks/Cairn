@@ -1090,3 +1090,61 @@ fn wave19_builtins_work() {
     );
     assert_eq!(code, Some(3), "stderr: {stderr}");
 }
+
+#[test]
+fn wave20_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        var b: Buf = buf_new(4);\n\
+        b = buf_push_u16_be(b, 4660);\n\
+        b = buf_push_f64_le(b, 1.5);\n\
+        b = buf_push_f64_le(b, -2.25);\n\
+        let v: []u8 = buf_view(b);\n\
+        print(slice_len(v));\n\
+        print(slice_eq(hex_encode(bytes_sub(v, 0, 2)), b\"1234\"));\n\
+        print(slice_eq(hex_encode(bytes_sub(v, 2, 8)), b\"000000000000f83f\"));\n\
+        print(bytes_read_u16_be(v, 0));\n\
+        print(f64_bits(bytes_read_f64_le(v, 2)) == f64_bits(1.5));\n\
+        print(f64_bits(bytes_read_f64_le(v, 10)) == f64_bits(-2.25));\n\
+        print((bytes_read_f64_le(v, 10) * 4.0) as i64);\n\
+        var w: Buf = buf_new(16);\n\
+        w = buf_push_repeat(w, 0, 16);\n\
+        let s: []u8 = buf_view(w);\n\
+        print(bytes_write_u32_le(s, 4, 305419896));\n\
+        print(bytes_write_i64_le(s, 8, -1234567890123456));\n\
+        print(slice_eq(hex_encode(bytes_sub(s, 4, 4)), b\"78563412\"));\n\
+        print(bytes_read_u32_le(s, 4));\n\
+        print(bytes_read_i64_le(s, 8));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave20-stdlib", source),
+        "18\n1\n1\n4660\n1\n1\n-9\n4\n8\n1\n305419896\n-1234567890123456\n"
+    );
+
+    let (code, _stdout, stderr) = run_output(
+        "bytes-read-u16-be-oob",
+        "fn main() -> i64 {\n\
+            print(bytes_read_u16_be(b\"x\", 0));\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+
+    let (code, _stdout, stderr) = run_output(
+        "bytes-write-u32-oob",
+        "fn main() -> i64 {\n\
+            print(bytes_write_u32_le(b\"x\", 0, 7));\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+
+    let (code, _stdout, stderr) = run_output(
+        "bytes-write-i64-offset-oob",
+        "fn main() -> i64 {\n\
+            print(bytes_write_i64_le(b\"12345678\", 1, 9));\n\
+            return 0;\n\
+        }",
+    );
+    assert_eq!(code, Some(3), "stderr: {stderr}");
+}
