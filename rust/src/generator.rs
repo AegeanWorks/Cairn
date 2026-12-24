@@ -89,7 +89,7 @@ fn uses_arena(program: &Program) -> bool {
     fn called(name: &str) -> bool {
         matches!(name, "arena_alloc" | "arena_mark" | "arena_reset" | "slice_from"
             | "buf_new" | "buf_push" | "buf_view" | "buf_at" | "buf_len" | "buf_clear"
-            | "buf_push_str" | "buf_push_i64" | "buf_push_hex" | "buf_push_f64"
+            | "buf_push_str" | "buf_push_i64" | "buf_push_hex" | "buf_push_f64" | "buf_push_repeat"
             | "map_new" | "map_set" | "map_get" | "map_has" | "map_len" | "map_del"
             | "map_key_at" | "map_val_at"
             | "fs_read" | "env_get" | "fs_cwd" | "fs_temp_dir" | "stdin_read_all" | "stdin_read_line" | "bytes_to_lower" | "bytes_to_upper"
@@ -7438,6 +7438,32 @@ Some((*slot, *index_slot))
                 self.emit_path_ext(arguments, homes);
                 return;
             }
+            "path_basename" => {
+                self.emit_path_part(arguments, homes, 0);
+                return;
+            }
+            "path_dirname" => {
+                self.emit_path_part(arguments, homes, 1);
+                return;
+            }
+            "path_stem" => {
+                self.emit_path_part(arguments, homes, 2);
+                return;
+            }
+            "bytes_strip_prefix" => {
+                self.emit_bytes_strip_affix(arguments, homes, false);
+                return;
+            }
+            "bytes_strip_suffix" => {
+                self.emit_bytes_strip_affix(arguments, homes, true);
+                return;
+            }
+            "buf_push_repeat" => {
+                self.push_extra_homes();
+                self.emit_buf_push_repeat(arguments, homes);
+                self.pop_extra_homes();
+                return;
+            }
             "syscall" => self.emit_syscall(arguments, homes),
             // `slice_data(s)` answers the data word: the address a sub-slice
             // starts from (ADR-407).
@@ -13144,6 +13170,191 @@ Some((*slot, *index_slot))
         self.assembler.label(&none);
         self.assembler.xor_zero("rax");
         self.assembler.xor_zero("rdx");
+        self.assembler.label(&done);
+    }
+
+    fn emit_path_part(&mut self, arguments: &[Expr], homes: &[(i64, &str)], mode: u8) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.mov_reg_reg("r8", "rax");
+        self.assembler.mov_reg_reg("r9", "rdx");
+        let strip = self.fresh("ppart.strip");
+        let strip_hit = self.fresh("ppart.shit");
+        let strip_done = self.fresh("ppart.sdone");
+        let scan = self.fresh("ppart.scan");
+        let found_sep = self.fresh("ppart.sep");
+        let no_sep = self.fresh("ppart.nosep");
+        let empty = self.fresh("ppart.empty");
+        let done = self.fresh("ppart.done");
+        // Strip trailing '/' or '\\'
+        self.assembler.label(&strip);
+        self.assembler.test("r9");
+        self.assembler.jcc("z", &empty);
+        self.assembler.lea_imm("rsi", "r9", -1);
+        self.assembler.movzx_load8_sib("rcx", "r8", "rsi");
+        self.assembler.cmp_imm("rcx", 47);
+        self.assembler.jcc("e", &strip_hit);
+        self.assembler.cmp_imm("rcx", 92);
+        self.assembler.jcc("ne", &strip_done);
+        self.assembler.label(&strip_hit);
+        self.assembler.sub_imm("r9", 1);
+        self.assembler.jmp(&strip);
+        self.assembler.label(&strip_done);
+        // Find last separator in r8[0..r9]
+        self.assembler.lea_imm("rsi", "r9", -1);
+        self.assembler.label(&scan);
+        self.assembler.test("rsi");
+        self.assembler.jcc("s", &no_sep);
+        self.assembler.movzx_load8_sib("rcx", "r8", "rsi");
+        self.assembler.cmp_imm("rcx", 47);
+        self.assembler.jcc("e", &found_sep);
+        self.assembler.cmp_imm("rcx", 92);
+        self.assembler.jcc("e", &found_sep);
+        self.assembler.sub_imm("rsi", 1);
+        self.assembler.jmp(&scan);
+        if mode == 1 {
+            // dirname
+            self.assembler.label(&found_sep);
+            self.assembler.mov_reg_reg("rax", "r8");
+            self.assembler.mov_reg_reg("rdx", "rsi");
+            self.assembler.jmp(&done);
+            self.assembler.label(&no_sep);
+            self.assembler.label(&empty);
+            self.assembler.xor_zero("rax");
+            self.assembler.xor_zero("rdx");
+            self.assembler.label(&done);
+            return;
+        }
+        let have_base = self.fresh("ppart.base");
+        self.assembler.label(&found_sep);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.lea_scale("rax", "r8", "rsi", 0, 0);
+        self.assembler.mov_reg_reg("rdx", "r9");
+        self.assembler.binary(0x29, "rdx", "rsi");
+        self.assembler.jmp(&have_base);
+        self.assembler.label(&no_sep);
+        self.assembler.mov_reg_reg("rax", "r8");
+        self.assembler.mov_reg_reg("rdx", "r9");
+        self.assembler.label(&have_base);
+        if mode == 2 {
+            // stem: strip last '.' at index > 0
+            let dot_loop = self.fresh("pstem.loop");
+            self.assembler.lea_imm("rsi", "rdx", -1);
+            self.assembler.label(&dot_loop);
+            self.assembler.cmp_imm("rsi", 1);
+            self.assembler.jcc("l", &done);
+            self.assembler.movzx_load8_sib("rcx", "rax", "rsi");
+            self.assembler.cmp_imm("rcx", 46); // '.'
+            let found_dot = self.fresh("pstem.dot");
+            self.assembler.jcc("e", &found_dot);
+            self.assembler.sub_imm("rsi", 1);
+            self.assembler.jmp(&dot_loop);
+            self.assembler.label(&found_dot);
+            self.assembler.mov_reg_reg("rdx", "rsi");
+        }
+        self.assembler.jmp(&done);
+        self.assembler.label(&empty);
+        self.assembler.xor_zero("rax");
+        self.assembler.xor_zero("rdx");
+        self.assembler.label(&done);
+    }
+
+    fn emit_bytes_strip_affix(&mut self, arguments: &[Expr], homes: &[(i64, &str)], is_suffix: bool) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rax"); // s.ptr
+        self.assembler.push("rdx"); // s.len
+        self.depth += 16;
+        self.emit_slice_into_rax_rdx(&arguments[1], homes);
+        self.assembler.mov_reg_reg("r8", "rax"); // sub.ptr
+        self.assembler.mov_reg_reg("r9", "rdx"); // sub.len
+        self.assembler.pop("rdx"); // s.len
+        self.assembler.pop("rax"); // s.ptr
+        self.depth -= 16;
+        let done = self.fresh("bstripa.done");
+        let scan = self.fresh("bstripa.scan");
+        let matched = self.fresh("bstripa.hit");
+        self.assembler.test("r9");
+        self.assembler.jcc("z", &done);
+        self.assembler.cmp_reg_reg("r9", "rdx");
+        self.assembler.jcc("a", &done);
+        self.assembler.push("rdi");
+        self.depth += 8;
+        if is_suffix {
+            self.assembler.mov_reg_reg("rcx", "rdx");
+            self.assembler.binary(0x29, "rcx", "r9");
+            self.assembler.lea_scale("rcx", "rax", "rcx", 0, 0);
+        } else {
+            self.assembler.mov_reg_reg("rcx", "rax");
+        }
+        self.assembler.xor_zero("rsi");
+        self.assembler.label(&scan);
+        self.assembler.cmp_reg_reg("rsi", "r9");
+        self.assembler.jcc("ae", &matched);
+        self.assembler.movzx_load8_sib("rdi", "rcx", "rsi");
+        let miss = self.fresh("bstripa.miss");
+        self.assembler.push("rax");
+        self.assembler.movzx_load8_sib("rax", "r8", "rsi");
+        self.assembler.cmp_reg_reg("rdi", "rax");
+        self.assembler.pop("rax");
+        self.assembler.jcc("ne", &miss);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.jmp(&scan);
+        self.assembler.label(&matched);
+        if !is_suffix {
+            self.assembler.binary(0x01, "rax", "r9");
+        }
+        self.assembler.binary(0x29, "rdx", "r9");
+        self.assembler.label(&miss);
+        self.assembler.pop("rdi");
+        self.depth -= 8;
+        self.assembler.label(&done);
+    }
+
+    fn emit_buf_push_repeat(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
+        self.emit_expression(&arguments[1], homes); // byte
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.emit_expression(&arguments[2], homes); // count
+        self.assembler.mov_reg_reg("r9", "rax");
+        self.assembler.pop("rsi"); // byte
+        self.depth -= 8;
+        let done = self.fresh("bprep.done");
+        let enough = self.fresh("bprep.enough");
+        self.load_slot(slot, "rcx", homes);
+        self.load_slot(slot + 1, "rdx", homes);
+        self.load_slot(slot + 2, "r8", homes);
+        self.assembler.mov_reg_reg("rax", "rcx");
+        self.assembler.test("r9");
+        self.assembler.jcc("le", &done);
+        self.assembler.push("rsi"); // [rsp+8] = byte
+        self.assembler.push("r9");  // [rsp+0] = count
+        self.depth += 16;
+        self.assembler.binary(0x01, "r9", "rdx"); // new_len = count + len
+        self.assembler.cmp_reg_reg("r8", "r9");
+        self.assembler.jcc("ae", &enough);
+        let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+        if pad > 0 {
+            self.assembler.sub_rsp(pad);
+        }
+        self.assembler.call(crate::runtime::BUF_ENSURE_LABEL);
+        if pad > 0 {
+            self.assembler.add_rsp(pad);
+        }
+        self.assembler.label(&enough);
+        self.assembler.mov_reg_reg("r9", "rcx"); // save buf.ptr
+        self.assembler.push("rdi");
+        self.depth += 8;
+        self.assembler.lea_scale("rdi", "r9", "rdx", 0, 0);
+        self.assembler.mov_load_rsp_disp(16, "rax"); // byte
+        self.assembler.mov_load_rsp_disp(8, "rcx");  // count
+        self.assembler.rep_stosb();
+        self.assembler.pop("rdi");
+        self.depth -= 8;
+        self.assembler.mov_reg_reg("rax", "r9"); // restore buf.ptr
+        self.assembler.mov_load_rsp("rcx");      // count
+        self.assembler.binary(0x01, "rdx", "rcx"); // len += count
+        self.assembler.add_rsp(16);
+        self.depth -= 16;
         self.assembler.label(&done);
     }
 

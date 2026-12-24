@@ -962,3 +962,36 @@ fn wave15_builtins_work() {
         "1\n0\n1\n1\n0\n0\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n0\n"
     );
 }
+
+#[test]
+fn wave16_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(slice_eq(path_basename(b\"a/b/file.txt\"), b\"file.txt\"));\n\
+        print(slice_eq(path_basename(b\"a/b/\"), b\"b\"));\n\
+        print(slice_eq(path_basename(b\"file.txt\"), b\"file.txt\"));\n\
+        print(slice_len(path_basename(b\"/\")));\n\
+        print(slice_eq(path_dirname(b\"a/b/file.txt\"), b\"a/b\"));\n\
+        print(slice_eq(path_dirname(b\"a/b/\"), b\"a\"));\n\
+        print(slice_len(path_dirname(b\"file.txt\")));\n\
+        print(slice_eq(path_stem(b\"a/b/archive.tar.gz\"), b\"archive.tar\"));\n\
+        print(slice_eq(path_stem(b\"foo.crn\"), b\"foo\"));\n\
+        print(slice_eq(path_stem(b\".gitignore\"), b\".gitignore\"));\n\
+        print(slice_eq(path_stem(b\"dir/.env\"), b\".env\"));\n\
+        print(slice_eq(bytes_strip_prefix(b\"https://cairn.dev\", b\"https://\"), b\"cairn.dev\"));\n\
+        print(slice_eq(bytes_strip_prefix(b\"cairn.dev\", b\"https://\"), b\"cairn.dev\"));\n\
+        print(slice_eq(bytes_strip_suffix(b\"hello.crn\", b\".crn\"), b\"hello\"));\n\
+        print(slice_eq(bytes_strip_suffix(b\"hello.rs\", b\".crn\"), b\"hello.rs\"));\n\
+        var b: Buf = buf_new(4);\n\
+        b = buf_push_str(b, b\"[\");\n\
+        b = buf_push_repeat(b, 61, 6);\n\
+        b = buf_push_repeat(b, 42, 0);\n\
+        b = buf_push_repeat(b, 42, -3);\n\
+        b = buf_push_str(b, b\"]\");\n\
+        print(slice_eq(buf_view(b), b\"[======]\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave16-stdlib", source),
+        "1\n1\n1\n0\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n"
+    );
+}

@@ -74,12 +74,12 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-693 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+694 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (84): 8, 9, 26, 29, 31, 45, 54, 107, 112, 118, 141, 145, 146, 147, 161, 167, 203, 209, 216, 227, 250, 253, 276, 277, 278, 310, 340, 351, 376, 377, 386, 389, 394, 395, 400, 409, 415, 422, 423, 431, 433, 434, 435, 436, 437, 438, 453, 458, 461, 479, 480, 486, 487, 489, 490, 491, 493, 496, 497, 505, 538, 545, 547, 548, 551, 559, 562, 570, 592, 605, 608, 618, 626, 630, 631, 632, 633, 638, 647, 649, 651, 665, 679, 685
-- **git** (35): 6, 10, 19, 20, 21, 24, 28, 29, 31, 38, 63, 70, 76, 86, 90, 139, 161, 222, 244, 318, 365, 436, 442, 453, 496, 499, 523, 524, 590, 621, 636, 639, 640, 686, 692
+- **git** (36): 6, 10, 19, 20, 21, 24, 28, 29, 31, 38, 63, 70, 76, 86, 90, 139, 161, 222, 244, 318, 365, 436, 442, 453, 496, 499, 523, 524, 590, 621, 636, 639, 640, 686, 692, 694
 - **knowledge** (33): 21, 43, 64, 77, 93, 97, 152, 153, 156, 157, 202, 229, 353, 378, 401, 506, 558, 588, 598, 621, 640, 641, 642, 647, 660, 668, 671, 672, 676, 677, 678, 687, 689
 - **ledger** (1): 45
 - **license** (7): 60, 284, 600, 656, 660, 661, 683
@@ -17207,3 +17207,15 @@ external compiler and was verified end to end.
      - `path_ext(path) -> []u8` (zero-allocation extension after last `'.'` in final component, ignoring leading dotfiles like `".gitignore"` or `"dir/.env"`)
   2. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests (including RFC 4648 vectors) in `rust/tests/suite/arena.rs`.
 - **Consequences**: Programs that do not call Wave 15 builtins keep the exact same baseline IAT and remain 100% byte-identical across all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images. All 502 tests (1 ignored) and 9/9 strict AIKit gates pass.
+
+### ADR-694: Stdlib Wave 16 — path_basename/dirname/stem, bytes_strip_prefix/suffix, and buf_push_repeat
+- **Date**: 2026-12-24
+- **Status**: Accepted
+- **Context**: Cairn programs had `path_join` and `path_ext`, but lacked zero-allocation path decomposition (`path_basename`, `path_dirname`, `path_stem`), prefix/suffix stripping (`bytes_strip_prefix`, `bytes_strip_suffix`), and repeated-byte `Buf` appends (`buf_push_repeat`).
+- **Decision**:
+  1. Add six inline cross-platform builtins in `sema.rs`, `generator.rs`, `capabilities.rs`, `README.md`, and `LLM_SYSTEM.md`:
+     - `path_basename(path) -> []u8`, `path_dirname(path) -> []u8`, and `path_stem(path) -> []u8` (shared zero-allocation `emit_path_part` stripping trailing `'/'`/`'\\'`, handling root `"/"`, and preserving leading dotfiles in `path_stem`)
+     - `bytes_strip_prefix(s, prefix) -> []u8` and `bytes_strip_suffix(s, suffix) -> []u8` (shared zero-allocation `emit_bytes_strip_affix`)
+     - `buf_push_repeat(b, byte, count) -> Buf` (appends `count` copies of `byte & 0xFF` via `BUF_ENSURE_LABEL` + `rep stosb`; no-op when `count <= 0`)
+  2. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests in `rust/tests/suite/arena.rs`.
+- **Consequences**: Programs that do not call Wave 16 builtins keep the exact same baseline IAT and remain 100% byte-identical across all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images. All 503 tests (1 ignored) and 9/9 strict AIKit gates pass.
