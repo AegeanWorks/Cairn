@@ -74,12 +74,12 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-691 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+692 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
 - **gates** (84): 8, 9, 26, 29, 31, 45, 54, 107, 112, 118, 141, 145, 146, 147, 161, 167, 203, 209, 216, 227, 250, 253, 276, 277, 278, 310, 340, 351, 376, 377, 386, 389, 394, 395, 400, 409, 415, 422, 423, 431, 433, 434, 435, 436, 437, 438, 453, 458, 461, 479, 480, 486, 487, 489, 490, 491, 493, 496, 497, 505, 538, 545, 547, 548, 551, 559, 562, 570, 592, 605, 608, 618, 626, 630, 631, 632, 633, 638, 647, 649, 651, 665, 679, 685
-- **git** (34): 6, 10, 19, 20, 21, 24, 28, 29, 31, 38, 63, 70, 76, 86, 90, 139, 161, 222, 244, 318, 365, 436, 442, 453, 496, 499, 523, 524, 590, 621, 636, 639, 640, 686
+- **git** (35): 6, 10, 19, 20, 21, 24, 28, 29, 31, 38, 63, 70, 76, 86, 90, 139, 161, 222, 244, 318, 365, 436, 442, 453, 496, 499, 523, 524, 590, 621, 636, 639, 640, 686, 692
 - **knowledge** (33): 21, 43, 64, 77, 93, 97, 152, 153, 156, 157, 202, 229, 353, 378, 401, 506, 558, 588, 598, 621, 640, 641, 642, 647, 660, 668, 671, 672, 676, 677, 678, 687, 689
 - **ledger** (1): 45
 - **license** (7): 60, 284, 600, 656, 660, 661, 683
@@ -17180,3 +17180,17 @@ external compiler and was verified end to end.
      - `fs_mtime(path) -> i64` (Unix epoch seconds, `-1` on error; lazy `CreateFileA`/`GetFileTime`/`CloseHandle` on PE, `SYS_newfstatat` `st_mtime` on ELF)
   3. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests in `rust/tests/suite/arena.rs`.
 - **Consequences**: `bytes_find` and `bytes_count` eliminate inner-loop overhead on non-matching bytes while keeping all 590 codegen/AST/sema/diag golden hashes and 47/47 benchmark PE images 100% byte-identical. All 500 tests (1 ignored) and 9/9 strict AIKit gates pass.
+
+### ADR-692: Stdlib Wave 14 — arg_slice, bytes_is_ascii, hash_crc32, bytes_pad_left/right, and buf_push_f64
+- **Date**: 2026-12-24
+- **Status**: Accepted
+- **Context**: Cairn programs lacked zero-copy CLI argument slices (`arg_slice`), ASCII validation (`bytes_is_ascii`), IEEE 802.3 CRC-32 hashing (`hash_crc32`), byte-slice padding (`bytes_pad_left`, `bytes_pad_right`), and floating-point formatting into `Buf` (`buf_push_f64`).
+- **Decision**:
+  1. Add six cross-platform builtins in `sema.rs`, `generator.rs`, `capabilities.rs`, `README.md`, and `LLM_SYSTEM.md`:
+     - `arg_slice(index) -> []u8` (zero-copy slice from `ARGV_CACHE_LABEL` / `ARG_FILL_LABEL` on PE and `INITIAL_STACK_LABEL` on ELF; empty slice out of bounds)
+     - `bytes_is_ascii(s) -> 1/0` (checks all bytes `<= 127`)
+     - `hash_crc32(s) -> i64` (standard IEEE 802.3 reflected CRC-32 polynomial `0xEDB88320`, unsigned 32-bit result)
+     - `bytes_pad_left(s, width, fill) -> []u8` and `bytes_pad_right(s, width, fill) -> []u8` (arena-allocated `rep stosb` + `rep movsb`; zero-allocation passthrough when `s.len >= width`)
+     - `buf_push_f64(b, x, prec) -> Buf` (clamps `prec` to `0..15`, handles `nan`/`inf`/`-inf` and rounded fixed-point decimals via SSE2 `roundsd` + `cvttsd2si` into stack scratch + `BUF_ENSURE_LABEL`)
+  2. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests in `rust/tests/suite/arena.rs`.
+- **Consequences**: Programs that do not call Wave 14 builtins keep the exact same baseline IAT and remain 100% byte-identical across all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images. All 501 tests (1 ignored) and 9/9 strict AIKit gates pass.

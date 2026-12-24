@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `1932`
 - **Total Rust Types**: `47`
 - **Total Rust Public Functions**: `331`
-- **Total Rust Source Lines**: `35216`
+- **Total Rust Source Lines**: `35613`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`8` module(s)), rust (`79` module(s))
@@ -256,7 +256,7 @@
 > The incremental build cache (ADR-424).
 - **Functions**: `key`, `entry`, `lookup`, `store`
 
-### `rust/src/capabilities.rs` (409 lines)
+### `rust/src/capabilities.rs` (415 lines)
 > The machine-readable description of the compiler surface.
 - **Functions**: `capabilities_json`
 
@@ -295,7 +295,7 @@
 > The canonical formatter (ADR-390, ADR-414): one layout, no options.
 - **Functions**: `format_source`, `normalize`
 
-### `rust/src/generator.rs` (15809 lines)
+### `rust/src/generator.rs` (16185 lines)
 > Code generation, first slice: the entry stub and frameless functions with simple expressions.
 - **Types**: `CodeGenerator`
 - **Functions**: `for_target`, `new`, `generate_size`, `generate`
@@ -354,7 +354,7 @@
 > Runtime helpers emitted into every executable.
 - **Functions**: `emit_arg_fill`, `emit_argc`, `emit_arg_byte`, `emit_read_char`, `emit_out_flush`, `emit_out_append`, `emit_out_flush_work_linux`, `emit_div_zero_linux`, `emit_linux_stubs`, `emit_argc_linux`, `emit_arg_byte_linux`, `emit_read_char_linux`, `emit_out_flush_work`, `emit_print_i64`, `emit_print_char`, `emit_print_hex`, `emit_popcount`, `emit_clz`, `emit_print_str`, `emit_str_len`, `emit_str_byte`, `emit_div_zero`, `emit_print_float`, `emit_runtime`, `emit_all`
 
-### `rust/src/sema.rs` (2850 lines)
+### `rust/src/sema.rs` (2865 lines)
 > Semantic analysis: names, arity, mutability and return-path checks.
 - **Types**: `Analyzer`
 - **Functions**: `builtin_arity`, `new`, `analyze`, `emitted_return`, `analyze`, `analyze_source`

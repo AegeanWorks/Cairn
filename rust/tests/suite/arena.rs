@@ -854,3 +854,77 @@ fn wave13_builtins_work() {
         "1\n1\n0\n1\n0\n1\n6\n-1\n5\n1\n42\n42\n1\n-1\n"
     );
 }
+
+#[test]
+fn wave14_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(bytes_is_ascii(b\"Hello, 123!\"));\n\
+        print(bytes_is_ascii(b\"\"));\n\
+        var nb: Buf = buf_new(4);\n\
+        nb = buf_push(nb, 65);\n\
+        nb = buf_push(nb, 200);\n\
+        print(bytes_is_ascii(buf_view(nb)));\n\
+        print(hash_crc32(b\"123456789\"));\n\
+        print(hash_crc32(b\"\"));\n\
+        print(slice_eq(bytes_pad_left(b\"42\", 5, 48), b\"00042\"));\n\
+        print(slice_eq(bytes_pad_right(b\"hi\", 5, 46), b\"hi...\"));\n\
+        print(slice_eq(bytes_pad_left(b\"long\", 2, 48), b\"long\"));\n\
+        print(slice_eq(bytes_pad_right(b\"long\", 2, 46), b\"long\"));\n\
+        var fb: Buf = buf_new(32);\n\
+        fb = buf_push_f64(fb, 3.14159, 2);\n\
+        print(slice_eq(buf_view(fb), b\"3.14\"));\n\
+        fb = buf_clear(fb);\n\
+        fb = buf_push_f64(fb, -12.5, 3);\n\
+        print(slice_eq(buf_view(fb), b\"-12.500\"));\n\
+        fb = buf_clear(fb);\n\
+        fb = buf_push_f64(fb, 42.0, 0);\n\
+        print(slice_eq(buf_view(fb), b\"42\"));\n\
+        let z: f64 = 0.0;\n\
+        fb = buf_clear(fb);\n\
+        fb = buf_push_f64(fb, z / z, 2);\n\
+        print(slice_eq(buf_view(fb), b\"nan\"));\n\
+        fb = buf_clear(fb);\n\
+        fb = buf_push_f64(fb, 1.0 / z, 2);\n\
+        print(slice_eq(buf_view(fb), b\"inf\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave14-stdlib", source),
+        "1\n1\n0\n3421780262\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n"
+    );
+
+    // Verify arg_slice with real CLI arguments
+    let folder = scratch("wave14-args");
+    let src_path = folder.join("args_test.crn");
+    let exe_path = folder.join(if cfg!(windows) { "args_test.exe" } else { "args_test" });
+    std::fs::write(
+        &src_path,
+        "fn main() -> i64 {\n\
+            print(slice_eq(arg_slice(1), b\"alpha\"));\n\
+            print(slice_eq(arg_slice(2), b\"beta-42\"));\n\
+            print(slice_len(arg_slice(99)));\n\
+            print(slice_len(arg_slice(-1)));\n\
+            return 0;\n\
+        }",
+    )
+    .unwrap();
+    let build = std::process::Command::new(binary())
+        .arg("build")
+        .arg(&src_path)
+        .arg("-o")
+        .arg(&exe_path)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "build failed: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let out = std::process::Command::new(&exe_path)
+        .args(["alpha", "beta-42"])
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "1\n1\n0\n0\n");
+}
