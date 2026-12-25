@@ -1465,3 +1465,97 @@ fn wave24_builtins_work() {
     );
     assert_eq!(code, Some(3), "stderr: {stderr}");
 }
+
+#[test]
+fn wave25_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(bytes_utf8_valid(b\"hello\"));\n\
+        print(bytes_utf8_valid(b\"\"));\n\
+        let e2a: [2]u8 = [195, 169];\n\
+        let s2: []u8 = e2a[..];\n\
+        print(bytes_utf8_valid(s2));\n\
+        let e3a: [3]u8 = [226, 130, 172];\n\
+        let s3: []u8 = e3a[..];\n\
+        print(bytes_utf8_valid(s3));\n\
+        let e4a: [4]u8 = [240, 159, 152, 128];\n\
+        let s4: []u8 = e4a[..];\n\
+        print(bytes_utf8_valid(s4));\n\
+        let b1a: [1]u8 = [128];\n\
+        let b1: []u8 = b1a[..];\n\
+        print(bytes_utf8_valid(b1));\n\
+        let b2a: [2]u8 = [192, 175];\n\
+        let b2: []u8 = b2a[..];\n\
+        print(bytes_utf8_valid(b2));\n\
+        let b3a: [3]u8 = [237, 160, 128];\n\
+        let b3: []u8 = b3a[..];\n\
+        print(bytes_utf8_valid(b3));\n\
+        let b4a: [4]u8 = [244, 144, 128, 128];\n\
+        let b4: []u8 = b4a[..];\n\
+        print(bytes_utf8_valid(b4));\n\
+        let b5a: [1]u8 = [195];\n\
+        let b5: []u8 = b5a[..];\n\
+        print(bytes_utf8_valid(b5));\n\
+        let b6a: [3]u8 = [224, 128, 128];\n\
+        let b6: []u8 = b6a[..];\n\
+        print(bytes_utf8_valid(b6));\n\
+        let b7a: [4]u8 = [240, 128, 128, 128];\n\
+        let b7: []u8 = b7a[..];\n\
+        print(bytes_utf8_valid(b7));\n\
+        print(bytes_utf8_len(b\"hello\"));\n\
+        print(bytes_utf8_len(b\"\"));\n\
+        print(bytes_utf8_len(s2));\n\
+        print(bytes_utf8_len(s3));\n\
+        print(bytes_utf8_len(s4));\n\
+        print(bytes_utf8_len(b1));\n\
+        print(bytes_utf8_codepoint_at(s2, 0));\n\
+        print(bytes_utf8_codepoint_at(s3, 0));\n\
+        print(bytes_utf8_codepoint_at(s4, 0));\n\
+        print(bytes_utf8_codepoint_at(b\"a\", 0));\n\
+        print(bytes_utf8_codepoint_at(b\"abc\", 3));\n\
+        print(bytes_utf8_codepoint_at(b\"abc\", -1));\n\
+        print(bytes_utf8_codepoint_at(b1, 0));\n\
+        print(bytes_utf8_codepoint_at(s2, 1));\n\
+        print(bytes_utf8_next(b\"abc\", 0));\n\
+        print(bytes_utf8_next(b\"abc\", 2));\n\
+        print(bytes_utf8_next(b\"abc\", 3));\n\
+        print(bytes_utf8_next(b\"abc\", 5));\n\
+        print(bytes_utf8_next(b\"abc\", -7));\n\
+        print(bytes_utf8_next(s2, 0));\n\
+        print(bytes_utf8_next(s3, 0));\n\
+        print(bytes_utf8_next(s4, 0));\n\
+        print(bytes_utf8_next(b1, 0));\n\
+        print(bytes_utf8_byte_len(65));\n\
+        print(bytes_utf8_byte_len(127));\n\
+        print(bytes_utf8_byte_len(128));\n\
+        print(bytes_utf8_byte_len(2047));\n\
+        print(bytes_utf8_byte_len(2048));\n\
+        print(bytes_utf8_byte_len(55295));\n\
+        print(bytes_utf8_byte_len(55296));\n\
+        print(bytes_utf8_byte_len(57343));\n\
+        print(bytes_utf8_byte_len(57344));\n\
+        print(bytes_utf8_byte_len(65535));\n\
+        print(bytes_utf8_byte_len(65536));\n\
+        print(bytes_utf8_byte_len(1114111));\n\
+        print(bytes_utf8_byte_len(1114112));\n\
+        print(bytes_utf8_byte_len(-1));\n\
+        let enc1: []u8 = bytes_utf8_encode(65);\n\
+        let enc2: []u8 = bytes_utf8_encode(233);\n\
+        let enc3: []u8 = bytes_utf8_encode(8364);\n\
+        let enc4: []u8 = bytes_utf8_encode(128512);\n\
+        print(slice_eq(hex_encode(enc1), b\"41\"));\n\
+        print(slice_eq(hex_encode(enc2), b\"c3a9\"));\n\
+        print(slice_eq(hex_encode(enc3), b\"e282ac\"));\n\
+        print(slice_eq(hex_encode(enc4), b\"f09f9880\"));\n\
+        print(slice_len(bytes_utf8_encode(55296)));\n\
+        print(slice_len(bytes_utf8_encode(1114112)));\n\
+        print(slice_len(bytes_utf8_encode(-5)));\n\
+        print(bytes_utf8_codepoint_at(enc3, 0));\n\
+        print(bytes_utf8_len(b3));\n\
+        print(bytes_utf8_len(b4));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave25-stdlib", source),
+        "1\n1\n1\n1\n1\n0\n0\n0\n0\n0\n0\n0\n5\n0\n1\n1\n1\n-1\n233\n8364\n128512\n97\n-1\n-1\n-1\n-1\n1\n3\n3\n3\n0\n2\n3\n4\n1\n1\n1\n2\n2\n3\n3\n0\n0\n3\n3\n4\n4\n0\n0\n1\n1\n1\n1\n0\n0\n0\n8364\n-1\n-1\n"
+    );
+}
