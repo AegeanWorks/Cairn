@@ -153,4 +153,7 @@ fn word_width_alu_rotate_and_swap_encodings() {
     assert_eq!(code(|a| a.shr32_imm("rcx", 10)), [0x40, 0xC1, 0xE9, 0x0A]);
     assert_eq!(code(|a| a.bswap32("rax")), [0x40, 0x0F, 0xC8]);
     assert_eq!(code(|a| a.bswap32("r15")), [0x41, 0x0F, 0xCF]);
+    assert_eq!(code(|a| a.ror64_imm("rax", 14)), [0x48, 0xC1, 0xC8, 0x0E]);
+    assert_eq!(code(|a| a.ror64_imm("r13", 1)), [0x49, 0xD1, 0xCD]);
+    assert_eq!(code(|a| a.ror64_imm("r9", 61)), [0x49, 0xC1, 0xC9, 0x3D]);
 }

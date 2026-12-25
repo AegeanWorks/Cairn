@@ -1547,6 +1547,18 @@ impl Assembler {
         }
     }
 
+    /// `ror r64, imm8`: rotate right all 64 bits.
+    pub fn ror64_imm(&mut self, reg: &str, count: u8) {
+        assert!((1..=63).contains(&count), "64-bit rotate count out of range");
+        let code = register(reg);
+        let r = rex(true, 0, 0, code >> 3);
+        if count == 1 {
+            self.emit([r, 0xD1, 0xC8 | (code & 7)]);
+        } else {
+            self.emit([r, 0xC1, 0xC8 | (code & 7), count]);
+        }
+    }
+
     /// `bswap r32`: byte-swap the low 32 bits and clear the upper half.
     pub fn bswap32(&mut self, reg: &str) {
         let code = register(reg);

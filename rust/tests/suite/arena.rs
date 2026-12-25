@@ -2069,3 +2069,63 @@ fn wave31_hash_builtins_work() {
         "20\n1\n40\n1\n1\n1\n1\n1\n1\n1\n1\n32\n1\n1\n1\n1\n1\n1\n1\n1\n1\n20\n1\n1\n1\n1\n1\n1\n1\n1\n11\n22\n33\n44\n55\n66\n64\n40\n64\n"
     );
 }
+
+#[test]
+fn wave32_sha512_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(slice_len(hash_sha512(b\"\")));\n\
+        print(slice_eq(hash_sha512_hex(b\"\"), b\"cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e\"));\n\
+        print(slice_len(hash_sha512_hex(b\"abc\")));\n\
+        print(slice_eq(hash_sha512_hex(b\"abc\"), b\"ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f\"));\n\
+        print(slice_eq(hex_encode(hash_sha512(b\"abc\")), hash_sha512_hex(b\"abc\")));\n\
+        print(slice_eq(hash_sha512_hex(b\"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopqabcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq\"), b\"7361ec4a617b6473fb751c44d1026db9442915a5fcea1a419e615d2f3bc5069494da28b8cf2e4412a1dc97d6848f9c84a254fb884ad0720a83eaa0434aeafd8c\"));\n\
+        let a111: []u8 = bytes_repeat(b\"a\", 111);\n\
+        print(slice_eq(hash_sha512_hex(a111), b\"fa9121c7b32b9e01733d034cfc78cbf67f926c7ed83e82200ef86818196921760b4beff48404df811b953828274461673c68d04e297b0eb7b2b4d60fc6b566a2\"));\n\
+        let a112: []u8 = bytes_repeat(b\"a\", 112);\n\
+        print(slice_eq(hash_sha512_hex(a112), b\"c01d080efd492776a1c43bd23dd99d0a2e626d481e16782e75d54c2503b5dc32bd05f0f1ba33e568b88fd2d970929b719ecbb152f58f130a407c8830604b70ca\"));\n\
+        let a113: []u8 = bytes_repeat(b\"a\", 113);\n\
+        print(slice_eq(hash_sha512_hex(a113), b\"55ddd8ac210a6e18ba1ee055af84c966e0dbff091c43580ae1be703bdb85da31acf6948cf5bd90c55a20e5450f22fb89bd8d0085e39f85a86cc46abbca75e24d\"));\n\
+        let a128: []u8 = bytes_repeat(b\"a\", 128);\n\
+        print(slice_eq(hash_sha512_hex(a128), b\"b73d1929aa615934e61a871596b3f3b33359f42b8175602e89f7e06e5f658a243667807ed300314b95cacdd579f3e33abdfbe351909519a846d465c59582f321\"));\n\
+        let a129: []u8 = bytes_repeat(b\"a\", 129);\n\
+        print(slice_eq(hash_sha512_hex(a129), b\"4f681e0bd53cda4b5a2041cc8a06f2eabde44fb16c951fbd5b87702f07aeab611565b19c47fde30587177ebb852e3971bbd8d3fd30da18d71037dfbd98420429\"));\n\
+        let a256: []u8 = bytes_repeat(b\"a\", 256);\n\
+        print(slice_eq(hash_sha512_hex(a256), b\"6a9169eb662f136d87374070e8828b3e615a7eca32a89446e9225b02832709be095e635c824a2bb70213ba2ea0ababac0809827843992c851903b7ac0c136699\"));\n\
+        print(slice_len(hash_sha384(b\"\")));\n\
+        print(slice_len(hash_sha384_hex(b\"\")));\n\
+        print(slice_eq(hash_sha384_hex(b\"\"), b\"38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b\"));\n\
+        print(slice_eq(hash_sha384_hex(b\"abc\"), b\"cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7\"));\n\
+        print(slice_eq(hex_encode(hash_sha384(b\"abc\")), hash_sha384_hex(b\"abc\")));\n\
+        print(slice_eq(hash_sha384_hex(b\"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu\"), b\"09330c33f71147e83d192fc782cd1b4753111b173b3b05d22fa08086e3b0f712fcc7c71a557e2db966c3e9fa91746039\"));\n\
+        let b_arr: [1]u8 = [11];\n\
+        let b1: []u8 = b_arr[..];\n\
+        let k20: []u8 = bytes_repeat(b1, 20);\n\
+        let aa_arr: [1]u8 = [170];\n\
+        let aa1: []u8 = aa_arr[..];\n\
+        let aa20: []u8 = bytes_repeat(aa1, 20);\n\
+        let aa131: []u8 = bytes_repeat(aa1, 131);\n\
+        let dd_arr: [1]u8 = [221];\n\
+        let dd1: []u8 = dd_arr[..];\n\
+        let dd50: []u8 = bytes_repeat(dd1, 50);\n\
+        let k127: []u8 = bytes_repeat(b\"k\", 127);\n\
+        let k128: []u8 = bytes_repeat(b\"k\", 128);\n\
+        let k129: []u8 = bytes_repeat(b\"k\", 129);\n\
+        print(slice_len(hash_hmac_sha512(k20, b\"Hi There\")));\n\
+        print(slice_len(hash_hmac_sha512_hex(k20, b\"Hi There\")));\n\
+        print(slice_eq(hex_encode(hash_hmac_sha512(k20, b\"Hi There\")), b\"87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854\"));\n\
+        print(slice_eq(hash_hmac_sha512_hex(k20, b\"Hi There\"), b\"87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854\"));\n\
+        print(slice_eq(hash_hmac_sha512_hex(b\"Jefe\", b\"what do ya want for nothing?\"), b\"164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737\"));\n\
+        print(slice_eq(hash_hmac_sha512_hex(aa20, dd50), b\"fa73b0089d56a284efb0f0756c890be9b1b5dbdd8ee81a3655f83e33b2279d39bf3e848279a722c806b485a47e67c807b946a337bee8942674278859e13292fb\"));\n\
+        print(slice_eq(hash_hmac_sha512_hex(aa131, b\"Test Using Larger Than Block-Size Key - Hash Key First\"), b\"80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598\"));\n\
+        print(slice_eq(hash_hmac_sha512_hex(aa131, b\"This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm.\"), b\"e37b6a775dc87dbaa4dfa9f96e5e3ffddebd71f8867289865df5a32d20cdc944b6022cac3c4982b10d5eeb55c3e4de15134676fb6de0446065c97440fa8c6a58\"));\n\
+        print(slice_eq(hash_hmac_sha512_hex(b\"\", b\"\"), b\"b936cee86c9f87aa5d3c6f2e84cb5a4239a5fe50480a6ec66b70ab5b1f4ac6730c6c515421b327ec1d69402e53dfb49ad7381eb067b338fd7b0cb22247225d47\"));\n\
+        print(slice_eq(hash_hmac_sha512_hex(k127, b\"msg\"), b\"bce35d0ec2b9da9f1fc1cfc9ad8170a88810ef7506d9c705b1d1dc16c04e4167132c0cfaaeea169f56ac1e5b8ee1093491261d14fe5acfd94031a416f9413b03\"));\n\
+        print(slice_eq(hash_hmac_sha512_hex(k128, b\"msg\"), b\"ba15c246e6ec29c3d566b5d50b49d453cbb6dbd11daa364a042658cf6794a431ab9b4ac2d16ee1cea951caa3a1645588b4f6c26f69ef80105138f3ba374bec9d\"));\n\
+        print(slice_eq(hash_hmac_sha512_hex(k129, b\"msg\"), b\"3dae3aa197b6e3e823c526c2d19edf22497995f4c1665982537854f02f50d213eb55460fc3578867bb2360e9a0304fe978d9afcd7359b16389ea431f1e8bb7f7\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave32-stdlib", source),
+        "64\n1\n128\n1\n1\n1\n1\n1\n1\n1\n1\n1\n48\n96\n1\n1\n1\n1\n64\n128\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n"
+    );
+}
