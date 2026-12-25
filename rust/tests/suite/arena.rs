@@ -1988,3 +1988,84 @@ fn wave30_builtins_work() {
         "4\n5\n2\n0\n4\n5\n0\n0\n0\n1\n1\n1\n1\n3\n1\n20\n1\n4\n20\n1\n5\n4\n1\n1\n0\n0\n1\n5\n1\n5\n1\n1\n10\n1\n1\n0\n0\n0\n0\n0\n0\n0\n0\n0\n1\n1\n0\n"
     );
 }
+
+#[test]
+fn wave31_hash_builtins_work() {
+    let source = "fn keep_homes() -> i64 {\n\
+        let a: i64 = 11;\n\
+        let b: i64 = 22;\n\
+        let c: i64 = 33;\n\
+        let d: i64 = 44;\n\
+        let e: i64 = 55;\n\
+        let f: i64 = 66;\n\
+        let g: []u8 = hash_sha256_hex(b\"abc\");\n\
+        let h: []u8 = hash_sha1_hex(b\"abc\");\n\
+        let k: []u8 = hash_hmac_sha256_hex(b\"key\", b\"msg\");\n\
+        print(a);\n\
+        print(b);\n\
+        print(c);\n\
+        print(d);\n\
+        print(e);\n\
+        print(f);\n\
+        print(slice_len(g));\n\
+        print(slice_len(h));\n\
+        print(slice_len(k));\n\
+        return 0;\n\
+    }\n\
+    fn main() -> i64 {\n\
+        print(slice_len(hash_sha1(b\"\")));\n\
+        print(slice_eq(hash_sha1_hex(b\"\"), b\"da39a3ee5e6b4b0d3255bfef95601890afd80709\"));\n\
+        print(slice_len(hash_sha1_hex(b\"abc\")));\n\
+        print(slice_eq(hash_sha1_hex(b\"abc\"), b\"a9993e364706816aba3e25717850c26c9cd0d89d\"));\n\
+        print(slice_eq(hex_encode(hash_sha1(b\"abc\")), hash_sha1_hex(b\"abc\")));\n\
+        print(slice_eq(hash_sha1_hex(b\"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq\"), b\"84983e441c3bd26ebaae4aa1f95129e5e54670f1\"));\n\
+        let a55: []u8 = bytes_repeat(b\"a\", 55);\n\
+        print(slice_eq(hash_sha1_hex(a55), b\"c1c8bbdc22796e28c0e15163d20899b65621d65a\"));\n\
+        let a56: []u8 = bytes_repeat(b\"a\", 56);\n\
+        print(slice_eq(hash_sha1_hex(a56), b\"c2db330f6083854c99d4b5bfb6e8f29f201be699\"));\n\
+        let a64: []u8 = bytes_repeat(b\"a\", 64);\n\
+        print(slice_eq(hash_sha1_hex(a64), b\"0098ba824b5c16427bd7a1122a5a442a25ec644d\"));\n\
+        let a65: []u8 = bytes_repeat(b\"a\", 65);\n\
+        print(slice_eq(hash_sha1_hex(a65), b\"11655326c708d70319be2610e8a57d9a5b959d3b\"));\n\
+        let a130: []u8 = bytes_repeat(b\"a\", 130);\n\
+        print(slice_eq(hash_sha1_hex(a130), b\"e1cd437ec3e8a60db34e1d150a4fc73882d83b41\"));\n\
+        let b_arr: [1]u8 = [11];\n\
+        let b1: []u8 = b_arr[..];\n\
+        let k20: []u8 = bytes_repeat(b1, 20);\n\
+        let aa_arr: [1]u8 = [170];\n\
+        let aa1: []u8 = aa_arr[..];\n\
+        let aa20: []u8 = bytes_repeat(aa1, 20);\n\
+        let dd_arr: [1]u8 = [221];\n\
+        let dd1: []u8 = dd_arr[..];\n\
+        let dd50: []u8 = bytes_repeat(dd1, 50);\n\
+        let aa131: []u8 = bytes_repeat(aa1, 131);\n\
+        let aa80: []u8 = bytes_repeat(aa1, 80);\n\
+        let k64: []u8 = bytes_repeat(b\"k\", 64);\n\
+        let k65: []u8 = bytes_repeat(b\"k\", 65);\n\
+        print(slice_len(hash_hmac_sha256(k20, b\"Hi There\")));\n\
+        print(slice_eq(hex_encode(hash_hmac_sha256(k20, b\"Hi There\")), b\"b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7\"));\n\
+        print(slice_eq(hash_hmac_sha256_hex(k20, b\"Hi There\"), b\"b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7\"));\n\
+        print(slice_eq(hash_hmac_sha256_hex(b\"Jefe\", b\"what do ya want for nothing?\"), b\"5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843\"));\n\
+        print(slice_eq(hash_hmac_sha256_hex(aa20, dd50), b\"773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe\"));\n\
+        print(slice_eq(hash_hmac_sha256_hex(aa131, b\"Test Using Larger Than Block-Size Key - Hash Key First\"), b\"60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54\"));\n\
+        print(slice_eq(hash_hmac_sha256_hex(aa131, b\"This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm.\"), b\"9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2\"));\n\
+        print(slice_eq(hash_hmac_sha256_hex(b\"\", b\"\"), b\"b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad\"));\n\
+        print(slice_eq(hash_hmac_sha256_hex(k64, b\"msg\"), b\"d62ad25bb128e96ab6ef43464aaf2bb91b5b85f013381e9ba6be747e8d0911b2\"));\n\
+        print(slice_eq(hash_hmac_sha256_hex(k65, b\"msg\"), b\"c65585780e821bd312cfaa440c33cb28d6af6b323d4977ae83934834ce589e38\"));\n\
+        print(slice_len(hash_hmac_sha1(k20, b\"Hi There\")));\n\
+        print(slice_eq(hex_encode(hash_hmac_sha1(k20, b\"Hi There\")), b\"b617318655057264e28bc0b6fb378c8ef146be00\"));\n\
+        print(slice_eq(hash_hmac_sha1_hex(k20, b\"Hi There\"), b\"b617318655057264e28bc0b6fb378c8ef146be00\"));\n\
+        print(slice_eq(hash_hmac_sha1_hex(b\"Jefe\", b\"what do ya want for nothing?\"), b\"effcdf6ae5eb2fa2d27416d5f184df9c259a7c79\"));\n\
+        print(slice_eq(hash_hmac_sha1_hex(aa20, dd50), b\"125d7342b9ac11cd91a39af48aa17b4f63f175d3\"));\n\
+        print(slice_eq(hash_hmac_sha1_hex(aa80, b\"Test Using Larger Than Block-Size Key - Hash Key First\"), b\"aa4ae5e15272d00e95705637ce8a3b55ed402112\"));\n\
+        print(slice_eq(hash_hmac_sha1_hex(aa80, b\"Test Using Larger Than Block-Size Key and Larger Than One Block-Size Data\"), b\"e8e99d0f45237d786d6bbaa7965c7808bbff1a91\"));\n\
+        print(slice_eq(hash_hmac_sha1_hex(b\"\", b\"\"), b\"fbdb1d1b18aa6c08324b7d64b71fb76370690e1d\"));\n\
+        print(slice_eq(hash_hmac_sha1_hex(k65, b\"msg\"), b\"b75a0671ed2de039c033e5440f4bf8564f37fefe\"));\n\
+        keep_homes();\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave31-stdlib", source),
+        "20\n1\n40\n1\n1\n1\n1\n1\n1\n1\n1\n32\n1\n1\n1\n1\n1\n1\n1\n1\n1\n20\n1\n1\n1\n1\n1\n1\n1\n1\n11\n22\n33\n44\n55\n66\n64\n40\n64\n"
+    );
+}
