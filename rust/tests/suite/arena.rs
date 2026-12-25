@@ -1746,3 +1746,43 @@ fn wave27_builtins_work() {
         "0\n0\n1\n1\n2\n3\n0\n1\n3\n1\n1\n0\n0\n0\n1\n6\n1\n1\n1\n3\n1\n8\n1\n2\n1\n8\n1\n3\n1\n1\n0\n0\n2\n1\n1\n4\n1\n1\n1\n1\n1\n0\n0\n0\n1\n0\n0\n0\n"
     );
 }
+
+#[test]
+fn wave28_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(slice_len(hash_sha256(b\"\")));\n\
+        print(slice_eq(hex_encode(hash_sha256(b\"\")), b\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"));\n\
+        print(slice_eq(hash_sha256_hex(b\"\"), b\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"));\n\
+        print(slice_eq(hash_sha256_hex(b\"abc\"), b\"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\"));\n\
+        print(slice_eq(hex_encode(hash_sha256(b\"abc\")), hash_sha256_hex(b\"abc\")));\n\
+        print(slice_len(hash_sha256_hex(b\"abc\")));\n\
+        print(slice_eq(hash_sha256_hex(b\"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq\"), b\"248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1\"));\n\
+        let a55: []u8 = bytes_repeat(b\"a\", 55);\n\
+        print(slice_eq(hash_sha256_hex(a55), b\"9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318\"));\n\
+        let a56: []u8 = bytes_repeat(b\"a\", 56);\n\
+        print(slice_eq(hash_sha256_hex(a56), b\"b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a\"));\n\
+        let a64: []u8 = bytes_repeat(b\"a\", 64);\n\
+        print(slice_eq(hash_sha256_hex(a64), b\"ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb\"));\n\
+        let long: []u8 = bytes_repeat(b\"The quick brown fox jumps over the lazy dog \", 3);\n\
+        let l130: []u8 = bytes_sub(long, 0, 130);\n\
+        print(slice_eq(hash_sha256_hex(l130), b\"fbf334f8840417e4aa31b599cdd0a7f0ef165678661bd3e3fe575d44793ffc71\"));\n\
+        print(hash_adler32(b\"\"));\n\
+        print(hash_adler32(b\"abc\"));\n\
+        print(hash_adler32(b\"Wikipedia\"));\n\
+        print(hash_adler32(b\"123456789\"));\n\
+        print(hash_djb2(b\"\"));\n\
+        print(hash_djb2(b\"abc\"));\n\
+        print(hash_djb2(b\"Wikipedia\"));\n\
+        print(hash_sdbm(b\"\"));\n\
+        print(hash_sdbm(b\"abc\"));\n\
+        print(hash_sdbm(b\"Wikipedia\"));\n\
+        print(hash_crc32c(b\"\"));\n\
+        print(hash_crc32c(b\"123456789\"));\n\
+        print(hash_crc32c(b\"abc\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave28-stdlib", source),
+        "32\n1\n1\n1\n1\n64\n1\n1\n1\n1\n1\n1\n38600999\n300286872\n152961502\n5381\n193485963\n2567971580\n0\n807794786\n2154307799\n0\n3808858755\n910901175\n"
+    );
+}

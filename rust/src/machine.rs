@@ -1515,6 +1515,44 @@ impl Assembler {
         self.emit([rex(true, 0, 0, code >> 3), 0x0F, 0xC8 | (code & 7)]);
     }
 
+    /// 32-bit reg-reg ALU op (REX.W clear): 0x01 add, 0x09 or, 0x21 and,
+    /// 0x29 sub, 0x31 xor; the destination's upper half is cleared.
+    pub fn binary32(&mut self, opcode: u8, destination: &str, source: &str) {
+        let dst = register(destination);
+        let src = register(source);
+        self.emit([rex(false, src >> 3, 0, dst >> 3), opcode, modrm_byte(3, src, dst)]);
+    }
+
+    /// `ror r32, imm8`: rotate right the low 32 bits and clear the upper half.
+    pub fn ror32_imm(&mut self, reg: &str, count: u8) {
+        assert!(count <= 31, "32-bit rotate count does not fit in five bits");
+        let code = register(reg);
+        let r = rex(false, 0, 0, code >> 3);
+        if count == 1 {
+            self.emit([r, 0xD1, 0xC8 | (code & 7)]);
+        } else {
+            self.emit([r, 0xC1, 0xC8 | (code & 7), count]);
+        }
+    }
+
+    /// `shr r32, imm8`: shift right the low 32 bits and clear the upper half.
+    pub fn shr32_imm(&mut self, reg: &str, count: u8) {
+        assert!(count <= 31, "32-bit shift count does not fit in five bits");
+        let code = register(reg);
+        let r = rex(false, 0, 0, code >> 3);
+        if count == 1 {
+            self.emit([r, 0xD1, 0xE8 | (code & 7)]);
+        } else {
+            self.emit([r, 0xC1, 0xE8 | (code & 7), count]);
+        }
+    }
+
+    /// `bswap r32`: byte-swap the low 32 bits and clear the upper half.
+    pub fn bswap32(&mut self, reg: &str) {
+        let code = register(reg);
+        self.emit([rex(false, 0, 0, code >> 3), 0x0F, 0xC8 | (code & 7)]);
+    }
+
 
     /// `syscall`: the SysV instruction that enters the kernel with rax.
     pub fn syscall(&mut self) {

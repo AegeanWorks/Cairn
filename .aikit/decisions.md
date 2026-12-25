@@ -74,11 +74,11 @@ contract, a dependency, a data format or the architecture; IDs are consecutive a
 
 ## ADR Index (generated)
 
-705 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
+706 decisions by subject; search the register for a number. Regenerate with `aikit update-kb`.
 
 Entries are listed under every subject their title names, so a number can appear more than once.
 
-- **gates** (86): 8, 9, 26, 29, 31, 45, 54, 107, 112, 118, 141, 145, 146, 147, 161, 167, 203, 209, 216, 227, 250, 253, 276, 277, 278, 310, 340, 351, 376, 377, 386, 389, 394, 395, 400, 409, 415, 422, 423, 431, 433, 434, 435, 436, 437, 438, 453, 458, 461, 479, 480, 486, 487, 489, 490, 491, 493, 496, 497, 505, 538, 545, 547, 548, 551, 559, 562, 570, 592, 605, 608, 618, 626, 630, 631, 632, 633, 638, 647, 649, 651, 665, 679, 685, 700, 702
+- **gates** (87): 8, 9, 26, 29, 31, 45, 54, 107, 112, 118, 141, 145, 146, 147, 161, 167, 203, 209, 216, 227, 250, 253, 276, 277, 278, 310, 340, 351, 376, 377, 386, 389, 394, 395, 400, 409, 415, 422, 423, 431, 433, 434, 435, 436, 437, 438, 453, 458, 461, 479, 480, 486, 487, 489, 490, 491, 493, 496, 497, 505, 538, 545, 547, 548, 551, 559, 562, 570, 592, 605, 608, 618, 626, 630, 631, 632, 633, 638, 647, 649, 651, 665, 679, 685, 700, 702, 706
 - **git** (37): 6, 10, 19, 20, 21, 24, 28, 29, 31, 38, 63, 70, 76, 86, 90, 139, 161, 222, 244, 318, 365, 436, 442, 453, 496, 499, 523, 524, 590, 621, 636, 639, 640, 686, 692, 694, 696
 - **knowledge** (33): 21, 43, 64, 77, 93, 97, 152, 153, 156, 157, 202, 229, 353, 378, 401, 506, 558, 588, 598, 621, 640, 641, 642, 647, 660, 668, 671, 672, 676, 677, 678, 687, 689
 - **ledger** (1): 45
@@ -17358,3 +17358,16 @@ external compiler and was verified end to end.
      The four allocating builtins (`bytes_utf8_with_bom`, `bytes_utf16le_encode_bom`, `bytes_utf16be_encode_bom`, `bytes_utf16_decode_auto`) are registered in `uses_arena` and as `[]u8`-returning.
   2. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests (has/strip matrices for UTF-8/UTF-16LE/UTF-16BE/near-misses, `bytes_utf8_with_bom` empty and non-empty, BOM-prefixed LE/BE encodings for BMP and surrogate-pair text plus invalid/empty inputs, and auto-decode for BOM LE/BE, default-LE without BOM, BOM-only, odd lengths, and malformed UTF-16) in `rust/tests/suite/arena.rs`.
 - **Consequences**: Programs that do not call Wave 27 builtins keep the exact same baseline IAT and remain 100% byte-identical across all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images. All 514 tests (1 ignored) and 9/9 strict AIKit gates pass.
+
+### ADR-706: Stdlib Wave 28 — SHA-256 and classic checksum hashes
+- **Date**: 2026-12-25
+- **Status**: Accepted
+- **Context**: Cairn had only `hash_fnv64` and `hash_crc32`. Programs needing content integrity, content addressing, or standard checksums had to hand-roll SHA-256 (not feasible in Cairn source) or settle for non-standard hashes.
+- **Decision**:
+  1. Add 32-bit word-width encoders in `rust/src/machine.rs`: `binary32` (REX.W clear; 0x01 add, 0x09 or, 0x21 and, 0x29 sub, 0x31 xor), `ror32_imm` and `shr32_imm` (0xD1/0xC1 group forms, counts 1..31), and `bswap32` (0F C8+rd without REX.W). All leave the upper 32 bits zero. Covered by `word_width_alu_rotate_and_swap_encodings` in `rust/tests/suite/machine.rs`.
+  2. Add module constants `SHA256_IV` and `SHA256_K` and six inline builtins across `sema.rs`, `generator.rs`, `capabilities.rs`, `README.md`, and `LLM_SYSTEM.md`:
+     - `hash_sha256(s) -> []u8` (32-byte big-endian digest in arena) and `hash_sha256_hex(s) -> []u8` (64 lowercase hex chars in arena), both registered in `uses_arena` and `builtin_return` as `[]u8`.
+     - `hash_adler32(s) -> i64` (A=1, B=0; one conditional subtract of 65521 per step, valid since A+255 and B+A are both < 2*65521), `hash_djb2(s) -> i64` (seed 5381, h*33+c mod 2^32 via `mov_reg_reg32`), `hash_sdbm(s) -> i64` (h*65599+c mod 2^32), and `hash_crc32c(s) -> i64` (Castagnoli reflected polynomial `0x82F63B78`, same bit loop as `hash_crc32`).
+     `emit_hash_sha256(arguments, homes, hex)` uses a 752-byte 16-byte-aligned stack frame (W[64] at 0..512, H[8] at 512..576, working a..h at 576..640, 64-byte block at 640..704, src ptr/remaining/total bits/DONE/PAD at 704/712/720/728/736). Per block: zero via `rep_stosb`, copy `min(rem, 64)` via `rep_movsb`, decrement rem; `copied < 56` writes 0x80 at `block[copied]` and the 64-bit big-endian bit length at `block[56..64]` (DONE=1); `copied` 56..63 writes 0x80 at `block[copied]` and sets `PAD=1` so the next iteration writes a length-only final block without a second 0x80; `copied == 64` goes straight to compression. W[0..15] loads with `mov_load32`+`bswap32`; W[16..63] and all 64 rounds are unrolled with stack-slot immediates using only scratch rax/rcx/rdx/rsi/r8/r9 (home registers untouched); H is updated and the block loop repeats while DONE==0. Raw output allocates 32 bytes and stores each H word with `bswap32`+`mov_store32`; hex output allocates 64 bytes, saves the start pointer in `rsi` (returning the advancing r9 cursor instead of the start was caught and fixed), and emits nibbles via a `bytes_label("0123456789abcdef")` table with `lea_rip` + `movzx_load8_sib`.
+  3. Update `capjson/capabilities.txt` in `parity/golden.sha256` and add failing-first tests in `rust/tests/suite/arena.rs` (`wave28_builtins_work`: SHA-256 vectors for empty, `"abc"`, 55/56-byte padding boundary, 64-byte exact multiple, and 130-byte multi-block input; raw digest hex equals hex form; Adler-32/DJB2/SDBM/CRC-32C vectors against Python `zlib`/reference values).
+- **Consequences**: Programs that do not call Wave 28 builtins keep the exact same baseline IAT and remain 100% byte-identical across all 590 codegen/AST/sema/diag golden hashes, `walk`, `compile`, and all 47/47 benchmark PE images. All 516 tests (1 ignored) and 9/9 strict AIKit gates pass.

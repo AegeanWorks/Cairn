@@ -143,3 +143,14 @@ fn indexed_compare_against_a_literal() {
     assert_eq!(code(|a| a.group1_store_indexed_imm(7, "rbp", "rbx", 3, -64, 1000)),
                [0x48, 0x81, 0x7C, 0xDD, 0xC0, 0xE8, 0x03, 0x00, 0x00]);
 }
+
+#[test]
+fn word_width_alu_rotate_and_swap_encodings() {
+    assert_eq!(code(|a| a.binary32(0x01, "rax", "rbx")), [0x40, 0x01, 0xD8]);
+    assert_eq!(code(|a| a.binary32(0x31, "r8", "r9")), [0x45, 0x31, 0xC8]);
+    assert_eq!(code(|a| a.ror32_imm("rax", 7)), [0x40, 0xC1, 0xC8, 0x07]);
+    assert_eq!(code(|a| a.ror32_imm("r13", 1)), [0x41, 0xD1, 0xCD]);
+    assert_eq!(code(|a| a.shr32_imm("rcx", 10)), [0x40, 0xC1, 0xE9, 0x0A]);
+    assert_eq!(code(|a| a.bswap32("rax")), [0x40, 0x0F, 0xC8]);
+    assert_eq!(code(|a| a.bswap32("r15")), [0x41, 0x0F, 0xCF]);
+}
