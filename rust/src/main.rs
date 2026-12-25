@@ -447,7 +447,13 @@ fn cli_main() {
             eprintln!("test: unexpected argument '{}'", arguments[3]);
             std::process::exit(2);
         }
-        let text = read_source(source_path);
+        let text = match cairn_rs::builder::expand_imports_owned(read_source(source_path), source_path) {
+            Ok(text) => text,
+            Err(error) => {
+                eprintln!("test: {}", error.render(None));
+                std::process::exit(2);
+            }
+        };
         let plan = match cairn_rs::testrunner::plan(&text, source_path) {
             Ok(plan) => plan,
             Err(message) => {
@@ -460,10 +466,15 @@ fn cli_main() {
         let exe = write_temp_exe(&build.image);
         let (returncode, timed_out, out, err) = execute(&exe, 120);
         let _ = std::fs::remove_file(&exe);
-        let _ = std::io::stdout().write_all(&out);
+        let completed = out.strip_suffix(cairn_rs::testrunner::COMPLETED.as_bytes());
+        let _ = std::io::stdout().write_all(completed.unwrap_or(&out));
         let _ = std::io::stderr().write_all(&err);
         if timed_out {
             eprintln!("test: timed out after 120s");
+            std::process::exit(1);
+        }
+        if completed.is_none() {
+            eprintln!("test: the program stopped with exit code {} before every test finished", returncode);
             std::process::exit(1);
         }
         let failed = if returncode < 0 { 0 } else { returncode as usize };

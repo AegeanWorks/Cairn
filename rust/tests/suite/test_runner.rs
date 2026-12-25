@@ -82,3 +82,30 @@ fn test_command_reports_a_file_without_tests() {
     assert_eq!(code, Some(2));
     assert!(stderr.contains("no tests"), "stderr: {stderr}");
 }
+
+#[test]
+fn test_command_expands_imports() {
+    let folder = scratch("import");
+    let path = folder.join("tests.crn");
+    std::fs::write(folder.join("library.crn"), "fn answer() -> i64 { return 42; }\n").unwrap();
+    std::fs::write(&path, "import \"library.crn\";\nfn test_answer() -> i64 { return answer() - 42; }\n").unwrap();
+    let output = std::process::Command::new(binary()).arg("test").arg(&path).output().unwrap();
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(output.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "ok test_answer\nfailed 0 of 1\n");
+}
+
+#[test]
+fn test_command_does_not_count_an_early_stop_as_a_result() {
+    // A trap exits with 3 and exit(0) with 0; neither is a number of failures.
+    for (name, body, code) in [
+        ("trap", "var zero: i64 = 0; return 1 / zero;", 3),
+        ("exit", "exit(0); return 1;", 0),
+    ] {
+        let source = format!("fn test_stops() -> i64 {{ {body} }}\nfn test_unreached() -> i64 {{ return 1; }}\n");
+        let (status, stdout, stderr) = run_tests(name, &source);
+        assert_eq!(status, Some(1), "{name}: {stdout}{stderr}");
+        assert!(!stdout.contains("failed "), "{name}: {stdout}");
+        assert!(stderr.contains(&format!("stopped with exit code {code}")), "{name}: {stderr}");
+    }
+}
