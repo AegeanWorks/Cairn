@@ -205,3 +205,62 @@ fn the_syscall_builtin_writes_and_exits_on_linux() {
     assert_eq!(String::from_utf8_lossy(&elf_run.stdout), "hi\nrc=7\n", "write syscall output and exit code");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn linux_syscalls_preserve_register_homes() {
+    // rdi is a callee-saved home and r11 an extra one, but the Linux ABI passes
+    // the first argument in rdi and SYSCALL itself overwrites r11. Every helper
+    // that enters the kernel must hand both back to the function that called it.
+    if !wsl_ready() {
+        eprintln!("no WSL on this host: the register home check is skipped");
+        return;
+    }
+    let source = r#"
+fn by_flush(a: i64, b: i64, c: i64, d: i64) -> i64 {
+    var e: i64 = a + b; var f: i64 = c + d;
+    flush();
+    return a * 100000 + b * 10000 + c * 1000 + d * 100 + e * 10 + f;
+}
+fn by_read(a: i64, b: i64, c: i64, d: i64) -> i64 {
+    var e: i64 = a + b; var f: i64 = c + d;
+    if read_char() != 65 { return 0; }
+    return a * 100000 + b * 10000 + c * 1000 + d * 100 + e * 10 + f;
+}
+fn by_syscall(a: i64, b: i64, c: i64, d: i64) -> i64 {
+    var e: i64 = a + b; var f: i64 = c + d; var g: i64 = d + d;
+    let pid: i64 = syscall(39, 0, 0, 0);
+    if pid < 1 { return 0; }
+    return a * 1000000 + b * 100000 + c * 10000 + d * 1000 + e * 100 + f * 10 + g;
+}
+fn by_full_buffer(a: i64, b: i64, c: i64, d: i64) -> i64 {
+    var e: i64 = a + b; var i: i64 = 0;
+    while i < 70000 { print_char(46); i = i + 1; }
+    print_char(10);
+    return a * 100000000 + b * 10000000 + c * 1000000 + d * 100000 + e * 10000 + i;
+}
+fn main() -> i64 {
+    print(1);
+    let flushed: i64 = by_flush(1, 2, 3, 4);
+    let read: i64 = by_read(1, 2, 3, 4);
+    let called: i64 = by_syscall(1, 2, 3, 4);
+    let filled: i64 = by_full_buffer(1, 2, 3, 4);
+    print(flushed); print(read); print(called); print(filled);
+    return 0;
+}
+"#;
+    let folder = scratch("register-homes");
+    let file = folder.join("homes.crn");
+    std::fs::write(&file, source).unwrap();
+    let out = folder.join("homes.elf");
+    build_linux(&file, &out);
+    // A clobbered loop counter never reaches its bound, so the run is capped.
+    let script = format!(
+        "cp {} /tmp/cairn-homes && chmod +x /tmp/cairn-homes && printf A | timeout 10 /tmp/cairn-homes | head -c 200000",
+        wsl_path(&out));
+    let run = std::process::Command::new("wsl").arg("sh").arg("-c").arg(&script).output().unwrap();
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    let answers: Vec<&str> = stdout.lines().filter(|line| !line.starts_with('.')).collect();
+    assert_eq!(answers, ["1", "123437", "123437", "1234378", "123500000"],
+               "a live value did not survive a kernel call");
+    let _ = std::fs::remove_dir_all(&folder);
+}

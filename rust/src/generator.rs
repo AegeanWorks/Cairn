@@ -16970,6 +16970,11 @@ Some((*slot, *index_slot))
             self.emit_arena_trap();
             return;
         }
+        // rdi is a callee-saved home and the instruction itself overwrites r11,
+        // an extra home, so both outlive the call on the stack.
+        self.push_extra_homes();
+        self.assembler.push("rdi");
+        self.depth += 8;
         for argument in arguments {
             self.emit_expression(argument, homes);
             self.assembler.push("rax");
@@ -16981,6 +16986,9 @@ Some((*slot, *index_slot))
         self.assembler.pop("rax");
         self.depth -= 32;
         self.assembler.syscall();
+        self.assembler.pop("rdi");
+        self.depth -= 8;
+        self.pop_extra_homes();
     }
     fn emit_buf_view(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
         let Some(slot) = aggregate_argument_slot(&arguments[0]) else { return };
