@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798229331.1222,
-    "completed_head": "32d99cbd614f0b8cadbe292eddfa336004cef9e7",
-    "completed_tree": "b8c572b671d5613b2e66cdea19022616c2c53f4c",
+    "completed_at": 1798231408.76986,
+    "completed_head": "7a557c1ca0292fa2f25a768564341f9ae686e165",
+    "completed_tree": "741408cb26e67555d85b5a48416d57800f8d9052",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798236281.52823,
+    "lease_until": 1798238503.83139,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave31",
-    "updated_at": 1798229081.52823,
+    "task_id": "cairn-stdlib-wave32",
+    "updated_at": 1798231303.83139,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,86 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[3/3] Implemented bytes_utf8_valid, bytes_utf8_len, bytes_utf8_codepoint_at, bytes_utf8_next, bytes_utf8_byte_len, bytes_utf8_encode; 512/512 tests + 591/591 golden hashes pass; ADR-703; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "2c0c1c936efbea280690afb3fdc9e793581f16aa",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave25",
-      "timestamp": 1798180081.99271,
-      "timestamp_str": "2026-12-25 09:28:01",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-stdlib-wave25' completed successfully.",
-      "head": "2c0c1c936efbea280690afb3fdc9e793581f16aa",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-stdlib-wave25",
-      "timestamp": 1798180140.85485,
-      "timestamp_str": "2026-12-25 09:29:00"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/3] Add 8 Wave 26 UTF-16 builtins (bytes_utf16le_valid/len/encode/decode, bytes_utf16be_valid/len/encode/decode) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-704, KB, and deliver",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md"
-      ],
-      "head": "96fa50cc7915643471dbe283dd0246c5845ac610",
-      "impact_assessment": {
-        "benefits": "Complete Unicode text pipeline on top of Wave 25 UTF-8 helpers: strict RFC 3629 input validation, proper surrogate encoding/decoding (4-byte UTF-8 to/from UTF-16 surrogate pairs), inline zero-dependency codegen, and zero baseline binary overhead.",
-        "mitigation": "Verified zero collisions via git grep -w; add emit_utf16_load_unit/emit_utf16_store_unit/emit_utf8_write_cp helpers with big_endian flag, emit_utf16_scan (valid/len), emit_utf16_encode, emit_utf16_decode_units; register encode/decode in uses_arena and builtin_return []u8; add failing-first tests covering both endians, surrogate pairs, odd lengths, unpaired surrogates, invalid UTF-8 and round-trips.",
-        "risks": "contract: new builtins must not collide with corpus or library functions and must not alter baseline IAT; dependency: zero new crates; concurrency: single-threaded arena/stack ops; state: preserve r8=ptr/r9=len/rsi=offset/rdi=write across shared emit_utf8_decode (which clobbers rax/rcx/rdx), push/pop rdi and out_base with 16-byte depth accounting for arena calls, balanced inner pushes in surrogate branches, and use mov_imm64(-1) for sentinels.",
-        "why": "Add UTF-16LE/UTF-16BE validation, code-unit counting, and UTF-8 conversion so Cairn handles Windows/Java/network UTF-16 text with strict surrogate-pair checks."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "7e1dd96505099d776ae9e631d2d0e74f3690e88d320d7f014657bfe2f7935738",
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave26",
-      "timestamp": 1798183701.52564,
-      "timestamp_str": "2026-12-25 10:28:21",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "checklists": "passed",
@@ -550,6 +470,90 @@
       "task_id": "cairn-stdlib-wave31",
       "timestamp": 1798229331.1222,
       "timestamp_str": "2026-12-25 23:08:51"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/3] Add 64-bit ror64_imm encoder in machine.rs and 6 Wave 32 hash builtins (hash_sha512, hash_sha512_hex, hash_sha384, hash_sha384_hex, hash_hmac_sha512, hash_hmac_sha512_hex) in sema.rs, generator.rs, capabilities.rs with generalized HMAC digest kind; [2/3] Add failing-first integration tests in arena.rs, encoder test in machine.rs, and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-710, KB, and deliver",
+      "files_affected": [
+        "rust/src/machine.rs",
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "rust/tests/suite/machine.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md"
+      ],
+      "head": "7d5dfa6b5665e889fa3bf83987cdb2336b5b8ce8",
+      "impact_assessment": {
+        "benefits": "Modern 64-bit cryptographic hashes with RFC 4231-verified inline x86-64 codegen, generalized HMAC core supporting block sizes 64/128 and digests 20/32/64, and zero baseline binary overhead.",
+        "mitigation": "Verified zero collisions via git grep -w; generate SHA512_K from cube roots of first 80 primes programmatically; add ror64_imm (REX.W C1/D1 /1) with encoder test; implement emit_sha512_core(hex, sha384) with SHA512_IV/SHA384_IV and word count 8/6; generalize emit_hmac_core via HmacDigest enum; add failing-first tests covering RFC 4634/6234 SHA-512/SHA-384 vectors and RFC 4231 HMAC-SHA512 vectors plus block-size boundary keys (127/128/129).",
+        "risks": "contract: new builtins must not collide with corpus/library and must not alter baseline IAT; dependency: zero new crates; concurrency: single-threaded stack/arena ops; state: SHA-512 core uses an 944-byte frame (W[80] at 0..640, H at 640..704, V at 704..768, BLK 128 at 768..896, ptr/rem/bits_lo/bits_hi/DONE/PAD at 896..944), push/pop rdi around the frame (home-register safety per ADR-709), 128-bit length computed as hi=len>>61, lo=len<<3, 112..128 length field, PAD flag for 112..127 boundary to avoid double 0x80; 64-bit constants loaded via mov_imm64; HMAC must use block_len=128 and digest_len=64 for Sha512 and keep existing 64/20 and 64/32 behavior for Sha1/Sha256.",
+        "why": "Add SHA-512 and SHA-384 (64-bit word hashing with 128-byte blocks and 128-bit length padding) plus HMAC-SHA512, completing the SHA family for modern TLS/JWT/content-addressing use."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "7d6fb1f6e5eda0ffcbf202166c3ee3f948971f6870a8d965e762b9e7a7d37419",
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave32",
+      "timestamp": 1798230198.8795,
+      "timestamp_str": "2026-12-25 23:23:18",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[3/3] Added ror64_imm encoder, generalized HMAC with HmacDigest, implemented hash_sha512, hash_sha512_hex, hash_sha384, hash_sha384_hex, hash_hmac_sha512, hash_hmac_sha512_hex; 520/520 tests + 591/591 golden hashes pass; ADR-710; checklists: passed",
+      "files_affected": [
+        "rust/src/machine.rs",
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "rust/tests/suite/machine.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "7a557c1ca0292fa2f25a768564341f9ae686e165",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave32",
+      "timestamp": 1798231303.83139,
+      "timestamp_str": "2026-12-25 23:41:43",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-stdlib-wave32' completed successfully.",
+      "head": "7a557c1ca0292fa2f25a768564341f9ae686e165",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-stdlib-wave32",
+      "timestamp": 1798231408.76986,
+      "timestamp_str": "2026-12-25 23:43:28"
     }
   ],
   "version": 1
