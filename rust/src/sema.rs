@@ -260,6 +260,9 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("bytes_utf32be_len", 1),
     ("bytes_utf32be_encode", 1),
     ("bytes_utf32be_decode", 1),
+    ("bytes_utf32le_encode_bom", 1),
+    ("bytes_utf32be_encode_bom", 1),
+    ("bytes_utf32_decode_auto", 1),
     ("url_encode", 1),
     ("url_decode", 1),
     ("syscall", 4),
@@ -295,7 +298,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "parse_i64" | "is_i64" | "eprint_str" | "print_bytes" | "sleep_ms"
         | "fs_read" | "fs_exists" | "fs_is_dir" | "fs_is_file" | "fs_remove" | "fs_mkdir" | "fs_rmdir"
         | "fs_chdir" | "fs_size" | "fs_mtime" | "proc_run" | "env_get" | "env_unset" | "bytes_trim" | "bytes_trim_left" | "bytes_trim_right"
-        | "bytes_to_lower" | "bytes_to_upper" | "bytes_reverse" | "bytes_is_ascii" | "hash_fnv64" | "hash_crc32" | "hash_sha256" | "hash_sha256_hex" | "hash_adler32" | "hash_djb2" | "hash_sdbm" | "hash_crc32c" | "arg_slice" | "parse_hex" | "is_hex" | "parse_f64" | "is_f64" | "hex_encode" | "hex_decode" | "base64_encode" | "base64_decode" | "url_encode" | "url_decode" | "path_ext" | "path_basename" | "path_dirname" | "path_stem" | "bytes_utf8_valid" | "bytes_utf8_len" | "bytes_utf8_byte_len" | "bytes_utf8_encode" | "bytes_utf16le_valid" | "bytes_utf16le_len" | "bytes_utf16le_encode" | "bytes_utf16le_decode" | "bytes_utf16be_valid" | "bytes_utf16be_len" | "bytes_utf16be_encode" | "bytes_utf16be_decode" | "bytes_has_bom" | "bytes_strip_bom" | "bytes_utf8_with_bom" | "bytes_utf16le_encode_bom" | "bytes_utf16be_encode_bom" | "bytes_utf16_decode_auto" | "bytes_utf32le_valid" | "bytes_utf32le_len" | "bytes_utf32le_encode" | "bytes_utf32le_decode" | "bytes_utf32be_valid" | "bytes_utf32be_len" | "bytes_utf32be_encode" | "bytes_utf32be_decode" => Some(1),
+        | "bytes_to_lower" | "bytes_to_upper" | "bytes_reverse" | "bytes_is_ascii" | "hash_fnv64" | "hash_crc32" | "hash_sha256" | "hash_sha256_hex" | "hash_adler32" | "hash_djb2" | "hash_sdbm" | "hash_crc32c" | "arg_slice" | "parse_hex" | "is_hex" | "parse_f64" | "is_f64" | "hex_encode" | "hex_decode" | "base64_encode" | "base64_decode" | "url_encode" | "url_decode" | "path_ext" | "path_basename" | "path_dirname" | "path_stem" | "bytes_utf8_valid" | "bytes_utf8_len" | "bytes_utf8_byte_len" | "bytes_utf8_encode" | "bytes_utf16le_valid" | "bytes_utf16le_len" | "bytes_utf16le_encode" | "bytes_utf16le_decode" | "bytes_utf16be_valid" | "bytes_utf16be_len" | "bytes_utf16be_encode" | "bytes_utf16be_decode" | "bytes_has_bom" | "bytes_strip_bom" | "bytes_utf8_with_bom" | "bytes_utf16le_encode_bom" | "bytes_utf16be_encode_bom" | "bytes_utf16_decode_auto" | "bytes_utf32le_valid" | "bytes_utf32le_len" | "bytes_utf32le_encode" | "bytes_utf32le_decode" | "bytes_utf32be_valid" | "bytes_utf32be_len" | "bytes_utf32be_encode" | "bytes_utf32be_decode" | "bytes_utf32le_encode_bom" | "bytes_utf32be_encode_bom" | "bytes_utf32_decode_auto" => Some(1),
         "slice_from" | "buf_push" | "buf_at" | "buf_truncate" | "buf_push_str" | "buf_push_i64"
         | "buf_push_hex" | "buf_push_f64_le" | "buf_push_f64_be" | "buf_push_f32_le" | "buf_push_f32_be" | "buf_push_u16_le" | "buf_push_u16_be" | "buf_push_u32_le" | "buf_push_i64_le" | "buf_push_u32_be" | "buf_push_i64_be" | "map_get" | "map_has" | "map_del" | "map_key_at"
         | "map_val_at" | "fs_write" | "fs_append" | "fs_rename" | "fs_copy" | "env_set"
@@ -669,7 +672,7 @@ impl Analyzer {
             "map_new" | "map_set" | "map_del" => Some("Map"),
             "arena_alloc" | "slice_from" | "buf_view" | "fs_read" | "env_get" | "arg_slice"
             | "fs_cwd" | "fs_temp_dir" | "stdin_read_all" | "stdin_read_line" | "bytes_trim" | "bytes_trim_left" | "bytes_trim_right" | "bytes_to_lower" | "bytes_to_upper"
-            | "bytes_sub" | "bytes_concat" | "bytes_replace" | "bytes_repeat" | "bytes_reverse" | "bytes_pad_left" | "bytes_pad_right" | "bytes_strip_prefix" | "bytes_strip_suffix" | "bytes_before" | "bytes_after" | "bytes_before_last" | "bytes_after_last" | "hex_encode" | "hex_decode" | "base64_encode" | "base64_decode" | "url_encode" | "url_decode" | "path_join" | "path_ext" | "path_basename" | "path_dirname" | "path_stem" | "bytes_utf8_encode" | "bytes_utf16le_encode" | "bytes_utf16le_decode" | "bytes_utf16be_encode" | "bytes_utf16be_decode" | "bytes_strip_bom" | "bytes_utf8_with_bom" | "bytes_utf16le_encode_bom" | "bytes_utf16be_encode_bom" | "bytes_utf16_decode_auto" | "bytes_utf32le_encode" | "bytes_utf32le_decode" | "bytes_utf32be_encode" | "bytes_utf32be_decode" | "hash_sha256" | "hash_sha256_hex" => Some("[]u8"),
+            | "bytes_sub" | "bytes_concat" | "bytes_replace" | "bytes_repeat" | "bytes_reverse" | "bytes_pad_left" | "bytes_pad_right" | "bytes_strip_prefix" | "bytes_strip_suffix" | "bytes_before" | "bytes_after" | "bytes_before_last" | "bytes_after_last" | "hex_encode" | "hex_decode" | "base64_encode" | "base64_decode" | "url_encode" | "url_decode" | "path_join" | "path_ext" | "path_basename" | "path_dirname" | "path_stem" | "bytes_utf8_encode" | "bytes_utf16le_encode" | "bytes_utf16le_decode" | "bytes_utf16be_encode" | "bytes_utf16be_decode" | "bytes_strip_bom" | "bytes_utf8_with_bom" | "bytes_utf16le_encode_bom" | "bytes_utf16be_encode_bom" | "bytes_utf16_decode_auto" | "bytes_utf32le_encode" | "bytes_utf32le_decode" | "bytes_utf32be_encode" | "bytes_utf32be_decode" | "bytes_utf32le_encode_bom" | "bytes_utf32be_encode_bom" | "bytes_utf32_decode_auto" | "hash_sha256" | "hash_sha256_hex" => Some("[]u8"),
             _ => None,
         }
     }

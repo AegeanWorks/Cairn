@@ -1894,3 +1894,97 @@ fn wave29_builtins_work() {
         "1\n0\n0\n-1\n0\n-1\n0\n-1\n1\n1\n1\n4\n0\n-1\n0\n-1\n1\n1\n1\n1\n1\n4\n0\n-1\n0\n-1\n1\n1\n0\n0\n16\n1\n1\n16\n1\n1\n0\n0\n0\n0\n0\n0\n1\n1\n1\n0\n0\n0\n0\n0\n0\n0\n0\n1\n1\n1\n1\n"
     );
 }
+
+#[test]
+fn wave30_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        let u_all: [10]u8 = [104, 195, 169, 226, 130, 172, 240, 159, 152, 128];\n\
+        let u_all_s: []u8 = u_all[..];\n\
+        let bomle4: [4]u8 = [255, 254, 0, 0];\n\
+        let bomle4_s: []u8 = bomle4[..];\n\
+        let bombe4: [4]u8 = [0, 0, 254, 255];\n\
+        let bombe4_s: []u8 = bombe4[..];\n\
+        let ff_fe_0001: [4]u8 = [255, 254, 0, 1];\n\
+        let ff_fe_0001_s: []u8 = ff_fe_0001[..];\n\
+        let zero3: [4]u8 = [0, 0, 254, 0];\n\
+        let zero3_s: []u8 = zero3[..];\n\
+        let le_bom_hi: [20]u8 = [255, 254, 0, 0, 104, 0, 0, 0, 233, 0, 0, 0, 172, 32, 0, 0, 0, 246, 1, 0];\n\
+        let le_bom_hi_s: []u8 = le_bom_hi[..];\n\
+        let be_bom_hi: [20]u8 = [0, 0, 254, 255, 0, 0, 0, 104, 0, 0, 0, 233, 0, 0, 32, 172, 0, 1, 246, 0];\n\
+        let be_bom_hi_s: []u8 = be_bom_hi[..];\n\
+        let le_nobom: [16]u8 = [104, 0, 0, 0, 233, 0, 0, 0, 172, 32, 0, 0, 0, 246, 1, 0];\n\
+        let le_nobom_s: []u8 = le_nobom[..];\n\
+        let be_nobom: [16]u8 = [0, 0, 0, 104, 0, 0, 0, 233, 0, 0, 32, 172, 0, 1, 246, 0];\n\
+        let be_nobom_s: []u8 = be_nobom[..];\n\
+        let le_utf16a: [4]u8 = [255, 254, 65, 0];\n\
+        let le_utf16a_s: []u8 = le_utf16a[..];\n\
+        let bomle5: [5]u8 = [255, 254, 0, 0, 0];\n\
+        let bomle5_s: []u8 = bomle5[..];\n\
+        let bomle_surr: [8]u8 = [255, 254, 0, 0, 0, 216, 0, 0];\n\
+        let bomle_surr_s: []u8 = bomle_surr[..];\n\
+        let bomle_big: [8]u8 = [255, 254, 0, 0, 0, 0, 17, 0];\n\
+        let bomle_big_s: []u8 = bomle_big[..];\n\
+        let be_bom_surr: [8]u8 = [0, 0, 254, 255, 0, 0, 216, 0];\n\
+        let be_bom_surr_s: []u8 = be_bom_surr[..];\n\
+        let be_bom_big: [8]u8 = [0, 0, 254, 255, 0, 17, 0, 0];\n\
+        let be_bom_big_s: []u8 = be_bom_big[..];\n\
+        let bad1: [1]u8 = [128];\n\
+        let bad1_s: []u8 = bad1[..];\n\
+        print(bytes_has_bom(bomle4_s));\n\
+        print(bytes_has_bom(bombe4_s));\n\
+        print(bytes_has_bom(ff_fe_0001_s));\n\
+        print(bytes_has_bom(zero3_s));\n\
+        print(bytes_has_bom(le_bom_hi_s));\n\
+        print(bytes_has_bom(be_bom_hi_s));\n\
+        print(bytes_has_bom(b\"abc\"));\n\
+        print(slice_len(bytes_strip_bom(bomle4_s)));\n\
+        print(slice_len(bytes_strip_bom(bombe4_s)));\n\
+        print(slice_eq(hex_encode(bytes_strip_bom(le_bom_hi_s)), b\"68000000e9000000ac20000000f60100\"));\n\
+        print(slice_eq(hex_encode(bytes_strip_bom(be_bom_hi_s)), b\"00000068000000e9000020ac0001f600\"));\n\
+        print(slice_eq(hex_encode(bytes_strip_bom(le_utf16a_s)), b\"4100\"));\n\
+        print(slice_eq(hex_encode(bytes_strip_bom(ff_fe_0001_s)), b\"0001\"));\n\
+        print(slice_len(bytes_strip_bom(b\"abc\")));\n\
+        print(slice_eq(bytes_strip_bom(b\"abc\"), b\"abc\"));\n\
+        let le: []u8 = bytes_utf32le_encode_bom(u_all_s);\n\
+        print(slice_len(le));\n\
+        print(slice_eq(hex_encode(le), b\"fffe000068000000e9000000ac20000000f60100\"));\n\
+        print(bytes_has_bom(le));\n\
+        let be: []u8 = bytes_utf32be_encode_bom(u_all_s);\n\
+        print(slice_len(be));\n\
+        print(slice_eq(hex_encode(be), b\"0000feff00000068000000e9000020ac0001f600\"));\n\
+        print(bytes_has_bom(be));\n\
+        let le0: []u8 = bytes_utf32le_encode_bom(b\"\");\n\
+        print(slice_len(le0));\n\
+        print(slice_eq(hex_encode(le0), b\"fffe0000\"));\n\
+        let be0: []u8 = bytes_utf32be_encode_bom(b\"\");\n\
+        print(slice_eq(hex_encode(be0), b\"0000feff\"));\n\
+        print(slice_len(bytes_utf32le_encode_bom(bad1_s)));\n\
+        print(slice_len(bytes_utf32be_encode_bom(bad1_s)));\n\
+        print(bytes_utf32le_valid(le));\n\
+        print(bytes_utf32le_len(le));\n\
+        print(bytes_utf32be_valid(be));\n\
+        print(bytes_utf32be_len(be));\n\
+        print(slice_eq(bytes_utf32_decode_auto(le), u_all_s));\n\
+        print(slice_eq(bytes_utf32_decode_auto(be), u_all_s));\n\
+        print(slice_len(bytes_utf32_decode_auto(le)));\n\
+        print(slice_eq(hex_encode(bytes_utf32_decode_auto(le)), b\"68c3a9e282acf09f9880\"));\n\
+        print(slice_eq(bytes_utf32_decode_auto(le_nobom_s), u_all_s));\n\
+        print(slice_len(bytes_utf32_decode_auto(be_nobom_s)));\n\
+        print(slice_len(bytes_utf32_decode_auto(bomle4_s)));\n\
+        print(slice_len(bytes_utf32_decode_auto(b\"\")));\n\
+        print(slice_len(bytes_utf32_decode_auto(bomle5_s)));\n\
+        print(slice_len(bytes_utf32_decode_auto(bomle_surr_s)));\n\
+        print(slice_len(bytes_utf32_decode_auto(bomle_big_s)));\n\
+        print(slice_len(bytes_utf32_decode_auto(be_bom_surr_s)));\n\
+        print(slice_len(bytes_utf32_decode_auto(be_bom_big_s)));\n\
+        print(slice_len(bytes_utf32_decode_auto(b\"abc\")));\n\
+        print(slice_eq(bytes_utf32le_decode(bytes_strip_bom(le)), u_all_s));\n\
+        print(slice_eq(bytes_utf32be_decode(bytes_strip_bom(be)), u_all_s));\n\
+        print(slice_len(bytes_utf32_decode_auto(bombe4_s)));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave30-stdlib", source),
+        "4\n5\n2\n0\n4\n5\n0\n0\n0\n1\n1\n1\n1\n3\n1\n20\n1\n4\n20\n1\n5\n4\n1\n1\n0\n0\n1\n5\n1\n5\n1\n1\n10\n1\n1\n0\n0\n0\n0\n0\n0\n0\n0\n0\n1\n1\n0\n"
+    );
+}
