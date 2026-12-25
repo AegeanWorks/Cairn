@@ -96,7 +96,8 @@ fn uses_arena(program: &Program) -> bool {
             | "fs_read" | "env_get" | "fs_cwd" | "fs_temp_dir" | "stdin_read_all" | "stdin_read_line" | "bytes_to_lower" | "bytes_to_upper"
             | "bytes_concat" | "bytes_replace" | "bytes_repeat" | "bytes_reverse" | "bytes_pad_left" | "bytes_pad_right"
             | "hex_encode" | "hex_decode" | "base64_encode" | "base64_decode" | "url_encode" | "url_decode" | "path_join" | "bytes_utf8_encode"
-            | "bytes_utf16le_encode" | "bytes_utf16le_decode" | "bytes_utf16be_encode" | "bytes_utf16be_decode")
+            | "bytes_utf16le_encode" | "bytes_utf16le_decode" | "bytes_utf16be_encode" | "bytes_utf16be_decode"
+            | "bytes_utf8_with_bom" | "bytes_utf16le_encode_bom" | "bytes_utf16be_encode_bom" | "bytes_utf16_decode_auto")
     }
     fn scan_expression(expression: &Expr) -> bool {
         match expression {
@@ -7589,7 +7590,7 @@ Some((*slot, *index_slot))
                 return;
             }
             "bytes_utf16le_encode" => {
-                self.emit_utf16_encode(arguments, homes, false);
+                self.emit_utf16_encode(arguments, homes, false, false);
                 return;
             }
             "bytes_utf16le_decode" => {
@@ -7605,11 +7606,35 @@ Some((*slot, *index_slot))
                 return;
             }
             "bytes_utf16be_encode" => {
-                self.emit_utf16_encode(arguments, homes, true);
+                self.emit_utf16_encode(arguments, homes, true, false);
                 return;
             }
             "bytes_utf16be_decode" => {
                 self.emit_utf16_decode(arguments, homes, true);
+                return;
+            }
+            "bytes_has_bom" => {
+                self.emit_bytes_has_bom(arguments, homes);
+                return;
+            }
+            "bytes_strip_bom" => {
+                self.emit_bytes_strip_bom(arguments, homes);
+                return;
+            }
+            "bytes_utf8_with_bom" => {
+                self.emit_bytes_utf8_with_bom(arguments, homes);
+                return;
+            }
+            "bytes_utf16le_encode_bom" => {
+                self.emit_utf16_encode(arguments, homes, false, true);
+                return;
+            }
+            "bytes_utf16be_encode_bom" => {
+                self.emit_utf16_encode(arguments, homes, true, true);
+                return;
+            }
+            "bytes_utf16_decode_auto" => {
+                self.emit_utf16_decode_auto(arguments, homes);
                 return;
             }
             "bytes_before_last" => {
@@ -14418,7 +14443,8 @@ Some((*slot, *index_slot))
 
     /// `bytes_utf16le_encode(s)` and BE sibling: strict UTF-8 input to UTF-16
     /// bytes (surrogate pairs for astral scalars); empty slice on invalid input.
-    fn emit_utf16_encode(&mut self, arguments: &[Expr], homes: &[(i64, &str)], big_endian: bool) {
+    /// With `bom`, a leading FF FE / FE FF mark is prepended (ADR-705).
+    fn emit_utf16_encode(&mut self, arguments: &[Expr], homes: &[(i64, &str)], big_endian: bool, bom: bool) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
         let empty = self.fresh("u16e.empty");
         let loop_lbl = self.fresh("u16e.loop");
@@ -14427,12 +14453,17 @@ Some((*slot, *index_slot))
         let next = self.fresh("u16e.next");
         let fail_pop = self.fresh("u16e.failp");
         let done = self.fresh("u16e.done");
-        self.assembler.test("rdx");
-        self.assembler.jcc("z", &empty);
+        if !bom {
+            self.assembler.test("rdx");
+            self.assembler.jcc("z", &empty);
+        }
         self.assembler.push("rax"); // src.ptr
         self.assembler.push("rdx"); // src.len
         self.depth += 16;
         self.assembler.lea_scale("rcx", "rdx", "rdx", 0, 0);
+        if bom {
+            self.assembler.add_imm("rcx", 2);
+        }
         self.emit_arena_bump(); // rax = dst
         self.assembler.pop("r9");
         self.assembler.pop("r8");
@@ -14441,6 +14472,15 @@ Some((*slot, *index_slot))
         self.assembler.push("rdi");
         self.depth += 16;
         self.assembler.mov_reg_reg("rdi", "rax");
+        if bom {
+            let first = if big_endian { 0xFE } else { 0xFF };
+            let second = if big_endian { 0xFF } else { 0xFE };
+            self.assembler.mov_imm32("rcx", first);
+            self.assembler.mov_store8("rdi", 0, "rcx");
+            self.assembler.mov_imm32("rcx", second);
+            self.assembler.mov_store8("rdi", 1, "rcx");
+            self.assembler.add_imm("rdi", 2);
+        }
         self.assembler.xor_zero("rsi");
         self.assembler.label(&loop_lbl);
         self.assembler.cmp_reg_reg("rsi", "r9");
@@ -14492,13 +14532,8 @@ Some((*slot, *index_slot))
     fn emit_utf16_decode(&mut self, arguments: &[Expr], homes: &[(i64, &str)], big_endian: bool) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
         let empty = self.fresh("u16d.empty");
-        let loop_lbl = self.fresh("u16d.loop");
-        let bmp = self.fresh("u16d.bmp");
-        let high = self.fresh("u16d.high");
-        let fail_pop = self.fresh("u16d.failp");
-        let fail = self.fresh("u16d.fail");
-        let write_cp = self.fresh("u16d.write");
         let fin = self.fresh("u16d.fin");
+        let fail = self.fresh("u16d.fail");
         let done = self.fresh("u16d.done");
         self.assembler.test_imm("rdx", 1);
         self.assembler.jcc("nz", &empty);
@@ -14517,44 +14552,8 @@ Some((*slot, *index_slot))
         self.depth += 16;
         self.assembler.mov_reg_reg("rdi", "rax");
         self.assembler.xor_zero("rsi");
-        self.assembler.label(&loop_lbl);
-        self.assembler.cmp_reg_reg("rsi", "r9");
-        self.assembler.jcc("ae", &fin);
-        self.emit_utf16_load_unit(0, big_endian);
-        self.assembler.cmp_imm("rax", 0xD800);
-        self.assembler.jcc("b", &bmp);
-        self.assembler.cmp_imm("rax", 0xDBFF);
-        self.assembler.jcc("be", &high);
-        self.assembler.cmp_imm("rax", 0xDFFF);
-        self.assembler.jcc("be", &fail);
-        self.assembler.jmp(&bmp);
-        self.assembler.label(&bmp);
-        self.assembler.add_imm("rsi", 2);
-        self.assembler.jmp(&write_cp);
-        self.assembler.label(&high);
-        self.assembler.lea_imm("rcx", "rsi", 4);
-        self.assembler.cmp_reg_reg("rcx", "r9");
-        self.assembler.jcc("a", &fail);
-        self.assembler.push("rax");
-        self.emit_utf16_load_unit(2, big_endian);
-        self.assembler.cmp_imm("rax", 0xDC00);
-        self.assembler.jcc("b", &fail_pop);
-        self.assembler.cmp_imm("rax", 0xDFFF);
-        self.assembler.jcc("a", &fail_pop);
-        self.assembler.pop("rcx");
-        self.assembler.sub_imm("rcx", 0xD800);
-        self.assembler.shift_imm(4, "rcx", 10);
-        self.assembler.add_imm("rcx", 0x10000);
-        self.assembler.sub_imm("rax", 0xDC00);
-        self.assembler.binary(0x01, "rax", "rcx");
-        self.assembler.add_imm("rsi", 4);
-        self.assembler.jmp(&write_cp);
-        self.assembler.label(&fail_pop);
-        self.assembler.pop("rcx");
-        self.assembler.jmp(&fail);
-        self.assembler.label(&write_cp);
-        self.emit_utf8_write_cp();
-        self.assembler.jmp(&loop_lbl);
+        let loop_lbl = self.fresh("u16d.loop");
+        self.emit_utf16_decode_loop(big_endian, &loop_lbl, &fin, &fail);
         self.assembler.label(&fail);
         self.assembler.pop("rdi");
         self.assembler.pop("rax");
@@ -14573,6 +14572,273 @@ Some((*slot, *index_slot))
         self.assembler.xor_zero("rax");
         self.assembler.xor_zero("rdx");
         self.assembler.label(&done);
+    }
+
+    /// The decode loop shared by fixed-endian and BOM-detecting decoders:
+    /// r8 = src.ptr, r9 = src.len, rsi = start offset, rdi = write ptr.
+    /// Jumps to `fin` at end of input or `fail` on invalid UTF-16 (ADR-705).
+    fn emit_utf16_decode_loop(&mut self, big_endian: bool, loop_lbl: &std::rc::Rc<str>, fin: &std::rc::Rc<str>, fail: &std::rc::Rc<str>) {
+        let bmp = self.fresh("u16l.bmp");
+        let high = self.fresh("u16l.high");
+        let fail_pop = self.fresh("u16l.failp");
+        let write_cp = self.fresh("u16l.write");
+        self.assembler.label(loop_lbl);
+        self.assembler.cmp_reg_reg("rsi", "r9");
+        self.assembler.jcc("ae", fin);
+        self.emit_utf16_load_unit(0, big_endian);
+        self.assembler.cmp_imm("rax", 0xD800);
+        self.assembler.jcc("b", &bmp);
+        self.assembler.cmp_imm("rax", 0xDBFF);
+        self.assembler.jcc("be", &high);
+        self.assembler.cmp_imm("rax", 0xDFFF);
+        self.assembler.jcc("be", fail);
+        self.assembler.jmp(&bmp);
+        self.assembler.label(&high);
+        self.assembler.lea_imm("rcx", "rsi", 4);
+        self.assembler.cmp_reg_reg("rcx", "r9");
+        self.assembler.jcc("a", fail);
+        self.assembler.push("rax");
+        self.emit_utf16_load_unit(2, big_endian);
+        self.assembler.cmp_imm("rax", 0xDC00);
+        self.assembler.jcc("b", &fail_pop);
+        self.assembler.cmp_imm("rax", 0xDFFF);
+        self.assembler.jcc("a", &fail_pop);
+        self.assembler.pop("rcx");
+        self.assembler.sub_imm("rcx", 0xD800);
+        self.assembler.shift_imm(4, "rcx", 10);
+        self.assembler.add_imm("rcx", 0x10000);
+        self.assembler.sub_imm("rax", 0xDC00);
+        self.assembler.binary(0x01, "rax", "rcx");
+        self.assembler.add_imm("rsi", 4);
+        self.assembler.jmp(&write_cp);
+        self.assembler.label(&fail_pop);
+        self.assembler.pop("rcx");
+        self.assembler.jmp(fail);
+        self.assembler.label(&bmp);
+        self.assembler.add_imm("rsi", 2);
+        self.assembler.label(&write_cp);
+        self.emit_utf8_write_cp();
+        self.assembler.jmp(loop_lbl);
+    }
+
+    /// `bytes_utf16_decode_auto(s)`: decode UTF-16 bytes to UTF-8, honoring a
+    /// leading FF FE (LE) or FE FF (BE) BOM and defaulting to LE without one
+    /// (ADR-705).
+    fn emit_utf16_decode_auto(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        let empty = self.fresh("u16a.empty");
+        let check_be = self.fresh("u16a.cbe");
+        let after_detect = self.fresh("u16a.det");
+        let no_bom = self.fresh("u16a.nob");
+        let be_entry = self.fresh("u16a.bee");
+        let fin = self.fresh("u16a.fin");
+        let fail = self.fresh("u16a.fail");
+        let done = self.fresh("u16a.done");
+        self.assembler.mov_reg_reg("r8", "rax");
+        self.assembler.mov_reg_reg("r9", "rdx");
+        self.assembler.test("rdx");
+        self.assembler.jcc("z", &empty);
+        self.assembler.xor_zero("rsi"); // start = 0
+        self.assembler.cmp_imm("rdx", 2);
+        self.assembler.jcc("b", &no_bom);
+        self.assembler.mov_load8_zx("rcx", "r8", 0);
+        self.assembler.mov_load8_zx("rdx", "r8", 1);
+        self.assembler.cmp_imm("rcx", 0xFF);
+        self.assembler.jcc("ne", &check_be);
+        self.assembler.cmp_imm("rdx", 0xFE);
+        self.assembler.jcc("ne", &check_be);
+        self.assembler.mov_imm32("rsi", 2);
+        self.assembler.xor_zero("rdx"); // LE flag = 0
+        self.assembler.jmp(&after_detect);
+        self.assembler.label(&check_be);
+        self.assembler.cmp_imm("rcx", 0xFE);
+        self.assembler.jcc("ne", &no_bom);
+        self.assembler.cmp_imm("rdx", 0xFF);
+        self.assembler.jcc("ne", &no_bom);
+        self.assembler.mov_imm32("rsi", 2);
+        self.assembler.mov_imm32("rdx", 1); // BE flag = 1
+        self.assembler.jmp(&after_detect);
+        self.assembler.label(&no_bom);
+        self.assembler.xor_zero("rdx");
+        self.assembler.label(&after_detect);
+        self.assembler.mov_reg_reg("rcx", "r9");
+        self.assembler.binary(0x29, "rcx", "rsi"); // remaining = len - start
+        self.assembler.test_imm("rcx", 1);
+        self.assembler.jcc("nz", &empty);
+        self.assembler.test("rcx");
+        self.assembler.jcc("z", &empty);
+        self.assembler.push("r8");
+        self.assembler.push("r9");
+        self.assembler.push("rsi");
+        self.assembler.push("rdx");
+        self.depth += 32;
+        self.assembler.shift_imm(4, "rcx", 1); // budget = remaining * 2
+        self.emit_arena_bump(); // rax = dst (clobbers rax, rdx, rsi)
+        self.assembler.pop("rdx");
+        self.assembler.pop("rsi");
+        self.assembler.pop("r9");
+        self.assembler.pop("r8");
+        self.depth -= 32;
+        self.assembler.push("rax"); // out_base
+        self.assembler.push("rdi");
+        self.depth += 16;
+        self.assembler.mov_reg_reg("rdi", "rax");
+        self.assembler.test("rdx");
+        self.assembler.jcc("nz", &be_entry);
+        let le_loop = self.fresh("u16a.loop");
+        self.emit_utf16_decode_loop(false, &le_loop, &fin, &fail);
+        self.assembler.label(&be_entry);
+        let be_loop = self.fresh("u16a.bloop");
+        self.emit_utf16_decode_loop(true, &be_loop, &fin, &fail);
+        self.assembler.label(&fail);
+        self.assembler.pop("rdi");
+        self.assembler.pop("rax");
+        self.depth -= 16;
+        self.assembler.xor_zero("rax");
+        self.assembler.xor_zero("rdx");
+        self.assembler.jmp(&done);
+        self.assembler.label(&fin);
+        self.assembler.mov_reg_reg("rdx", "rdi");
+        self.assembler.pop("rdi");
+        self.assembler.pop("rax");
+        self.depth -= 16;
+        self.assembler.binary(0x29, "rdx", "rax");
+        self.assembler.jmp(&done);
+        self.assembler.label(&empty);
+        self.assembler.xor_zero("rax");
+        self.assembler.xor_zero("rdx");
+        self.assembler.label(&done);
+    }
+
+    /// `bytes_has_bom(s) -> i64`: 0 none, 1 UTF-8 (EF BB BF), 2 UTF-16LE
+    /// (FF FE), 3 UTF-16BE (FE FF) (ADR-705).
+    fn emit_bytes_has_bom(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.mov_reg_reg("r8", "rax");
+        self.assembler.mov_reg_reg("r9", "rdx");
+        let check2 = self.fresh("bom.c2");
+        let check_le = self.fresh("bom.le");
+        let none = self.fresh("bom.none");
+        let done = self.fresh("bom.done");
+        self.assembler.cmp_imm("r9", 3);
+        self.assembler.jcc("b", &check2);
+        self.assembler.mov_load8_zx("rcx", "r8", 0);
+        self.assembler.cmp_imm("rcx", 0xEF);
+        self.assembler.jcc("ne", &check2);
+        self.assembler.mov_load8_zx("rcx", "r8", 1);
+        self.assembler.cmp_imm("rcx", 0xBB);
+        self.assembler.jcc("ne", &check2);
+        self.assembler.mov_load8_zx("rcx", "r8", 2);
+        self.assembler.cmp_imm("rcx", 0xBF);
+        self.assembler.jcc("ne", &check2);
+        self.assembler.mov_imm32("rax", 1);
+        self.assembler.jmp(&done);
+        self.assembler.label(&check2);
+        self.assembler.cmp_imm("r9", 2);
+        self.assembler.jcc("b", &none);
+        self.assembler.mov_load8_zx("rcx", "r8", 0);
+        self.assembler.mov_load8_zx("rdx", "r8", 1);
+        self.assembler.cmp_imm("rcx", 0xFF);
+        self.assembler.jcc("ne", &check_le);
+        self.assembler.cmp_imm("rdx", 0xFE);
+        self.assembler.jcc("ne", &none);
+        self.assembler.mov_imm32("rax", 2);
+        self.assembler.jmp(&done);
+        self.assembler.label(&check_le);
+        self.assembler.cmp_imm("rcx", 0xFE);
+        self.assembler.jcc("ne", &none);
+        self.assembler.cmp_imm("rdx", 0xFF);
+        self.assembler.jcc("ne", &none);
+        self.assembler.mov_imm32("rax", 3);
+        self.assembler.jmp(&done);
+        self.assembler.label(&none);
+        self.assembler.xor_zero("rax");
+        self.assembler.label(&done);
+    }
+
+    /// `bytes_strip_bom(s) -> []u8`: zero-allocation strip of a leading UTF-8,
+    /// UTF-16LE, or UTF-16BE BOM; returns `s` unchanged when absent (ADR-705).
+    fn emit_bytes_strip_bom(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.mov_reg_reg("r8", "rax");
+        self.assembler.mov_reg_reg("r9", "rdx");
+        let check2 = self.fresh("sbm.c2");
+        let try_fe = self.fresh("sbm.fe");
+        let strip2 = self.fresh("sbm.s2");
+        let done = self.fresh("sbm.done");
+        self.assembler.cmp_imm("r9", 3);
+        self.assembler.jcc("b", &check2);
+        self.assembler.mov_load8_zx("rcx", "r8", 0);
+        self.assembler.cmp_imm("rcx", 0xEF);
+        self.assembler.jcc("ne", &check2);
+        self.assembler.mov_load8_zx("rcx", "r8", 1);
+        self.assembler.cmp_imm("rcx", 0xBB);
+        self.assembler.jcc("ne", &check2);
+        self.assembler.mov_load8_zx("rcx", "r8", 2);
+        self.assembler.cmp_imm("rcx", 0xBF);
+        self.assembler.jcc("ne", &check2);
+        self.assembler.add_imm("r8", 3);
+        self.assembler.sub_imm("r9", 3);
+        self.assembler.jmp(&done);
+        self.assembler.label(&check2);
+        self.assembler.cmp_imm("r9", 2);
+        self.assembler.jcc("b", &done);
+        self.assembler.mov_load8_zx("rcx", "r8", 0);
+        self.assembler.mov_load8_zx("rdx", "r8", 1);
+        self.assembler.cmp_imm("rcx", 0xFF);
+        self.assembler.jcc("ne", &try_fe);
+        self.assembler.cmp_imm("rdx", 0xFE);
+        self.assembler.jcc("e", &strip2);
+        self.assembler.jmp(&done);
+        self.assembler.label(&try_fe);
+        self.assembler.cmp_imm("rcx", 0xFE);
+        self.assembler.jcc("ne", &done);
+        self.assembler.cmp_imm("rdx", 0xFF);
+        self.assembler.jcc("ne", &done);
+        self.assembler.label(&strip2);
+        self.assembler.add_imm("r8", 2);
+        self.assembler.sub_imm("r9", 2);
+        self.assembler.label(&done);
+        self.assembler.mov_reg_reg("rax", "r8");
+        self.assembler.mov_reg_reg("rdx", "r9");
+    }
+
+    /// `bytes_utf8_with_bom(s) -> []u8`: arena copy of `s` prefixed with the
+    /// three-byte UTF-8 BOM EF BB BF (ADR-705).
+    fn emit_bytes_utf8_with_bom(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        let loop_lbl = self.fresh("u8b.loop");
+        let done = self.fresh("u8b.done");
+        self.assembler.push("rax"); // src.ptr
+        self.assembler.push("rdx"); // src.len
+        self.depth += 16;
+        self.assembler.lea_imm("rcx", "rdx", 3);
+        self.emit_arena_bump(); // rax = dst
+        self.assembler.pop("r9"); // src.len
+        self.assembler.pop("r8"); // src.ptr
+        self.depth -= 16;
+        self.assembler.mov_imm32("rcx", 0xEF);
+        self.assembler.mov_store8("rax", 0, "rcx");
+        self.assembler.mov_imm32("rcx", 0xBB);
+        self.assembler.mov_store8("rax", 1, "rcx");
+        self.assembler.mov_imm32("rcx", 0xBF);
+        self.assembler.mov_store8("rax", 2, "rcx");
+        self.assembler.push("rdi");
+        self.depth += 8;
+        self.assembler.lea_imm("rdi", "rax", 3);
+        self.assembler.xor_zero("rsi");
+        self.assembler.label(&loop_lbl);
+        self.assembler.cmp_reg_reg("rsi", "r9");
+        self.assembler.jcc("ae", &done);
+        self.assembler.movzx_load8_sib("rcx", "r8", "rsi");
+        self.assembler.mov_store8("rdi", 0, "rcx");
+        self.assembler.add_imm("rdi", 1);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.jmp(&loop_lbl);
+        self.assembler.label(&done);
+        self.assembler.pop("rdi");
+        self.depth -= 8;
+        self.assembler.lea_imm("rdx", "r9", 3);
     }
 
     fn emit_bytes_split_part_last(&mut self, arguments: &[Expr], homes: &[(i64, &str)], after: bool) {

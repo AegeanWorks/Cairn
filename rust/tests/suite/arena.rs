@@ -1649,3 +1649,100 @@ fn wave26_builtins_work() {
         "1\n0\n0\n-1\n1\n1\n1\n5\n0\n-1\n0\n0\n1\n2\n1\n1\n0\n-1\n1\n2\n10\n1\n1\n1\n1\n0\n0\n0\n0\n0\n1\n0\n10\n1\n1\n10\n1\n0\n0\n0\n0\n0\n1\n1\n"
     );
 }
+
+#[test]
+fn wave27_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        let bom3: [3]u8 = [239, 187, 191];\n\
+        let bom3_s: []u8 = bom3[..];\n\
+        let bom2le: [2]u8 = [255, 254];\n\
+        let bom2le_s: []u8 = bom2le[..];\n\
+        let bom2be: [2]u8 = [254, 255];\n\
+        let bom2be_s: []u8 = bom2be[..];\n\
+        let plain: [3]u8 = [104, 105, 33];\n\
+        let plain_s: []u8 = plain[..];\n\
+        let u8bom: [6]u8 = [239, 187, 191, 104, 105, 33];\n\
+        let u8bom_s: []u8 = u8bom[..];\n\
+        let le_t: [4]u8 = [255, 254, 65, 0];\n\
+        let le_t_s: []u8 = le_t[..];\n\
+        let near: [3]u8 = [239, 187, 65];\n\
+        let near_s: []u8 = near[..];\n\
+        let hi_u8: [4]u8 = [104, 105, 195, 169];\n\
+        let hi_u8_s: []u8 = hi_u8[..];\n\
+        let emo: [4]u8 = [240, 159, 152, 128];\n\
+        let emo_s: []u8 = emo[..];\n\
+        let bad1: [1]u8 = [128];\n\
+        let bad1_s: []u8 = bad1[..];\n\
+        let nbl: [6]u8 = [104, 0, 105, 0, 233, 0];\n\
+        let nbl_s: []u8 = nbl[..];\n\
+        let badle: [4]u8 = [255, 254, 0, 216];\n\
+        let badle_s: []u8 = badle[..];\n\
+        let be100: [4]u8 = [254, 255, 1, 0];\n\
+        let be100_s: []u8 = be100[..];\n\
+        let beodd: [3]u8 = [254, 255, 65];\n\
+        let beodd_s: []u8 = beodd[..];\n\
+        print(bytes_has_bom(b\"\"));\n\
+        print(bytes_has_bom(plain_s));\n\
+        print(bytes_has_bom(bom3_s));\n\
+        print(bytes_has_bom(u8bom_s));\n\
+        print(bytes_has_bom(bom2le_s));\n\
+        print(bytes_has_bom(bom2be_s));\n\
+        print(bytes_has_bom(near_s));\n\
+        let s1: []u8 = bytes_strip_bom(u8bom_s);\n\
+        print(slice_eq(s1, plain_s));\n\
+        print(slice_len(s1));\n\
+        print(slice_eq(bytes_strip_bom(plain_s), plain_s));\n\
+        print(slice_eq(hex_encode(bytes_strip_bom(le_t_s)), b\"4100\"));\n\
+        print(slice_len(bytes_strip_bom(bom3_s)));\n\
+        print(slice_len(bytes_strip_bom(bom2le_s)));\n\
+        print(slice_len(bytes_strip_bom(bom2be_s)));\n\
+        print(slice_eq(bytes_strip_bom(near_s), near_s));\n\
+        let w1: []u8 = bytes_utf8_with_bom(plain_s);\n\
+        print(slice_len(w1));\n\
+        print(slice_eq(hex_encode(w1), b\"efbbbf686921\"));\n\
+        print(bytes_has_bom(w1));\n\
+        print(slice_eq(bytes_strip_bom(w1), plain_s));\n\
+        let w0: []u8 = bytes_utf8_with_bom(b\"\");\n\
+        print(slice_len(w0));\n\
+        print(slice_eq(w0, bom3_s));\n\
+        let le_hi: []u8 = bytes_utf16le_encode_bom(hi_u8_s);\n\
+        print(slice_len(le_hi));\n\
+        print(slice_eq(hex_encode(le_hi), b\"fffe68006900e900\"));\n\
+        print(bytes_has_bom(le_hi));\n\
+        print(bytes_utf16le_valid(le_hi));\n\
+        let be_hi: []u8 = bytes_utf16be_encode_bom(hi_u8_s);\n\
+        print(slice_len(be_hi));\n\
+        print(slice_eq(hex_encode(be_hi), b\"feff0068006900e9\"));\n\
+        print(bytes_has_bom(be_hi));\n\
+        let le_em: []u8 = bytes_utf16le_encode_bom(emo_s);\n\
+        print(slice_eq(hex_encode(le_em), b\"fffe3dd800de\"));\n\
+        let be_em: []u8 = bytes_utf16be_encode_bom(emo_s);\n\
+        print(slice_eq(hex_encode(be_em), b\"feffd83dde00\"));\n\
+        print(slice_len(bytes_utf16le_encode_bom(bad1_s)));\n\
+        print(slice_len(bytes_utf16be_encode_bom(bad1_s)));\n\
+        let le_e0: []u8 = bytes_utf16le_encode_bom(b\"\");\n\
+        print(slice_len(le_e0));\n\
+        print(slice_eq(hex_encode(le_e0), b\"fffe\"));\n\
+        let be_e0: []u8 = bytes_utf16be_encode_bom(b\"\");\n\
+        print(slice_eq(hex_encode(be_e0), b\"feff\"));\n\
+        let da_le: []u8 = bytes_utf16_decode_auto(le_hi);\n\
+        print(slice_len(da_le));\n\
+        print(slice_eq(da_le, hi_u8_s));\n\
+        print(slice_eq(bytes_utf16_decode_auto(be_hi), hi_u8_s));\n\
+        print(slice_eq(bytes_utf16_decode_auto(le_em), emo_s));\n\
+        print(slice_eq(bytes_utf16_decode_auto(be_em), emo_s));\n\
+        print(slice_eq(bytes_utf16_decode_auto(nbl_s), hi_u8_s));\n\
+        print(slice_len(bytes_utf16_decode_auto(bom2le_s)));\n\
+        print(slice_len(bytes_utf16_decode_auto(bom2be_s)));\n\
+        print(slice_len(bytes_utf16_decode_auto(badle_s)));\n\
+        print(slice_eq(hex_encode(bytes_utf16_decode_auto(be100_s)), b\"c480\"));\n\
+        print(slice_len(bytes_utf16_decode_auto(b\"abc\")));\n\
+        print(slice_len(bytes_utf16_decode_auto(b\"\")));\n\
+        print(slice_len(bytes_utf16_decode_auto(beodd_s)));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave27-stdlib", source),
+        "0\n0\n1\n1\n2\n3\n0\n1\n3\n1\n1\n0\n0\n0\n1\n6\n1\n1\n1\n3\n1\n8\n1\n2\n1\n8\n1\n3\n1\n1\n0\n0\n2\n1\n1\n4\n1\n1\n1\n1\n1\n0\n0\n0\n1\n0\n0\n0\n"
+    );
+}
