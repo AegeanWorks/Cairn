@@ -13,27 +13,24 @@ use crate::sema::analyze;
 /// plus whether the source passed: the caller turns false into exit 1
 /// (ADR-003's exit contract, which the check arm had dropped).
 pub fn check_json(source: &str, path: &str) -> (String, bool) {
-    match crate::builder::expand_imports_owned(source.to_string(), path) {
-        Ok(expanded) => check_parsed(parse_owned(expanded, path), path),
-        Err(error) => (compile_error(path, &error.diagnostics), false),
-    }
+    check_json_owned(source.to_string(), path)
 }
 
 /// Check an owned source, transferring its buffer to the parser.
 pub fn check_json_owned(source: String, path: &str) -> (String, bool) {
-    match crate::builder::expand_imports_owned(source, path) {
-        Ok(expanded) => check_parsed(parse_owned(expanded, path), path),
+    match crate::builder::expand_imports_with_origins(source, path) {
+        Ok((expanded, origins)) => check_parsed(parse_owned(expanded, path), path, &origins),
         Err(error) => (compile_error(path, &error.diagnostics), false),
     }
 }
 
-fn check_parsed(parsed: Result<crate::syntax::Program, crate::diagnostics::DiagnosticError>, path: &str) -> (String, bool) {
+fn check_parsed(parsed: Result<crate::syntax::Program, crate::diagnostics::DiagnosticError>, path: &str, origins: &crate::builder::Origins) -> (String, bool) {
     let mut program = match parsed {
         Ok(program) => program,
-        Err(error) => return (compile_error(path, &error.diagnostics), false),
+        Err(error) => return (compile_error(path, &origins.locate(error).diagnostics), false),
     };
     if let Err(error) = analyze(&mut program, path) {
-        return (compile_error(path, &error.diagnostics), false);
+        return (compile_error(path, &origins.locate(error).diagnostics), false);
     }
     let functions = program.functions.len();
     let folded = if crate::builder::has_aggregates(&program) {

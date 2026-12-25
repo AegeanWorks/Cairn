@@ -1452,6 +1452,40 @@ fn multifile_import_supports_diamond_and_check_json() {
 }
 
 #[test]
+fn multifile_import_reports_errors_where_they_were_written() {
+    let folder = scratch("multifile-locations");
+    let write = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
+    write("library.crn", "// library\nfn helper(x: i64) -> i64 {\n    return x + 1;\n}\n");
+    write("typo.crn", "import \"library.crn\"; // first\n\nfn typo() -> i64 {\n    return nope;\n}");
+    write("syntax.crn", "fn broken() -> i64 {\n    return 1 +;\n}\n");
+    write("in_main.crn", "import \"library.crn\";\nfn main() -> i64 {\n    return missing;\n}\n");
+    write("late_import.crn", "fn main() -> i64 { return 0; }\nimport \"library.crn\";\nfn after() -> i64 { return missing; }");
+    write("in_library.crn", "import \"typo.crn\";\nfn main() -> i64 { return typo(); }\n");
+    write("in_syntax.crn", "import \"library.crn\";\nimport \"syntax.crn\";\nfn main() -> i64 { return 0; }\n");
+    for (main, file, line, column, end_column) in [
+        ("in_main.crn", "in_main.crn", 3, 12, 19),
+        ("late_import.crn", "late_import.crn", 3, 28, 35),
+        ("in_library.crn", "typo.crn", 4, 12, 16),
+        ("in_syntax.crn", "syntax.crn", 3, 1, 2),
+    ] {
+        let output = std::process::Command::new(binary())
+            .arg("check").arg(folder.join(main)).arg("--json").output().unwrap();
+        let report = String::from_utf8_lossy(&output.stdout).into_owned();
+        let path = cairn_rs::diagnostics::json_string(&folder.join(file).to_string_lossy());
+        let expected = format!(
+            "\"path\": {path},\n      \"line\": {line},\n      \"column\": {column},\n      \"end_line\": {line},\n      \"end_column\": {end_column},");
+        assert!(report.contains(&expected), "{main}: wanted {expected} in {report}");
+    }
+    // The build line carries the byte offset in the file the error is in.
+    let text = std::fs::read_to_string(folder.join("in_main.crn")).unwrap();
+    let output = std::process::Command::new(binary())
+        .arg("build").arg(folder.join("in_main.crn")).output().unwrap();
+    let report = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(report.trim_end().ends_with(&format!(",{}]", text.find("missing").unwrap())), "{report}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
 fn multifile_import_rejects_cycles_and_missing_files() {
     let folder = scratch("multifile-errors");
     let a = folder.join("a.crn");
