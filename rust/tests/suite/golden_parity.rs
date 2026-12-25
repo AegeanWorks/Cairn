@@ -33,6 +33,25 @@ fn binary() -> PathBuf {
     base.with_extension("exe")
 }
 
+/// The checkout the manifest was frozen in. The JSON envelopes print the absolute
+/// source path, so their digests cover this root.
+const FROZEN_ROOT: &str = r"E:\CodingWorkspace\ProgramFiles\AIKit\projects\cairn";
+
+/// Rewrite this checkout's root to the frozen one in a JSON envelope, so the
+/// digest does not depend on where the repository was cloned. Every other
+/// command is path-free and stays compared byte for byte.
+fn with_frozen_root(command: &str, stdout: Vec<u8>) -> Vec<u8> {
+    if !matches!(command, "check" | "listjson" | "verifyjson" | "runjson") {
+        return stdout;
+    }
+    let escaped = |path: &str| {
+        let quoted = cairn_rs::diagnostics::json_string(&path.replace('/', "\\"));
+        quoted[1..quoted.len() - 1].to_string()
+    };
+    let text = String::from_utf8(stdout).expect("a JSON envelope is UTF-8");
+    text.replace(&escaped(&root().to_string_lossy()), &escaped(FROZEN_ROOT)).into_bytes()
+}
+
 fn source_path(name: &str) -> Option<PathBuf> {
     let base = root();
     for folder in ["examples", "benchmarks", "parity/specs/codegen", "parity/specs"] {
@@ -95,7 +114,7 @@ fn rust_output_matches_frozen_reference_hashes() {
                         args.push(path.to_string_lossy().into_owned());
                     }
                     let output = Command::new(bin).args(&args).output().expect("failed to run cairn-rs");
-                    let actual = crate::common::sha256(&output.stdout);
+                    let actual = crate::common::sha256(&with_frozen_root(command, output.stdout));
                     if actual != expected {
                         local.push(Some(format!("{}: expected {} got {}", key, expected, actual)));
                     } else {
