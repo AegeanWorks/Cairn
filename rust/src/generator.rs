@@ -9790,9 +9790,26 @@ Some((*slot, *index_slot))
         self.assembler.lea_scale("rax", "rdx", "rax", 0, 0);
     }
 
+    /// Trap unless the program's size in rcx fits the arena. The bump alone only
+    /// checks the new cursor, so a negative or wrapping size would move it back
+    /// over live data. A literal in range needs no code.
+    fn emit_arena_size_check(&mut self, size: &Expr) {
+        if let Some(Expr::IntLiteral { value, .. }) = crate::optimize::peel_parens(Some(size)) {
+            if (0..=crate::runtime::ARENA_SIZE).contains(&(*value as i64)) {
+                return;
+            }
+        }
+        let ok = self.fresh("arena.size");
+        self.assembler.cmp_imm("rcx", crate::runtime::ARENA_SIZE);
+        self.assembler.jcc("be", &ok);
+        self.emit_arena_trap();
+        self.assembler.label(&ok);
+    }
+
     fn emit_arena_alloc(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
         self.emit_expression(&arguments[0], homes);
         self.assembler.mov_reg_reg("rcx", "rax");
+        self.emit_arena_size_check(&arguments[0]);
         self.emit_arena_bump();
         self.assembler.mov_reg_reg("rdx", "rcx");
     }
@@ -16704,6 +16721,7 @@ Some((*slot, *index_slot))
     fn emit_buf_new(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
         self.emit_expression(&arguments[0], homes);
         self.assembler.mov_reg_reg("rcx", "rax");
+        self.emit_arena_size_check(&arguments[0]);
         // The bump overwrites rdx with the base address, so the cap is saved first.
         self.assembler.mov_reg_reg("r8", "rcx");
         self.emit_arena_bump();
@@ -16844,6 +16862,7 @@ Some((*slot, *index_slot))
     fn emit_map_new(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
         self.emit_expression(&arguments[0], homes);
         self.assembler.mov_reg_reg("rcx", "rax");
+        self.emit_arena_size_check(&arguments[0]);
         self.assembler.push("rcx");
         self.depth += 8;
         self.assembler.mov_imm32("rsi", 0);
