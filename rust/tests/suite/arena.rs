@@ -1559,3 +1559,93 @@ fn wave25_builtins_work() {
         "1\n1\n1\n1\n1\n0\n0\n0\n0\n0\n0\n0\n5\n0\n1\n1\n1\n-1\n233\n8364\n128512\n97\n-1\n-1\n-1\n-1\n1\n3\n3\n3\n0\n2\n3\n4\n1\n1\n1\n2\n2\n3\n3\n0\n0\n3\n3\n4\n4\n0\n0\n1\n1\n1\n1\n0\n0\n0\n8364\n-1\n-1\n"
     );
 }
+
+#[test]
+fn wave26_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        let odd: [1]u8 = [65];\n\
+        let odds: []u8 = odd[..];\n\
+        let le_h: [2]u8 = [61, 216];\n\
+        let le_hs: []u8 = le_h[..];\n\
+        let le_hb: [4]u8 = [61, 216, 65, 0];\n\
+        let le_hbs: []u8 = le_hb[..];\n\
+        let le_l: [2]u8 = [0, 222];\n\
+        let le_ls: []u8 = le_l[..];\n\
+        let le_p: [4]u8 = [61, 216, 0, 222];\n\
+        let le_ps: []u8 = le_p[..];\n\
+        let le_all: [10]u8 = [104, 0, 233, 0, 172, 32, 61, 216, 0, 222];\n\
+        let le_all_s: []u8 = le_all[..];\n\
+        let le_a: [2]u8 = [65, 0];\n\
+        let le_a_s: []u8 = le_a[..];\n\
+        let be_a: [2]u8 = [0, 65];\n\
+        let be_a_s: []u8 = be_a[..];\n\
+        let be_h: [2]u8 = [216, 61];\n\
+        let be_h_s: []u8 = be_h[..];\n\
+        let be_p: [4]u8 = [216, 61, 222, 0];\n\
+        let be_p_s: []u8 = be_p[..];\n\
+        let u_all: [10]u8 = [104, 195, 169, 226, 130, 172, 240, 159, 152, 128];\n\
+        let u_all_s: []u8 = u_all[..];\n\
+        let bad1: [1]u8 = [128];\n\
+        let bad1_s: []u8 = bad1[..];\n\
+        let bad2: [2]u8 = [192, 175];\n\
+        let bad2_s: []u8 = bad2[..];\n\
+        let bad3: [2]u8 = [226, 130];\n\
+        let bad3_s: []u8 = bad3[..];\n\
+        print(bytes_utf16le_valid(b\"\"));\n\
+        print(bytes_utf16le_len(b\"\"));\n\
+        print(bytes_utf16le_valid(odds));\n\
+        print(bytes_utf16le_len(odds));\n\
+        print(bytes_utf16le_valid(le_a_s));\n\
+        print(bytes_utf16le_len(le_a_s));\n\
+        print(bytes_utf16le_valid(le_all_s));\n\
+        print(bytes_utf16le_len(le_all_s));\n\
+        print(bytes_utf16le_valid(le_hs));\n\
+        print(bytes_utf16le_len(le_hs));\n\
+        print(bytes_utf16le_valid(le_hbs));\n\
+        print(bytes_utf16le_valid(le_ls));\n\
+        print(bytes_utf16le_valid(le_ps));\n\
+        print(bytes_utf16le_len(le_ps));\n\
+        print(bytes_utf16be_valid(be_a_s));\n\
+        print(bytes_utf16be_len(be_a_s));\n\
+        print(bytes_utf16be_valid(be_h_s));\n\
+        print(bytes_utf16be_len(be_h_s));\n\
+        print(bytes_utf16be_valid(be_p_s));\n\
+        print(bytes_utf16be_len(be_p_s));\n\
+        let dle: []u8 = bytes_utf16le_decode(le_all_s);\n\
+        print(slice_len(dle));\n\
+        print(slice_eq(hex_encode(dle), b\"68c3a9e282acf09f9880\"));\n\
+        print(slice_eq(dle, u_all_s));\n\
+        print(bytes_utf8_valid(dle));\n\
+        let dle_p: []u8 = bytes_utf16le_decode(le_ps);\n\
+        print(slice_eq(hex_encode(dle_p), b\"f09f9880\"));\n\
+        print(slice_len(bytes_utf16le_decode(le_hs)));\n\
+        print(slice_len(bytes_utf16le_decode(le_hbs)));\n\
+        print(slice_len(bytes_utf16le_decode(le_ls)));\n\
+        print(slice_len(bytes_utf16le_decode(odds)));\n\
+        print(slice_len(bytes_utf16le_decode(b\"\")));\n\
+        let dbe_p: []u8 = bytes_utf16be_decode(be_p_s);\n\
+        print(slice_eq(hex_encode(dbe_p), b\"f09f9880\"));\n\
+        print(slice_len(bytes_utf16be_decode(be_h_s)));\n\
+        let ele: []u8 = bytes_utf16le_encode(u_all_s);\n\
+        print(slice_len(ele));\n\
+        print(slice_eq(hex_encode(ele), b\"6800e900ac203dd800de\"));\n\
+        print(slice_eq(ele, le_all_s));\n\
+        let ebe: []u8 = bytes_utf16be_encode(u_all_s);\n\
+        print(slice_len(ebe));\n\
+        print(slice_eq(hex_encode(ebe), b\"006800e920acd83dde00\"));\n\
+        print(slice_len(bytes_utf16le_encode(bad1_s)));\n\
+        print(slice_len(bytes_utf16le_encode(bad2_s)));\n\
+        print(slice_len(bytes_utf16le_encode(bad3_s)));\n\
+        print(slice_len(bytes_utf16be_encode(bad1_s)));\n\
+        print(slice_len(bytes_utf16le_encode(b\"\")));\n\
+        let rt_le: []u8 = bytes_utf16le_decode(bytes_utf16le_encode(u_all_s));\n\
+        print(slice_eq(rt_le, u_all_s));\n\
+        let rt_be: []u8 = bytes_utf16be_decode(bytes_utf16be_encode(u_all_s));\n\
+        print(slice_eq(rt_be, u_all_s));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave26-stdlib", source),
+        "1\n0\n0\n-1\n1\n1\n1\n5\n0\n-1\n0\n0\n1\n2\n1\n1\n0\n-1\n1\n2\n10\n1\n1\n1\n1\n0\n0\n0\n0\n0\n1\n0\n10\n1\n1\n10\n1\n0\n0\n0\n0\n0\n1\n1\n"
+    );
+}
