@@ -2336,3 +2336,75 @@ fn wave34_builtins_work() {
         "0\n1\n1\n1\n50\n1\n0\n1\n1\n2\n2\n1\n2\n2\n1\n1\n1\n0\n0\n1\n1\n1\n0\n1\n0\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n4\n4\n-1\n-1\n3\n-1\n0\n-1\n1\n-1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n"
     );
 }
+
+#[test]
+fn wave35_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(slice_len(hash_sha512_256(b\"\")));\n\
+        print(slice_eq(hash_sha512_256_hex(b\"\"), b\"c672b8d1ef56ed28ab87c3622c5114069bdd3ad7b8f9737498d0c01ecef0967a\"));\n\
+        print(slice_len(hash_sha512_256_hex(b\"abc\")));\n\
+        print(slice_eq(hash_sha512_256_hex(b\"abc\"), b\"53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23\"));\n\
+        print(slice_eq(hex_encode(hash_sha512_256(b\"abc\")), hash_sha512_256_hex(b\"abc\")));\n\
+        print(slice_eq(hash_sha512_256_hex(b\"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopqabcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq\"), b\"e63b36aff86677ea882021630e661ca288a2625df67d82cff27ae8d8d80ce9e0\"));\n\
+        let b_arr: [1]u8 = [11];\n\
+        let b1: []u8 = b_arr[..];\n\
+        let k20: []u8 = bytes_repeat(b1, 20);\n\
+        let aa_arr: [1]u8 = [170];\n\
+        let aa1: []u8 = aa_arr[..];\n\
+        let aa20: []u8 = bytes_repeat(aa1, 20);\n\
+        let aa131: []u8 = bytes_repeat(aa1, 131);\n\
+        let dd_arr: [1]u8 = [221];\n\
+        let dd1: []u8 = dd_arr[..];\n\
+        let dd50: []u8 = bytes_repeat(dd1, 50);\n\
+        let k128: []u8 = bytes_repeat(b\"k\", 128);\n\
+        let k129: []u8 = bytes_repeat(b\"k\", 129);\n\
+        print(slice_len(hash_hmac_sha384(k20, b\"Hi There\")));\n\
+        print(slice_len(hash_hmac_sha384_hex(k20, b\"Hi There\")));\n\
+        print(slice_eq(hex_encode(hash_hmac_sha384(k20, b\"Hi There\")), b\"afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6\"));\n\
+        print(slice_eq(hash_hmac_sha384_hex(k20, b\"Hi There\"), b\"afd03944d84895626b0825f4ab46907f15f9dadbe4101ec682aa034c7cebc59cfaea9ea9076ede7f4af152e8b2fa9cb6\"));\n\
+        print(slice_eq(hash_hmac_sha384_hex(b\"Jefe\", b\"what do ya want for nothing?\"), b\"af45d2e376484031617f78d2b58a6b1b9c7ef464f5a01b47e42ec3736322445e8e2240ca5e69e2c78b3239ecfab21649\"));\n\
+        print(slice_eq(hash_hmac_sha384_hex(aa20, dd50), b\"88062608d3e6ad8a0aa2ace014c8a86f0aa635d947ac9febe83ef4e55966144b2a5ab39dc13814b94e3ab6e101a34f27\"));\n\
+        print(slice_eq(hash_hmac_sha384_hex(aa131, b\"Test Using Larger Than Block-Size Key - Hash Key First\"), b\"4ece084485813e9088d2c63a041bc5b44f9ef1012a2b588f3cd11f05033ac4c60c2ef6ab4030fe8296248df163f44952\"));\n\
+        print(slice_eq(hash_hmac_sha384_hex(aa131, b\"This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm.\"), b\"6617178e941f020d351e2f254e8fd32c602420feb0b8fb9adccebb82461e99c5a678cc31e799176d3860e6110c46523e\"));\n\
+        print(slice_eq(hash_hmac_sha384_hex(b\"\", b\"\"), b\"6c1f2ee938fad2e24bd91298474382ca218c75db3d83e114b3d4367776d14d3551289e75e8209cd4b792302840234adc\"));\n\
+        print(slice_eq(hash_hmac_sha384_hex(k128, b\"msg\"), b\"b8407dea3d822f8388f8fb4d12e82204c1aec220f49332d1d9e7da173f6cfc963504750e9e874bb91eca764df57aeb29\"));\n\
+        print(slice_eq(hash_hmac_sha384_hex(k129, b\"msg\"), b\"b4aec7b9bf46ffec61fe727caa4b4ebd26caf3635bd9f09a541dfeaf7ab12f5aef86f76190d864cfed3c159f7278ccc5\"));\n\
+        print(slice_eq(bytes_chomp(b\"abc\\n\"), b\"abc\"));\n\
+        print(slice_len(bytes_chomp(b\"abc\\n\")));\n\
+        print(slice_eq(bytes_chomp(b\"abc\"), b\"abc\"));\n\
+        print(slice_len(bytes_chomp(b\"abc\")));\n\
+        let lfcrlf_arr: [5]u8 = [97, 98, 99, 13, 10];\n\
+        let lfcrlf_s: []u8 = lfcrlf_arr[..];\n\
+        print(slice_eq(bytes_chomp(lfcrlf_s), b\"abc\"));\n\
+        let cr_arr: [4]u8 = [97, 98, 99, 13];\n\
+        let cr_s: []u8 = cr_arr[..];\n\
+        print(slice_len(bytes_chomp(cr_s)));\n\
+        print(slice_eq(bytes_chomp(cr_s), cr_s));\n\
+        print(slice_len(bytes_chomp(b\"\\n\")));\n\
+        let crlf_only_arr: [2]u8 = [13, 10];\n\
+        let crlf_only_s: []u8 = crlf_only_arr[..];\n\
+        print(slice_len(bytes_chomp(crlf_only_s)));\n\
+        print(slice_len(bytes_chomp(b\"a\\n\\n\")));\n\
+        print(slice_eq(bytes_chomp(b\"a\\n\\n\"), b\"a\\n\"));\n\
+        print(slice_len(bytes_chomp(b\"\")));\n\
+        print(slice_eq(bytes_split_whitespace(b\"  foo\\tbar\\nbaz  \", 0), b\"foo\"));\n\
+        print(slice_eq(bytes_split_whitespace(b\"  foo\\tbar\\nbaz  \", 1), b\"bar\"));\n\
+        print(slice_eq(bytes_split_whitespace(b\"  foo\\tbar\\nbaz  \", 2), b\"baz\"));\n\
+        print(slice_len(bytes_split_whitespace(b\"  foo\\tbar\\nbaz  \", 3)));\n\
+        print(slice_len(bytes_split_whitespace(b\"  foo\\tbar\\nbaz  \", -1)));\n\
+        let crlf_tok_arr: [4]u8 = [97, 13, 10, 98];\n\
+        let crlf_tok_s: []u8 = crlf_tok_arr[..];\n\
+        print(slice_eq(bytes_split_whitespace(crlf_tok_s, 0), b\"a\"));\n\
+        print(slice_eq(bytes_split_whitespace(crlf_tok_s, 1), b\"b\"));\n\
+        print(slice_len(bytes_split_whitespace(crlf_tok_s, 2)));\n\
+        print(slice_len(bytes_split_whitespace(b\"\", 0)));\n\
+        print(slice_len(bytes_split_whitespace(b\"   \", 0)));\n\
+        print(slice_eq(bytes_split_whitespace(b\"one\", 0), b\"one\"));\n\
+        print(slice_len(bytes_split_whitespace(b\"one\", 1)));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave35-stdlib", source),
+        "32\n1\n64\n1\n1\n1\n48\n96\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n3\n1\n3\n1\n4\n1\n0\n0\n2\n1\n0\n1\n1\n1\n0\n0\n1\n1\n0\n0\n0\n1\n0\n"
+    );
+}

@@ -101,8 +101,9 @@ fn uses_arena(program: &Program) -> bool {
             | "hash_sha256" | "hash_sha256_hex" | "hash_sha1" | "hash_sha1_hex"
             | "hash_sha512" | "hash_sha512_hex" | "hash_sha384" | "hash_sha384_hex"
             | "hash_sha224" | "hash_sha224_hex"
+            | "hash_sha512_256" | "hash_sha512_256_hex"
             | "hash_hmac_sha256" | "hash_hmac_sha256_hex" | "hash_hmac_sha1" | "hash_hmac_sha1_hex"
-            | "hash_hmac_sha512" | "hash_hmac_sha512_hex"
+            | "hash_hmac_sha512" | "hash_hmac_sha512_hex" | "hash_hmac_sha384" | "hash_hmac_sha384_hex"
             | "bytes_utf16le_encode" | "bytes_utf16le_decode" | "bytes_utf16be_encode" | "bytes_utf16be_decode"
             | "bytes_utf8_with_bom" | "bytes_utf16le_encode_bom" | "bytes_utf16be_encode_bom" | "bytes_utf16_decode_auto"
             | "bytes_utf32le_encode" | "bytes_utf32le_decode" | "bytes_utf32be_encode" | "bytes_utf32be_decode"
@@ -1373,6 +1374,19 @@ const SHA384_IV: [u64; 8] = [
     0x6733_2667_ffc0_0b31, 0x8eb4_4a87_6858_1511, 0xdb0c_2e0d_64f9_8fa7, 0x47b5_481d_befa_4fa4,
 ];
 
+const SHA512_256_IV: [u64; 8] = [
+    0x2231_2194_fc2b_f72c, 0x9f55_5fa3_c84c_64c2, 0x2393_b86b_6f53_b151, 0x9638_7719_5940_eabd,
+    0x9628_3ee2_a88e_ffe3, 0xbe5e_1e25_5386_3992, 0x2b01_99fc_2c85_b8aa, 0x0eb7_2ddc_81c5_2ca2,
+];
+
+/// SHA-512 family member selected by the 64-bit hash core (ADR-710, ADR-713).
+#[derive(Clone, Copy)]
+enum Sha512Variant {
+    Sha512,
+    Sha384,
+    Sha512_256,
+}
+
 const SHA512_K: [u64; 80] = [
     0x428a_2f98_d728_ae22, 0x7137_4491_23ef_65cd, 0xb5c0_fbcf_ec4d_3b2f, 0xe9b5_dba5_8189_dbbc,
     0x3956_c25b_f348_b538, 0x59f1_11f1_b605_d019, 0x923f_82a4_af19_4f9b, 0xab1c_5ed5_da6d_8118,
@@ -1402,6 +1416,7 @@ const SHA512_K: [u64; 80] = [
 enum HmacDigest {
     Sha1,
     Sha256,
+    Sha384,
     Sha512,
 }
 
@@ -7383,6 +7398,14 @@ Some((*slot, *index_slot))
                 self.emit_bytes_index_of_from(arguments, homes);
                 return;
             }
+            "bytes_chomp" => {
+                self.emit_bytes_chomp(arguments, homes);
+                return;
+            }
+            "bytes_split_whitespace" => {
+                self.emit_bytes_split_whitespace(arguments, homes);
+                return;
+            }
             "bytes_find" => {
                 self.emit_bytes_find(arguments, homes, false);
                 return;
@@ -7578,19 +7601,27 @@ Some((*slot, *index_slot))
                 return;
             }
             "hash_sha512" => {
-                self.emit_hash_sha512(arguments, homes, false, false);
+                self.emit_hash_sha512(arguments, homes, false, Sha512Variant::Sha512);
                 return;
             }
             "hash_sha512_hex" => {
-                self.emit_hash_sha512(arguments, homes, true, false);
+                self.emit_hash_sha512(arguments, homes, true, Sha512Variant::Sha512);
                 return;
             }
             "hash_sha384" => {
-                self.emit_hash_sha512(arguments, homes, false, true);
+                self.emit_hash_sha512(arguments, homes, false, Sha512Variant::Sha384);
                 return;
             }
             "hash_sha384_hex" => {
-                self.emit_hash_sha512(arguments, homes, true, true);
+                self.emit_hash_sha512(arguments, homes, true, Sha512Variant::Sha384);
+                return;
+            }
+            "hash_sha512_256" => {
+                self.emit_hash_sha512(arguments, homes, false, Sha512Variant::Sha512_256);
+                return;
+            }
+            "hash_sha512_256_hex" => {
+                self.emit_hash_sha512(arguments, homes, true, Sha512Variant::Sha512_256);
                 return;
             }
             "hash_sha224" => {
@@ -7623,6 +7654,14 @@ Some((*slot, *index_slot))
             }
             "hash_hmac_sha512_hex" => {
                 self.emit_hmac_core(arguments, homes, HmacDigest::Sha512, true);
+                return;
+            }
+            "hash_hmac_sha384" => {
+                self.emit_hmac_core(arguments, homes, HmacDigest::Sha384, false);
+                return;
+            }
+            "hash_hmac_sha384_hex" => {
+                self.emit_hmac_core(arguments, homes, HmacDigest::Sha384, true);
                 return;
             }
             "hash_adler32" => {
@@ -11270,6 +11309,99 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
     }
 
+    /// `bytes_chomp(s) -> []u8`: zero-allocation removal of a single trailing
+    /// "\n" and, when immediately before it, a "\r" (ADR-713).
+    fn emit_bytes_chomp(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        let done = self.fresh("chomp.done");
+        self.assembler.test("rdx");
+        self.assembler.jcc("z", &done);
+        self.assembler.lea_imm("rcx", "rdx", -1);
+        self.assembler.movzx_load8_sib("rcx", "rax", "rcx");
+        self.assembler.cmp_imm("rcx", 10);
+        self.assembler.jcc("ne", &done);
+        self.assembler.sub_imm("rdx", 1);
+        self.assembler.test("rdx");
+        self.assembler.jcc("z", &done);
+        self.assembler.lea_imm("rcx", "rdx", -1);
+        self.assembler.movzx_load8_sib("rcx", "rax", "rcx");
+        self.assembler.cmp_imm("rcx", 13);
+        self.assembler.jcc("ne", &done);
+        self.assembler.sub_imm("rdx", 1);
+        self.assembler.label(&done);
+    }
+
+    /// `bytes_split_whitespace(s, index) -> []u8`: zero-allocation slice of the
+    /// 0-based whitespace-separated token (space, tab, LF, CR); negative or
+    /// out-of-range index yields an empty slice (ADR-713).
+    fn emit_bytes_split_whitespace(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rax");
+        self.assembler.push("rdx");
+        self.depth += 16;
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.pop("r9");
+        self.assembler.pop("r8");
+        self.depth -= 16;
+        let empty = self.fresh("sw.empty");
+        let skip = self.fresh("sw.skip");
+        let ws_next = self.fresh("sw.wsn");
+        let not_ws = self.fresh("sw.nws");
+        let scan = self.fresh("sw.scan");
+        let tok_end = self.fresh("sw.tend");
+        let found = self.fresh("sw.found");
+        let done = self.fresh("sw.done");
+        self.assembler.test("rdx");
+        self.assembler.jcc("s", &empty);
+        self.assembler.xor_zero("rsi");
+        self.assembler.label(&skip);
+        self.assembler.cmp_reg_reg("rsi", "r9");
+        self.assembler.jcc("ae", &empty);
+        self.assembler.movzx_load8_sib("rax", "r8", "rsi");
+        self.assembler.cmp_imm("rax", 32);
+        self.assembler.jcc("e", &ws_next);
+        self.assembler.cmp_imm("rax", 9);
+        self.assembler.jcc("e", &ws_next);
+        self.assembler.cmp_imm("rax", 10);
+        self.assembler.jcc("e", &ws_next);
+        self.assembler.cmp_imm("rax", 13);
+        self.assembler.jcc("ne", &not_ws);
+        self.assembler.label(&ws_next);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.jmp(&skip);
+        self.assembler.label(&not_ws);
+        self.assembler.mov_reg_reg("rcx", "rsi");
+        self.assembler.label(&scan);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.cmp_reg_reg("rsi", "r9");
+        self.assembler.jcc("ae", &tok_end);
+        self.assembler.movzx_load8_sib("rax", "r8", "rsi");
+        self.assembler.cmp_imm("rax", 32);
+        self.assembler.jcc("e", &tok_end);
+        self.assembler.cmp_imm("rax", 9);
+        self.assembler.jcc("e", &tok_end);
+        self.assembler.cmp_imm("rax", 10);
+        self.assembler.jcc("e", &tok_end);
+        self.assembler.cmp_imm("rax", 13);
+        self.assembler.jcc("e", &tok_end);
+        self.assembler.jmp(&scan);
+        self.assembler.label(&tok_end);
+        self.assembler.test("rdx");
+        self.assembler.jcc("z", &found);
+        self.assembler.sub_imm("rdx", 1);
+        self.assembler.jmp(&skip);
+        self.assembler.label(&found);
+        self.assembler.lea_scale("rax", "r8", "rcx", 0, 0);
+        self.assembler.mov_reg_reg("rdx", "rsi");
+        self.assembler.binary(0x29, "rdx", "rcx");
+        self.assembler.jmp(&done);
+        self.assembler.label(&empty);
+        self.assembler.xor_zero("rax");
+        self.assembler.xor_zero("rdx");
+        self.assembler.label(&done);
+    }
+
     fn emit_bytes_find(&mut self, arguments: &[Expr], homes: &[(i64, &str)], contains_only: bool) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
         self.assembler.push("rax"); // hay.ptr
@@ -13905,16 +14037,16 @@ Some((*slot, *index_slot))
         }
     }
 
-    fn emit_hash_sha512(&mut self, arguments: &[Expr], homes: &[(i64, &str)], hex: bool, sha384: bool) {
+    fn emit_hash_sha512(&mut self, arguments: &[Expr], homes: &[(i64, &str)], hex: bool, variant: Sha512Variant) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
-        self.emit_sha512_core(hex, sha384);
+        self.emit_sha512_core(hex, variant);
     }
 
-    /// SHA-512 (or, with `sha384`, SHA-384) core over the byte slice in
-    /// rax=ptr, rdx=len: writes the 64/48-byte big-endian digest or its
-    /// 128/96 lowercase hex characters into the arena, returns rax=ptr,
-    /// rdx=len, and preserves the rdi home register (ADR-710).
-    fn emit_sha512_core(&mut self, hex: bool, sha384: bool) {
+    /// SHA-512 family core over the byte slice in rax=ptr, rdx=len: writes the
+    /// 64/48/32-byte big-endian digest (SHA-512/SHA-384/SHA-512/256) or its
+    /// 128/96/64 lowercase hex characters into the arena, returns rax=ptr,
+    /// rdx=len, and preserves the rdi home register (ADR-710, ADR-713).
+    fn emit_sha512_core(&mut self, hex: bool, variant: Sha512Variant) {
         const FRAME: i64 = 944;
         const W: i64 = 0;
         const H: i64 = 640;
@@ -13926,8 +14058,11 @@ Some((*slot, *index_slot))
         const BITS_HI: i64 = 920;
         const DONE: i64 = 928;
         const PAD: i64 = 936;
-        let iv: &[u64; 8] = if sha384 { &SHA384_IV } else { &SHA512_IV };
-        let words: usize = if sha384 { 6 } else { 8 };
+        let (iv, words): (&[u64; 8], usize) = match variant {
+            Sha512Variant::Sha512 => (&SHA512_IV, 8),
+            Sha512Variant::Sha384 => (&SHA384_IV, 6),
+            Sha512Variant::Sha512_256 => (&SHA512_256_IV, 4),
+        };
         let byte_len: i64 = 8 * words as i64;
         let hex_len: i64 = 2 * byte_len;
         self.assembler.push("rdi");
@@ -14178,6 +14313,7 @@ Some((*slot, *index_slot))
         let (block_len, digest_len): (i64, i64) = match digest {
             HmacDigest::Sha1 => (64, 20),
             HmacDigest::Sha256 => (64, 32),
+            HmacDigest::Sha384 => (128, 48),
             HmacDigest::Sha512 => (128, 64),
         };
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
@@ -14211,7 +14347,8 @@ Some((*slot, *index_slot))
         match digest {
             HmacDigest::Sha1 => self.emit_sha1_core(false),
             HmacDigest::Sha256 => self.emit_sha256_core(false, false),
-            HmacDigest::Sha512 => self.emit_sha512_core(false, false),
+            HmacDigest::Sha384 => self.emit_sha512_core(false, Sha512Variant::Sha384),
+            HmacDigest::Sha512 => self.emit_sha512_core(false, Sha512Variant::Sha512),
         }
         self.assembler.mov_reg_reg("r8", "rax");
         self.assembler.mov_reg_reg("r9", "rdx");
@@ -14247,7 +14384,8 @@ Some((*slot, *index_slot))
         match digest {
             HmacDigest::Sha1 => self.emit_sha1_core(false),
             HmacDigest::Sha256 => self.emit_sha256_core(false, false),
-            HmacDigest::Sha512 => self.emit_sha512_core(false, false),
+            HmacDigest::Sha384 => self.emit_sha512_core(false, Sha512Variant::Sha384),
+            HmacDigest::Sha512 => self.emit_sha512_core(false, Sha512Variant::Sha512),
         }
         self.assembler.mov_store_rsp_disp(16, "rax");
         self.assembler.mov_imm32("rcx", block_len + digest_len);
@@ -14275,7 +14413,8 @@ Some((*slot, *index_slot))
         match digest {
             HmacDigest::Sha1 => self.emit_sha1_core(hex),
             HmacDigest::Sha256 => self.emit_sha256_core(hex, false),
-            HmacDigest::Sha512 => self.emit_sha512_core(hex, false),
+            HmacDigest::Sha384 => self.emit_sha512_core(hex, Sha512Variant::Sha384),
+            HmacDigest::Sha512 => self.emit_sha512_core(hex, Sha512Variant::Sha512),
         }
         self.assembler.add_rsp(32);
         self.depth -= 32;
