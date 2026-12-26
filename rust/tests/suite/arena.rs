@@ -2235,3 +2235,104 @@ fn wave33_builtins_work() {
         "0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n16\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n28\n56\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n0\n0\n0\n0\n0\n"
     );
 }
+
+#[test]
+fn wave34_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(slice_len(bytes_hexdump(b\"\")));\n\
+        print(slice_eq(bytes_hexdump(b\"hello\"), b\"68 65 6c 6c 6f\"));\n\
+        print(slice_eq(bytes_hexdump(b\"abc\"), b\"61 62 63\"));\n\
+        let b16_arr: [16]u8 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];\n\
+        let b16: []u8 = b16_arr[..];\n\
+        print(slice_eq(bytes_hexdump(b16), b\"00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f\"));\n\
+        let b17_arr: [17]u8 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 255];\n\
+        let b17: []u8 = b17_arr[..];\n\
+        print(slice_len(bytes_hexdump(b17)));\n\
+        print(slice_eq(bytes_hexdump(b17), b\"00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f\\nff\"));\n\
+        print(bytes_line_count(b\"\"));\n\
+        print(bytes_line_count(b\"a\"));\n\
+        print(bytes_line_count(b\"a\\n\"));\n\
+        print(bytes_line_count(b\"a\\nb\"));\n\
+        print(bytes_line_count(b\"a\\nb\\n\"));\n\
+        print(bytes_line_count(b\"\\n\"));\n\
+        print(bytes_line_count(b\"\\n\\n\"));\n\
+        let crlf_arr: [6]u8 = [97, 13, 10, 98, 13, 10];\n\
+        let crlf_s: []u8 = crlf_arr[..];\n\
+        print(bytes_line_count(crlf_s));\n\
+        print(slice_eq(bytes_line(b\"a\\nb\\nc\", 0), b\"a\"));\n\
+        print(slice_eq(bytes_line(b\"a\\nb\\nc\", 1), b\"b\"));\n\
+        print(slice_eq(bytes_line(b\"a\\nb\\nc\", 2), b\"c\"));\n\
+        print(slice_len(bytes_line(b\"a\\nb\\nc\", 3)));\n\
+        print(slice_len(bytes_line(b\"a\\nb\\nc\", -1)));\n\
+        let crlf2_arr: [10]u8 = [111, 110, 101, 13, 10, 116, 119, 111, 13, 10];\n\
+        let crlf2_s: []u8 = crlf2_arr[..];\n\
+        print(slice_eq(bytes_line(crlf2_s, 0), b\"one\"));\n\
+        print(slice_eq(bytes_line(crlf2_s, 1), b\"two\"));\n\
+        print(slice_eq(bytes_line(b\"only\", 0), b\"only\"));\n\
+        print(slice_len(bytes_line(b\"\", 0)));\n\
+        print(slice_eq(bytes_line(b\"a\\n\\nb\", 1), b\"\"));\n\
+        print(slice_len(bytes_line(b\"\\n\", 0)));\n\
+        print(slice_eq(bytes_trim_chars(b\"  hello  \", b\" \"), b\"hello\"));\n\
+        let ws_arr: [8]u8 = [9, 10, 32, 104, 105, 32, 13, 10];\n\
+        let ws_s: []u8 = ws_arr[..];\n\
+        let wsc_arr: [4]u8 = [32, 9, 13, 10];\n\
+        let wsc_s: []u8 = wsc_arr[..];\n\
+        print(slice_eq(bytes_trim_chars(ws_s, wsc_s), b\"hi\"));\n\
+        print(slice_eq(bytes_trim_chars(b\"xxxhelloxxx\", b\"x\"), b\"hello\"));\n\
+        print(slice_eq(bytes_trim_chars(b\"hello\", b\"x\"), b\"hello\"));\n\
+        print(slice_len(bytes_trim_chars(b\"   \", b\" \")));\n\
+        print(slice_eq(bytes_trim_chars(b\"abba\", b\"ab\"), b\"\"));\n\
+        print(slice_eq(bytes_trim_chars(b\"a-b-c\", b\"-\"), b\"a-b-c\"));\n\
+        print(slice_eq(bytes_trim_chars(b\"--a-b--\", b\"-\"), b\"a-b\"));\n\
+        print(slice_eq(bytes_trim_chars(b\"\", b\" \"), b\"\"));\n\
+        print(slice_eq(bytes_trim_chars(b\"hi\", b\"\"), b\"hi\"));\n\
+        let nul_arr: [4]u8 = [0, 104, 105, 0];\n\
+        let nul_s: []u8 = nul_arr[..];\n\
+        let nul1_arr: [1]u8 = [0];\n\
+        let nul1: []u8 = nul1_arr[..];\n\
+        print(slice_eq(bytes_trim_chars(nul_s, nul1), b\"hi\"));\n\
+        print(bytes_index_of_from(b\"abcabc\", b\"bc\", 0));\n\
+        print(bytes_index_of_from(b\"abcabc\", b\"bc\", 2));\n\
+        print(bytes_index_of_from(b\"abcabc\", b\"bc\", 4));\n\
+        print(bytes_index_of_from(b\"abcabc\", b\"bc\", 5));\n\
+        print(bytes_index_of_from(b\"abcabc\", b\"z\", 0));\n\
+        print(bytes_index_of_from(b\"abcabc\", b\"\", 3));\n\
+        print(bytes_index_of_from(b\"abcabc\", b\"\", 99));\n\
+        print(bytes_index_of_from(b\"abcabc\", b\"abc\", -5));\n\
+        print(bytes_index_of_from(b\"\", b\"a\", 0));\n\
+        print(bytes_index_of_from(b\"aaa\", b\"aa\", 1));\n\
+        print(bytes_index_of_from(b\"aaa\", b\"aa\", 2));\n\
+        print(slice_eq(path_normalize(b\"\"), b\".\"));\n\
+        print(slice_eq(path_normalize(b\".\"), b\".\"));\n\
+        print(slice_eq(path_normalize(b\"./\"), b\".\"));\n\
+        print(slice_eq(path_normalize(b\"a\"), b\"a\"));\n\
+        print(slice_eq(path_normalize(b\"a/\"), b\"a\"));\n\
+        print(slice_eq(path_normalize(b\"a//b/./c/\"), b\"a/b/c\"));\n\
+        print(slice_eq(path_normalize(b\"a/./b\"), b\"a/b\"));\n\
+        print(slice_eq(path_normalize(b\"a/../b\"), b\"b\"));\n\
+        print(slice_eq(path_normalize(b\"a/b/../../c\"), b\"c\"));\n\
+        print(slice_eq(path_normalize(b\"a/..\"), b\".\"));\n\
+        print(slice_eq(path_normalize(b\"../a\"), b\"../a\"));\n\
+        print(slice_eq(path_normalize(b\"../../a/..\"), b\"../..\"));\n\
+        print(slice_eq(path_normalize(b\"/\"), b\"/\"));\n\
+        print(slice_eq(path_normalize(b\"//\"), b\"/\"));\n\
+        print(slice_eq(path_normalize(b\"/a/b/../../c\"), b\"/c\"));\n\
+        print(slice_eq(path_normalize(b\"/..\"), b\"/\"));\n\
+        print(slice_eq(path_normalize(b\"/a/../..\"), b\"/\"));\n\
+        print(slice_eq(path_normalize(b\"/a/./b/\"), b\"/a/b\"));\n\
+        print(slice_eq(path_normalize(b\"\\\\a\\\\b\"), b\"/a/b\"));\n\
+        print(slice_eq(path_normalize(b\"C:/a/../b\"), b\"C:/b\"));\n\
+        print(slice_eq(path_normalize(b\"C:\\\\a\\\\..\\\\b\\\\\"), b\"C:/b\"));\n\
+        print(slice_eq(path_normalize(b\"C:/..\"), b\"C:/\"));\n\
+        print(slice_eq(path_normalize(b\"c:/a/./\"), b\"c:/a\"));\n\
+        print(slice_eq(path_normalize(b\"..\"), b\"..\"));\n\
+        print(slice_eq(path_normalize(b\"a/../../b\"), b\"../b\"));\n\
+        print(slice_eq(path_normalize(b\"a/b/../../../c\"), b\"../c\"));\n\
+        print(slice_eq(path_normalize(b\"C:relative\"), b\"C:relative\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave34-stdlib", source),
+        "0\n1\n1\n1\n50\n1\n0\n1\n1\n2\n2\n1\n2\n2\n1\n1\n1\n0\n0\n1\n1\n1\n0\n1\n0\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n4\n4\n-1\n-1\n3\n-1\n0\n-1\n1\n-1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n"
+    );
+}
