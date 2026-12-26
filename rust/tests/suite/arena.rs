@@ -2532,3 +2532,55 @@ fn wave37_builtins_work() {
         "1\n0\n1\n1\n0\n4\n4\n-1\n3\n-1\n7\n1\n3\n3\n2\n0\n0\n0\n3\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n"
     );
 }
+
+#[test]
+fn wave38_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(slice_len(bytes_capitalize(b\"\")));\n\
+        print(slice_eq(bytes_capitalize(b\"hello WORLD\"), b\"Hello world\"));\n\
+        print(slice_eq(bytes_capitalize(b\"Hello\"), b\"Hello\"));\n\
+        print(slice_eq(bytes_capitalize(b\"123abc\"), b\"123abc\"));\n\
+        print(slice_eq(bytes_capitalize(b\"A\"), b\"A\"));\n\
+        let hi_cap_arr: [4]u8 = [97, 66, 195, 169];\n\
+        let hi_cap_s: []u8 = hi_cap_arr[..];\n\
+        print(slice_eq(hex_encode(bytes_capitalize(hi_cap_s)), b\"4162c3a9\"));\n\
+        print(slice_len(bytes_squeeze(b\"\", 97)));\n\
+        print(slice_eq(bytes_squeeze(b\"aaabbbcccaaa\", 97), b\"abbbccca\"));\n\
+        print(slice_eq(bytes_squeeze(b\"aaabbbcccaaa\", 98), b\"aaabcccaaa\"));\n\
+        print(slice_eq(bytes_squeeze(b\"aabb\", 122), b\"aabb\"));\n\
+        print(slice_len(bytes_squeeze(b\"aaaa\", 97)));\n\
+        print(slice_eq(bytes_squeeze(b\"aaaa\", 97), b\"a\"));\n\
+        print(slice_len(bytes_remove_byte(b\"\", 97)));\n\
+        print(slice_eq(bytes_remove_byte(b\"banana\", 97), b\"bnn\"));\n\
+        print(slice_eq(bytes_remove_byte(b\"banana\", 110), b\"baaa\"));\n\
+        print(slice_eq(bytes_remove_byte(b\"banana\", 122), b\"banana\"));\n\
+        print(slice_len(bytes_remove_byte(b\"aaa\", 97)));\n\
+        print(slice_eq(bytes_lstrip_byte(b\"///abc///\", 47), b\"abc///\"));\n\
+        print(slice_len(bytes_lstrip_byte(b\"///\", 47)));\n\
+        print(slice_eq(bytes_lstrip_byte(b\"abc\", 47), b\"abc\"));\n\
+        print(slice_len(bytes_lstrip_byte(b\"\", 47)));\n\
+        print(slice_eq(bytes_rstrip_byte(b\"///abc///\", 47), b\"///abc\"));\n\
+        print(slice_len(bytes_rstrip_byte(b\"///\", 47)));\n\
+        print(slice_eq(bytes_rstrip_byte(b\"abc\", 47), b\"abc\"));\n\
+        print(slice_len(bytes_rstrip_byte(b\"\", 47)));\n\
+        print(slice_eq(bytes_split_char(b\"a,b,c\", 44, 0), b\"a\"));\n\
+        print(slice_eq(bytes_split_char(b\"a,b,c\", 44, 1), b\"b\"));\n\
+        print(slice_eq(bytes_split_char(b\"a,b,c\", 44, 2), b\"c\"));\n\
+        print(slice_len(bytes_split_char(b\"a,b,c\", 44, 3)));\n\
+        print(slice_len(bytes_split_char(b\"a,b,c\", 44, -1)));\n\
+        print(slice_len(bytes_split_char(b\"a,,b\", 44, 1)));\n\
+        print(slice_eq(bytes_split_char(b\"a,,b\", 44, 2), b\"b\"));\n\
+        print(slice_len(bytes_split_char(b\",a\", 44, 0)));\n\
+        print(slice_eq(bytes_split_char(b\",a\", 44, 1), b\"a\"));\n\
+        print(slice_len(bytes_split_char(b\"a,\", 44, 1)));\n\
+        print(slice_len(bytes_split_char(b\"\", 44, 0)));\n\
+        print(slice_len(bytes_split_char(b\"abc\", 44, 0)));\n\
+        print(slice_eq(bytes_split_char(b\"abc\", 44, 0), b\"abc\"));\n\
+        print(slice_eq(bytes_split_char(b\"a,b\", 300, 1), b\"b\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave38-stdlib", source),
+        "0\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n0\n1\n1\n1\n0\n1\n0\n1\n0\n1\n0\n1\n0\n1\n1\n1\n0\n0\n0\n1\n0\n1\n0\n0\n3\n1\n1\n"
+    );
+}
