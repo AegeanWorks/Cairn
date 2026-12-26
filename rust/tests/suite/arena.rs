@@ -2470,3 +2470,65 @@ fn wave36_builtins_work() {
         "1\n1\n0\n1\n1\n1\n1\n1\n1\n0\n1\n1\n6\n1\n-1\n0\n-1\n2\n1\n1\n1\n1\n0\n1\n1\n3\n0\n0\n2\n3\n4\n0\n0\n1\n3\n2\n2\n1\n4\n"
     );
 }
+
+#[test]
+fn wave37_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(bytes_contains_nocase(b\"Hello World\", b\"WORLD\"));\n\
+        print(bytes_contains_nocase(b\"Hello World\", b\"xyz\"));\n\
+        print(bytes_contains_nocase(b\"abc\", b\"\"));\n\
+        print(bytes_contains_nocase(b\"\", b\"\"));\n\
+        print(bytes_contains_nocase(b\"ABC\", b\"abcd\"));\n\
+        print(bytes_rfind_nocase(b\"AbcABC\", b\"bc\"));\n\
+        print(bytes_rfind_nocase(b\"Abcabc\", b\"bc\"));\n\
+        print(bytes_rfind_nocase(b\"abc\", b\"z\"));\n\
+        print(bytes_rfind_nocase(b\"abc\", b\"\"));\n\
+        print(bytes_rfind_nocase(b\"ABC\", b\"abcd\"));\n\
+        print(bytes_rfind_nocase(b\"xHELLOxhelloX\", b\"hello\"));\n\
+        let hi_arr: [3]u8 = [65, 128, 66];\n\
+        let hi_s: []u8 = hi_arr[..];\n\
+        let hi_n: [2]u8 = [128, 98];\n\
+        let hi_ns: []u8 = hi_n[..];\n\
+        print(bytes_rfind_nocase(hi_s, hi_ns));\n\
+        print(bytes_rfind_nocase(b\"Hello\", b\"L\"));\n\
+        print(bytes_count_nocase(b\"AbcabcABC\", b\"bc\"));\n\
+        print(bytes_count_nocase(b\"aaaa\", b\"aa\"));\n\
+        print(bytes_count_nocase(b\"abc\", b\"z\"));\n\
+        print(bytes_count_nocase(b\"abc\", b\"\"));\n\
+        print(bytes_count_nocase(b\"ABC\", b\"abcd\"));\n\
+        print(bytes_count_nocase(b\"fooFOOfoo\", b\"FOO\"));\n\
+        print(bytes_count_nocase(hi_s, hi_ns));\n\
+        let hi2_arr: [4]u8 = [97, 195, 169, 98];\n\
+        let hi2_s: []u8 = hi2_arr[..];\n\
+        let hi2_n: [2]u8 = [195, 169];\n\
+        let hi2_ns: []u8 = hi2_n[..];\n\
+        print(bytes_count_nocase(hi2_s, hi2_ns));\n\
+        print(slice_eq(bytes_replace_nocase(b\"Hello World\", b\"WORLD\", b\"there\"), b\"Hello there\"));\n\
+        print(slice_eq(bytes_replace_nocase(b\"aAaA\", b\"a\", b\"x\"), b\"xxxx\"));\n\
+        print(slice_eq(bytes_replace_nocase(b\"abc\", b\"z\", b\"y\"), b\"abc\"));\n\
+        print(slice_eq(bytes_replace_nocase(b\"abc\", b\"\", b\"y\"), b\"abc\"));\n\
+        print(slice_eq(bytes_replace_nocase(b\"FooBarFoo\", b\"FOO\", b\"baz\"), b\"bazBarbaz\"));\n\
+        print(slice_eq(bytes_replace_nocase(b\"abc\", b\"abcd\", b\"x\"), b\"abc\"));\n\
+        print(slice_eq(bytes_replace_nocase(b\"aXbXc\", b\"x\", b\"--\"), b\"a--b--c\"));\n\
+        print(slice_eq(bytes_replace_nocase(b\"aXXb\", b\"XX\", b\"y\"), b\"ayb\"));\n\
+        print(slice_eq(bytes_swap_case(b\"Hello World!\"), b\"hELLO wORLD!\"));\n\
+        print(slice_eq(bytes_swap_case(b\"abc\"), b\"ABC\"));\n\
+        print(slice_eq(bytes_swap_case(b\"ABC\"), b\"abc\"));\n\
+        print(slice_eq(bytes_swap_case(b\"123!@#\"), b\"123!@#\"));\n\
+        print(slice_len(bytes_swap_case(b\"\")));\n\
+        print(slice_eq(hex_encode(bytes_swap_case(hi2_s)), b\"41c3a942\"));\n\
+        print(slice_eq(bytes_center(b\"abc\", 7, 45), b\"--abc--\"));\n\
+        print(slice_eq(bytes_center(b\"abc\", 8, 45), b\"--abc---\"));\n\
+        print(slice_eq(bytes_center(b\"abc\", 3, 45), b\"abc\"));\n\
+        print(slice_eq(bytes_center(b\"abc\", 2, 45), b\"abc\"));\n\
+        print(slice_eq(bytes_center(b\"\", 4, 46), b\"....\"));\n\
+        print(slice_eq(bytes_center(b\"x\", 6, 48), b\"00x000\"));\n\
+        print(slice_eq(bytes_center(b\"ab\", 5, 46), b\".ab..\"));\n\
+        print(slice_eq(bytes_center(b\"x\", 3, 45), b\"-x-\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave37-stdlib", source),
+        "1\n0\n1\n1\n0\n4\n4\n-1\n3\n-1\n7\n1\n3\n3\n2\n0\n0\n0\n3\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n"
+    );
+}

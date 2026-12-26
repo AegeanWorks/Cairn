@@ -94,7 +94,7 @@ fn uses_arena(program: &Program) -> bool {
             | "map_new" | "map_set" | "map_get" | "map_has" | "map_len" | "map_del"
             | "map_key_at" | "map_val_at"
             | "fs_read" | "env_get" | "fs_cwd" | "fs_temp_dir" | "stdin_read_all" | "stdin_read_line" | "bytes_to_lower" | "bytes_to_upper"
-            | "bytes_concat" | "bytes_replace" | "bytes_repeat" | "bytes_reverse" | "bytes_pad_left" | "bytes_pad_right"
+            | "bytes_concat" | "bytes_replace" | "bytes_replace_nocase" | "bytes_swap_case" | "bytes_center" | "bytes_repeat" | "bytes_reverse" | "bytes_pad_left" | "bytes_pad_right"
             | "hex_encode" | "hex_decode" | "base64_encode" | "base64_decode"
             | "base64url_encode" | "base64url_encode_unpadded" | "base64url_decode"
             | "url_encode" | "url_decode" | "path_join" | "bytes_utf8_encode"
@@ -7418,8 +7418,24 @@ Some((*slot, *index_slot))
                 self.emit_bytes_find(arguments, homes, true, false);
                 return;
             }
+            "bytes_contains_nocase" => {
+                self.emit_bytes_find(arguments, homes, true, true);
+                return;
+            }
             "bytes_rfind" => {
-                self.emit_bytes_rfind(arguments, homes);
+                self.emit_bytes_rfind(arguments, homes, false);
+                return;
+            }
+            "bytes_rfind_nocase" => {
+                self.emit_bytes_rfind(arguments, homes, true);
+                return;
+            }
+            "bytes_swap_case" => {
+                self.emit_bytes_swap_case(arguments, homes);
+                return;
+            }
+            "bytes_center" => {
+                self.emit_bytes_center(arguments, homes);
                 return;
             }
             "bytes_starts_with" => {
@@ -7507,11 +7523,19 @@ Some((*slot, *index_slot))
                 return;
             }
             "bytes_count" => {
-                self.emit_bytes_count(arguments, homes);
+                self.emit_bytes_count(arguments, homes, false);
+                return;
+            }
+            "bytes_count_nocase" => {
+                self.emit_bytes_count(arguments, homes, true);
                 return;
             }
             "bytes_replace" => {
-                self.emit_bytes_replace(arguments, homes);
+                self.emit_bytes_replace(arguments, homes, false);
+                return;
+            }
+            "bytes_replace_nocase" => {
+                self.emit_bytes_replace(arguments, homes, true);
                 return;
             }
             "bytes_repeat" => {
@@ -11609,7 +11633,7 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
     }
 
-    fn emit_bytes_rfind(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+    fn emit_bytes_rfind(&mut self, arguments: &[Expr], homes: &[(i64, &str)], nocase: bool) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
         self.assembler.push("rax"); // hay.ptr
         self.assembler.push("rdx"); // hay.len
@@ -11639,10 +11663,16 @@ Some((*slot, *index_slot))
         self.depth += 16;
         self.assembler.mov_reg_reg("rsi", "rcx"); // pos starts at max_pos
         self.assembler.movzx_load8("r9", "r8");   // needle[0]
+        if nocase {
+            self.emit_ascii_fold("r9");
+        }
         self.assembler.label(&outer);
         self.assembler.test("rsi");
         self.assembler.jcc("s", &not_found);
         self.assembler.movzx_load8_sib("rcx", "rdx", "rsi");
+        if nocase {
+            self.emit_ascii_fold("rcx");
+        }
         self.assembler.cmp_reg_reg("rcx", "r9");
         self.assembler.jcc("e", &check_rest);
         self.assembler.sub_imm("rsi", 1);
@@ -11656,12 +11686,19 @@ Some((*slot, *index_slot))
         self.assembler.jcc("ae", &found);
         self.assembler.movzx_load8_sib("rcx", "rax", "rdi");
         self.assembler.movzx_load8_sib("r9", "r8", "rdi");
+        if nocase {
+            self.emit_ascii_fold("rcx");
+            self.emit_ascii_fold("r9");
+        }
         self.assembler.cmp_reg_reg("rcx", "r9");
         self.assembler.jcc("ne", &next_reload);
         self.assembler.add_imm("rdi", 1);
         self.assembler.jmp(&inner);
         self.assembler.label(&next_reload);
         self.assembler.movzx_load8("r9", "r8");
+        if nocase {
+            self.emit_ascii_fold("r9");
+        }
         self.assembler.sub_imm("rsi", 1);
         self.assembler.jmp(&outer);
         self.assembler.label(&found);
@@ -12126,6 +12163,47 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
     }
 
+    /// `bytes_swap_case(s) -> []u8`: arena copy with ASCII uppercase and
+    /// lowercase letters swapped; every other byte is copied unchanged (ADR-715).
+    fn emit_bytes_swap_case(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rax"); // src
+        self.assembler.push("rdx"); // len
+        self.depth += 16;
+        self.assembler.mov_reg_reg("rcx", "rdx");
+        self.emit_arena_bump(); // rax = dst
+        self.assembler.pop("rdx"); // len
+        self.assembler.pop("r8");  // src
+        self.depth -= 16;
+        let scan = self.fresh("bswap.scan");
+        let low = self.fresh("bswap.low");
+        let store = self.fresh("bswap.store");
+        let done = self.fresh("bswap.done");
+        self.assembler.xor_zero("rsi");
+        self.assembler.label(&scan);
+        self.assembler.cmp_reg_reg("rsi", "rdx");
+        self.assembler.jcc("ae", &done);
+        self.assembler.movzx_load8_sib("r9", "r8", "rsi");
+        self.assembler.cmp_imm("r9", 65); // 'A'
+        self.assembler.jcc("b", &low);
+        self.assembler.cmp_imm("r9", 90); // 'Z'
+        self.assembler.jcc("a", &low);
+        self.assembler.add_imm("r9", 32);
+        self.assembler.jmp(&store);
+        self.assembler.label(&low);
+        self.assembler.cmp_imm("r9", 97); // 'a'
+        self.assembler.jcc("b", &store);
+        self.assembler.cmp_imm("r9", 122); // 'z'
+        self.assembler.jcc("a", &store);
+        self.assembler.add_imm("r9", -32);
+        self.assembler.label(&store);
+        self.assembler.lea_scale("rcx", "rax", "rsi", 0, 0);
+        self.assembler.mov_store8("rcx", 0, "r9");
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.jmp(&scan);
+        self.assembler.label(&done);
+    }
+
     fn emit_bytes_chr(&mut self, arguments: &[Expr], homes: &[(i64, &str)], reverse: bool) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
         self.assembler.push("rax"); // ptr
@@ -12405,7 +12483,7 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
     }
 
-    fn emit_bytes_count(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+    fn emit_bytes_count(&mut self, arguments: &[Expr], homes: &[(i64, &str)], nocase: bool) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
         self.assembler.push("rax"); // hay.ptr
         self.assembler.push("rdx"); // hay.len
@@ -12437,11 +12515,17 @@ Some((*slot, *index_slot))
         self.depth += 32;
         self.assembler.mov_reg_reg("rax", "rcx"); // rax = max_pos during outer scan
         self.assembler.movzx_load8("r9", "r8");   // r9 = needle[0] during outer scan
+        if nocase {
+            self.emit_ascii_fold("r9");
+        }
         self.assembler.xor_zero("rsi");           // pos = 0
         self.assembler.label(&outer);
         self.assembler.cmp_reg_reg("rsi", "rax");
         self.assembler.jcc("a", &finish);
         self.assembler.movzx_load8_sib("rcx", "rdx", "rsi");
+        if nocase {
+            self.emit_ascii_fold("rcx");
+        }
         self.assembler.cmp_reg_reg("rcx", "r9");
         self.assembler.jcc("e", &check_rest);
         self.assembler.add_imm("rsi", 1);
@@ -12455,6 +12539,10 @@ Some((*slot, *index_slot))
         self.assembler.jcc("ae", &matched);
         self.assembler.movzx_load8_sib("rcx", "rax", "rdi");
         self.assembler.movzx_load8_sib("r9", "r8", "rdi");
+        if nocase {
+            self.emit_ascii_fold("rcx");
+            self.emit_ascii_fold("r9");
+        }
         self.assembler.cmp_reg_reg("rcx", "r9");
         self.assembler.jcc("ne", &next_reload);
         self.assembler.add_imm("rdi", 1);
@@ -12462,6 +12550,9 @@ Some((*slot, *index_slot))
         self.assembler.label(&next_reload);
         self.assembler.mov_load_rsp_disp(16, "rax");
         self.assembler.movzx_load8("r9", "r8");
+        if nocase {
+            self.emit_ascii_fold("r9");
+        }
         self.assembler.add_imm("rsi", 1);
         self.assembler.jmp(&outer);
         self.assembler.label(&matched);
@@ -12472,6 +12563,9 @@ Some((*slot, *index_slot))
         self.assembler.binary(0x01, "rsi", "r9");
         self.assembler.mov_load_rsp_disp(16, "rax");
         self.assembler.movzx_load8("r9", "r8");
+        if nocase {
+            self.emit_ascii_fold("r9");
+        }
         self.assembler.jmp(&outer);
         self.assembler.label(&finish);
         self.assembler.pop("rax");
@@ -12484,7 +12578,7 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
     }
 
-    fn emit_bytes_replace(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+    fn emit_bytes_replace(&mut self, arguments: &[Expr], homes: &[(i64, &str)], nocase: bool) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
         self.assembler.push("rax"); // [rsp+72] s.ptr
         self.assembler.push("rdx"); // [rsp+64] s.len
@@ -12538,6 +12632,10 @@ Some((*slot, *index_slot))
         self.assembler.jcc("ae", &p1_match);
         self.assembler.movzx_load8_sib("rcx", "rax", "rdi");
         self.assembler.movzx_load8_sib("r9", "r8", "rdi");
+        if nocase {
+            self.emit_ascii_fold("rcx");
+            self.emit_ascii_fold("r9");
+        }
         self.assembler.cmp_reg_reg("rcx", "r9");
         self.assembler.jcc("ne", &p1_next);
         self.assembler.add_imm("rdi", 1);
@@ -12587,6 +12685,10 @@ Some((*slot, *index_slot))
         self.assembler.jcc("ae", &p2_match);
         self.assembler.movzx_load8_sib("rdx", "rax", "rcx");
         self.assembler.movzx_load8_sib("rsi", "r8", "rcx");
+        if nocase {
+            self.emit_ascii_fold("rdx");
+            self.emit_ascii_fold("rsi");
+        }
         self.assembler.cmp_reg_reg("rdx", "rsi");
         self.assembler.jcc("ne", &p2_mismatch);
         self.assembler.add_imm("rcx", 1);
@@ -14596,6 +14698,62 @@ Some((*slot, *index_slot))
         }
         self.assembler.mov_reg_reg("rax", "r8");
         self.assembler.mov_load_rsp_disp(16, "rdx");
+        self.assembler.pop("rdi");
+        self.assembler.add_rsp(32);
+        self.depth -= 40;
+        self.assembler.label(&done);
+    }
+
+    /// `bytes_center(s, width, fill) -> []u8`: centers `s` in an arena buffer of
+    /// `width` bytes padded with `fill` (extra byte goes on the right when the
+    /// padding is odd); when `s.len >= width` returns `s` unchanged without
+    /// allocating (ADR-715).
+    fn emit_bytes_center(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rax"); // s.ptr
+        self.assembler.push("rdx"); // s.len
+        self.depth += 16;
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.push("rax"); // width
+        self.depth += 8;
+        self.emit_expression(&arguments[2], homes);
+        self.assembler.mov_reg_reg("r8", "rax"); // fill
+        self.assembler.pop("rcx"); // width
+        self.assembler.pop("rdx"); // s.len
+        self.assembler.pop("rax"); // s.ptr
+        self.depth -= 24;
+        let done = self.fresh("bctr.done");
+        self.assembler.cmp_reg_reg("rdx", "rcx");
+        self.assembler.jcc("ge", &done);
+        self.assembler.push("rax"); // [rsp+24] s.ptr
+        self.assembler.push("rdx"); // [rsp+16] s.len
+        self.assembler.push("rcx"); // [rsp+8]  width
+        self.assembler.push("r8");  // [rsp+0]  fill
+        self.depth += 32;
+        self.emit_arena_bump(); // rcx = width, returns rax = dst
+        self.assembler.push("rdi");
+        self.depth += 8;
+        // Stack: [rsp+0]=rdi, [rsp+8]=fill, [rsp+16]=width, [rsp+24]=s.len, [rsp+32]=s.ptr
+        self.assembler.mov_reg_reg("r9", "rax");  // save dst
+        self.assembler.mov_reg_reg("rdi", "rax"); // cursor
+        // pad_len = width - s.len; left = pad_len >> 1; right = pad_len - left
+        self.assembler.mov_load_rsp_disp(16, "rax"); // width
+        self.assembler.mov_load_rsp_disp(24, "rcx"); // s.len
+        self.assembler.binary(0x29, "rax", "rcx");   // rax = pad_len
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.assembler.shift_imm(5, "rcx", 1);       // rcx = left
+        self.assembler.mov_reg_reg("r8", "rax");
+        self.assembler.binary(0x29, "r8", "rcx");    // r8 = right
+        self.assembler.mov_load_rsp_disp(8, "rax");  // fill byte in al
+        self.assembler.rep_stosb();                  // left fill
+        self.assembler.mov_load_rsp_disp(32, "rsi"); // s.ptr
+        self.assembler.mov_load_rsp_disp(24, "rcx"); // s.len
+        self.assembler.rep_movsb();                  // s
+        self.assembler.mov_load_rsp_disp(8, "rax");  // fill
+        self.assembler.mov_reg_reg("rcx", "r8");     // right
+        self.assembler.rep_stosb();                  // right fill
+        self.assembler.mov_reg_reg("rax", "r9");     // dst
+        self.assembler.mov_load_rsp_disp(16, "rdx"); // width
         self.assembler.pop("rdi");
         self.assembler.add_rsp(32);
         self.depth -= 40;
