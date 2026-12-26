@@ -2129,3 +2129,109 @@ fn wave32_sha512_builtins_work() {
         "64\n1\n128\n1\n1\n1\n1\n1\n1\n1\n1\n1\n48\n96\n1\n1\n1\n1\n64\n128\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n"
     );
 }
+
+#[test]
+fn wave33_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        let raw_arr: [10]u8 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];\n\
+        let raw_s: []u8 = raw_arr[..];\n\
+        let hi_arr: [3]u8 = [251, 255, 191];\n\
+        let hi_s: []u8 = hi_arr[..];\n\
+        print(slice_len(base64url_encode(b\"\")));\n\
+        print(slice_eq(base64url_encode(b\"f\"), b\"Zg==\"));\n\
+        print(slice_eq(base64url_encode(b\"fo\"), b\"Zm8=\"));\n\
+        print(slice_eq(base64url_encode(b\"foo\"), b\"Zm9v\"));\n\
+        print(slice_eq(base64url_encode(b\"foob\"), b\"Zm9vYg==\"));\n\
+        print(slice_eq(base64url_encode(b\"fooba\"), b\"Zm9vYmE=\"));\n\
+        print(slice_eq(base64url_encode(b\"foobar\"), b\"Zm9vYmFy\"));\n\
+        print(slice_eq(base64url_encode(hi_s), b\"-_-_\"));\n\
+        print(slice_eq(base64url_encode(raw_s), b\"AAECAwQFBgcICQ==\"));\n\
+        print(slice_eq(base64url_encode(b\"hello world!\"), b\"aGVsbG8gd29ybGQh\"));\n\
+        print(slice_len(base64url_encode_unpadded(b\"\")));\n\
+        print(slice_eq(base64url_encode_unpadded(b\"f\"), b\"Zg\"));\n\
+        print(slice_eq(base64url_encode_unpadded(b\"fo\"), b\"Zm8\"));\n\
+        print(slice_eq(base64url_encode_unpadded(b\"foo\"), b\"Zm9v\"));\n\
+        print(slice_eq(base64url_encode_unpadded(b\"foob\"), b\"Zm9vYg\"));\n\
+        print(slice_eq(base64url_encode_unpadded(b\"fooba\"), b\"Zm9vYmE\"));\n\
+        print(slice_eq(base64url_encode_unpadded(b\"foobar\"), b\"Zm9vYmFy\"));\n\
+        print(slice_eq(base64url_encode_unpadded(hi_s), b\"-_-_\"));\n\
+        print(slice_eq(base64url_encode_unpadded(raw_s), b\"AAECAwQFBgcICQ\"));\n\
+        print(slice_len(base64url_encode_unpadded(b\"hello world!\")));\n\
+        print(slice_eq(base64url_decode(b\"Zg==\"), b\"f\"));\n\
+        print(slice_eq(base64url_decode(b\"Zg\"), b\"f\"));\n\
+        print(slice_eq(base64url_decode(b\"Zm8=\"), b\"fo\"));\n\
+        print(slice_eq(base64url_decode(b\"Zm8\"), b\"fo\"));\n\
+        print(slice_eq(base64url_decode(b\"Zm9v\"), b\"foo\"));\n\
+        print(slice_eq(base64url_decode(b\"Zm9vYg==\"), b\"foob\"));\n\
+        print(slice_eq(base64url_decode(b\"Zm9vYg\"), b\"foob\"));\n\
+        print(slice_eq(base64url_decode(b\"Zm9vYmE=\"), b\"fooba\"));\n\
+        print(slice_eq(base64url_decode(b\"Zm9vYmE\"), b\"fooba\"));\n\
+        print(slice_eq(base64url_decode(b\"Zm9vYmFy\"), b\"foobar\"));\n\
+        print(slice_eq(base64url_decode(b\"-_-_\"), hi_s));\n\
+        print(slice_eq(hex_encode(base64url_decode(b\"AAECAwQFBgcICQ\")), b\"00010203040506070809\"));\n\
+        print(slice_eq(base64url_decode(base64url_encode(raw_s)), raw_s));\n\
+        print(slice_eq(base64url_decode(base64url_encode_unpadded(raw_s)), raw_s));\n\
+        print(slice_len(base64url_decode(b\"\")));\n\
+        print(slice_len(base64url_decode(b\"Z\")));\n\
+        print(slice_len(base64url_decode(b\"AAAAA\")));\n\
+        print(slice_len(base64url_decode(b\"Zm9v!\")));\n\
+        print(slice_len(base64url_decode(b\"+/+/\")));\n\
+        print(slice_len(base64url_decode(b\"Zg=\")));\n\
+        print(slice_len(base64url_decode(b\"Zg=a\")));\n\
+        print(slice_len(base64url_decode(b\"Z===\")));\n\
+        print(slice_len(base64url_decode(b\"Zm9+\")));\n\
+        print(slice_len(base64_decode(b\"-_-_\")));\n\
+        print(slice_len(hash_sha224(b\"\")));\n\
+        print(slice_len(hash_sha224_hex(b\"\")));\n\
+        print(slice_eq(hash_sha224_hex(b\"\"), b\"d14a028c2a3a2bc9476102bb288234c415a2b01f828ea62ac5b3e42f\"));\n\
+        print(slice_eq(hash_sha224_hex(b\"abc\"), b\"23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7\"));\n\
+        print(slice_eq(hex_encode(hash_sha224(b\"abc\")), hash_sha224_hex(b\"abc\")));\n\
+        print(slice_eq(hash_sha224_hex(b\"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq\"), b\"75388b16512776cc5dba5da1fd890150b0c6455cb4f58b1952522525\"));\n\
+        let a55: []u8 = bytes_repeat(b\"a\", 55);\n\
+        print(slice_eq(hash_sha224_hex(a55), b\"fb0bd626a70c28541dfa781bb5cc4d7d7f56622a58f01a0b1ddd646f\"));\n\
+        let a56: []u8 = bytes_repeat(b\"a\", 56);\n\
+        print(slice_eq(hash_sha224_hex(a56), b\"d40854fc9caf172067136f2e29e1380b14626bf6f0dd06779f820dcd\"));\n\
+        let a57: []u8 = bytes_repeat(b\"a\", 57);\n\
+        print(slice_eq(hash_sha224_hex(a57), b\"b5d09534784ab6578128bce7f28a96a56e3b45c4f734f74739076249\"));\n\
+        let a64: []u8 = bytes_repeat(b\"a\", 64);\n\
+        print(slice_eq(hash_sha224_hex(a64), b\"a88cd5cde6d6fe9136a4e58b49167461ea95d388ca2bdb7afdc3cbf4\"));\n\
+        let a65: []u8 = bytes_repeat(b\"a\", 65);\n\
+        print(slice_eq(hash_sha224_hex(a65), b\"ff8716f600af42959d0efb52e1f21b01bb328733009344d511c299fb\"));\n\
+        let a127: []u8 = bytes_repeat(b\"a\", 127);\n\
+        print(slice_eq(hash_sha224_hex(a127), b\"0822db3f33424aead078f71ed05f30edc077a3c254b7c79c89a7a4a1\"));\n\
+        let a128: []u8 = bytes_repeat(b\"a\", 128);\n\
+        print(slice_eq(hash_sha224_hex(a128), b\"39873a2441c56608137850f4c54dde157710b9a2b83c8bdc756dd643\"));\n\
+        let a129: []u8 = bytes_repeat(b\"a\", 129);\n\
+        print(slice_eq(hash_sha224_hex(a129), b\"321318841bcc3d0da8185fdd8643f3e4ac629d18f298fc141324074f\"));\n\
+        let bs1a: [1]u8 = [92];\n\
+        let bs1: []u8 = bs1a[..];\n\
+        let unc_a: [3]u8 = [92, 92, 115];\n\
+        let unc: []u8 = unc_a[..];\n\
+        let win_a: [4]u8 = [67, 58, 92, 120];\n\
+        let win: []u8 = win_a[..];\n\
+        let drive_a: [2]u8 = [67, 58];\n\
+        let drive: []u8 = drive_a[..];\n\
+        let rel_a: [4]u8 = [67, 58, 120, 121];\n\
+        let rel: []u8 = rel_a[..];\n\
+        let digit_a: [5]u8 = [49, 58, 102, 111, 111];\n\
+        let digit: []u8 = digit_a[..];\n\
+        print(path_is_absolute(b\"/\"));\n\
+        print(path_is_absolute(b\"/etc/passwd\"));\n\
+        print(path_is_absolute(bs1));\n\
+        print(path_is_absolute(unc));\n\
+        print(path_is_absolute(win));\n\
+        print(path_is_absolute(b\"c:/x\"));\n\
+        print(path_is_absolute(b\"a:/\"));\n\
+        print(path_is_absolute(drive));\n\
+        print(path_is_absolute(rel));\n\
+        print(path_is_absolute(digit));\n\
+        print(path_is_absolute(b\"a/b\"));\n\
+        print(path_is_absolute(b\"abc\"));\n\
+        print(path_is_absolute(b\"\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave33-stdlib", source),
+        "0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n16\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n28\n56\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n0\n0\n0\n0\n0\n"
+    );
+}
