@@ -2584,3 +2584,64 @@ fn wave38_builtins_work() {
         "0\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n0\n1\n1\n1\n0\n1\n0\n1\n0\n1\n0\n1\n0\n1\n1\n1\n0\n0\n0\n1\n0\n1\n0\n0\n3\n1\n1\n"
     );
 }
+
+#[test]
+fn wave39_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(bytes_split_char_count(b\"\", 44));\n\
+        print(bytes_split_char_count(b\"a\", 44));\n\
+        print(bytes_split_char_count(b\"a,b,c\", 44));\n\
+        print(bytes_split_char_count(b\",\", 44));\n\
+        print(bytes_split_char_count(b\"a,,b\", 44));\n\
+        print(bytes_split_char_count(b\"a,\", 44));\n\
+        print(bytes_split_char_count(b\",a\", 44));\n\
+        print(bytes_split_char_count(b\"a,b\", 300));\n\
+        print(bytes_split_char_count(b\"abc\", 44));\n\
+        print(slice_len(bytes_title_case(b\"\")));\n\
+        print(slice_eq(bytes_title_case(b\"hello WORLD\"), b\"Hello World\"));\n\
+        print(slice_eq(bytes_title_case(b\"hELLO wORLD\"), b\"Hello World\"));\n\
+        print(slice_eq(bytes_title_case(b\"foo-bar\"), b\"Foo-Bar\"));\n\
+        print(slice_eq(bytes_title_case(b\"a_b\"), b\"A_B\"));\n\
+        print(slice_eq(bytes_title_case(b\"a1b c2D\"), b\"A1b C2d\"));\n\
+        print(slice_eq(bytes_title_case(b\"123abc\"), b\"123abc\"));\n\
+        print(slice_eq(bytes_title_case(b\"  hi\"), b\"  Hi\"));\n\
+        print(slice_eq(bytes_title_case(b\"don't stop\"), b\"Don'T Stop\"));\n\
+        let hi_tc_arr: [4]u8 = [97, 66, 195, 169];\n\
+        let hi_tc_s: []u8 = hi_tc_arr[..];\n\
+        print(slice_eq(hex_encode(bytes_title_case(hi_tc_s)), b\"4162c3a9\"));\n\
+
+        print(slice_eq(bytes_trim_byte(b\"///abc///\", 47), b\"abc\"));\n\
+        print(slice_len(bytes_trim_byte(b\"///\", 47)));\n\
+        print(slice_eq(bytes_trim_byte(b\"abc\", 47), b\"abc\"));\n\
+        print(slice_len(bytes_trim_byte(b\"\", 47)));\n\
+        print(slice_eq(bytes_trim_byte(b\"aaabaaa\", 97), b\"b\"));\n\
+        print(slice_eq(bytes_trim_byte(b\",a,b,\", 300), b\"a,b\"));\n\
+        let nx_arr: [2]u8 = [0, 1];\n\
+        let nx_s: []u8 = nx_arr[..];\n\
+        print(slice_eq(hex_encode(bytes_trim_byte(nx_s, 0)), b\"01\"));\n\
+        print(bytes_common_prefix(b\"abcde\", b\"abxyz\"));\n\
+        print(bytes_common_prefix(b\"abc\", b\"abc\"));\n\
+        print(bytes_common_prefix(b\"abc\", b\"\"));\n\
+        print(bytes_common_prefix(b\"\", b\"\"));\n\
+        print(bytes_common_prefix(b\"abc\", b\"xyz\"));\n\
+        print(bytes_common_prefix(b\"abcdef\", b\"abc\"));\n\
+        print(bytes_common_suffix(b\"abcde\", b\"xyzde\"));\n\
+        print(bytes_common_suffix(b\"abc\", b\"abc\"));\n\
+        print(bytes_common_suffix(b\"abc\", b\"\"));\n\
+        print(bytes_common_suffix(b\"abc\", b\"ab\"));\n\
+        print(bytes_common_suffix(b\"abcab\", b\"ab\"));\n\
+        print(bytes_common_suffix(b\"aaaa\", b\"aa\"));\n\
+        print(bytes_common_suffix(b\"abc\", b\"xbc\"));\n\
+        print(bytes_contains_byte(b\"banana\", 97));\n\
+        print(bytes_contains_byte(b\"banana\", 122));\n\
+        print(bytes_contains_byte(b\"\", 97));\n\
+        print(bytes_contains_byte(b\"abc\", 300));\n\
+        print(bytes_contains_byte(b\"a,b\", 300));\n\
+        print(bytes_contains_byte(nx_s, 0));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave39-stdlib", source),
+        "0\n1\n3\n2\n3\n2\n2\n2\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n0\n1\n1\n1\n2\n3\n0\n0\n0\n3\n2\n3\n0\n0\n2\n2\n2\n1\n0\n0\n0\n1\n1\n"
+    );
+}
