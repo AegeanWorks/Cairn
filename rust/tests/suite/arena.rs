@@ -2408,3 +2408,65 @@ fn wave35_builtins_work() {
         "32\n1\n64\n1\n1\n1\n48\n96\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n3\n1\n3\n1\n4\n1\n0\n0\n2\n1\n0\n1\n1\n1\n0\n0\n1\n1\n0\n0\n0\n1\n0\n"
     );
 }
+
+#[test]
+fn wave36_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(bytes_starts_with_nocase(b\"Hello World\", b\"hello\"));\n\
+        print(bytes_starts_with_nocase(b\"Hello\", b\"HELLO\"));\n\
+        print(bytes_starts_with_nocase(b\"Hello\", b\"hello!\"));\n\
+        print(bytes_starts_with_nocase(b\"Hello\", b\"\"));\n\
+        print(bytes_starts_with_nocase(b\"\", b\"\"));\n\
+        print(bytes_starts_with_nocase(b\"HeLLo\", b\"hEll\"));\n\
+        print(bytes_ends_with_nocase(b\"Hello.TXT\", b\".txt\"));\n\
+        print(bytes_ends_with_nocase(b\"Hello.TXT\", b\"txt\"));\n\
+        print(bytes_ends_with_nocase(b\"Hello\", b\"HELLO\"));\n\
+        print(bytes_ends_with_nocase(b\"Hello\", b\"helloo\"));\n\
+        print(bytes_ends_with_nocase(b\"Hello\", b\"\"));\n\
+        print(bytes_ends_with_nocase(b\"HeLLo\", b\"lLO\"));\n\
+        print(bytes_find_nocase(b\"Hello World\", b\"WORLD\"));\n\
+        print(bytes_find_nocase(b\"ABCabc\", b\"bC\"));\n\
+        print(bytes_find_nocase(b\"abc\", b\"z\"));\n\
+        print(bytes_find_nocase(b\"abc\", b\"\"));\n\
+        print(bytes_find_nocase(b\"ABC\", b\"abcd\"));\n\
+        print(bytes_find_nocase(b\"AbCdEf\", b\"cdE\"));\n\
+        let hi_arr: [3]u8 = [65, 128, 66];\n\
+        let hi_s: []u8 = hi_arr[..];\n\
+        let hi_n: [2]u8 = [128, 98];\n\
+        let hi_ns: []u8 = hi_n[..];\n\
+        print(bytes_find_nocase(hi_s, hi_ns));\n\
+        let hi2_arr: [4]u8 = [97, 195, 169, 98];\n\
+        let hi2_s: []u8 = hi2_arr[..];\n\
+        let hi2_n: [2]u8 = [195, 169];\n\
+        let hi2_ns: []u8 = hi2_n[..];\n\
+        print(bytes_find_nocase(hi2_s, hi2_ns));\n\
+        print(slice_eq(bytes_strip_prefix_nocase(b\"HelloWorld\", b\"hello\"), b\"World\"));\n\
+        print(slice_eq(bytes_strip_prefix_nocase(b\"HelloWorld\", b\"world\"), b\"HelloWorld\"));\n\
+        print(slice_len(bytes_strip_prefix_nocase(b\"Hello\", b\"HELLO\")));\n\
+        print(slice_eq(bytes_strip_prefix_nocase(b\"Hello\", b\"\"), b\"Hello\"));\n\
+        print(slice_eq(bytes_strip_prefix_nocase(b\"HeLLoX\", b\"hEll\"), b\"oX\"));\n\
+        print(bytes_count_byte(b\"banana\", 97));\n\
+        print(bytes_count_byte(b\"banana\", 122));\n\
+        print(bytes_count_byte(b\"\", 97));\n\
+        print(bytes_count_byte(b\"aa\", 353));\n\
+        let nul_cnt: [4]u8 = [0, 1, 0, 0];\n\
+        let nul_cnt_s: []u8 = nul_cnt[..];\n\
+        print(bytes_count_byte(nul_cnt_s, 0));\n\
+        print(bytes_count_byte(b\"aaaa\", 97));\n\
+        print(bytes_word_count(b\"\"));\n\
+        print(bytes_word_count(b\"   \"));\n\
+        print(bytes_word_count(b\"one\"));\n\
+        print(bytes_word_count(b\"  foo\\tbar\\nbaz  \"));\n\
+        print(bytes_word_count(b\"a  b\"));\n\
+        let crlf_w: [4]u8 = [97, 13, 10, 98];\n\
+        let crlf_w_s: []u8 = crlf_w[..];\n\
+        print(bytes_word_count(crlf_w_s));\n\
+        print(bytes_word_count(b\" one \"));\n\
+        print(bytes_word_count(b\"a b c d\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave36-stdlib", source),
+        "1\n1\n0\n1\n1\n1\n1\n1\n1\n0\n1\n1\n6\n1\n-1\n0\n-1\n2\n1\n1\n1\n1\n0\n1\n1\n3\n0\n0\n2\n3\n4\n0\n0\n1\n3\n2\n2\n1\n4\n"
+    );
+}

@@ -7407,11 +7407,15 @@ Some((*slot, *index_slot))
                 return;
             }
             "bytes_find" => {
-                self.emit_bytes_find(arguments, homes, false);
+                self.emit_bytes_find(arguments, homes, false, false);
+                return;
+            }
+            "bytes_find_nocase" => {
+                self.emit_bytes_find(arguments, homes, false, true);
                 return;
             }
             "bytes_contains" => {
-                self.emit_bytes_find(arguments, homes, true);
+                self.emit_bytes_find(arguments, homes, true, false);
                 return;
             }
             "bytes_rfind" => {
@@ -7419,11 +7423,27 @@ Some((*slot, *index_slot))
                 return;
             }
             "bytes_starts_with" => {
-                self.emit_bytes_affix(arguments, homes, false);
+                self.emit_bytes_affix(arguments, homes, false, false);
+                return;
+            }
+            "bytes_starts_with_nocase" => {
+                self.emit_bytes_affix(arguments, homes, false, true);
                 return;
             }
             "bytes_ends_with" => {
-                self.emit_bytes_affix(arguments, homes, true);
+                self.emit_bytes_affix(arguments, homes, true, false);
+                return;
+            }
+            "bytes_ends_with_nocase" => {
+                self.emit_bytes_affix(arguments, homes, true, true);
+                return;
+            }
+            "bytes_count_byte" => {
+                self.emit_bytes_count_byte(arguments, homes);
+                return;
+            }
+            "bytes_word_count" => {
+                self.emit_bytes_word_count(arguments, homes);
                 return;
             }
             "bytes_to_lower" => {
@@ -7771,11 +7791,15 @@ Some((*slot, *index_slot))
                 return;
             }
             "bytes_strip_prefix" => {
-                self.emit_bytes_strip_affix(arguments, homes, false);
+                self.emit_bytes_strip_affix(arguments, homes, false, false);
+                return;
+            }
+            "bytes_strip_prefix_nocase" => {
+                self.emit_bytes_strip_affix(arguments, homes, false, true);
                 return;
             }
             "bytes_strip_suffix" => {
-                self.emit_bytes_strip_affix(arguments, homes, true);
+                self.emit_bytes_strip_affix(arguments, homes, true, false);
                 return;
             }
             "buf_push_repeat" => {
@@ -11402,7 +11426,90 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
     }
 
-    fn emit_bytes_find(&mut self, arguments: &[Expr], homes: &[(i64, &str)], contains_only: bool) {
+    /// Fold an ASCII uppercase letter in `reg` to lowercase in place, leaving
+    /// every other byte value untouched (ADR-714).
+    fn emit_ascii_fold(&mut self, reg: &str) {
+        let skip = self.fresh("fold.skip");
+        self.assembler.cmp_imm(reg, 65); // 'A'
+        self.assembler.jcc("b", &skip);
+        self.assembler.cmp_imm(reg, 90); // 'Z'
+        self.assembler.jcc("a", &skip);
+        self.assembler.add_imm(reg, 32);
+        self.assembler.label(&skip);
+    }
+
+    /// `bytes_count_byte(s, byte) -> i64`: count occurrences of the low byte of
+    /// `byte` in `s` (ADR-714).
+    fn emit_bytes_count_byte(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rax");
+        self.assembler.push("rdx");
+        self.depth += 16;
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.assembler.mov_imm32("rdx", 255);
+        self.assembler.binary(0x21, "rcx", "rdx"); // target byte
+        self.assembler.pop("r9");
+        self.assembler.pop("r8");
+        self.depth -= 16;
+        let loop_lbl = self.fresh("cb.loop");
+        let next = self.fresh("cb.next");
+        let done = self.fresh("cb.done");
+        self.assembler.xor_zero("rsi");
+        self.assembler.xor_zero("rax");
+        self.assembler.label(&loop_lbl);
+        self.assembler.cmp_reg_reg("rsi", "r9");
+        self.assembler.jcc("ae", &done);
+        self.assembler.movzx_load8_sib("rdx", "r8", "rsi");
+        self.assembler.cmp_reg_reg("rdx", "rcx");
+        self.assembler.jcc("ne", &next);
+        self.assembler.add_imm("rax", 1);
+        self.assembler.label(&next);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.jmp(&loop_lbl);
+        self.assembler.label(&done);
+    }
+
+    /// `bytes_word_count(s) -> i64`: count whitespace-separated tokens where
+    /// whitespace is space, tab, LF, or CR — matching `bytes_split_whitespace`
+    /// (ADR-714).
+    fn emit_bytes_word_count(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.mov_reg_reg("r8", "rax");
+        self.assembler.mov_reg_reg("r9", "rdx");
+        let loop_lbl = self.fresh("wc.loop");
+        let ws = self.fresh("wc.ws");
+        let next = self.fresh("wc.next");
+        let done = self.fresh("wc.done");
+        self.assembler.xor_zero("rsi");
+        self.assembler.xor_zero("rax"); // count
+        self.assembler.xor_zero("rdx"); // in_word
+        self.assembler.label(&loop_lbl);
+        self.assembler.cmp_reg_reg("rsi", "r9");
+        self.assembler.jcc("ae", &done);
+        self.assembler.movzx_load8_sib("rcx", "r8", "rsi");
+        self.assembler.cmp_imm("rcx", 32);
+        self.assembler.jcc("e", &ws);
+        self.assembler.cmp_imm("rcx", 9);
+        self.assembler.jcc("e", &ws);
+        self.assembler.cmp_imm("rcx", 10);
+        self.assembler.jcc("e", &ws);
+        self.assembler.cmp_imm("rcx", 13);
+        self.assembler.jcc("e", &ws);
+        self.assembler.test("rdx");
+        self.assembler.jcc("nz", &next);
+        self.assembler.add_imm("rax", 1);
+        self.assembler.mov_imm32("rdx", 1);
+        self.assembler.jmp(&next);
+        self.assembler.label(&ws);
+        self.assembler.xor_zero("rdx");
+        self.assembler.label(&next);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.jmp(&loop_lbl);
+        self.assembler.label(&done);
+    }
+
+    fn emit_bytes_find(&mut self, arguments: &[Expr], homes: &[(i64, &str)], contains_only: bool, nocase: bool) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
         self.assembler.push("rax"); // hay.ptr
         self.assembler.push("rdx"); // hay.len
@@ -11433,11 +11540,17 @@ Some((*slot, *index_slot))
         self.depth += 24;
         self.assembler.mov_reg_reg("rax", "rcx"); // rax = max_pos during outer scan
         self.assembler.movzx_load8("r9", "r8");   // r9 = needle[0] during outer scan
+        if nocase {
+            self.emit_ascii_fold("r9");
+        }
         self.assembler.xor_zero("rsi");           // pos = 0
         self.assembler.label(&outer);
         self.assembler.cmp_reg_reg("rsi", "rax");
         self.assembler.jcc("a", &not_found);
         self.assembler.movzx_load8_sib("rcx", "rdx", "rsi");
+        if nocase {
+            self.emit_ascii_fold("rcx");
+        }
         self.assembler.cmp_reg_reg("rcx", "r9");
         self.assembler.jcc("e", &check_rest);
         self.assembler.add_imm("rsi", 1);
@@ -11451,6 +11564,10 @@ Some((*slot, *index_slot))
         self.assembler.jcc("ae", &found);
         self.assembler.movzx_load8_sib("rcx", "rax", "rdi");
         self.assembler.movzx_load8_sib("r9", "r8", "rdi");
+        if nocase {
+            self.emit_ascii_fold("rcx");
+            self.emit_ascii_fold("r9");
+        }
         self.assembler.cmp_reg_reg("rcx", "r9");
         self.assembler.jcc("ne", &next_reload);
         self.assembler.add_imm("rdi", 1);
@@ -11458,6 +11575,9 @@ Some((*slot, *index_slot))
         self.assembler.label(&next_reload);
         self.assembler.mov_load_rsp_disp(8, "rax");
         self.assembler.movzx_load8("r9", "r8");
+        if nocase {
+            self.emit_ascii_fold("r9");
+        }
         self.assembler.add_imm("rsi", 1);
         self.assembler.jmp(&outer);
         self.assembler.label(&found);
@@ -11827,7 +11947,7 @@ Some((*slot, *index_slot))
         self.depth -= 48;
     }
 
-    fn emit_bytes_affix(&mut self, arguments: &[Expr], homes: &[(i64, &str)], is_suffix: bool) {
+    fn emit_bytes_affix(&mut self, arguments: &[Expr], homes: &[(i64, &str)], is_suffix: bool, nocase: bool) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
         self.assembler.push("rax"); // s.ptr
         self.assembler.push("rdx"); // s.len
@@ -11854,6 +11974,10 @@ Some((*slot, *index_slot))
         self.assembler.jcc("ae", &yes);
         self.assembler.movzx_load8_sib("rax", "rdx", "rsi");
         self.assembler.movzx_load8_sib("rcx", "r8", "rsi");
+        if nocase {
+            self.emit_ascii_fold("rax");
+            self.emit_ascii_fold("rcx");
+        }
         self.assembler.cmp_reg_reg("rax", "rcx");
         self.assembler.jcc("ne", &no);
         self.assembler.add_imm("rsi", 1);
@@ -15626,7 +15750,7 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
     }
 
-    fn emit_bytes_strip_affix(&mut self, arguments: &[Expr], homes: &[(i64, &str)], is_suffix: bool) {
+    fn emit_bytes_strip_affix(&mut self, arguments: &[Expr], homes: &[(i64, &str)], is_suffix: bool, nocase: bool) {
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
         self.assembler.push("rax"); // s.ptr
         self.assembler.push("rdx"); // s.len
@@ -15661,6 +15785,10 @@ Some((*slot, *index_slot))
         let miss = self.fresh("bstripa.miss");
         self.assembler.push("rax");
         self.assembler.movzx_load8_sib("rax", "r8", "rsi");
+        if nocase {
+            self.emit_ascii_fold("rdi");
+            self.emit_ascii_fold("rax");
+        }
         self.assembler.cmp_reg_reg("rdi", "rax");
         self.assembler.pop("rax");
         self.assembler.jcc("ne", &miss);
