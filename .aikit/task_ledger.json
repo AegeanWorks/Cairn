@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798294101.37725,
-    "completed_head": "06e5173d32e2b9ce67b0a9c9677764a38f117262",
-    "completed_tree": "53151efcdd77e2983b55ad505bc7dbac66ea663c",
+    "completed_at": 1798302319.6715,
+    "completed_head": "3b7b8ffb0c14f977ca12ea988e70696cec8d4ce8",
+    "completed_tree": "ed5c3c96a15453126f5d5643e19680304c1cf89d",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798301252.0634,
+    "lease_until": 1798309466.44172,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave35",
-    "updated_at": 1798294052.0634,
+    "task_id": "cairn-stdlib-wave36",
+    "updated_at": 1798302266.44172,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,86 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[3/3] Implemented bytes_utf32le_valid/len/encode/decode and bytes_utf32be_valid/len/encode/decode; 517/517 tests + 591/591 golden hashes pass; ADR-707; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "f71e33c839a48f33da2af1308374f8fb19897b44",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave29",
-      "timestamp": 1798223543.35261,
-      "timestamp_str": "2026-12-25 21:32:23",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-stdlib-wave29' completed successfully.",
-      "head": "f71e33c839a48f33da2af1308374f8fb19897b44",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-stdlib-wave29",
-      "timestamp": 1798223889.03009,
-      "timestamp_str": "2026-12-25 21:38:09"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/3] Extend UTF-32 codecs with BOM support: bytes_utf32le_encode_bom, bytes_utf32be_encode_bom, bytes_utf32_decode_auto plus UTF-32 BOM codes 4/5 in bytes_has_bom/bytes_strip_bom in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-708, KB, and deliver",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md"
-      ],
-      "head": "267eca9ea7ac58ba084d9d765984c4a3018d7f6e",
-      "impact_assessment": {
-        "benefits": "Symmetric BOM-aware Unicode pipeline across UTF-8/UTF-16/UTF-32: auto-detection for UTF-32 files, zero-allocation stripping of 4-byte marks, and convenient BOM-emitting encoders, all inline x86-64 with zero baseline binary overhead.",
-        "mitigation": "Verified zero collisions via git grep -w; extend emit_utf32_encode with bom flag; extract emit_utf32_decode_loop and add emit_utf32_decode_auto; add 4-byte BOM branches in has_bom/strip_bom; register new builtins in uses_arena and builtin_return; add failing-first tests covering 4/5 classification, UTF-16 fallback on FF FE 00 01, stripping, encode hex vectors for LE/BE and empty, auto decode BOM/no-BOM/misaligned/surrogate/range errors.",
-        "risks": "contract: new builtins must not collide with corpus/library and must not alter baseline IAT; existing bytes_has_bom/strip_bom behavior for 2/3-byte inputs must remain intact (codes 1/2/3); dependency: zero new crates; concurrency: single-threaded arena/stack ops; state: 4-byte BOM checks must run before UTF-16 2-byte checks so FF FE 00 00 is not misclassified as code 2; emit_utf32_encode with bom allocates 4*len+4, writes BOM via byte stores, returns BOM-only for empty input, empty slice for invalid UTF-8; emit_utf32_decode_auto stacks ptr/len/offset/flag (32 bytes) across emit_arena_bump which clobbers rax/rdx/rsi, and runs LE/BE loop instances selected by a runtime flag.",
-        "why": "Complete BOM support for UTF-32 by extending bytes_has_bom/bytes_strip_bom to recognize FF FE 00 00 (code 4) and 00 00 FE FF (code 5) before UTF-16 2-byte marks, and adding BOM-prefixed UTF-32 encoders plus a BOM-aware auto-decoder."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "6fde12236dce3859cc093212e78498c3b1775c42658da73937d4093d32b05ae4",
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave30",
-      "timestamp": 1798225985.18541,
-      "timestamp_str": "2026-12-25 22:13:05",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "checklists": "passed",
@@ -550,6 +470,86 @@
       "task_id": "cairn-stdlib-wave35",
       "timestamp": 1798294101.37725,
       "timestamp_str": "2026-12-26 17:08:21"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/3] Add 6 Wave 36 builtins (bytes_starts_with_nocase, bytes_ends_with_nocase, bytes_find_nocase, bytes_strip_prefix_nocase, bytes_count_byte, bytes_word_count) with ASCII fold helper in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-714, KB, and deliver",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md"
+      ],
+      "head": "3727ddc7b9dfd18febc347b090dfb08a54f14077",
+      "impact_assessment": {
+        "benefits": "Consistent case-insensitive text API alongside bytes_eq_ignore_case, O(n) zero-allocation matchers, word count consistent with bytes_split_whitespace, and zero baseline binary overhead.",
+        "mitigation": "Verified zero collisions via git grep -w; shared emit_ascii_fold helper emitting skip-branch fold; extend emit_bytes_find/emit_bytes_affix/emit_bytes_strip_affix signatures with nocase bool defaulted false at existing call sites; implement emit_bytes_count_byte and emit_bytes_word_count; register all six in BUILTINS, builtin_arity, builtin_return, dispatch, capabilities, README, LLM_SYSTEM; add failing-first tests covering case folding, high-byte preservation, masking, empty inputs.",
+        "risks": "contract: new builtins must not collide with corpus/library and must not alter baseline IAT; existing bytes_find/bytes_starts_with/bytes_ends_with/bytes_strip_prefix must generate byte-identical code (nocase Rust bool only emits extra instructions when true); dependency: zero new crates; concurrency: single-threaded stack/arena ops; state: ASCII fold only folds 65..90 to 97..122 leaving high bytes unchanged; bytes_find_nocase must fold needle[0] at both initial load and next_reload plus hay byte in outer loop and both bytes in inner loop; bytes_count_byte masks arg to low 8 bits and needs r8/r9 preserved; bytes_word_count uses space/tab/LF/CR matching bytes_split_whitespace.",
+        "why": "Add ASCII case-insensitive affix/find/strip matching (the gap after bytes_eq_ignore_case) and two counting helpers (byte frequency and whitespace word count) for log parsing and option matching."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "5242db7b97e60daa61cc0cf5b908d91e465dad997f6809cb208838cf798ff596",
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave36",
+      "timestamp": 1798301627.03434,
+      "timestamp_str": "2026-12-26 19:13:47",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[3/3] Implemented bytes_starts_with_nocase, bytes_ends_with_nocase, bytes_find_nocase, bytes_strip_prefix_nocase, bytes_count_byte, bytes_word_count; 524/524 tests + 591/591 golden hashes pass; ADR-714; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "3b7b8ffb0c14f977ca12ea988e70696cec8d4ce8",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave36",
+      "timestamp": 1798302266.44172,
+      "timestamp_str": "2026-12-26 19:24:26",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-stdlib-wave36' completed successfully.",
+      "head": "3b7b8ffb0c14f977ca12ea988e70696cec8d4ce8",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-stdlib-wave36",
+      "timestamp": 1798302319.6715,
+      "timestamp_str": "2026-12-26 19:25:19"
     }
   ],
   "version": 1
