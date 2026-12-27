@@ -2854,3 +2854,90 @@ fn wave40_builtins_work() {
         "0\n1\n5\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n0\n0\n0\n0\n0\n0\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n0\n0\n"
     );
 }
+
+#[test]
+fn wave41_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(slice_len(bytes_form_encode(b\"\")));\n\
+        print(slice_eq(bytes_form_encode(b\"hello world\"), b\"hello+world\"));\n\
+        print(slice_eq(bytes_form_encode(b\"a&b=c\"), b\"a%26b%3Dc\"));\n\
+        print(slice_eq(bytes_form_encode(b\"x y/z\"), b\"x+y%2Fz\"));\n\
+        print(slice_eq(bytes_form_encode(b\"AZaz09-._~\"), b\"AZaz09-._~\"));\n\
+        let hi_a: [2]u8 = [195, 169];\n\
+        let hi_s: []u8 = hi_a[..];\n\
+        print(slice_eq(bytes_form_encode(hi_s), b\"%C3%A9\"));\n\
+        print(slice_len(bytes_form_encode(hi_s)));\n\
+        print(slice_eq(bytes_form_decode(b\"hello+world\"), b\"hello world\"));\n\
+        print(slice_eq(bytes_form_decode(b\"a%26b%3Dc\"), b\"a&b=c\"));\n\
+        print(slice_eq(hex_encode(bytes_form_decode(b\"%C3%A9\")), b\"c3a9\"));\n\
+        print(slice_eq(bytes_form_decode(b\"a+b+c\"), b\"a b c\"));\n\
+        print(slice_len(bytes_form_decode(b\"%\")));\n\
+        print(slice_len(bytes_form_decode(b\"%2\")));\n\
+        print(slice_len(bytes_form_decode(b\"%zz\")));\n\
+        print(slice_eq(bytes_form_decode(b\"abc\"), b\"abc\"));\n\
+        print(slice_len(bytes_form_decode(b\"\")));\n\
+        print(slice_len(bytes_csv_escape(b\"\", 44)));\n\
+        print(slice_eq(bytes_csv_escape(b\"hello\", 44), b\"hello\"));\n\
+        print(slice_eq(hex_encode(bytes_csv_escape(b\"a,b\", 44)), b\"22612c6222\"));\n\
+        let q_arr: [3]u8 = [97, 34, 98];\n\
+        let q_s: []u8 = q_arr[..];\n\
+        print(slice_eq(hex_encode(bytes_csv_escape(q_s, 44)), b\"226122226222\"));\n\
+        print(slice_eq(hex_encode(bytes_csv_escape(b\"a\\nb\", 44)), b\"22610a6222\"));\n\
+        let cr_arr: [3]u8 = [97, 13, 98];\n\
+        let cr_s: []u8 = cr_arr[..];\n\
+        print(slice_eq(hex_encode(bytes_csv_escape(cr_s, 44)), b\"22610d6222\"));\n\
+        print(slice_len(bytes_csv_escape(b\"a,b\", 59)));\n\
+        print(slice_eq(hex_encode(bytes_csv_escape(b\"a,b\", 300)), b\"22612c6222\"));\n\
+        let qq_arr: [2]u8 = [34, 34];\n\
+        let qq_s: []u8 = qq_arr[..];\n\
+        print(slice_eq(hex_encode(bytes_csv_escape(qq_s, 44)), b\"222222222222\"));\n\
+        print(slice_len(bytes_csv_unescape(b\"\")));\n\
+        print(slice_eq(bytes_csv_unescape(b\"hello\"), b\"hello\"));\n\
+        let f_arr: [5]u8 = [34, 97, 44, 98, 34];\n\
+        let f_s: []u8 = f_arr[..];\n\
+        print(slice_eq(bytes_csv_unescape(f_s), b\"a,b\"));\n\
+        let f2_arr: [6]u8 = [34, 97, 34, 34, 98, 34];\n\
+        let f2_s: []u8 = f2_arr[..];\n\
+        print(slice_eq(hex_encode(bytes_csv_unescape(f2_s)), b\"612262\"));\n\
+        print(slice_len(bytes_csv_unescape(qq_s)));\n\
+        let f3_arr: [1]u8 = [34];\n\
+        let f3_s: []u8 = f3_arr[..];\n\
+        print(slice_len(bytes_csv_unescape(f3_s)));\n\
+        let f4_arr: [4]u8 = [34, 97, 98, 99];\n\
+        let f4_s: []u8 = f4_arr[..];\n\
+        print(slice_len(bytes_csv_unescape(f4_s)));\n\
+        let f5_arr: [4]u8 = [97, 34, 98, 34];\n\
+        let f5_s: []u8 = f5_arr[..];\n\
+        print(slice_len(bytes_csv_unescape(f5_s)));\n\
+        let f6_arr: [4]u8 = [34, 34, 34, 34];\n\
+        let f6_s: []u8 = f6_arr[..];\n\
+        print(slice_eq(hex_encode(bytes_csv_unescape(f6_s)), b\"22\"));\n\
+        print(slice_eq(bytes_csv_unescape(bytes_csv_escape(b\"a,b\", 44)), b\"a,b\"));\n\
+        print(slice_eq(bytes_csv_unescape(bytes_csv_escape(q_s, 44)), q_s));\n\
+        print(slice_eq(bytes_between(b\"<a>hi</a>\", b\"<a>\", b\"</a>\"), b\"hi\"));\n\
+        print(slice_eq(bytes_between(b\"https://x.y/path\", b\"://\", b\"/\"), b\"x.y\"));\n\
+        print(slice_len(bytes_between(b\"abc\", b\"(\", b\")\")));\n\
+        print(slice_len(bytes_between(b\"(abc\", b\"(\", b\")\")));\n\
+        print(slice_eq(bytes_between(b\"a[b]c[d]e\", b\"[\", b\"]\"), b\"b\"));\n\
+        print(slice_len(bytes_between(b\"xx\", b\"\", b\"x\")));\n\
+        print(slice_len(bytes_between(b\"abc\", b\"\", b\"\")));\n\
+        print(slice_len(bytes_between(b\"abc\", b\"b\", b\"c\")));\n\
+        print(slice_eq(bytes_between(b\"a|b|c\", b\"|\", b\"|\"), b\"b\"));\n\
+        print(slice_len(bytes_between(b\"\", b\"a\", b\"b\")));\n\
+        print(slice_len(bytes_between(b\"\", b\"\", b\"\")));\n\
+        print(slice_len(bytes_between(b\"abc\", b\"abcd\", b\"d\")));\n\
+        print(slice_len(bytes_between(b\"ABC\", b\"a\", b\"C\")));\n\
+        print(slice_eq(bytes_between(b\"(hi)tail\", b\"(\", b\")\"), b\"hi\"));\n\
+        print(slice_eq(bytes_repeat_byte(45, 5), b\"-----\"));\n\
+        print(slice_eq(hex_encode(bytes_repeat_byte(0, 3)), b\"000000\"));\n\
+        print(slice_len(bytes_repeat_byte(65, 0)));\n\
+        print(slice_len(bytes_repeat_byte(65, -2)));\n\
+        print(slice_eq(bytes_repeat_byte(321, 2), b\"AA\"));\n\
+        print(slice_eq(hex_encode(bytes_repeat_byte(300, 1)), b\"2c\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave41-stdlib", source),
+        "0\n1\n1\n1\n1\n1\n6\n1\n1\n1\n1\n0\n0\n0\n1\n0\n0\n1\n1\n1\n1\n1\n3\n1\n1\n0\n1\n1\n1\n0\n1\n4\n4\n1\n1\n1\n1\n1\n0\n0\n1\n0\n0\n0\n1\n0\n0\n0\n0\n1\n1\n1\n0\n0\n1\n1\n"
+    );
+}
