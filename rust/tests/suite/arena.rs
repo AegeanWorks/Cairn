@@ -3124,3 +3124,95 @@ fn wave43_builtins_work() {
         "1\n1\n1\n0\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n0\n0\n1\n1\n1\n1\n1\n0\n1\n0\n0\n1\n1\n0\n0\n1\n1\n0\n0\n0\n0\n1\n0\n1\n0\n1\n0\n0\n1\n0\n"
     );
 }
+
+
+#[test]
+fn wave44_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(slice_len(bytes_reverse_words(b\"\")));\n\
+        print(slice_eq(bytes_reverse_words(b\"hello\"), b\"hello\"));\n\
+        print(slice_eq(bytes_reverse_words(b\"one two three\"), b\"three two one\"));\n\
+        print(slice_eq(bytes_reverse_words(b\"  a   b  \"), b\"b a\"));\n\
+        let rw_ws: [5]u8 = [97, 9, 98, 10, 99];\n\
+        let rw_wss: []u8 = rw_ws[..];\n\
+        print(slice_eq(bytes_reverse_words(rw_wss), b\"c b a\"));\n\
+        print(slice_eq(bytes_reverse_words(b\"  solo  \"), b\"solo\"));\n\
+        let rw_hi: [4]u8 = [195, 169, 32, 98];\n\
+        let rw_his: []u8 = rw_hi[..];\n\
+        print(slice_eq(hex_encode(bytes_reverse_words(rw_his)), b\"6220c3a9\"));\n\
+        print(slice_len(bytes_reverse_words(b\"   \")));\n\
+        print(bytes_levenshtein(b\"\", b\"\"));\n\
+        print(bytes_levenshtein(b\"\", b\"abc\"));\n\
+        print(bytes_levenshtein(b\"abc\", b\"\"));\n\
+        print(bytes_levenshtein(b\"abc\", b\"abc\"));\n\
+        print(bytes_levenshtein(b\"kitten\", b\"sitting\"));\n\
+        print(bytes_levenshtein(b\"flaw\", b\"lawn\"));\n\
+        print(bytes_levenshtein(b\"saturday\", b\"sunday\"));\n\
+        print(bytes_levenshtein(b\"a\", b\"b\"));\n\
+        print(bytes_levenshtein(b\"abc\", b\"ab\"));\n\
+        print(bytes_levenshtein(b\"ab\", b\"abc\"));\n\
+        print(bytes_longest_run(b\"\", 97));\n\
+        print(bytes_longest_run(b\"aabbbcc\", 98));\n\
+        print(bytes_longest_run(b\"aaaa\", 97));\n\
+        print(bytes_longest_run(b\"banana\", 97));\n\
+        print(bytes_longest_run(b\"banana\", 122));\n\
+        print(bytes_longest_run(b\"aaabaa\", 97));\n\
+        print(bytes_longest_run(b\"a,b,c\", 300));\n\
+        let lr_nul: [4]u8 = [0, 0, 0, 1];\n\
+        let lr_nuls: []u8 = lr_nul[..];\n\
+        print(bytes_longest_run(lr_nuls, 0));\n\
+        let u2: [6]u8 = [104, 195, 169, 108, 108, 111];\n\
+        let u2s: []u8 = u2[..];\n\
+        let u3: [4]u8 = [226, 130, 172, 97];\n\
+        let u3s: []u8 = u3[..];\n\
+        let u4: [5]u8 = [240, 159, 152, 128, 98];\n\
+        let u4s: []u8 = u4[..];\n\
+        print(slice_eq(bytes_utf8_substr(b\"hello\", 1, 3), b\"ell\"));\n\
+        print(slice_eq(bytes_utf8_substr(b\"hello\", 0, 5), b\"hello\"));\n\
+        print(slice_eq(bytes_utf8_substr(b\"hello\", 0, 10), b\"hello\"));\n\
+        print(slice_len(bytes_utf8_substr(b\"hello\", 5, 1)));\n\
+        print(slice_len(bytes_utf8_substr(b\"hello\", -1, 2)));\n\
+        print(slice_len(bytes_utf8_substr(b\"hello\", 0, 0)));\n\
+        print(slice_len(bytes_utf8_substr(b\"hello\", 2, -1)));\n\
+        print(slice_eq(hex_encode(bytes_utf8_substr(u2s, 1, 2)), b\"c3a96c\"));\n\
+        print(slice_eq(bytes_utf8_substr(u2s, 0, 1), b\"h\"));\n\
+        print(slice_eq(bytes_utf8_substr(u2s, 2, 1), b\"l\"));\n\
+        print(slice_eq(hex_encode(bytes_utf8_substr(u3s, 0, 1)), b\"e282ac\"));\n\
+        print(slice_eq(bytes_utf8_substr(u3s, 1, 1), b\"a\"));\n\
+        print(slice_len(bytes_utf8_substr(u3s, 2, 1)));\n\
+        print(slice_eq(hex_encode(bytes_utf8_substr(u4s, 0, 1)), b\"f09f9880\"));\n\
+        print(slice_eq(bytes_utf8_substr(u4s, 1, 1), b\"b\"));\n\
+        print(bytes_utf8_find(b\"hello\", 101));\n\
+        print(bytes_utf8_find(b\"hello\", 108));\n\
+        print(bytes_utf8_find(b\"hello\", 122));\n\
+        print(bytes_utf8_find(u2s, 233));\n\
+        print(bytes_utf8_find(u3s, 8364));\n\
+        print(bytes_utf8_find(u3s, 97));\n\
+        print(bytes_utf8_find(u4s, 128512));\n\
+        print(bytes_utf8_find(u4s, 98));\n\
+        print(bytes_utf8_find(b\"abc\", 0));\n\
+        print(bytes_utf8_find(b\"\", 97));\n\
+        print(bytes_utf8_find(b\"abc\", 55296));\n\
+        print(bytes_utf8_byte_index(b\"hello\", 0));\n\
+        print(bytes_utf8_byte_index(b\"hello\", 3));\n\
+        print(bytes_utf8_byte_index(b\"hello\", 5));\n\
+        print(bytes_utf8_byte_index(b\"hello\", 6));\n\
+        print(bytes_utf8_byte_index(b\"hello\", -1));\n\
+        print(bytes_utf8_byte_index(u2s, 0));\n\
+        print(bytes_utf8_byte_index(u2s, 1));\n\
+        print(bytes_utf8_byte_index(u2s, 2));\n\
+        print(bytes_utf8_byte_index(u2s, 5));\n\
+        print(bytes_utf8_byte_index(u2s, 6));\n\
+        print(bytes_utf8_byte_index(u3s, 0));\n\
+        print(bytes_utf8_byte_index(u3s, 1));\n\
+        print(bytes_utf8_byte_index(u3s, 2));\n\
+        print(bytes_utf8_byte_index(u3s, 3));\n\
+        print(bytes_utf8_byte_index(b\"\", 0));\n\
+        print(bytes_utf8_byte_index(b\"\", 1));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave44-stdlib", source),
+        "0\n1\n1\n1\n1\n1\n1\n0\n0\n3\n3\n0\n3\n2\n3\n1\n1\n1\n0\n3\n4\n1\n0\n3\n1\n3\n1\n1\n1\n0\n0\n0\n0\n1\n1\n1\n1\n1\n0\n1\n1\n1\n2\n-1\n1\n0\n3\n0\n4\n-1\n-1\n-1\n0\n3\n5\n-1\n-1\n0\n1\n3\n6\n-1\n0\n3\n4\n-1\n0\n-1\n"
+    );
+}
