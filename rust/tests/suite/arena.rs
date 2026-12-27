@@ -3056,3 +3056,71 @@ fn wave42_builtins_work() {
         "1\n1\n1\n1\n1\n1\n0\n1\n0\n1\n0\n0\n0\n1\n1\n1\n0\n1\n1\n0\n1\n0\n1\n0\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n0\n1\n0\n1\n1\n0\n1\n1\n1\n0\n0\n3\n1\n5\n6\n0\n2\n1\n1\n3\n1\n1\n9\n1\n1\n1\n1\n13\n0\n1\n1\n1\n0\n1\n1\n4\n1\n1\n0\n1\n0\n0\n1\n0\n0\n1\n"
     );
 }
+
+
+#[test]
+fn wave43_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(slice_eq(bytes_rot13(b\"Hello, World!\"), b\"Uryyb, Jbeyq!\"));\n\
+        print(slice_eq(bytes_rot13(b\"abc\"), b\"nop\"));\n\
+        print(slice_eq(bytes_rot13(b\"NOP\"), b\"ABC\"));\n\
+        print(slice_len(bytes_rot13(b\"\")));\n\
+        let rot_hi: [3]u8 = [195, 169, 65];\n\
+        let rot_his: []u8 = rot_hi[..];\n\
+        print(slice_eq(hex_encode(bytes_rot13(rot_his)), b\"c3a94e\"));\n\
+        print(slice_eq(bytes_rot13(bytes_rot13(b\"Hello\")), b\"Hello\"));\n\
+        print(slice_len(bytes_decapitalize(b\"\")));\n\
+        print(slice_eq(bytes_decapitalize(b\"Hello\"), b\"hello\"));\n\
+        print(slice_eq(bytes_decapitalize(b\"hello\"), b\"hello\"));\n\
+        print(slice_eq(bytes_decapitalize(b\"ABC\"), b\"aBC\"));\n\
+        print(slice_eq(bytes_decapitalize(b\"1abc\"), b\"1abc\"));\n\
+        let dec_hi: [4]u8 = [65, 66, 195, 169];\n\
+        let dec_his: []u8 = dec_hi[..];\n\
+        print(slice_eq(hex_encode(bytes_decapitalize(dec_his)), b\"6142c3a9\"));\n\
+        print(slice_eq(bytes_squeeze_whitespace(b\"  hello   world  \"), b\"hello world\"));\n\
+        let ws_tab: [10]u8 = [9, 102, 111, 111, 10, 10, 98, 97, 114, 9];\n\
+        let ws_tabs: []u8 = ws_tab[..];\n\
+        print(slice_eq(bytes_squeeze_whitespace(ws_tabs), b\"foo bar\"));\n\
+        print(slice_len(bytes_squeeze_whitespace(b\"\")));\n\
+        print(slice_len(bytes_squeeze_whitespace(b\"   \")));\n\
+        print(slice_eq(bytes_squeeze_whitespace(b\"one\"), b\"one\"));\n\
+        print(slice_eq(bytes_squeeze_whitespace(b\"a  b  c\"), b\"a b c\"));\n\
+        let ws_hi: [6]u8 = [97, 195, 169, 32, 32, 98];\n\
+        let ws_his: []u8 = ws_hi[..];\n\
+        print(slice_eq(hex_encode(bytes_squeeze_whitespace(ws_his)), b\"61c3a92062\"));\n\
+        let crws: [11]u8 = [97, 13, 10, 32, 98, 32, 13, 10, 32, 32, 99];\n\
+        let crwss: []u8 = crws[..];\n\
+        print(slice_eq(bytes_squeeze_whitespace(crwss), b\"a b c\"));\n\
+        print(slice_eq(bytes_last_line(b\"a\\nb\\nc\"), b\"c\"));\n\
+        print(slice_len(bytes_last_line(b\"a\\nb\\n\")));\n\
+        print(slice_eq(bytes_last_line(b\"abc\"), b\"abc\"));\n\
+        print(slice_len(bytes_last_line(b\"\")));\n\
+        print(slice_len(bytes_last_line(b\"\\n\")));\n\
+        let ll_cr: [9]u8 = [111, 110, 101, 13, 10, 116, 119, 111, 13];\n\
+        let ll_crs: []u8 = ll_cr[..];\n\
+        print(slice_eq(bytes_last_line(ll_crs), b\"two\"));\n\
+        print(slice_eq(bytes_last_line(b\"one\\ntwo\"), b\"two\"));\n\
+        print(slice_len(bytes_last_line(b\"a\\n\\n\")));\n\
+        print(bytes_starts_with_any(b\"abc\", b\"xyz\"));\n\
+        print(bytes_starts_with_any(b\"abc\", b\"a\"));\n\
+        print(bytes_starts_with_any(b\"abc\", b\"az\"));\n\
+        print(bytes_starts_with_any(b\"abc\", b\"\"));\n\
+        print(bytes_starts_with_any(b\"\", b\"abc\"));\n\
+        print(bytes_starts_with_any(b\"hello\", b\"H\"));\n\
+        print(bytes_starts_with_any(b\"hello\", b\"lo\"));\n\
+        print(bytes_starts_with_any(b\"hello\", b\"_h\"));\n\
+        print(bytes_ends_with_any(b\"abc\", b\"xyz\"));\n\
+        print(bytes_ends_with_any(b\"abc\", b\"c\"));\n\
+        print(bytes_ends_with_any(b\"abc\", b\"az\"));\n\
+        print(bytes_ends_with_any(b\"abc\", b\"cx\"));\n\
+        print(bytes_ends_with_any(b\"abc\", b\"\"));\n\
+        print(bytes_ends_with_any(b\"\", b\"abc\"));\n\
+        print(bytes_ends_with_any(b\"hello\", b\"o\"));\n\
+        print(bytes_ends_with_any(b\"hello\", b\"O\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave43-stdlib", source),
+        "1\n1\n1\n0\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n0\n0\n1\n1\n1\n1\n1\n0\n1\n0\n0\n1\n1\n0\n0\n1\n1\n0\n0\n0\n0\n1\n0\n1\n0\n1\n0\n0\n1\n0\n"
+    );
+}
