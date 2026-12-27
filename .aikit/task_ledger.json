@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798409381.9384,
-    "completed_head": "ed490fe8e8835e18591b17eff418850661666057",
-    "completed_tree": "16f75d55dd448eef5db47e7481f1785792b1f18e",
+    "completed_at": 1798411888.56553,
+    "completed_head": "44a50aa5ac1dac31c508adb31346d4d165382a03",
+    "completed_tree": "aed321b974a174715c4490081927e1523b1f42a1",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798416441.40909,
+    "lease_until": 1798419019.44611,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-language-m1b",
-    "updated_at": 1798409241.40909,
+    "task_id": "cairn-language-m1c",
+    "updated_at": 1798411819.44611,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,86 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-stdlib-wave42' completed successfully.",
-      "head": "8fc2fccd140cbcd6f01ae52e87829e4759787ced",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-stdlib-wave42",
-      "timestamp": 1798349172.11971,
-      "timestamp_str": "2026-12-27 08:26:12"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/3] Add 6 Wave 43 builtins (bytes_rot13, bytes_decapitalize, bytes_squeeze_whitespace, bytes_last_line, bytes_starts_with_any, bytes_ends_with_any) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-721, KB, and deliver",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md"
-      ],
-      "head": "6c53a719675efb4edd2c74cbf6252680aea48fba",
-      "impact_assessment": {
-        "benefits": "Completes the case-transform and text-normalization toolkit with zero-allocation last-line and affix-set paths and arena-backed normalizers, inline x86-64 with zero baseline binary overhead.",
-        "mitigation": "Verified zero collisions via git grep -w; implement six emitters using only rax/rcx/rdx/rsi/r8/r9 plus stacked saved rdi where needed; register rot13/decapitalize/squeeze_whitespace in uses_arena; register all six in BUILTINS, builtin_arity, builtin_return (rot13/decapitalize/squeeze_whitespace/last_line as []u8), dispatch, capabilities, README, LLM_SYSTEM; add failing-first tests covering wrap-around, CRLF, empty/whitespace inputs, case sensitivity, and high bytes.",
-        "risks": "contract: new builtins must not collide with corpus/library and must not alter baseline IAT; dependency: zero new crates; concurrency: single-threaded stack/arena ops; state: emit_arena_bump clobbers rax/rdx/rsi but preserves rcx; squeeze_whitespace must trim leading/trailing whitespace and never emit a trailing space, keeps dst base stacked for length; last_line handles empty input, trailing newline, and strips one trailing CR; starts/ends_with_any must preserve rdi (avoid using it as scratch) and return 0 when either slice is empty; rot13 must fold only ASCII A-Z/a-z and preserve high bytes.",
-        "why": "Add text-transform and line helpers complementing Waves 38-42: ROT13, first-letter decapitalization, whitespace-run collapsing with trim, last-line extraction, and prefix/suffix byte-set predicates."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "57777a180071a7a1b711e3dc8559f2b8680c473fc4f5c31f88eadefed85808f8",
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave43",
-      "timestamp": 1798354993.56472,
-      "timestamp_str": "2026-12-27 10:03:13",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[3/3] Implemented bytes_rot13, bytes_decapitalize, bytes_squeeze_whitespace, bytes_last_line, bytes_starts_with_any, bytes_ends_with_any; 531/531 tests + 591/591 golden hashes pass; ADR-721; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "16ad3cde3edc5c67959912e1288adbc2ec061803",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave43",
-      "timestamp": 1798356161.10013,
-      "timestamp_str": "2026-12-27 10:22:41",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "delivery": {
@@ -531,6 +451,80 @@
       "task_id": "cairn-language-m1b",
       "timestamp": 1798409381.9384,
       "timestamp_str": "2026-12-28 01:09:41"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/3] Publish a machine-readable stability object in capabilities.rs (status, policy ADR-727, one-minor deprecation rule, reserved codes E1002/E3002, no-reuse rule pasted into the manifest) and refresh the capjson golden hash; [2/3] Add SPEC §17 Stability and deprecation plus docs.rs assertions on the stability manifest and SPEC section; record ADR-727 and sync KB; [3/3] Run cargo test, all 9 gates, deliver",
+      "files_affected": [
+        "rust/src/capabilities.rs",
+        "parity/golden.sha256",
+        "SPEC.md",
+        "rust/tests/suite/docs.rs",
+        ".aikit/decisions.md"
+      ],
+      "head": "37deb12366e4eaa573a692088b21b6f6f483b329",
+      "impact_assessment": {
+        "benefits": "capabilities publishes a stability object (status, policy ADR, deprecation window, reserved codes, reuse rule) and SPEC §17 states the contract, closing the last M1 truth item.",
+        "mitigation": "Add the object right after language_version, rebuild debug binary, recompute the capabilities digest, add docs.rs assertions, run cargo test (591 golden hashes) and all 9 gates.",
+        "risks": "contract: capabilities golden chash (capjson/capabilities.txt) moves; no other golden hash should move; dependency: none, std-only; concurrency: none; state: additive manifest key after language_version, existing consumers (certify, seed-manifest) read only named keys.",
+        "why": "The readiness plan records that versioning/stability, deprecation and reserved codes exist only as prose notes (README:255, SPEC:3), not as a policy or machine contract; agents and the compiler cannot tell what is stable or what a code change is allowed to do."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "5ff1041bcfeec4c3918f4f98fa382bf16df01e215e22f2d7812162918b76de98",
+      "status": "in_progress",
+      "task_id": "cairn-language-m1c",
+      "timestamp": 1798409451.87003,
+      "timestamp_str": "2026-12-28 01:10:51",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[3/3] capabilities publishes stability object (status stable, policy ADR-727, reuse rule, one-minor deprecation, reserved E1002/E3002); SPEC gains §17 Stability and deprecation; docs.rs asserts the contract; reserved codes skipped in the source-scan test; 541 tests pass (1 ignored), 591 golden hashes pass, 9/9 gates, ADR-727; checklists: passed",
+      "files_affected": [
+        "rust/src/capabilities.rs",
+        "parity/golden.sha256",
+        "SPEC.md",
+        "rust/tests/suite/docs.rs",
+        "rust/tests/suite/front_end.rs",
+        ".aikit/decisions.md"
+      ],
+      "head": "44a50aa5ac1dac31c508adb31346d4d165382a03",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-language-m1c",
+      "timestamp": 1798411819.44611,
+      "timestamp_str": "2026-12-28 01:50:19",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-language-m1c' completed successfully.",
+      "head": "44a50aa5ac1dac31c508adb31346d4d165382a03",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-language-m1c",
+      "timestamp": 1798411888.56553,
+      "timestamp_str": "2026-12-28 01:51:28"
     }
   ],
   "version": 1
