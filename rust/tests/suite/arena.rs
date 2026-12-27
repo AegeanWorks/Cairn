@@ -3287,3 +3287,75 @@ fn wave45_builtins_work() {
         "1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n0\n1\n1\n1\n1\n0\n1\n5\n0\n0\n5\n1\n2\n0\n3\n"
     );
 }
+
+
+#[test]
+fn wave46_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(bytes_is_digits(b\"\"));\n\
+        print(bytes_is_digits(b\"0\"));\n\
+        print(bytes_is_digits(b\"12345\"));\n\
+        print(bytes_is_digits(b\"12a\"));\n\
+        print(bytes_is_digits(b\"12 3\"));\n\
+        print(bytes_is_digits(b\"-1\"));\n\
+        print(bytes_is_digits(b\"1.5\"));\n\
+        print(bytes_is_alpha(b\"\"));\n\
+        print(bytes_is_alpha(b\"a\"));\n\
+        print(bytes_is_alpha(b\"abcXYZ\"));\n\
+        print(bytes_is_alpha(b\"abc1\"));\n\
+        print(bytes_is_alpha(b\"a b\"));\n\
+        let al_hi: [2]u8 = [195, 169];\n\
+        let al_his: []u8 = al_hi[..];\n\
+        print(bytes_is_alpha(al_his));\n\
+        print(bytes_is_alnum(b\"\"));\n\
+        print(bytes_is_alnum(b\"abc123\"));\n\
+        print(bytes_is_alnum(b\"A1\"));\n\
+        print(bytes_is_alnum(b\"abc-1\"));\n\
+        print(bytes_is_alnum(b\"abc 1\"));\n\
+        print(bytes_is_alnum(al_his));\n\
+        print(bytes_is_printable_ascii(b\"\"));\n\
+        print(bytes_is_printable_ascii(b\"Hello, World!\"));\n\
+        let pr_tab: [3]u8 = [97, 9, 98];\n\
+        let pr_tabs: []u8 = pr_tab[..];\n\
+        print(bytes_is_printable_ascii(pr_tabs));\n\
+        let pr_31: [1]u8 = [31];\n\
+        let pr_31s: []u8 = pr_31[..];\n\
+        print(bytes_is_printable_ascii(pr_31s));\n\
+        let pr_32: [1]u8 = [32];\n\
+        let pr_32s: []u8 = pr_32[..];\n\
+        print(bytes_is_printable_ascii(pr_32s));\n\
+        let pr_126: [1]u8 = [126];\n\
+        let pr_126s: []u8 = pr_126[..];\n\
+        print(bytes_is_printable_ascii(pr_126s));\n\
+        let pr_127: [1]u8 = [127];\n\
+        let pr_127s: []u8 = pr_127[..];\n\
+        print(bytes_is_printable_ascii(pr_127s));\n\
+        let pr_128: [1]u8 = [128];\n\
+        let pr_128s: []u8 = pr_128[..];\n\
+        print(bytes_is_printable_ascii(pr_128s));\n\
+        let pr_nl: [3]u8 = [97, 10, 98];\n\
+        let pr_nls: []u8 = pr_nl[..];\n\
+        print(bytes_is_printable_ascii(pr_nls));\n\
+        print(slice_len(bytes_rotate_left(b\"\", 3)));\n\
+        print(slice_eq(bytes_rotate_left(b\"abcde\", 0), b\"abcde\"));\n\
+        print(slice_eq(bytes_rotate_left(b\"abcde\", 2), b\"cdeab\"));\n\
+        print(slice_eq(bytes_rotate_left(b\"abcde\", 5), b\"abcde\"));\n\
+        print(slice_eq(bytes_rotate_left(b\"abcde\", 7), b\"cdeab\"));\n\
+        print(slice_eq(bytes_rotate_left(b\"abcde\", -1), b\"eabcd\"));\n\
+        print(slice_eq(bytes_rotate_left(b\"abcde\", -7), b\"deabc\"));\n\
+        print(slice_eq(bytes_rotate_left(b\"abc\", 1), b\"bca\"));\n\
+        print(slice_eq(bytes_rotate_left(b\"abc\", -7), b\"cab\"));\n\
+        print(slice_len(bytes_rotate_right(b\"\", 4)));\n\
+        print(slice_eq(bytes_rotate_right(b\"abcde\", 0), b\"abcde\"));\n\
+        print(slice_eq(bytes_rotate_right(b\"abcde\", 2), b\"deabc\"));\n\
+        print(slice_eq(bytes_rotate_right(b\"abcde\", 1), b\"eabcd\"));\n\
+        print(slice_eq(bytes_rotate_right(b\"abcde\", -1), b\"bcdea\"));\n\
+        print(slice_eq(bytes_rotate_right(b\"abcde\", 7), b\"deabc\"));\n\
+        print(slice_eq(bytes_rotate_right(b\"abc\", -7), b\"bca\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave46-stdlib", source),
+        "0\n1\n1\n0\n0\n0\n0\n0\n1\n1\n0\n0\n0\n0\n1\n1\n0\n0\n0\n0\n1\n0\n0\n1\n1\n0\n0\n0\n0\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n"
+    );
+}

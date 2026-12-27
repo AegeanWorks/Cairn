@@ -109,7 +109,7 @@ fn uses_arena(program: &Program) -> bool {
             | "bytes_utf32le_encode" | "bytes_utf32le_decode" | "bytes_utf32be_encode" | "bytes_utf32be_decode"
             | "bytes_utf32le_encode_bom" | "bytes_utf32be_encode_bom" | "bytes_utf32_decode_auto"
             | "bytes_hexdump" | "bytes_line" | "bytes_trim_chars" | "bytes_trim_left_chars" | "bytes_trim_right_chars"
-            | "bytes_escape_regex" | "bytes_unescape_regex" | "path_normalize")
+            | "bytes_escape_regex" | "bytes_unescape_regex" | "bytes_rotate_left" | "bytes_rotate_right" | "path_normalize")
     }
     fn scan_expression(expression: &Expr) -> bool {
         match expression {
@@ -7999,6 +7999,30 @@ Some((*slot, *index_slot))
             }
             "bytes_unescape_regex" => {
                 self.emit_bytes_unescape_regex(arguments, homes);
+                return;
+            }
+            "bytes_is_digits" => {
+                self.emit_bytes_char_class(arguments, homes, 0);
+                return;
+            }
+            "bytes_is_alpha" => {
+                self.emit_bytes_char_class(arguments, homes, 1);
+                return;
+            }
+            "bytes_is_alnum" => {
+                self.emit_bytes_char_class(arguments, homes, 2);
+                return;
+            }
+            "bytes_is_printable_ascii" => {
+                self.emit_bytes_char_class(arguments, homes, 3);
+                return;
+            }
+            "bytes_rotate_left" => {
+                self.emit_bytes_rotate(arguments, homes, false);
+                return;
+            }
+            "bytes_rotate_right" => {
+                self.emit_bytes_rotate(arguments, homes, true);
                 return;
             }
             "bytes_rot13" => {
@@ -18814,6 +18838,165 @@ Some((*slot, *index_slot))
         self.assembler.label(&empty);
         self.assembler.xor_zero("rax");
         self.assembler.xor_zero("rdx");
+        self.assembler.label(&done);
+    }
+
+    /// `bytes_is_digits` (0), `bytes_is_alpha` (1), `bytes_is_alnum` (2), and
+    /// `bytes_is_printable_ascii` (3): 1 when `s` is non-empty and every byte
+    /// is in the class, 0 otherwise (ADR-724).
+    fn emit_bytes_char_class(&mut self, arguments: &[Expr], homes: &[(i64, &str)], kind: u8) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.mov_reg_reg("r8", "rax");
+        self.assembler.mov_reg_reg("r9", "rdx");
+        let empty = self.fresh("bcls.empty");
+        let loop_lbl = self.fresh("bcls.loop");
+        let ok = self.fresh("bcls.ok");
+        let no = self.fresh("bcls.no");
+        let yes = self.fresh("bcls.yes");
+        let done = self.fresh("bcls.done");
+        self.assembler.test("r9");
+        self.assembler.jcc("z", &empty);
+        self.assembler.xor_zero("rsi");
+        self.assembler.label(&loop_lbl);
+        self.assembler.cmp_reg_reg("rsi", "r9");
+        self.assembler.jcc("ae", &yes);
+        self.assembler.movzx_load8_sib("rcx", "r8", "rsi");
+        match kind {
+            0 => {
+                self.assembler.cmp_imm("rcx", 48);
+                self.assembler.jcc("b", &no);
+                self.assembler.cmp_imm("rcx", 57);
+                self.assembler.jcc("a", &no);
+            }
+            1 => {
+                let chk_lo = self.fresh("bcls.lo");
+                self.assembler.cmp_imm("rcx", 65);
+                self.assembler.jcc("b", &chk_lo);
+                self.assembler.cmp_imm("rcx", 90);
+                self.assembler.jcc("be", &ok);
+                self.assembler.label(&chk_lo);
+                self.assembler.cmp_imm("rcx", 97);
+                self.assembler.jcc("b", &no);
+                self.assembler.cmp_imm("rcx", 122);
+                self.assembler.jcc("a", &no);
+            }
+            2 => {
+                let chk_lo = self.fresh("bcls.lo");
+                let chk_dig = self.fresh("bcls.dig");
+                self.assembler.cmp_imm("rcx", 65);
+                self.assembler.jcc("b", &chk_lo);
+                self.assembler.cmp_imm("rcx", 90);
+                self.assembler.jcc("be", &ok);
+                self.assembler.label(&chk_lo);
+                self.assembler.cmp_imm("rcx", 97);
+                self.assembler.jcc("b", &chk_dig);
+                self.assembler.cmp_imm("rcx", 122);
+                self.assembler.jcc("be", &ok);
+                self.assembler.label(&chk_dig);
+                self.assembler.cmp_imm("rcx", 48);
+                self.assembler.jcc("b", &no);
+                self.assembler.cmp_imm("rcx", 57);
+                self.assembler.jcc("a", &no);
+            }
+            _ => {
+                self.assembler.cmp_imm("rcx", 32);
+                self.assembler.jcc("b", &no);
+                self.assembler.cmp_imm("rcx", 126);
+                self.assembler.jcc("a", &no);
+            }
+        }
+        self.assembler.label(&ok);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.jmp(&loop_lbl);
+        self.assembler.label(&yes);
+        self.assembler.mov_imm32("rax", 1);
+        self.assembler.jmp(&done);
+        self.assembler.label(&empty);
+        self.assembler.label(&no);
+        self.assembler.xor_zero("rax");
+        self.assembler.label(&done);
+    }
+
+    /// `bytes_rotate_left(s, n)` / `bytes_rotate_right(s, n)`: arena copy of
+    /// `s` rotated by `n` bytes (negative counts rotate the other way, `n` is
+    /// normalized modulo `s.len`); empty input or a zero rotation returns `s`
+    /// unchanged without allocating (ADR-724).
+    fn emit_bytes_rotate(&mut self, arguments: &[Expr], homes: &[(i64, &str)], right: bool) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rax"); // ptr
+        self.assembler.push("rdx"); // len
+        self.depth += 16;
+        self.emit_expression(&arguments[1], homes); // rax = n
+        let empty = self.fresh("brot.empty");
+        let pos = self.fresh("brot.pos");
+        let zero = self.fresh("brot.zero");
+        let rskip = self.fresh("brot.rsk");
+        let copy1 = self.fresh("brot.c1");
+        let copy1_done = self.fresh("brot.c1d");
+        let copy2 = self.fresh("brot.c2");
+        let copy2_done = self.fresh("brot.c2d");
+        let done = self.fresh("brot.done");
+        // Stack: [rsp+0]=len, [rsp+8]=ptr
+        self.assembler.mov_load_rsp("r9"); // len
+        self.assembler.test("r9");
+        self.assembler.jcc("z", &empty);
+        self.assembler.cqo();
+        self.assembler.divide("r9", true); // rdx = n % len
+        self.assembler.test("rdx");
+        self.assembler.jcc("ns", &pos);
+        self.assembler.binary(0x01, "rdx", "r9");
+        self.assembler.label(&pos);
+        if right {
+            self.assembler.test("rdx");
+            self.assembler.jcc("z", &rskip);
+            self.assembler.mov_reg_reg("rax", "r9");
+            self.assembler.binary(0x29, "rax", "rdx");
+            self.assembler.mov_reg_reg("rdx", "rax");
+            self.assembler.label(&rskip);
+        }
+        self.assembler.test("rdx");
+        self.assembler.jcc("z", &zero);
+        self.assembler.push("rdx"); // r
+        self.depth += 8;
+        // Stack: [rsp+0]=r, [rsp+8]=len, [rsp+16]=ptr
+        self.assembler.mov_reg_reg("rcx", "r9");
+        self.emit_arena_bump(); // rax = dst, r9 preserved
+        self.assembler.push("rdi");
+        self.depth += 8;
+        self.assembler.mov_reg_reg("rdi", "rax");
+        self.assembler.mov_load_rsp_disp(24, "r8"); // ptr
+        self.assembler.mov_load_rsp_disp(16, "r9"); // len
+        self.assembler.mov_load_rsp_disp(8, "rcx"); // i = r
+        self.assembler.label(&copy1);
+        self.assembler.cmp_reg_reg("rcx", "r9");
+        self.assembler.jcc("ae", &copy1_done);
+        self.assembler.movzx_load8_sib("rsi", "r8", "rcx");
+        self.assembler.mov_store8("rdi", 0, "rsi");
+        self.assembler.add_imm("rdi", 1);
+        self.assembler.add_imm("rcx", 1);
+        self.assembler.jmp(&copy1);
+        self.assembler.label(&copy1_done);
+        self.assembler.xor_zero("rcx");
+        self.assembler.mov_load_rsp_disp(8, "rdx"); // limit = r
+        self.assembler.label(&copy2);
+        self.assembler.cmp_reg_reg("rcx", "rdx");
+        self.assembler.jcc("ae", &copy2_done);
+        self.assembler.movzx_load8_sib("rsi", "r8", "rcx");
+        self.assembler.mov_store8("rdi", 0, "rsi");
+        self.assembler.add_imm("rdi", 1);
+        self.assembler.add_imm("rcx", 1);
+        self.assembler.jmp(&copy2);
+        self.assembler.label(&copy2_done);
+        self.assembler.mov_reg_reg("rdx", "r9");
+        self.assembler.pop("rdi");
+        self.assembler.add_rsp(24);
+        self.depth -= 32;
+        self.assembler.jmp(&done);
+        self.assembler.label(&empty);
+        self.assembler.label(&zero);
+        self.assembler.pop("rdx");
+        self.assembler.pop("rax");
+        self.depth -= 16;
         self.assembler.label(&done);
     }
 
