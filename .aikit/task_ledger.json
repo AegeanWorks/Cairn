@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798391227.59709,
-    "completed_head": "7d82dc71cf59626fd4cf5251c8050d1bcf40ce4b",
-    "completed_tree": "72b084c44c71d430f98bbec944e57d7918d84e0a",
+    "completed_at": 1798406289.18715,
+    "completed_head": "b2bfdc8f52aa5d15fa09852829467ff4f29b2fba",
+    "completed_tree": "912e3d99598d5ceb10f75fde19ba0aea0791468e",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798398054.76074,
+    "lease_until": 1798413426.46196,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave46",
-    "updated_at": 1798390854.76074,
+    "task_id": "cairn-language-m1",
+    "updated_at": 1798406226.46196,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,86 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-stdlib-wave40' completed successfully.",
-      "head": "2bceda9ecb22c001b3bd94a9601b8bf4a70d2c21",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-stdlib-wave40",
-      "timestamp": 1798335309.72617,
-      "timestamp_str": "2026-12-27 04:35:09"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/3] Add 6 Wave 41 builtins (bytes_form_encode, bytes_form_decode, bytes_csv_escape, bytes_csv_unescape, bytes_between, bytes_repeat_byte) extending url encode/decode with plus flags in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-719, KB, and deliver",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md"
-      ],
-      "head": "cd3ac5bb49d4b7cd483c8cb576c9e3f2ad56145e",
-      "impact_assessment": {
-        "benefits": "Complete encoding toolkit alongside URL/JSON/HTML/C helpers with consistent passthrough semantics (zero-allocation when no quoting needed) and inline x86-64 codegen with zero baseline binary overhead.",
-        "mitigation": "Verified zero collisions via git grep -w; add plus flag to emit_url_encode/decode (space->+ encode; +->space decode); implement emit_bytes_csv_escape, emit_bytes_csv_unescape, emit_bytes_between, emit_bytes_repeat_byte using rax/rcx/rdx/rsi/r8/r9 plus saved rdi only; register all six in BUILTINS, builtin_arity, builtin_return ([]u8), uses_arena (all six), dispatch, capabilities, README, LLM_SYSTEM; add failing-first tests covering RFC 4180 vectors, form plus/percent cases, empty/edge needles, and masking.",
-        "risks": "contract: new builtins must not collide with corpus/library and must not alter baseline IAT; existing bytes_url_encode/decode must keep byte-identical codegen when plus=false; dependency: zero new crates; concurrency: single-threaded stack/arena ops; state: emit_arena_bump clobbers rax/rdx/rsi but preserves rcx; csv_escape/csv_unescape/repeat_byte preserve rdi via stack with balanced depth accounting; csv_escape pass 1 counts quotes and detects specials (quote, masked sep, CR, LF) before bump with exact budget len+quotes+2; bytes_between must not overread on empty/oversized needles, use signed-safe bounds (check close.len > s.len before subtraction), and keep stack layout consistent across open-found/close-found/fail paths.",
-        "why": "Add application/x-www-form-urlencoded codecs, RFC 4180 CSV field escaping/unescaping, zero-allocation delimiter-pair extraction, and byte-fill repetition to cover form/CSV/query-string serialization."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "370b0ae3054857e857b4b8786e1889362c4e8e74d054f68d0855c77ce49c189b",
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave41",
-      "timestamp": 1798336184.86386,
-      "timestamp_str": "2026-12-27 04:49:44",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[3/3] Implemented bytes_form_encode, bytes_form_decode, bytes_csv_escape, bytes_csv_unescape, bytes_between, bytes_repeat_byte; 529/529 tests + 591/591 golden hashes pass; ADR-719; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "0fced88b095d26ed18b9d653f898827939fa9462",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave41",
-      "timestamp": 1798337126.98176,
-      "timestamp_str": "2026-12-27 05:05:26",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "delivery": {
@@ -536,6 +456,89 @@
       "task_id": "cairn-stdlib-wave46",
       "timestamp": 1798391227.59709,
       "timestamp_str": "2026-12-27 20:07:07"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/4] Repair the diagnostic registry: register the 17 emitted-but-unregistered codes E3024-E3043 in codes.rs with summaries and add E4001 (linker stage) used by builder.rs link failures; [2/4] Fix the machine contract in capabilities.rs: arena 16 MiB, publish windows and linux targets, publish modules (inline mod blocks plus file import), refresh the capjson/capabilities.txt golden hash; [3/4] Update README code table, 16-parameter rows and machine-contract prose; add registry source-scan and README/capabilities coverage tests plus ADR-725; [4/4] Sync KB, run all 9 gates, deliver",
+      "files_affected": [
+        "rust/src/codes.rs",
+        "rust/src/builder.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/front_end.rs",
+        "rust/tests/suite/docs.rs",
+        "README.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "921adc70d244f9174b4f5448538e1a8b4c773abc",
+      "impact_assessment": {
+        "benefits": "Every emitted diagnostic is a registered, documented and capabilities-published code; link failures stop reusing verify code V0008; capabilities truthfully publishes both targets and module/import support; tests now enforce the registry contract.",
+        "mitigation": "Register each code with grep-verified summaries from sema.rs raise sites; add a codes_in_source scan over rust/src asserting every emitted code is registered; assert README table and capabilities entry per registered code; update only the capjson/capabilities.txt golden hash; rebuild debug/release, run cargo test and all aikit gates.",
+        "risks": "contract: codes.rs ordering and count, README code-table rows, capabilities.diagnostic_codes, parity/golden.sha256 capjson entry and builder link-error code all move together; dependency: no new crates, no new builtins, no behaviour change to compile output; concurrency: none, compiler is single-threaded; state: capabilities.target keeps the existing windows fields and adds a targets array, builder link failures move from V0008 to E4001 while verify.rs keeps V0008.",
+        "why": "The compiler emits 17 diagnostic codes (E3024-E3043) that are absent from codes.rs, the README table and capabilities.diagnostic_codes, README's claimed registry test does not exist, and capabilities/README still describe a 4 MiB arena, a Windows-only target and eight parameters, so agents cannot trust the machine contract."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "2882ca8e03a39a25c35c3801bb62fc2f8ea3bdef826fd6ebd221dc89a724f945",
+      "status": "in_progress",
+      "task_id": "cairn-language-m1",
+      "timestamp": 1798403993.59207,
+      "timestamp_str": "2026-12-27 23:39:53",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[4/4] Registered E3024-E3043 and linker code E4001 (registry 41 -> 59) and used E4001 for builder link failures; capabilities now publish 16 MiB arena, windows+linux targets and modules/import support; README gains the missing E1005 and all new code rows and moves to sixteen parameters; new registry source-scan, README/capabilities coverage and ELF link-code tests; 538 tests pass (1 ignored), 591 golden hashes pass, 9/9 gates, G-004 compare exit 0; ADR-725; checklists: passed",
+      "files_affected": [
+        "rust/src/codes.rs",
+        "rust/src/builder.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/front_end.rs",
+        "rust/tests/suite/docs.rs",
+        "rust/tests/suite/elf.rs",
+        "README.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "b2bfdc8f52aa5d15fa09852829467ff4f29b2fba",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-language-m1",
+      "timestamp": 1798406226.46196,
+      "timestamp_str": "2026-12-28 00:17:06",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-language-m1' completed successfully.",
+      "head": "b2bfdc8f52aa5d15fa09852829467ff4f29b2fba",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-language-m1",
+      "timestamp": 1798406289.18715,
+      "timestamp_str": "2026-12-28 00:18:09"
     }
   ],
   "version": 1
