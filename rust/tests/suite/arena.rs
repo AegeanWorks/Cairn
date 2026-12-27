@@ -3216,3 +3216,74 @@ fn wave44_builtins_work() {
         "0\n1\n1\n1\n1\n1\n1\n0\n0\n3\n3\n0\n3\n2\n3\n1\n1\n1\n0\n3\n4\n1\n0\n3\n1\n3\n1\n1\n1\n0\n0\n0\n0\n1\n1\n1\n1\n1\n0\n1\n1\n1\n2\n-1\n1\n0\n3\n0\n4\n-1\n-1\n-1\n0\n3\n5\n-1\n-1\n0\n1\n3\n6\n-1\n0\n3\n4\n-1\n0\n-1\n"
     );
 }
+
+
+#[test]
+fn wave45_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        print(slice_eq(path_without_ext(b\"a.txt\"), b\"a\"));\n\
+        print(slice_eq(path_without_ext(b\"a.tar.gz\"), b\"a.tar\"));\n\
+        print(slice_eq(path_without_ext(b\".gitignore\"), b\".gitignore\"));\n\
+        print(slice_eq(path_without_ext(b\"dir/.env\"), b\"dir/.env\"));\n\
+        print(slice_eq(path_without_ext(b\"dir.b/file\"), b\"dir.b/file\"));\n\
+        print(slice_eq(path_without_ext(b\"noext\"), b\"noext\"));\n\
+        print(slice_len(path_without_ext(b\"\")));\n\
+        print(slice_eq(path_without_ext(b\"a.\"), b\"a\"));\n\
+        print(slice_eq(path_without_ext(b\".hidden.txt\"), b\".hidden\"));\n\
+        print(slice_eq(path_without_ext(b\"dir/\"), b\"dir/\"));\n\
+        let pwe_bs: [5]u8 = [97, 92, 98, 46, 99];\n\
+        let pwe_bss: []u8 = pwe_bs[..];\n\
+        print(slice_eq(hex_encode(path_without_ext(pwe_bss)), b\"615c62\"));\n\
+        print(slice_len(bytes_escape_regex(b\"\")));\n\
+        print(slice_eq(bytes_escape_regex(b\"abc\"), b\"abc\"));\n\
+        print(slice_eq(hex_encode(bytes_escape_regex(b\"a.b\")), b\"615c2e62\"));\n\
+        print(slice_eq(hex_encode(bytes_escape_regex(b\"a+b*c?\")), b\"615c2b625c2a635c3f\"));\n\
+        print(slice_eq(hex_encode(bytes_escape_regex(b\"(x)\")), b\"5c28785c29\"));\n\
+        let esc_br: [3]u8 = [91, 93, 92];\n\
+        let esc_brs: []u8 = esc_br[..];\n\
+        print(slice_eq(hex_encode(bytes_escape_regex(esc_brs)), b\"5c5b5c5d5c5c\"));\n\
+        print(slice_eq(bytes_escape_regex(b\"a-b_c d\"), b\"a-b_c d\"));\n\
+        print(slice_eq(bytes_unescape_regex(bytes_escape_regex(b\"a.b+c(d)[e]|^$*\")), b\"a.b+c(d)[e]|^$*\"));\n\
+        print(slice_len(bytes_unescape_regex(b\"\")));\n\
+        print(slice_eq(bytes_unescape_regex(b\"abc\"), b\"abc\"));\n\
+        let un_1: [4]u8 = [97, 92, 46, 98];\n\
+        let un_1s: []u8 = un_1[..];\n\
+        print(slice_eq(hex_encode(bytes_unescape_regex(un_1s)), b\"612e62\"));\n\
+        let un_2: [4]u8 = [92, 46, 92, 43];\n\
+        let un_2s: []u8 = un_2[..];\n\
+        print(slice_eq(hex_encode(bytes_unescape_regex(un_2s)), b\"2e2b\"));\n\
+        let un_3: [2]u8 = [97, 92];\n\
+        let un_3s: []u8 = un_3[..];\n\
+        print(slice_eq(hex_encode(bytes_unescape_regex(un_3s)), b\"615c\"));\n\
+        let un_4: [2]u8 = [92, 92];\n\
+        let un_4s: []u8 = un_4[..];\n\
+        print(slice_eq(hex_encode(bytes_unescape_regex(un_4s)), b\"5c\"));\n\
+        print(slice_eq(bytes_escape_regex(bytes_unescape_regex(un_1s)), un_1s));\n\
+        print(slice_eq(bytes_trim_left_chars(b\"  hi  \", b\" \"), b\"hi  \"));\n\
+        print(slice_eq(bytes_trim_left_chars(b\"///abc///\", b\"/\"), b\"abc///\"));\n\
+        print(slice_eq(bytes_trim_left_chars(b\"abc\", b\"x\"), b\"abc\"));\n\
+        print(slice_len(bytes_trim_left_chars(b\"\", b\"x\")));\n\
+        print(slice_eq(bytes_trim_left_chars(b\"abc\", b\"\"), b\"abc\"));\n\
+        print(slice_eq(bytes_trim_left_chars(b\"aabbcc\", b\"ab\"), b\"cc\"));\n\
+        print(slice_len(bytes_trim_left_chars(b\"ab\", b\"ab\")));\n\
+        print(slice_eq(bytes_trim_right_chars(b\"  hi  \", b\" \"), b\"  hi\"));\n\
+        print(slice_eq(bytes_trim_right_chars(b\"///abc///\", b\"/\"), b\"///abc\"));\n\
+        print(slice_eq(bytes_trim_right_chars(b\"aabbcc\", b\"bc\"), b\"aa\"));\n\
+        print(slice_eq(bytes_trim_right_chars(b\"abc\", b\"x\"), b\"abc\"));\n\
+        print(slice_len(bytes_trim_right_chars(b\"\", b\"x\")));\n\
+        print(slice_eq(bytes_trim_right_chars(b\"abc\", b\"\"), b\"abc\"));\n\
+        print(bytes_count_any(b\"hello world\", b\"lo\"));\n\
+        print(bytes_count_any(b\"abc\", b\"\"));\n\
+        print(bytes_count_any(b\"\", b\"abc\"));\n\
+        print(bytes_count_any(b\"banana\", b\"an\"));\n\
+        print(bytes_count_any(b\"a,b\", b\", \"));\n\
+        print(bytes_count_any(b\"hello\", b\"l\"));\n\
+        print(bytes_count_any(b\"hello\", b\"z\"));\n\
+        print(bytes_count_any(b\"aaab\", b\"a\"));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave45-stdlib", source),
+        "1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n0\n1\n1\n1\n1\n0\n1\n5\n0\n0\n5\n1\n2\n0\n3\n"
+    );
+}
