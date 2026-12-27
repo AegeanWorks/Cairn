@@ -32,17 +32,18 @@ task re-verifies every claim below against those sources.
    `ushr` builtins.
 2. One binding form per intent: `let` is immutable, `var` is assignable. No shadowing.
 3. One scope: flat and function-wide. A name declared in any block is visible after it.
-4. One function form: `fn name(a: T, ...) -> T`, where every `T` is `i64`, `f64`,
-   `usize`, `u8`, `u32` or `u64`. At most sixteen parameters.
-5. One effect family: the §10 builtins. Decimal, float, byte and hex printers write to
-   stdout; `read_char` reads stdin, `argc`/`arg_byte` read the command line, the `str_*`
-   reads inspect string literals, `print_str` writes a literal, `exit` stops the process.
-   Each returns its argument (or the value it answered) unless it is `exit`, which
-   returns to no one.
+4. One function form: `fn name(a: T, ...) -> R`, where a type is a scalar (`i64`,
+   `f64`, `usize`, `u8`, `u32` or `u64`), an array `[N]T`, a slice `[]T`, a struct or
+   an enum. At most sixteen parameters; an aggregate return is capped at four words.
+5. One effect family: the builtins published by `capabilities.builtins` (§10). They
+   cover printers, input, strings and bytes, slices, files, processes, clocks, hashing,
+   encoding, floats and the arena; printers write to stdout. Each returns its argument
+   (or the value it answered) unless it is `exit`, which returns to no one.
 6. No hidden behaviour: integer overflow wraps, integer division by zero traps, `f64`
    follows IEEE-754, and every frame slot reads as `0` on entry.
 7. No toolchain: the compiler is Rust standard library only and emits a Windows PE32+
-   console executable; the artifact needs nothing else.
+   console executable (the default) or a Linux ELF64 executable (`--target linux`); the
+   artifact needs nothing else.
 
 ## 2. Lexical grammar
 
@@ -54,9 +55,10 @@ float        ::= [0-9]+ "." [0-9]+ [exponent] | [0-9]+ exponent
 exponent     ::= ("e" | "E") ["+" | "-"] [0-9]+
 str          ::= "\"" { char | escape } "\""       (NUL-terminated at the boundary)
 keyword      ::= fn | let | var | if | else | while | for | in | as | return | break | continue | true | false
-symbol       ::= "..=" | ".." | "->" | "==" | "!=" | "<=" | ">=" | "&&" | "||" | "<<" | ">>"
+               | struct | enum | match | const | extern | mod
+symbol       ::= "..=" | ".." | "=>" | "->" | "==" | "!=" | "<=" | ">=" | "&&" | "||" | "<<" | ">>"
                | "(" | ")" | "{" | "}" | "," | ":" | ";" | "=" | "+" | "-" | "*" | "/" | "%"
-               | "<" | ">" | "!" | "&" | "|" | "^" | "~"
+               | "<" | ">" | "!" | "&" | "|" | "^" | "~" | "."
 ```
 
 Whitespace separates tokens. Anything else is `E1001`. An integer above
@@ -69,19 +71,26 @@ unary minus can spell `i64.min` (bare `-9223372036854775808` or parenthesised
 
 ## 3. Compilation units
 
-A program is one `.crn` text file holding one or more `fn` items. There is no
-package manifest, no module path, no `use`, no import, no conditional
-compilation. Two files are never joined: what the file declares is the program.
+A program is one `.crn` text file holding top-level `fn`, `struct`, `enum`,
+`const`, `extern` and `mod` items. A top-level line of the form
+`import "relative/path.crn";` includes that file once before parsing: includes are
+diamond-deduplicated and cycle-checked (`E2001`), and the included text shares the
+program namespace. An inline `mod name { ... }` block registers its functions,
+constants, structs, enums and externs under `name::member`, usable as
+`name::member`. There is no visibility keyword, no file-based module, no package
+manifest, no `use` and no conditional compilation.
 
 ## 4. Types
 
 The scalar types are `i64` (signed 64-bit integer), `f64` (IEEE-754 double), `usize`
 (the 64-bit non-negative index type), `u8` (8-bit unsigned byte), `u32` (32-bit
 unsigned value) and `u64` (64-bit unsigned value). Any other scalar type name is
-`E2002`. Arrays are homogeneous collections of one declared element type, `[N]i64`,
-`[N]f64`, `[N]usize`, `[N]u8`, `[N]u32` or `[N]u64` (§5.2). There are no strings-as-values (a string literal is a NUL-terminated
-`i64` handle), no structs, classes, interfaces, pointers, generics, function types,
-enums, or `Result`. `i64` and `f64` never mix implicitly: an `i64` where `f64` is
+`E2002`. Besides the scalars the type surface is: arrays `[N]T` (homogeneous,
+`T` one of the six scalar types, §5.2), checked slices `[]T`, structs
+`struct Name { field: T, ... }` and enums `enum Name { Variant, Variant(T, ...) }`
+(§10). There are no strings-as-values (a string literal is a NUL-terminated `i64`
+handle and byte slices `b"..."` cover byte data), no classes, interfaces, pointers,
+generics, function types, closures, or `Result`. `i64` and `f64` never mix implicitly: an `i64` where `f64` is
 expected, or the reverse, is `E3020`; an operator with no form for the operand type is
 `E3019`. The unsigned widths are integer types accepted where an integer is expected in
 0.2.0; arithmetic widens them to `i64`, an explicit cast truncates, and a literal out of
@@ -96,11 +105,12 @@ conversion (§6.1).
 fn name(a: i64, b: f64) -> f64 { block }   // or usize in any position
 ```
 
-- The keyword is always `fn`. Each parameter and the return type names `i64`, `f64`,
-  `usize`, `u8`, `u32` or `u64`.
-- Every function declares `-> i64`, `-> f64`, `-> usize`, `-> u8`, `-> u32` or `-> u64`, and
-  every path through its body ends in `return expr;` of that declared type, else
-  `E3009`, `E3020`, `E3022` or `E3023`.
+- The keyword is always `fn`. A parameter or return type names a scalar (`i64`, `f64`,
+  `usize`, `u8`, `u32` or `u64`), an array `[N]T`, a slice `[]T`, a struct or an enum.
+- Every function declares a return type (`-> T`), and every path through its body ends in
+  `return expr;` of that declared type, else `E3009`, `E3020`, `E3022` or `E3023`. An
+  aggregate return moves one word per slot and is capped at four words (`E3037`); it must
+  be a binding or a call returning that type (`E3038`).
 - At most sixteen parameters (`E3010`); the first four ride their positional register
   (`rcx`, `rdx`, `r8`, `r9` for integers; `xmm0`..`xmm3` for floats at the same position)
   and the rest in the caller's 8-byte outgoing stack slots. Parameters are mutable slots.
@@ -183,7 +193,7 @@ print(x)
 - Arity must match exactly (`E3004`); unknown callees are `E3003`.
 - Every argument must match its parameter's type exactly (`E3019`/`E3020`). A float
   argument rides the `xmm` register of its parameter position.
-- Statement position accepts only an assignment or a call; any other bare expression is `E2004`. Only a name is assignable (`E2003`).
+- Statement position accepts only an assignment (to a name or a struct field `p.x`), a call, or a `match`; any other bare expression is `E2004`. Assigning to a non-name is `E2003`; a field assignment outside a struct binding is `E3029`.
 
 ### 6.3 Control
 
@@ -192,12 +202,17 @@ if expr { } else if expr { } else { }
 while expr { }
 for ident in expr ".." expr { }
 for ident in expr "..=" expr { }
+match expr { Variant(x) => { } ... }
 break;  continue;
 return expr;
 { block }
 ```
 
-No `match`, no exceptions. `break`/`continue` outside `while` or `for` is
+`match value { Variant(a, b) => { ... } ... }` is a statement that matches an enum
+binding exhaustively: one arm per variant of that enum, an optional parenthesised
+binding list for the variant's payload slots (immutable aliases, all or none), and a
+block body. A missing, duplicate or foreign variant is `E3033`; a wildcard arm does
+not exist. There are no exceptions. `break`/`continue` outside `while` or `for` is
 `E3008`. An `if` condition that is a comparison branches directly; `!cond`
 flips the branch. Every condition and every `for` bound is `i64`; a float there
 is `E3020`, and the counted loop variable is always `i64`.
@@ -304,11 +319,19 @@ dead-branch selection keep the zeroed-frame rule observable in both build modes.
 
 ## 8. Targets
 
-One target only: Windows x86-64, PE32+ console, sections `.text` (code),
-`.rdata` (import names and string constants), `.data` (import address table).
-The runtime imports are exactly `GetStdHandle`, `WriteFile`, `ReadFile`, `GetCommandLineA`,
-`ExitProcess` from `kernel32.dll`; user `extern` declarations add their own (§10).
-Header timestamps are zero, so identical sources give identical bytes.
+Two targets, both x86-64:
+
+- **Windows** (default): PE32+ console, sections `.text` (code), `.rdata` (import names
+  and string constants) and `.data` (import address table). The runtime imports are
+  exactly `GetStdHandle`, `WriteFile`, `ReadFile`, `GetCommandLineA` and `ExitProcess`
+  from `kernel32.dll`; user `extern` declarations add their own (§10).
+- **Linux** (`--target linux`): ELF64 executable with two page-aligned `PT_LOAD`
+  segments (headers, `.text` and read-only data; writable data). It has no imports, no
+  dynamic loader and no section table; runtime I/O and the divide trap use raw syscalls,
+  and a user `extern` import cannot link (`E4001`).
+
+A link failure on either target is `E4001`; the ten `V####` codes belong to `verify` of
+a built Windows PE. Header timestamps are zero, so identical sources give identical bytes.
 Calls use the Windows x64 register block by parameter position: an integer parameter
 at position 0..3 rides `rcx`, `rdx`, `r8`, `r9` (an `i64` or `usize` is one integer word); a float parameter at the same position
 rides `xmm0`..`xmm3`. Parameter `j` at position 4 or above rides at `[rbp+16+8(j-4)]`
@@ -323,7 +346,11 @@ There is no container, no interface, no `use`, no standard library beyond
 §10. A program that needs a service takes an `i64`/`f64`, returns one, or prints
 one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
 
-## 10. Standard surface (the whole of it)
+## 10. Standard surface
+
+The canonical, complete builtin list (every name and its arity) is the `builtins`
+object of `cairn-rs capabilities --json`; `README.md` gives every name and its meaning.
+The entries below are the original core and the forms the manifest cannot express.
 
 - Types: `i64`, `f64`, `usize`, `u8`, `u32` and `u64`. Literals: decimal integer
   (including a non-negative `usize`, `u8`, `u32` or `u64`); float (`1.5`, `2.0e-2`, `1e3`, finite only);
@@ -412,15 +439,14 @@ A checked slice is `[]T`; `a[..]` makes one over an array, `b"..."` makes one ov
 - umod(a: u64, b: u64) -> u64 - unsigned remainder; a zero divisor traps.
 - ushr(a: u64, n: i64) -> u64 - logical right shift; the count masks to 63.
 - Comments: `//` to end of line.
-- Limits: 8 parameters (the first four in positional registers, the rest in the caller's
+- Limits: 16 parameters (the first four in positional registers, the rest in the caller's
   8-byte outgoing stack slots); `i64` range `-9223372036854775808..9223372036854775807`;
   `usize` range `0..9223372036854775807` in 0.2.0; `u8` range `0..255`; `u32` range
   `0..4294967295`; `u64` range `0..18446744073709551615`; finite `f64`; ASCII
   identifiers, no shadowing.
-- (Divergence from Alloy SPEC §§4, 6, 10: no pointers, classes, interfaces, `Result`,
-  `match`, closures, or IO interfaces beyond `§10`. `print(i64)` and `print_float(f64)`
-  replace `Writer`/`write_str`; string literals and the read builtins above are the
-  whole standard library.)
+- (Divergence from Alloy SPEC §§4, 6, 10: no pointers, classes, interfaces, generics,
+  closures or `Result`; `print(i64)` and `print_float(f64)` replace `Writer`/`write_str`;
+  the builtins `capabilities.builtins` publishes are the whole standard library.)
 
 ## 11. Programs and entry
 
@@ -432,33 +458,48 @@ means success; any other return is that exit code. (Cf. Alloy SPEC §11, whose
 ## 12. Build interface
 
 ```
-rust/target/release/cairn-rs.exe build <file>.crn [-o out.exe] [--json] [--no-optimize]
+rust/target/release/cairn-rs.exe build <file>.crn [-o out] [--target windows|linux] [--json] [--no-optimize]
 rust/target/release/cairn-rs.exe check <file>.crn [--json]
 rust/target/release/cairn-rs.exe run <file>.crn [--timeout S] [--no-optimize] [--json]
 rust/target/release/cairn-rs.exe verify <target.exe|file.crn> [--json]
 rust/target/release/cairn-rs.exe listing <file>.crn [--json]
 rust/target/release/cairn-rs.exe dump <file>.crn
+rust/target/release/cairn-rs.exe test <file>.crn
+rust/target/release/cairn-rs.exe fmt <file>.crn [--write] [--check]
+rust/target/release/cairn-rs.exe certify [--root DIR] [--output EXE] [--tests LOG]
 rust/target/release/cairn-rs.exe capabilities [--json]
 ```
 
-- `build` writes a PE; `check` compiles in memory and writes nothing; `run` builds to a temp file, runs it, and forwards its exit code; `verify` decides the ten `V0001`–`V0010` artifact rules from bytes alone; `listing` prints `.text` bytes grouped by label; `dump` prints the canonical AST dump; `capabilities` prints §10 plus codes, limits, and guarantees as JSON.
+- `build` writes a PE (or an ELF with `--target linux`); `check` compiles in memory and writes nothing; `run` builds to a temp file, runs it, and forwards its exit code; `verify` decides the ten `V0001`–`V0010` PE artifact rules from bytes alone (or the ELF rules for an ELF); `listing` prints `.text` bytes grouped by label; `dump` prints the canonical AST dump; `test` compiles `test_` functions into a generated main; `fmt` prints or rewrites canonical layout; `certify` prints the build certificate; `capabilities` prints the machine surface plus codes, limits and guarantees as JSON.
 - Exit codes: `0` ok, `1` source did not compile or program failed to start, `2` usage or unreadable input. (Cf. Alloy SPEC §12, whose `alloy build/check/run` is emit-and-typecheck without a backend; Cairn's verbs execute a real backend.)
 
 ## 13. Concrete syntax summary
 
 ```
-program      ::= { function-item }
-function-item::= "fn" ident "(" [ params ] ")" "->" scalar-type block
+program      ::= { import-item | item }
+import-item  ::= "import" string ";"
+item         ::= function-item | struct-item | enum-item | const-item | extern-item | mod-item
+function-item::= "fn" ident "(" [ params ] ")" "->" type block
 params       ::= param { "," param }
-param        ::= ident ":" scalar-type
+param        ::= ident ":" type
+struct-item  ::= "struct" ident "{" [ field { "," field } ] "}"
+field        ::= ident ":" type
+enum-item    ::= "enum" ident "{" [ variant { "," variant } ] "}"
+variant      ::= ident [ "(" [ type { "," type } ] ")" ]
+const-item   ::= "const" ident ":" const-type "=" expr ";"
+extern-item  ::= "extern" [ string ] "fn" ident "(" [ params ] ")" [ "->" type ] ";"
+mod-item     ::= "mod" ident "{" { function-item | struct-item | enum-item | const-item | extern-item } "}"
+type         ::= scalar-type | "[" int "]" scalar-type | "[]" scalar-type | ident
+const-type   ::= scalar-type | "[" int "]" scalar-type
 scalar-type  ::= "i64" | "f64" | "usize" | "u8" | "u32" | "u64"
 block        ::= "{" { stmt } "}"
-stmt         ::= let-stmt | if-stmt | while-stmt | for-stmt | return-stmt | break-stmt | continue-stmt | block | expr-stmt
+stmt         ::= let-stmt | if-stmt | while-stmt | for-stmt | match-stmt | return-stmt | break-stmt | continue-stmt | block | expr-stmt
 let-stmt     ::= ("let" | "var") ident ":" binding-type "=" expr ";"
-binding-type ::= scalar-type | "[" int "]" scalar-type
+binding-type ::= type
 if-stmt      ::= "if" expr block [ "else" (if-stmt | block) ]
 while-stmt   ::= "while" expr block
 for-stmt     ::= "for" ident "in" expr ( ".." | "..=" ) expr block
+match-stmt   ::= "match" expr "{" { ident [ "(" [ ident { "," ident } ] ")" ] "=>" block } "}"
 return-stmt  ::= "return" expr ";"
 break-stmt   ::= "break" ";"
 continue-stmt ::= "continue" ";"
@@ -466,15 +507,17 @@ expr-stmt    ::= expr ";"
 expr         ::= binary-expr
 cast-expr    ::= unary-expr { "as" scalar-type }
 binary-expr  ::= cast-expr { binop cast-expr }
-unary-expr   ::= ("-" | "!" | "~") unary-expr | primary
-primary      ::= int | float | "true" | "false" | ident | call | "(" expr ")"
+unary-expr   ::= ("-" | "!" | "~") unary-expr | postfix
+postfix      ::= primary { "[" expr "]" | "." ident }
+primary      ::= int | float | "true" | "false" | string | byte-string | ident
+               | call | "(" expr ")" | array-literal
 call         ::= ident "(" [ expr { "," expr } ] ")"
 ```
 
 A float literal needs digits on both sides of its dot; `0..10` stays an integer
 range because the dot is followed by another dot. An `expr-stmt` is valid only when `expr` is an assignment to a name
-(`E2003` otherwise) or a call, optionally parenthesised (`E2004` otherwise).
-Operator precedence and associativity follow the tiers in §6.1; `-x`, `!x`
+(`E2003` otherwise), a struct-field assignment or a call, optionally parenthesised (`E2004` otherwise).
+A `match` is a statement, never an expression. Operator precedence and associativity follow the tiers in §6.1; `-x`, `!x`
 and `~x` bind tightest and nest right-associatively.
 
 ## 14. Style rules for generated code
@@ -482,14 +525,14 @@ and `~x` bind tightest and nest right-associatively.
 An LLM writing Cairn MUST:
 
 1. Use `fn`, never `function`/`func`/`def`.
-2. Declare every binding with `: i64`, `: f64`, `: usize`, `: u8`, `: u32` or `: u64` and an initializer of that type; end every function path with `return expr;`.
+2. Declare every binding with an explicit type (`i64`, `f64`, `usize`, `u8`, `u32`, `u64`, `[N]T`, `[]T`, a struct or an enum) and an initializer of that type; end every function path with `return expr;`.
 3. Call with exact arity; use `print(x)` only as a call, never as a value.
 4. Keep one flat scope: never redeclare a name in the same function.
 5. Put `main` as `fn main() -> i64` with no parameters.
-6. Name files `*.crn`.
-7. Never invent strings-in-variables, imports, modules, generics, closures, classes,
-   traits, lifetimes, `unsafe`, or exceptions. §10 is the whole standard library; a
-   builtin beyond it does not exist.
+6. Name files `*.crn`; import other files with top-level `import "relative/path.crn";`.
+7. Never invent string variables, file-based modules, packages, `use`, generics, closures, classes,
+   traits, lifetimes, `unsafe`, or exceptions. Inline `mod` blocks and the builtins
+   `capabilities` publishes are the whole surface; a builtin beyond it does not exist.
 
 Illegal (do not emit):
 
@@ -522,12 +565,12 @@ is the backend probe's starting exhibit.)
 
 ## 16. Acceptance checklist
 
-A source file is valid Cairn 0.1 if every box ticks:
+A source file is valid Cairn 0.2 if every box ticks:
 
-- [ ] Every routine uses `fn` and declares `-> i64`, `-> f64`, `-> usize`, `-> u8`, `-> u32` or `-> u64`
-- [ ] Every binding is `let name: T = expr;`, `var name: T = expr;`, or an array form
-      `var name: [N]T = [v; N];` / `var name: [N]T = [e0, e1, ...];` with `T` either
-      `i64`, `f64`, `usize`, `u8`, `u32` or `u64`, never redeclared
+- [ ] Every routine uses `fn` and declares a return type: a scalar (`i64`, `f64`, `usize`, `u8`, `u32`, `u64`), a slice `[]T`, a struct or an enum
+- [ ] Every binding is `let name: T = expr;`, `var name: T = expr;`, an array form
+      `var name: [N]T = [v; N];` / `var name: [N]T = [e0, e1, ...];`, or a struct, enum or slice
+      initializer, with `T` a declared type, never redeclared
 - [ ] No scalar type name besides `i64`, `f64`, `usize`, `u8`, `u32` and `u64` appears (`[N]T` array annotations excepted)
 - [ ] Every `i64`/`f64` crossing is an explicit `as` cast; no implicit mix (`E3019`/`E3020`)
 - [ ] Every `usize`/`u8`/`u32`/`u64` value is non-negative and within its range (`E3022`/`E3023`/`E1003`)
@@ -540,10 +583,11 @@ A source file is valid Cairn 0.1 if every box ticks:
 - [ ] `rust/target/release/cairn-rs.exe verify file.crn` reports verified (same ten `V####` rules as a built `.exe`)
 - [ ] `rust/target/release/cairn-rs.exe run file.crn` prints the expected integers and forwards the expected exit code
 
-Non-goals for 0.2.0 (explicit): u64 operator typing (the `u*` builtins carry the
-unsigned comparison, division, remainder and logical shift), compact array element
-sizes, structs, modules, closures, generics, exceptions, threads, GC, pointers,
-interfaces, DI, conditional compilation, foreign declarations, and any standard library
-beyond §10's named builtins. Each is a new specification task with its
-own ADR, not an interpretation of this one. `f64`, `usize`, `u8` and `u32` are part of
-0.2.0.
+Non-goals for 0.2.0 (explicit): `u64` operator typing (the `u*` builtins carry the
+unsigned comparison, division, remainder and logical shift), classes, interfaces,
+pointers, generics, function types, closures, `Result` and exceptions, threads, GC,
+conditional compilation, package manifests, file-based modules, a `pub` visibility
+keyword, `use` imports, dynamic libraries, Linux `extern` imports, and any standard
+library beyond the builtins `capabilities` publishes. `f64`, `usize`, `u8`, `u32`,
+`u64`, compact array element sizes, structs, enums, `match`, `const` tables, slices,
+`extern`, `import` and inline `mod` blocks are part of 0.2.0.

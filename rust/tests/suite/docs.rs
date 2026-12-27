@@ -81,6 +81,78 @@ fn every_registered_code_is_documented_and_published() {
 }
 
 #[test]
+fn spec_matches_the_shipped_surface() {
+    let spec = spec();
+    for stale in [
+        "One target only",
+        "no structs",
+        "No `match`",
+        "Two files are never joined",
+        "no `use`, no import",
+        "8 parameters",
+        "eight parameters",
+    ] {
+        assert!(
+            !spec.contains(stale),
+            "SPEC.md still carries the stale claim {stale:?}"
+        );
+    }
+    for shipped in [
+        "sixteen parameters",
+        "ELF64",
+        "`--target linux`",
+        "mod name { ... }",
+        "import \"relative/path.crn\";",
+        "match value { Variant(a, b) => { ... } ... }",
+        "struct Name { field: T, ... }",
+        "enum Name { Variant, Variant(T, ...) }",
+    ] {
+        assert!(
+            spec.contains(shipped),
+            "SPEC.md does not describe the shipped surface {shipped:?}"
+        );
+    }
+}
+
+#[test]
+fn llm_system_matches_the_shipped_surface() {
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    for stale in [
+        "At most 8 parameters",
+        "Elements are 8 bytes",
+        "array element sizes are not part of 0.2.0",
+        "String variables, structs",
+        "any import",
+    ] {
+        assert!(
+            !card.contains(stale),
+            "LLM_SYSTEM.md still carries the stale claim {stale:?}"
+        );
+    }
+    for shipped in [
+        "At most 16 parameters",
+        "compact array element sizes",
+        "Inline `mod name { ... }`",
+        "extern fn",
+        "`match`",
+        "`struct`",
+        "`import \"relative/path.crn\";`",
+    ] {
+        assert!(
+            card.contains(shipped),
+            "LLM_SYSTEM.md does not describe the shipped surface {shipped:?}"
+        );
+    }
+    let forbidden = card
+        .lines()
+        .find(|line| line.starts_with("`function func def"))
+        .expect("LLM_SYSTEM.md names its forbidden keyword list");
+    assert!(!forbidden.contains(" match"), "match is a shipped keyword");
+    assert!(!forbidden.contains(" extern"), "extern is a shipped keyword");
+}
+
+#[test]
 fn capabilities_publish_both_targets_and_module_support() {
     let json = cairn_rs::capabilities::capabilities_json();
     assert!(json.contains("\"default\": \"windows\""));

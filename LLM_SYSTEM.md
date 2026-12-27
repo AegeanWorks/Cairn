@@ -74,15 +74,17 @@ return 0;
   integer `/` traps (stderr, exit 3).
 - Float comparisons are ordered: NaN makes `== < <= > >=` false and `!=` true.
 - Arrays: `[N]i64`, `[N]f64`, `[N]usize`, `[N]u8`, `[N]u32` or `[N]u64`, N in
-  1..65536. Elements are packed at 1 byte (u8), 4 bytes (u32) or 8 bytes (the rest). Fill `[v; N]` or aggregate
+  1..65536. Elements are packed at 1 byte (u8), 4 bytes (u32) or 8 bytes (the rest);
+  element 0 is lowest. Fill `[v; N]` or aggregate
   `[e0, e1, ...]` of exactly N elements (`E3014`); the element type is strict (`E3020`).
   `a[i]` reads, `a[i] = expr;` writes; literal indices are bounds-checked (`E3017`),
-  dynamic indices are not. Elements are 8 bytes; element 0 is lowest.
-- At most 8 parameters: the first 4 ride their positional register (`rcx`, `rdx`, `r8`,
+  dynamic indices are not.
+- At most 16 parameters: the first 4 ride their positional register (`rcx`, `rdx`, `r8`,
   `r9` for integers; `xmm0`..`xmm3` for floats at the same position), the rest in the
   caller's 8-byte outgoing stack slots. An `[N]T` parameter passes the caller's array by
-  reference. Return type is `i64`, `f64`, `usize`, `u8`, `u32` or `u64` (float
-  returns in `xmm0`). ASCII
+  reference. Return type is `i64`, `f64`, `usize`, `u8`, `u32`, `u64` (float returns
+  in `xmm0`), `[]T`, a struct or an enum (aggregate returns move one word per slot in
+  rax/rdx/r8/r9, at most four). ASCII
   names, no shadowing, flat function scope, every slot zeroed on entry.
 
 ## Builtins (the whole standard library)
@@ -125,17 +127,22 @@ full.
 condition is `E3020`). One statement per idea; a bare expression must be a call.
 
 ## What does not exist
-String variables, structs, classes, interfaces, pointers, generics, closures, `match`,
-`Result`, `use`, `#if target`, `extern`, exceptions, GC, threads, or any builtin beyond
-the list above. There is no implicit int/float conversion. `u64` operators remain
-signed/bit-pattern in 0.2.0; the `u*` builtins carry the unsigned operations. Compact
-array element sizes are not part of 0.2.0.
+String variables (use read-only string literals or `[]u8` byte slices), classes,
+interfaces, pointers, generics, function types, closures, `Result` and exceptions,
+`use`, packages and file-based modules, `pub` visibility, `#if target`, threads,
+GC, or any builtin beyond the list above. There is no implicit int/float conversion.
+`u64` operators remain signed/bit-pattern in 0.2.0; the `u*` builtins carry the
+unsigned operations. Inline `mod name { ... }` blocks, top-level
+`import "relative/path.crn";`, `struct`, `enum`, `match`, `const` tables, slices
+and compact array element sizes (1 byte for u8, 4 for u32, 8 otherwise) are part
+of 0.2.0.
 
 ## Forbidden emissions
-`function func def impl trait dyn unsafe match use extern #if $name ->method`
-any type besides `i64`, `f64`, `usize`, `u8`, `u32`, `u64`, `[N]i64`, `[N]f64`,
-`[N]usize`, `[N]u8`, `[N]u32` or `[N]u64`, any import, any shadowing, any implicit
-conversion between `i64` and `f64`.
+`function func def impl trait dyn unsafe use #if $name ->method`
+any type besides `i64`, `f64`, `usize`, `u8`, `u32`, `u64`, `[N]T`, `[]T`, a declared
+`struct` or a declared `enum`, any shadowing, any implicit conversion between `i64`
+and `f64`. `extern` is only the top-level `extern fn` declaration, and `match` is
+only a statement over an enum binding.
 
 ## When asked to "build"
 1. Emit one complete `.crn` file.
