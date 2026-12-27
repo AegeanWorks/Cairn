@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798356225.60651,
-    "completed_head": "16ad3cde3edc5c67959912e1288adbc2ec061803",
-    "completed_tree": "2df3537512e0eac161700c44b9cd44c75d46f49c",
+    "completed_at": 1798360432.51595,
+    "completed_head": "b1e785d0d1293ce6ae5283b6052c77b08b2471b7",
+    "completed_tree": "ae67ae186621b10a7f6cf8e70292ce569f90750d",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798363361.10013,
+    "lease_until": 1798367563.89279,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave43",
-    "updated_at": 1798356161.10013,
+    "task_id": "cairn-stdlib-wave44",
+    "updated_at": 1798360363.89279,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,86 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[3/3] Implemented bytes_contains_nocase, bytes_rfind_nocase, bytes_count_nocase, bytes_replace_nocase, bytes_swap_case, bytes_center; 525/525 tests + 591/591 golden hashes pass; ADR-715; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "663465b9d82d7bddb953627d5cd976e76af5326e",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave37",
-      "timestamp": 1798310492.1421,
-      "timestamp_str": "2026-12-26 21:41:32",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-stdlib-wave37' completed successfully.",
-      "head": "663465b9d82d7bddb953627d5cd976e76af5326e",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-stdlib-wave37",
-      "timestamp": 1798310546.35867,
-      "timestamp_str": "2026-12-26 21:42:26"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/3] Add 6 Wave 38 builtins (bytes_capitalize, bytes_squeeze, bytes_remove_byte, bytes_lstrip_byte, bytes_rstrip_byte, bytes_split_char) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-716, KB, and deliver",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md"
-      ],
-      "head": "b2b1cf3c06b1a51525ca6e756f9bfcf10ac7e979",
-      "impact_assessment": {
-        "benefits": "Covers common line/CSV/flag parsing and normalization tasks with zero-allocation strip/split variants and arena-backed transforms, inline x86-64 with zero baseline binary overhead.",
-        "mitigation": "Verified zero collisions via git grep -w; implement six emitters using only rax/rcx/rdx/rsi/r8/r9 plus saved rdi; register bytes_capitalize/bytes_squeeze/bytes_remove_byte in uses_arena; register all six in BUILTINS, builtin_arity, builtin_return, dispatch, capabilities, README, LLM_SYSTEM; add failing-first tests covering masking, empty inputs, consecutive/trailing delimiters, high bytes, run collapse at boundaries.",
-        "risks": "contract: new builtins must not collide with corpus/library and must not alter baseline IAT; dependency: zero new crates; concurrency: single-threaded stack/arena ops; state: mask byte args to low 8 bits; emit_arena_bump clobbers rax/rdx/rsi but preserves rcx; preserve rdi home register by push/pop with depth accounting; squeeze must check previous output byte via stacked dst base and rax scratch; split_char must count empty tokens from consecutive/leading/trailing delimiters and return empty for negative/OOB index; capitalize must lowercase bytes after the first even when first byte is non-letter.",
-        "why": "Add text transformation helpers: capitalize, run-length squeeze, byte removal, single-byte left/right strip, and delimiter-token splitting."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "a40dd5c4b50fafcfcac6ba624741859259404bfc73dfbf1c1af84807875fb984",
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave38",
-      "timestamp": 1798319676.7587,
-      "timestamp_str": "2026-12-27 00:14:36",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "checklists": "passed",
@@ -545,6 +465,86 @@
       "task_id": "cairn-stdlib-wave43",
       "timestamp": 1798356225.60651,
       "timestamp_str": "2026-12-27 10:23:45"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/3] Add 6 Wave 44 builtins (bytes_reverse_words, bytes_levenshtein, bytes_longest_run, bytes_utf8_substr, bytes_utf8_find, bytes_utf8_byte_index) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-722, KB, and deliver",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md"
+      ],
+      "head": "bd795208fe2e85752622a92d0665e56b544d9ca0",
+      "impact_assessment": {
+        "benefits": "Completes the text toolkit with arena-backed reverse-words, a two-row Levenshtein DP over the 16 MB arena, zero-allocation UTF-8 substring/codepoint-index slices, and reuse of the shared emit_utf8_decode loop, inline x86-64 with zero baseline binary overhead.",
+        "mitigation": "Verified zero collisions via git grep -w; implement six emitters with rax/rcx/rdx/rsi/r8/r9 plus stacked saved rdi where needed; register reverse_words/levenshtein in uses_arena; register all six in BUILTINS, builtin_arity, builtin_return (reverse_words/utf8_substr as []u8), dispatch, capabilities, README, LLM_SYSTEM; add failing-first tests with Python-verified expectations covering empty inputs, masking, high bytes, and OOB indices.",
+        "risks": "contract: new builtins must not collide with corpus/library and must not alter baseline IAT; dependency: zero new crates; concurrency: single-threaded stack/arena ops; state: emit_arena_bump clobbers rax/rdx/rsi but preserves rcx and the 16 MB arena absorbs 2*(m+1) DP rows; levenshtein stack frame has fixed slots and swaps row pointers each pass; reverse_words must scan backwards without overreading and emit single-space separators only between tokens; utf8_find stacks cp across emit_utf8_decode (which clobbers rax/rcx/rdx but preserves r8/r9/rsi); utf8_substr/byte_index count non-continuation bytes (0x80..0xBF excluded) and handle negative/OOB indices and count<=0.",
+        "why": "Add word-order reversal, edit distance, longest-run measurement, and UTF-8 codepoint-index helpers so text processing and similarity checks do not need hand-rolled loops."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "9b60b9a7496c3b0a82ed5960d954fcf3bad7e7247448d00ba20d4257f26b5b7b",
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave44",
+      "timestamp": 1798358890.91339,
+      "timestamp_str": "2026-12-27 11:08:10",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[3/3] Implemented bytes_reverse_words, bytes_levenshtein, bytes_longest_run, bytes_utf8_substr, bytes_utf8_find, bytes_utf8_byte_index; 532/532 tests + 591/591 golden hashes pass; ADR-722; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "b1e785d0d1293ce6ae5283b6052c77b08b2471b7",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave44",
+      "timestamp": 1798360363.89279,
+      "timestamp_str": "2026-12-27 11:32:43",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-stdlib-wave44' completed successfully.",
+      "head": "b1e785d0d1293ce6ae5283b6052c77b08b2471b7",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-stdlib-wave44",
+      "timestamp": 1798360432.51595,
+      "timestamp_str": "2026-12-27 11:33:52"
     }
   ],
   "version": 1
