@@ -355,6 +355,7 @@ pub fn emit_out_append(asm: &mut Assembler) {
 }
 
 /// Linux `out_flush.work`: write(2) until the kernel has taken every byte.
+/// rdi is a callee-saved home, so it is parked in the frame around the syscalls.
 pub fn emit_out_flush_work_linux(asm: &mut Assembler) {
     asm.label(OUT_FLUSH_WORK_LABEL);
     asm.push("rbp");
@@ -364,6 +365,7 @@ pub fn emit_out_flush_work_linux(asm: &mut Assembler) {
     asm.mov_load("r8", "r10");
     asm.test("r8");
     asm.jcc("z", "out_flush.fresh");
+    asm.mov_store_rbp(-8, "rdi");
     asm.xor_zero("r9");
     asm.label("out_flush.write");
     asm.mov_imm32("rax", 1);
@@ -379,6 +381,7 @@ pub fn emit_out_flush_work_linux(asm: &mut Assembler) {
     asm.cmp_reg_reg("r9", "r8");
     asm.jcc("b", "out_flush.write");
     asm.label("out_flush.done");
+    asm.mov_load_rbp("rdi", -8);
     asm.lea_rip("r10", STDOUT_CURSOR_LABEL);
     asm.xor_zero("rdx");
     asm.store_qword("r10", "rdx");
@@ -461,7 +464,8 @@ pub fn emit_arg_byte_linux(asm: &mut Assembler) {
 }
 
 /// Linux `read_char`: one read(0, ...) fills the buffer, then bytes are served
-/// from it. End of input is -1, exactly as on Windows.
+/// from it. End of input is -1, exactly as on Windows. rdi is a callee-saved
+/// home, so it is parked in the frame around the syscall.
 pub fn emit_read_char_linux(asm: &mut Assembler) {
     asm.label(READ_CHAR_LABEL);
     asm.push("rbp");
@@ -483,11 +487,13 @@ pub fn emit_read_char_linux(asm: &mut Assembler) {
     asm.pop("rbp");
     asm.ret();
     asm.label("read_char.fill");
+    asm.mov_store_rbp(-8, "rdi");
     asm.xor_zero("rax");
     asm.xor_zero("rdi");
     asm.lea_rip("rsi", STDIN_BUFFER_LABEL);
     asm.mov_imm32("rdx", STDIN_BUFFER_SIZE);
     asm.syscall();
+    asm.mov_load_rbp("rdi", -8);
     asm.test("rax");
     asm.jcc("le", "read_char.empty");
     asm.lea_rip("r11", STDIN_COUNT_LABEL);
