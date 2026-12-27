@@ -271,7 +271,7 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3043 | Aggregate argument passed to a pointer parameter |
 | E4001 | Linker could not build the image for the target |
 
-`E1002` and `E3002` are reserved for future stages and must not be reused.
+`E1002` and `E3002` are reserved and must not be reused.
 
 A built executable is checked by the same contract. `verify` reads the bytes and never runs them:
 
@@ -293,7 +293,7 @@ bad command line or unreadable input. `cairn-rs run` forwards the program's own 
 
 ## Machine-checkable surface
 
-The core values are commands and tests, not prose an agent has to trust:
+Core values are commands and tests, not prose an agent trusts:
 
 ```bash
 rust/target/release/cairn-rs.exe capabilities   # every accepted form, limit, exit code and diagnostic
@@ -307,9 +307,8 @@ aikit check cairn --strict   # every project gate on a clean tree
 
 - `capabilities.rs` builds its object from the same constants the parser, sema, optimiser and
   image use, so it cannot drift from the compiler without a test failing.
-- `codes.rs` is the diagnostic registry. A test asserts three directions: every code literal in
-  the crate is registered, every registered code is documented in this README, and every
-  registered code is published by `capabilities`.
+- `codes.rs` is the diagnostic registry. Tests assert every crate code literal is registered,
+  and every registered code is published here and by `capabilities`.
 - `verify.rs` is pure over bytes and reports `V####` codes; it writes nothing and executes
   nothing. Corruption tests in `rust/tests/suite/backend.rs` show a broken signature and a broken section each named by code.
 - `listing.rs` prints the bytes the PE writer will place in `.text`, grouped by the label that
@@ -555,6 +554,7 @@ cairn/
 │   ├── codebase_map.md
 │   ├── decisions.md
 │   ├── guidelines.md
+│   ├── language-readiness-plan.md
 │   ├── limits-plan.md
 │   ├── media.json
 │   ├── project.json
