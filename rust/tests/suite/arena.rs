@@ -2645,3 +2645,212 @@ fn wave39_builtins_work() {
         "0\n1\n3\n2\n3\n2\n2\n2\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n0\n1\n1\n1\n2\n3\n0\n0\n0\n3\n2\n3\n0\n0\n2\n2\n2\n1\n0\n0\n0\n1\n1\n"
     );
 }
+
+#[test]
+fn wave40_builtins_work() {
+    let source = "fn main() -> i64 {\n\
+        let e_q: [1]u8 = [34];\n\
+        let e_qs: []u8 = e_q[..];\n\
+        let e_bs: [1]u8 = [92];\n\
+        let e_bss: []u8 = e_bs[..];\n\
+        let e_lf: [1]u8 = [10];\n\
+        let e_lfs: []u8 = e_lf[..];\n\
+        let e_cr: [1]u8 = [13];\n\
+        let e_crs: []u8 = e_cr[..];\n\
+        let e_tab: [1]u8 = [9];\n\
+        let e_tabs: []u8 = e_tab[..];\n\
+        let e_b8: [1]u8 = [8];\n\
+        let e_b8s: []u8 = e_b8[..];\n\
+        let e_f12: [1]u8 = [12];\n\
+        let e_f12s: []u8 = e_f12[..];\n\
+        let e_c1: [1]u8 = [1];\n\
+        let e_c1s: []u8 = e_c1[..];\n\
+        let e_del: [1]u8 = [127];\n\
+        let e_dels: []u8 = e_del[..];\n\
+        let e_hi: [1]u8 = [255];\n\
+        let e_his: []u8 = e_hi[..];\n\
+        let e_mix: [7]u8 = [97, 34, 92, 10, 1, 195, 169];\n\
+        let e_mixs: []u8 = e_mix[..];\n\
+        print(slice_len(bytes_json_escape(b\"\")));\n\
+        print(slice_eq(bytes_json_escape(b\"hello\"), b\"hello\"));\n\
+        print(slice_len(bytes_json_escape(b\"hello\")));\n\
+        print(slice_eq(hex_encode(bytes_json_escape(e_qs)), b\"5c22\"));\n\
+        print(slice_eq(hex_encode(bytes_json_escape(e_bss)), b\"5c5c\"));\n\
+        print(slice_eq(hex_encode(bytes_json_escape(e_lfs)), b\"5c6e\"));\n\
+        print(slice_eq(hex_encode(bytes_json_escape(e_crs)), b\"5c72\"));\n\
+        print(slice_eq(hex_encode(bytes_json_escape(e_tabs)), b\"5c74\"));\n\
+        print(slice_eq(hex_encode(bytes_json_escape(e_b8s)), b\"5c62\"));\n\
+        print(slice_eq(hex_encode(bytes_json_escape(e_f12s)), b\"5c66\"));\n\
+        print(slice_eq(hex_encode(bytes_json_escape(e_c1s)), b\"5c7530303031\"));\n\
+        print(slice_eq(hex_encode(bytes_json_escape(e_dels)), b\"7f\"));\n\
+        print(slice_eq(hex_encode(bytes_json_escape(e_mixs)), b\"615c225c5c5c6e5c7530303031c3a9\"));\n\
+        let ju_q: [2]u8 = [92, 34];\n\
+        let ju_qs: []u8 = ju_q[..];\n\
+        let ju_bs: [2]u8 = [92, 92];\n\
+        let ju_bss: []u8 = ju_bs[..];\n\
+        let ju_sl: [2]u8 = [92, 47];\n\
+        let ju_sls: []u8 = ju_sl[..];\n\
+        let ju_n: [2]u8 = [92, 110];\n\
+        let ju_ns: []u8 = ju_n[..];\n\
+        let ju_r: [2]u8 = [92, 114];\n\
+        let ju_rs: []u8 = ju_r[..];\n\
+        let ju_t: [2]u8 = [92, 116];\n\
+        let ju_ts: []u8 = ju_t[..];\n\
+        let ju_b: [2]u8 = [92, 98];\n\
+        let ju_bs8: []u8 = ju_b[..];\n\
+        let ju_f: [2]u8 = [92, 102];\n\
+        let ju_fs: []u8 = ju_f[..];\n\
+        let ju_0041: [6]u8 = [92, 117, 48, 48, 52, 49];\n\
+        let ju_0041s: []u8 = ju_0041[..];\n\
+        let ju_00e9: [6]u8 = [92, 117, 48, 48, 101, 57];\n\
+        let ju_00e9s: []u8 = ju_00e9[..];\n\
+        let ju_20ac: [6]u8 = [92, 117, 50, 48, 97, 99];\n\
+        let ju_20acs: []u8 = ju_20ac[..];\n\
+        let ju_surr: [12]u8 = [92, 117, 68, 56, 51, 68, 92, 117, 68, 69, 48, 48];\n\
+        let ju_surrs: []u8 = ju_surr[..];\n\
+        let ju_badx: [2]u8 = [92, 120];\n\
+        let ju_badxs: []u8 = ju_badx[..];\n\
+        let ju_trail: [1]u8 = [92];\n\
+        let ju_trails: []u8 = ju_trail[..];\n\
+        let ju_trunc: [4]u8 = [92, 117, 49, 50];\n\
+        let ju_truncs: []u8 = ju_trunc[..];\n\
+        let ju_hi: [6]u8 = [92, 117, 68, 56, 48, 48];\n\
+        let ju_his: []u8 = ju_hi[..];\n\
+        let ju_lo: [6]u8 = [92, 117, 68, 67, 48, 48];\n\
+        let ju_los: []u8 = ju_lo[..];\n\
+        let ju_badhex: [6]u8 = [92, 117, 48, 48, 71, 49];\n\
+        let ju_badhexs: []u8 = ju_badhex[..];\n\
+        print(slice_len(bytes_json_unescape(b\"\")));\n\
+        print(slice_eq(bytes_json_unescape(b\"hello\"), b\"hello\"));\n\
+        print(slice_eq(hex_encode(bytes_json_unescape(ju_qs)), b\"22\"));\n\
+        print(slice_eq(hex_encode(bytes_json_unescape(ju_bss)), b\"5c\"));\n\
+        print(slice_eq(hex_encode(bytes_json_unescape(ju_sls)), b\"2f\"));\n\
+        print(slice_eq(hex_encode(bytes_json_unescape(ju_ns)), b\"0a\"));\n\
+        print(slice_eq(hex_encode(bytes_json_unescape(ju_rs)), b\"0d\"));\n\
+        print(slice_eq(hex_encode(bytes_json_unescape(ju_ts)), b\"09\"));\n\
+        print(slice_eq(hex_encode(bytes_json_unescape(ju_bs8)), b\"08\"));\n\
+        print(slice_eq(hex_encode(bytes_json_unescape(ju_fs)), b\"0c\"));\n\
+        print(slice_eq(hex_encode(bytes_json_unescape(ju_0041s)), b\"41\"));\n\
+        print(slice_eq(hex_encode(bytes_json_unescape(ju_00e9s)), b\"c3a9\"));\n\
+        print(slice_eq(hex_encode(bytes_json_unescape(ju_20acs)), b\"e282ac\"));\n\
+        print(slice_eq(hex_encode(bytes_json_unescape(ju_surrs)), b\"f09f9880\"));\n\
+        print(slice_len(bytes_json_unescape(ju_badxs)));\n\
+        print(slice_len(bytes_json_unescape(ju_trails)));\n\
+        print(slice_len(bytes_json_unescape(ju_truncs)));\n\
+        print(slice_len(bytes_json_unescape(ju_his)));\n\
+        print(slice_len(bytes_json_unescape(ju_los)));\n\
+        print(slice_len(bytes_json_unescape(ju_badhexs)));\n\
+        print(slice_len(bytes_html_escape(b\"\")));\n\
+        print(slice_eq(bytes_html_escape(b\"hello\"), b\"hello\"));\n\
+        print(slice_eq(hex_encode(bytes_html_escape(e_qs)), b\"2671756f743b\"));\n\
+        let e_amp: [1]u8 = [38];\n\
+        let e_amps: []u8 = e_amp[..];\n\
+        let e_lt: [1]u8 = [60];\n\
+        let e_lts: []u8 = e_lt[..];\n\
+        let e_gt: [1]u8 = [62];\n\
+        let e_gts: []u8 = e_gt[..];\n\
+        let e_ap: [1]u8 = [39];\n\
+        let e_aps: []u8 = e_ap[..];\n\
+        let h_mix: [7]u8 = [97, 38, 60, 62, 34, 39, 98];\n\
+        let h_mixs: []u8 = h_mix[..];\n\
+        print(slice_eq(hex_encode(bytes_html_escape(e_amps)), b\"26616d703b\"));\n\
+        print(slice_eq(hex_encode(bytes_html_escape(e_lts)), b\"266c743b\"));\n\
+        print(slice_eq(hex_encode(bytes_html_escape(e_gts)), b\"2667743b\"));\n\
+        print(slice_eq(hex_encode(bytes_html_escape(e_aps)), b\"262333393b\"));\n\
+        print(slice_eq(hex_encode(bytes_html_escape(h_mixs)), b\"6126616d703b266c743b2667743b2671756f743b262333393b62\"));\n\
+        let hu_amp: [5]u8 = [38, 97, 109, 112, 59];\n\
+        let hu_amps: []u8 = hu_amp[..];\n\
+        let hu_lt: [4]u8 = [38, 108, 116, 59];\n\
+        let hu_lts: []u8 = hu_lt[..];\n\
+        let hu_gt: [4]u8 = [38, 103, 116, 59];\n\
+        let hu_gts: []u8 = hu_gt[..];\n\
+        let hu_quot: [6]u8 = [38, 113, 117, 111, 116, 59];\n\
+        let hu_quots: []u8 = hu_quot[..];\n\
+        let hu_apos: [5]u8 = [38, 35, 51, 57, 59];\n\
+        let hu_aposs: []u8 = hu_apos[..];\n\
+        let hu_unk: [5]u8 = [38, 102, 111, 111, 59];\n\
+        let hu_unks: []u8 = hu_unk[..];\n\
+        let hu_part: [3]u8 = [38, 108, 116];\n\
+        let hu_parts: []u8 = hu_part[..];\n\
+        let hu_dbl: [6]u8 = [38, 38, 97, 109, 112, 59];\n\
+        let hu_dbls: []u8 = hu_dbl[..];\n\
+        let hu_nop: [5]u8 = [38, 97, 109, 112, 120];\n\
+        let hu_nops: []u8 = hu_nop[..];\n\
+        let hu_mix: [9]u8 = [38, 97, 109, 112, 38, 35, 51, 57, 59];\n\
+        let hu_mixs: []u8 = hu_mix[..];\n\
+        let hu_text: [6]u8 = [97, 38, 108, 116, 59, 98];\n\
+        let hu_texts: []u8 = hu_text[..];\n\
+        print(slice_len(bytes_html_unescape(b\"\")));\n\
+        print(slice_eq(bytes_html_unescape(b\"hello\"), b\"hello\"));\n\
+        print(slice_eq(hex_encode(bytes_html_unescape(hu_amps)), b\"26\"));\n\
+        print(slice_eq(hex_encode(bytes_html_unescape(hu_lts)), b\"3c\"));\n\
+        print(slice_eq(hex_encode(bytes_html_unescape(hu_gts)), b\"3e\"));\n\
+        print(slice_eq(hex_encode(bytes_html_unescape(hu_quots)), b\"22\"));\n\
+        print(slice_eq(hex_encode(bytes_html_unescape(hu_aposs)), b\"27\"));\n\
+        print(slice_eq(hex_encode(bytes_html_unescape(hu_unks)), b\"26666f6f3b\"));\n\
+        print(slice_eq(hex_encode(bytes_html_unescape(hu_parts)), b\"266c74\"));\n\
+        print(slice_eq(hex_encode(bytes_html_unescape(hu_dbls)), b\"2626\"));\n\
+        print(slice_eq(hex_encode(bytes_html_unescape(hu_nops)), b\"26616d7078\"));\n\
+        print(slice_eq(hex_encode(bytes_html_unescape(hu_mixs)), b\"26616d7027\"));\n\
+        print(slice_eq(hex_encode(bytes_html_unescape(hu_texts)), b\"613c62\"));\n\
+        print(slice_len(bytes_c_escape(b\"\")));\n\
+        print(slice_eq(bytes_c_escape(b\"abc\"), b\"abc\"));\n\
+        print(slice_eq(hex_encode(bytes_c_escape(e_bss)), b\"5c5c\"));\n\
+        print(slice_eq(hex_encode(bytes_c_escape(e_qs)), b\"5c22\"));\n\
+        print(slice_eq(hex_encode(bytes_c_escape(e_lfs)), b\"5c6e\"));\n\
+        print(slice_eq(hex_encode(bytes_c_escape(e_crs)), b\"5c72\"));\n\
+        print(slice_eq(hex_encode(bytes_c_escape(e_tabs)), b\"5c74\"));\n\
+        print(slice_eq(hex_encode(bytes_c_escape(e_c1s)), b\"5c783031\"));\n\
+        print(slice_eq(hex_encode(bytes_c_escape(e_dels)), b\"5c783766\"));\n\
+        print(slice_eq(hex_encode(bytes_c_escape(e_his)), b\"ff\"));\n\
+        let cu_bs: [2]u8 = [92, 92];\n\
+        let cu_bss: []u8 = cu_bs[..];\n\
+        let cu_q: [2]u8 = [92, 34];\n\
+        let cu_qs: []u8 = cu_q[..];\n\
+        let cu_a: [2]u8 = [92, 39];\n\
+        let cu_as: []u8 = cu_a[..];\n\
+        let cu_n: [2]u8 = [92, 110];\n\
+        let cu_ns: []u8 = cu_n[..];\n\
+        let cu_r: [2]u8 = [92, 114];\n\
+        let cu_rs: []u8 = cu_r[..];\n\
+        let cu_t: [2]u8 = [92, 116];\n\
+        let cu_ts: []u8 = cu_t[..];\n\
+        let cu_0: [2]u8 = [92, 48];\n\
+        let cu_0s: []u8 = cu_0[..];\n\
+        let cu_x41: [4]u8 = [92, 120, 52, 49];\n\
+        let cu_x41s: []u8 = cu_x41[..];\n\
+        let cu_xff: [4]u8 = [92, 120, 102, 102];\n\
+        let cu_xffs: []u8 = cu_xff[..];\n\
+        let cu_x4a: [4]u8 = [92, 120, 52, 65];\n\
+        let cu_x4as: []u8 = cu_x4a[..];\n\
+        let cu_q2: [2]u8 = [92, 113];\n\
+        let cu_q2s: []u8 = cu_q2[..];\n\
+        let cu_bad4: [3]u8 = [92, 120, 52];\n\
+        let cu_bad4s: []u8 = cu_bad4[..];\n\
+        let cu_badzz: [4]u8 = [92, 120, 90, 90];\n\
+        let cu_badzzs: []u8 = cu_badzz[..];\n\
+        let cu_trail: [1]u8 = [92];\n\
+        let cu_trails: []u8 = cu_trail[..];\n\
+        print(slice_len(bytes_c_unescape(b\"\")));\n\
+        print(slice_eq(bytes_c_unescape(b\"abc\"), b\"abc\"));\n\
+        print(slice_eq(hex_encode(bytes_c_unescape(cu_bss)), b\"5c\"));\n\
+        print(slice_eq(hex_encode(bytes_c_unescape(cu_qs)), b\"22\"));\n\
+        print(slice_eq(hex_encode(bytes_c_unescape(cu_as)), b\"27\"));\n\
+        print(slice_eq(hex_encode(bytes_c_unescape(cu_ns)), b\"0a\"));\n\
+        print(slice_eq(hex_encode(bytes_c_unescape(cu_rs)), b\"0d\"));\n\
+        print(slice_eq(hex_encode(bytes_c_unescape(cu_ts)), b\"09\"));\n\
+        print(slice_eq(hex_encode(bytes_c_unescape(cu_0s)), b\"00\"));\n\
+        print(slice_eq(hex_encode(bytes_c_unescape(cu_x41s)), b\"41\"));\n\
+        print(slice_eq(hex_encode(bytes_c_unescape(cu_xffs)), b\"ff\"));\n\
+        print(slice_eq(hex_encode(bytes_c_unescape(cu_x4as)), b\"4a\"));\n\
+        print(slice_eq(hex_encode(bytes_c_unescape(cu_q2s)), b\"71\"));\n\
+        print(slice_len(bytes_c_unescape(cu_bad4s)));\n\
+        print(slice_len(bytes_c_unescape(cu_badzzs)));\n\
+        print(slice_len(bytes_c_unescape(cu_trails)));\n\
+        return 0;\n\
+    }";
+    assert_eq!(
+        run_source("wave40-stdlib", source),
+        "0\n1\n5\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n0\n0\n0\n0\n0\n0\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n1\n0\n0\n0\n"
+    );
+}
