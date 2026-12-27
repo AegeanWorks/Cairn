@@ -177,7 +177,7 @@ fn compile_program(mut program: Program, path: &str, optimise: bool, target: cra
         crate::target::Target::Linux => crate::elf::link(&artifact),
     }).map_err(|message| DiagnosticError {
         diagnostics: vec![crate::diagnostics::Diagnostic::new(
-            "V0008", &message, "Fix the artifact layout.",
+            "E4001", &message, "Fix the source or target so the image can be linked.",
             crate::diagnostics::Span::point(0, 1, 1), path,
         )],
     })?;

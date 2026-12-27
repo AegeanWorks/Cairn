@@ -116,7 +116,7 @@ fn main() -> i64 {
   at 1 or 4 bytes and the span rounds up to an 8-byte slot; `a[i]` reads and (in `var` arrays) writes one
   element of the declared element type, and casts bridge between them.
 - **One binding form per intent**: `let` is immutable, `var` is assignable. No shadowing.
-- **One function form**: `fn name(a: i64, b: i64) -> i64 { ... }`, up to eight parameters:
+- **One function form**: `fn name(a: i64, b: i64) -> i64 { ... }`, up to sixteen parameters:
   four in registers, the rest through the caller's outgoing stack area. An `[N]i64`, `[N]f64`, `[N]usize`, `[N]u8`, `[N]u32` or `[N]u64`
   parameter passes the caller array by reference: the callee's `a[i]` reads and writes the caller's
   elements, and the argument must be an array of exactly `N` elements of the same type. `main` is
@@ -224,6 +224,7 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E1001 | Unexpected character |
 | E1004 | Unterminated string literal or unknown escape sequence |
 | E1003 | Integer literal does not fit in `i64` |
+| E1005 | Float literal malformed or out of range |
 | E2001 | Grammar expected a specific token |
 | E2002 | Unknown type |
 | E2003 | Assignment target is not a name |
@@ -238,7 +239,7 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3007 | Undeclared name |
 | E3008 | `break`/`continue` outside a loop |
 | E3009 | Function can finish without returning |
-| E3010 | More than eight parameters |
+| E3010 | More than sixteen parameters |
 | E3011 | Missing or ill-formed `main` |
 | E3012 | Builtin redefined or used as a value |
 | E3013 | `exit(...)` used inside an expression instead of as a statement |
@@ -251,6 +252,24 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3020 | A float value where `i64` is required (or the reverse) |
 | E3022 | A negative value initializes or is stored into an unsigned type |
 | E3023 | An integer literal does not fit the declared unsigned width |
+| E3024 | A struct field cannot initialize a binding |
+| E3025 | Struct name collides with a type, function or builtin |
+| E3026 | Duplicate struct field |
+| E3027 | Struct field type is not an integer scalar |
+| E3028 | Struct initializer or constructor does not match a struct |
+| E3029 | Field access or assignment needs a struct binding and field |
+| E3031 | Enum name, variant name or payload type conflict |
+| E3033 | Enum match or initializer error |
+| E3034 | Variant belongs to another enum |
+| E3036 | Aggregate literal must be bound before use |
+| E3037 | Aggregate return exceeds four words |
+| E3038 | Aggregate return value is not a binding or call |
+| E3039 | Constant declaration or assignment error |
+| E3040 | Constant table used as a scalar or written |
+| E3041 | Aggregate assigned from a mismatched value |
+| E3042 | Extern declaration, name or call error |
+| E3043 | Aggregate argument passed to a pointer parameter |
+| E4001 | Linker could not build the image for the target |
 
 `E1002` and `E3002` are reserved for future stages and must not be reused.
 

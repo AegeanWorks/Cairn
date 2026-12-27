@@ -1,7 +1,7 @@
 //! The diagnostic code registry: one record per code the compiler can emit.
 //!
 //! Codes are a contract (ADR-003), so they live in one place instead of only inside the raise site.
-//! Families: E1xxx lexer, E2xxx parser, E3xxx semantics, Vxxxx verification of a built artifact.
+//! Families: E1xxx lexer, E2xxx parser, E3xxx semantics, E4xxx linker, Vxxxx verification of a built artifact.
 
 use std::collections::BTreeSet;
 
@@ -52,6 +52,24 @@ pub const REGISTRY: &[Code] = &[
     Code::new("E3020", "semantics", "Float value where i64 is required"),
     Code::new("E3022", "semantics", "Negative value in an unsigned type"),
     Code::new("E3023", "semantics", "Integer literal does not fit the unsigned type"),
+    Code::new("E3024", "semantics", "A struct field cannot initialize a binding"),
+    Code::new("E3025", "semantics", "Struct name collides with a type, function or builtin"),
+    Code::new("E3026", "semantics", "Duplicate struct field"),
+    Code::new("E3027", "semantics", "Struct field type is not an integer scalar"),
+    Code::new("E3028", "semantics", "Struct initializer or constructor does not match a struct"),
+    Code::new("E3029", "semantics", "Field access or assignment needs a struct binding and field"),
+    Code::new("E3031", "semantics", "Enum name, variant name or payload type conflict"),
+    Code::new("E3033", "semantics", "Enum match or initializer error"),
+    Code::new("E3034", "semantics", "Variant belongs to another enum"),
+    Code::new("E3036", "semantics", "Aggregate literal must be bound before use"),
+    Code::new("E3037", "semantics", "Aggregate return exceeds four words"),
+    Code::new("E3038", "semantics", "Aggregate return value is not a binding or call"),
+    Code::new("E3039", "semantics", "Constant declaration or assignment error"),
+    Code::new("E3040", "semantics", "Constant table used as a scalar or written"),
+    Code::new("E3041", "semantics", "Aggregate assigned from a mismatched value"),
+    Code::new("E3042", "semantics", "Extern declaration, name or call error"),
+    Code::new("E3043", "semantics", "Aggregate argument passed to a pointer parameter"),
+    Code::new("E4001", "linker", "Linker could not build the image for the target"),
 
     Code::new("V0001", "verify", "DOS or PE signature is missing"),
     Code::new("V0002", "verify", "COFF header does not describe an amd64 image"),

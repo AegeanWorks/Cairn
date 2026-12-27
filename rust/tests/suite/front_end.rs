@@ -53,7 +53,7 @@ fn as_int(expression: &Expr) -> i128 {
 
 #[test]
 fn every_registered_code_has_a_stage_and_a_summary() {
-    assert_eq!(codes::REGISTRY.len(), 41);
+    assert_eq!(codes::REGISTRY.len(), 59);
     for entry in codes::REGISTRY {
         assert!(!entry.code.is_empty());
         assert!(!entry.stage.is_empty());
@@ -78,6 +78,29 @@ fn codes_in_source_reads_only_quoted_codes() {
     assert!(found.contains("E1003"));
     assert!(found.contains("V0004"));
     assert!(!found.contains("E1001"));
+}
+
+#[test]
+fn every_emitted_code_in_compiler_source_is_registered() {
+    let source_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut sources = Vec::new();
+    for entry in std::fs::read_dir(&source_dir).expect("rust/src is readable") {
+        let path = entry.expect("directory entry is readable").path();
+        if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+            sources.push(std::fs::read_to_string(&path).expect("source is readable"));
+        }
+    }
+    let texts: Vec<&str> = sources.iter().map(|text| text.as_str()).collect();
+    let mut unregistered: Vec<String> = codes::codes_in_source(&texts)
+        .into_iter()
+        .filter(|code| codes::by_code(code).is_none())
+        .collect();
+    unregistered.sort();
+    assert!(
+        unregistered.is_empty(),
+        "compiler source emits unregistered codes: {:?}",
+        unregistered
+    );
 }
 
 #[test]

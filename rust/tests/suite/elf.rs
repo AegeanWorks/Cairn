@@ -62,6 +62,26 @@ fn the_linux_target_has_no_imports() {
     assert!(build.artifact.imports.iter().all(|import| !build.artifact.text_labels.contains_key(format!("iat.{}", import.name).as_str())));
 }
 
+#[test]
+fn linux_extern_link_failure_reports_e4001() {
+    let diagnostic = match cairn_rs::builder::compile_source_for(
+        "extern fn GetTickCount() -> i64; fn main() -> i64 { return GetTickCount(); }",
+        "<linux-extern>",
+        true,
+        cairn_rs::target::Target::Linux,
+    ) {
+        Ok(_) => panic!("an extern import cannot link on the Linux target"),
+        Err(error) => error.diagnostics[0].clone(),
+    };
+    assert_eq!(diagnostic.code, "E4001", "link failures must use the linker code, not V0008");
+    assert!(
+        diagnostic.message.contains("imports are not available"),
+        "unexpected link message: {}",
+        diagnostic.message
+    );
+    assert!(cairn_rs::codes::by_code(&diagnostic.code).is_some());
+}
+
 fn wsl_ready() -> bool {
     std::process::Command::new("wsl").arg("sh").arg("-c").arg("true")
         .output().map(|output| output.status.success()).unwrap_or(false)

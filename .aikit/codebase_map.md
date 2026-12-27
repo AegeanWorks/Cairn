@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `1932`
 - **Total Rust Types**: `47`
 - **Total Rust Public Functions**: `338`
-- **Total Rust Source Lines**: `44886`
+- **Total Rust Source Lines**: `44940`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`8` module(s)), rust (`79` module(s))
@@ -256,7 +256,7 @@
 > The incremental build cache (ADR-424).
 - **Functions**: `key`, `entry`, `lookup`, `store`
 
-### `rust/src/capabilities.rs` (608 lines)
+### `rust/src/capabilities.rs` (644 lines)
 > The machine-readable description of the compiler surface.
 - **Functions**: `capabilities_json`
 
@@ -273,7 +273,7 @@
 > Code generation helpers: the pure layer before the `CodeGenerator` class.
 - **Functions**: `function_label`, `slot_offset`, `array_element_base`, `align16`, `slot_of`, `is_leaf`, `has_lowering_call`, `shape_equal`, `rotate_count`, `is_plus_step`, `magic_division_parameters`
 
-### `rust/src/codes.rs` (118 lines)
+### `rust/src/codes.rs` (136 lines)
 > The diagnostic code registry: one record per code the compiler can emit.
 - **Types**: `Code`
 - **Functions**: `by_code`, `codes_by_stage`, `codes_in_source`

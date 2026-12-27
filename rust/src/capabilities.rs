@@ -135,6 +135,7 @@ fn capabilities() -> Json {
             ("evidence", Json::string(value.evidence)),
         ])).collect())),
         ("target", object(vec![
+            ("default", Json::string("windows")),
             ("os", Json::string("windows")),
             ("architecture", Json::string("x86-64")),
             ("format", Json::string("PE32+ console")),
@@ -143,7 +144,32 @@ fn capabilities() -> Json {
                 (".rdata", Json::string("import names and string constants")),
                 (".data", Json::string("the import address table")),
             ])),
-            ("imports", imports),
+            ("imports", imports.clone()),
+        ])),
+        ("targets", Json::Array(vec![
+            object(vec![
+                ("name", Json::string("windows")),
+                ("os", Json::string("windows")),
+                ("architecture", Json::string("x86-64")),
+                ("format", Json::string("PE32+ console")),
+                ("sections", object(vec![
+                    (".text", Json::string("executable code")),
+                    (".rdata", Json::string("import names and string constants")),
+                    (".data", Json::string("the import address table")),
+                ])),
+                ("imports", imports),
+            ]),
+            object(vec![
+                ("name", Json::string("linux")),
+                ("os", Json::string("linux")),
+                ("architecture", Json::string("x86-64")),
+                ("format", Json::string("ELF64 executable")),
+                ("program_headers", Json::Array(vec![
+                    Json::string("PT_LOAD: headers, .text and read-only data"),
+                    Json::string("PT_LOAD: writable data"),
+                ])),
+                ("imports", Json::string("none: user extern imports are not available on the linux target")),
+            ]),
         ])),
         ("types", Json::Array(TYPE_NAMES.iter().map(|name| Json::string(name)).collect())),
         ("casts", object(vec![
@@ -189,7 +215,16 @@ fn capabilities() -> Json {
             ("call", Json::string("32 bytes of shadow space, rsp 16-byte aligned at the call")),
             ("result", Json::string("scalar, or none; a void result cannot initialize a binding")),
             ("pointer_arguments", Json::string("*u8 takes a []u8 (its data word), a literal (NUL-terminated copy) or an integer address; length is a separate parameter")),
-        ])),        ("core", object(vec![
+        ])),
+        ("modules", object(vec![
+            ("inline", Json::string("mod name { fn ...; const ...; struct ...; enum ...; extern ...; } registers members as name::member")),
+            ("qualified_calls", Json::string("name::function(...), name::Type(...) and name::Variant refer to module members like top-level names")),
+            ("visibility", Json::string("none: every declaration is visible; a 'pub' keyword is rejected")),
+            ("file_modules", Json::string("none: mod blocks are inline only; there is no file-based module")),
+            ("imports", Json::string("top-level import \"relative/path.crn\"; includes that file once (diamond-deduplicated, cycle-checked) before parsing")),
+            ("use", Json::string("none")),
+        ])),
+        ("core", object(vec![
             ("file", Json::string("lib/core.crn")),
             ("convention", Json::string("prepend the fragment to a program; it has no main")),
             ("strings", Json::string("buf_put_char, buf_put_str, buf_put_i64 (decimal, negatives)")),
@@ -200,9 +235,10 @@ fn capabilities() -> Json {
             ("expressions", Json::string("tokenize, then a flat node arena (kind, value, first_child, next_sibling) for numbers, names, calls, binary operators, return, let and blocks")),
             ("type_check", Json::string("hash-keyed type stack and check_expr over the node arena; undeclared names and mismatched returns are diagnostics")),
             ("parser", Json::string("Decl enum and collect_decls: (offset, length) records into the source")),
-            ("modules", Json::string("none: the fragment shares the program namespace (ADR-402)")),
-        ])),        ("arena", object(vec![
-            ("storage", Json::string("one static .bss region (4 MiB) plus a byte cursor; no syscall")),
+            ("namespace", Json::string("the fragment shares the program namespace (ADR-402)")),
+        ])),
+        ("arena", object(vec![
+            ("storage", Json::String(format!("one static .bss region ({} MiB) plus a byte cursor; no syscall", runtime::ARENA_SIZE >> 20))),
             ("arena_alloc", Json::string("arena_alloc(n) -> []u8; traps with exit 3 when exhausted")),
             ("arena_mark", Json::string("arena_mark() -> i64; current bump arena cursor offset")),
             ("arena_reset", Json::string("arena_reset(mark) -> i64; restores the arena cursor (traps exit 3 if out of range)")),
@@ -553,7 +589,7 @@ fn capabilities() -> Json {
             ("short_circuit", Json::Array([Json::string("&&"), Json::string("||")].to_vec())),
         ])),
         ("commands", object(vec![
-            ("build", Json::string("compile a .crn file to a Windows .exe")),
+            ("build", Json::string("compile a .crn file to the target executable (--target windows or linux)")),
             ("check", Json::string("parse and analyse without writing an executable")),
             ("run", Json::string("build to a temporary file, run it, and forward its exit code")),
             ("verify", Json::string("check a built .exe, or a .crn compiled in memory, against the artifact invariants")),

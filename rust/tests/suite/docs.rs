@@ -55,3 +55,47 @@ fn capabilities_publish_the_spec_types() {
         "capabilities still denies the float arrays the compiler accepts"
     );
 }
+
+#[test]
+fn every_registered_code_is_documented_and_published() {
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    let json = cairn_rs::capabilities::capabilities_json();
+    for entry in cairn_rs::codes::REGISTRY {
+        assert!(
+            readme.contains(&format!("| {} |", entry.code)),
+            "README.md does not document the registered code {}",
+            entry.code
+        );
+        assert!(
+            json.contains(&format!("\"code\": \"{}\"", entry.code)),
+            "capabilities omits the registered code {}",
+            entry.code
+        );
+        assert!(
+            json.contains(&format!("\"summary\": \"{}\"", entry.summary)),
+            "capabilities omits the summary of {}",
+            entry.code
+        );
+    }
+}
+
+#[test]
+fn capabilities_publish_both_targets_and_module_support() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"default\": \"windows\""));
+    assert!(json.contains("\"targets\": ["));
+    assert!(json.contains("\"name\": \"linux\""));
+    assert!(json.contains("\"format\": \"ELF64 executable\""));
+    assert!(json.contains("\"file_modules\""));
+    assert!(json.contains("relative/path.crn"));
+    let expected = format!(
+        "one static .bss region ({} MiB) plus a byte cursor; no syscall",
+        cairn_rs::runtime::ARENA_SIZE >> 20
+    );
+    assert!(
+        json.contains(&expected),
+        "capabilities must publish the real arena size: missing {:?}",
+        expected
+    );
+}
