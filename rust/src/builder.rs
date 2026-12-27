@@ -76,6 +76,40 @@ fn has_import_directive(source: &str) -> bool {
     source.contains("import") && source.lines().any(|line| parse_import_line(line).is_some())
 }
 
+/// Where each file's text sits in an expanded source, in order. Empty when the
+/// program has no imports.
+#[derive(Default)]
+pub struct Origins {
+    files: Vec<Origin>,
+}
+
+struct Origin {
+    path: String,
+    offset: u32,
+    lines_before: u32,
+}
+
+impl Origins {
+    /// Move diagnostics from the expanded source back to the file they are in.
+    pub fn locate(&self, mut error: DiagnosticError) -> DiagnosticError {
+        for diagnostic in &mut error.diagnostics {
+            let span = &mut diagnostic.span;
+            let next = self.files.partition_point(|file| file.offset <= span.start);
+            let Some(file) = next.checked_sub(1).map(|index| &self.files[index]) else { continue };
+            if self.files.get(next).is_some_and(|following| span.end > following.offset) {
+                // A span that runs into the next file keeps only its start.
+                (span.end, span.end_line, span.end_column) = (span.start, span.line, span.column);
+            }
+            span.start -= file.offset;
+            span.end -= file.offset;
+            span.line -= file.lines_before;
+            span.end_line -= file.lines_before;
+            diagnostic.path.clone_from(&file.path);
+        }
+        error
+    }
+}
+
 fn expand_recursive(
     source: &str,
     current_path: &Path,
@@ -83,6 +117,7 @@ fn expand_recursive(
     active: &mut Vec<PathBuf>,
     visited: &mut Vec<PathBuf>,
     out: &mut String,
+    origins: &mut Origins,
 ) -> Result<(), DiagnosticError> {
     let canon = std::fs::canonicalize(current_path).unwrap_or_else(|_| current_path.to_path_buf());
     active.push(canon.clone());
@@ -117,8 +152,12 @@ fn expand_recursive(
                 })?;
                 let cleaned = raw.trim_start_matches('\u{feff}').replace("\r\n", "\n").replace('\r', "\n");
                 let target_display = target.to_string_lossy().to_string();
-                expand_recursive(&cleaned, &target, &target_display, active, visited, out)?;
+                expand_recursive(&cleaned, &target, &target_display, active, visited, out, origins)?;
             }
+            // Blank the directive: the rest of the file keeps its lines and offsets.
+            let text = line.trim_end_matches('\n');
+            body.extend(std::iter::repeat(' ').take(text.len()));
+            body.push_str(&line[text.len()..]);
         } else {
             body.push_str(line);
         }
@@ -126,10 +165,15 @@ fn expand_recursive(
     }
     active.pop();
     visited.push(canon);
-    out.push_str(&body);
-    if !out.ends_with('\n') {
+    if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
     }
+    origins.files.push(Origin {
+        path: display_path.to_string(),
+        offset: out.len() as u32,
+        lines_before: out.matches('\n').count() as u32,
+    });
+    out.push_str(&body);
     Ok(())
 }
 
@@ -137,34 +181,40 @@ fn expand_recursive(
 /// and cycle detection. Returns `source` untouched with zero allocation when no
 /// import directive is present.
 pub fn expand_imports_owned(source: String, path: &str) -> Result<String, DiagnosticError> {
+    expand_imports_with_origins(source, path).map(|(expanded, _)| expanded)
+}
+
+/// `expand_imports_owned`, plus the map that locates later diagnostics.
+pub fn expand_imports_with_origins(source: String, path: &str) -> Result<(String, Origins), DiagnosticError> {
+    let mut origins = Origins::default();
     if !has_import_directive(&source) {
-        return Ok(source);
+        return Ok((source, origins));
     }
     let mut active = Vec::new();
     let mut visited = Vec::new();
     let mut out = String::with_capacity(source.len());
-    expand_recursive(&source, Path::new(path), path, &mut active, &mut visited, &mut out)?;
-    Ok(out)
+    expand_recursive(&source, Path::new(path), path, &mut active, &mut visited, &mut out, &mut origins)?;
+    Ok((out, origins))
 }
 
 /// Run every stage for one target. The parser, the analysis and the code
 /// generator are identical; only the runtime and the linker differ.
 pub fn compile_source_for(source: &str, path: &str, optimise: bool, target: crate::target::Target) -> Result<Build, DiagnosticError> {
     if has_import_directive(source) {
-        let expanded = expand_imports_owned(source.to_string(), path)?;
-        return compile_program(parse_owned(expanded, path)?, path, optimise, target);
+        return compile_source_for_owned(source.to_string(), path, optimise, target);
     }
-    compile_program(parse(source, path)?, path, optimise, target)
+    compile_program(parse(source, path)?, path, optimise, target, &Origins::default())
 }
 
 /// Compile an owned source, transferring its buffer to the parser.
 pub fn compile_source_for_owned(source: String, path: &str, optimise: bool, target: crate::target::Target) -> Result<Build, DiagnosticError> {
-    let source = expand_imports_owned(source, path)?;
-    compile_program(parse_owned(source, path)?, path, optimise, target)
+    let (source, origins) = expand_imports_with_origins(source, path)?;
+    let program = parse_owned(source, path).map_err(|error| origins.locate(error))?;
+    compile_program(program, path, optimise, target, &origins)
 }
 
-fn compile_program(mut program: Program, path: &str, optimise: bool, target: crate::target::Target) -> Result<Build, DiagnosticError> {
-    analyze(&mut program, path)?;
+fn compile_program(mut program: Program, path: &str, optimise: bool, target: crate::target::Target, origins: &Origins) -> Result<Build, DiagnosticError> {
+    analyze(&mut program, path).map_err(|error| origins.locate(error))?;
     let folded = if optimise && !has_aggregates(&program) {
         Pipeline::new().run(&mut program, path).folded
     } else {
