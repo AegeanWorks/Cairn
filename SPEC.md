@@ -591,3 +591,20 @@ keyword, `use` imports, dynamic libraries, Linux `extern` imports, and any stand
 library beyond the builtins `capabilities` publishes. `f64`, `usize`, `u8`, `u32`,
 `u64`, compact array element sizes, structs, enums, `match`, `const` tables, slices,
 `extern`, `import` and inline `mod` blocks are part of 0.2.0.
+
+## 17. Stability and deprecation
+
+The contract is published by `capabilities.stability` and recorded in ADR-727:
+
+- Every published code, keyword, type, limit, builtin name, target and manifest key is
+  part of the stable surface while `stability.status` is `stable`. Changing its meaning
+  or reusing it requires an ADR and a test that fails first; the documented precedence
+  (emitted bytes, `capabilities`, `codes.rs` plus README, then this file) decides
+  conflicts.
+- A deprecated surface keeps working for one minor version: the ADR names the
+  replacement, the old form stays accepted until the next minor release, and both
+  forms are covered by tests.
+- `E1002` and `E3002` are reserved and never emitted; a retired code is never reused for
+  a new meaning.
+- New features enter as experimental only by naming them so in an ADR and in
+  `capabilities`; 0.2.0 declares no experimental surface.

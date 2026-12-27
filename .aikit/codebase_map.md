@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `1932`
 - **Total Rust Types**: `47`
 - **Total Rust Public Functions**: `338`
-- **Total Rust Source Lines**: `44940`
+- **Total Rust Source Lines**: `44950`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`8` module(s)), rust (`79` module(s))
@@ -256,7 +256,7 @@
 > The incremental build cache (ADR-424).
 - **Functions**: `key`, `entry`, `lookup`, `store`
 
-### `rust/src/capabilities.rs` (644 lines)
+### `rust/src/capabilities.rs` (654 lines)
 > The machine-readable description of the compiler surface.
 - **Functions**: `capabilities_json`
 

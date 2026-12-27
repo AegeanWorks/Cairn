@@ -153,6 +153,22 @@ fn llm_system_matches_the_shipped_surface() {
 }
 
 #[test]
+fn capabilities_publish_the_stability_contract() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"stability\": {"), "capabilities omits the stability object");
+    assert!(json.contains("\"status\": \"stable\""));
+    assert!(json.contains("\"policy\": \"ADR-727\""));
+    assert!(json.contains("\"reserved_codes\": ["));
+    assert!(json.contains("\"E1002\""));
+    assert!(json.contains("\"E3002\""));
+    assert!(json.contains("one minor version"));
+    let spec = spec();
+    assert!(spec.contains("## 17. Stability and deprecation"));
+    assert!(spec.contains("`E1002` and `E3002` are reserved and never emitted"));
+    assert!(spec.contains("capabilities.stability"));
+}
+
+#[test]
 fn capabilities_publish_both_targets_and_module_support() {
     let json = cairn_rs::capabilities::capabilities_json();
     assert!(json.contains("\"default\": \"windows\""));

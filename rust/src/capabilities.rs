@@ -128,6 +128,16 @@ fn capabilities() -> Json {
         ("name", Json::string("cairn")),
         ("version", Json::string(VERSION)),
         ("language_version", Json::string(LANGUAGE_VERSION)),
+        ("stability", object(vec![
+            ("status", Json::string("stable")),
+            ("policy", Json::string("ADR-727")),
+            ("reuse_rule", Json::string("a published code, keyword, type, limit or builtin name never changes meaning or is reused without an ADR")),
+            ("deprecation", Json::string("one minor version: a deprecated name keeps working until the next minor release")),
+            ("reserved_codes", Json::Array(vec![
+                Json::string("E1002"),
+                Json::string("E3002"),
+            ])),
+        ])),
         ("core_values", Json::Array(VALUES.iter().map(|value| object(vec![
             ("key", Json::string(value.key)),
             ("name", Json::string(value.name)),
