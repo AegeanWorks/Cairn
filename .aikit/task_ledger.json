@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798323301.34457,
-    "completed_head": "67eba4c0947a10309a6f51416ea5aa2ee2eead5a",
-    "completed_tree": "f357031009a23b54d6f113c2eab3d740fec7334e",
+    "completed_at": 1798335309.72617,
+    "completed_head": "2bceda9ecb22c001b3bd94a9601b8bf4a70d2c21",
+    "completed_tree": "66af46dde505f5f826337d30ba654d8c910f1122",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798330408.67175,
+    "lease_until": 1798342455.45056,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-stdlib-wave39",
-    "updated_at": 1798323208.67175,
+    "task_id": "cairn-stdlib-wave40",
+    "updated_at": 1798335255.45056,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,86 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[3/3] Implemented base64url_encode, base64url_encode_unpadded, base64url_decode, hash_sha224, hash_sha224_hex, path_is_absolute; 521/521 tests + 591/591 golden hashes pass; ADR-711; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "80ec6d5a5847ec8b2722f60f3610e7d6dcf085ae",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave33",
-      "timestamp": 1798268131.58,
-      "timestamp_str": "2026-12-26 09:55:31",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-stdlib-wave33' completed successfully.",
-      "head": "80ec6d5a5847ec8b2722f60f3610e7d6dcf085ae",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-stdlib-wave33",
-      "timestamp": 1798268186.9153,
-      "timestamp_str": "2026-12-26 09:56:26"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/3] Add 6 Wave 34 builtins (bytes_hexdump, bytes_line_count, bytes_line, bytes_trim_chars, bytes_index_of_from, path_normalize) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-712, KB, and deliver",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md"
-      ],
-      "head": "59b9015e79bf90a9be150ed0a12afc0239831e20",
-      "impact_assessment": {
-        "benefits": "Self-contained text tooling and canonical path handling in Cairn without hand-rolled byte loops, all inline x86-64 with zero baseline binary overhead.",
-        "mitigation": "Verified zero collisions via git grep -w; implement emit_bytes_hexdump, emit_bytes_line_count, emit_bytes_line, emit_bytes_trim_chars, emit_bytes_index_of_from, emit_path_normalize with balanced push/pop and depth accounting; register all six in BUILTINS, builtin_arity, builtin_return, uses_arena, dispatch, capabilities, README, LLM_SYSTEM; add failing-first tests covering all edge cases.",
-        "risks": "contract: new builtins must not collide with corpus/library and must not alter baseline IAT; dependency: zero new crates; concurrency: single-threaded arena/stack ops; state: path_normalize must preserve r8/r9/rsi across the segment loop and use only rax/rcx/rdx scratch plus stacked out_base/root_end/saved rdi; bytes_trim_chars builds a 2048-byte (256 qword slots) membership table via arena bump; bytes_index_of_from must not overread past slice ends; bytes_line strips trailing CR and handles negative/OOB indices; hexdump separator rules (space between bytes, newline after each 16th byte except the last).",
-        "why": "Add text-utility and path-cleanup builtins: hexdump formatting, line counting/random line access, character-set trimming, bounded substring search, and lexical path normalization."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "dfe2667d2493147c8492bf3a2261f0f5551e4a98ba794f2387b77ba1737c9928",
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave34",
-      "timestamp": 1798285653.88749,
-      "timestamp_str": "2026-12-26 14:47:33",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "checklists": "passed",
@@ -545,6 +465,86 @@
       "task_id": "cairn-stdlib-wave39",
       "timestamp": 1798323301.34457,
       "timestamp_str": "2026-12-27 01:15:01"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/3] Add 6 Wave 40 escaping builtins (bytes_json_escape, bytes_json_unescape, bytes_html_escape, bytes_html_unescape, bytes_c_escape, bytes_c_unescape) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-718, KB, and deliver",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md"
+      ],
+      "head": "156e01afda12e18bc946416b4e2735dd051ef52e",
+      "impact_assessment": {
+        "benefits": "Covers web/API/log serialization (JSON strings, HTML entities, C escapes) with arena-backed encoders, strict decoders returning empty on malformed input, and zero baseline binary overhead.",
+        "mitigation": "Verified zero collisions via git grep -w; add emit_store_const_bytes and emit_hex_digit_val helpers; implement six emitters with piped register discipline; register all six in BUILTINS, builtin_arity, builtin_return ([]u8), uses_arena (all six allocate), dispatch, capabilities, README, LLM_SYSTEM; add failing-first tests using u8 array literals and hex_encode comparisons to avoid escape quoting issues.",
+        "risks": "contract: new builtins must not collide with corpus/library and must not alter baseline IAT; dependency: zero new crates; concurrency: single-threaded stack/arena ops; state: emit_arena_bump clobbers rax/rdx/rsi but preserves rcx; escape emitters need 6x/4x worst-case allocation and keep hex table in rdx (not clobbered), dst base stacked at [rsp+0], saved rdi at [rsp+8]; json_unescape must validate \\uXXXX (4 hex digits), surrogate pairs (high D800-DBFF followed by \\uDC00-DFFF, combined codepoint), reject lone surrogates/invalid hex/trailing backslash/unknown escapes with empty slice, balance temporary push rdx on surrogate failure paths, and reuse emit_utf8_write_cp for UTF-8 output; html_unescape must bounds-check each entity length before comparing; c_unescape must validate \\xHH.",
+        "why": "Add JSON/HTML/C string escaping and unescaping so Cairn programs can emit and parse structured text safely without hand-rolled byte loops."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "0424a21d221ae8ad5c5d3eb739fcf10376fa66f72059e5f2ff8a5129d90e5619",
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave40",
+      "timestamp": 1798334232.20636,
+      "timestamp_str": "2026-12-27 04:17:12",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[3/3] Implemented bytes_json_escape, bytes_json_unescape, bytes_html_escape, bytes_html_unescape, bytes_c_escape, bytes_c_unescape; 528/528 tests + 591/591 golden hashes pass; ADR-718; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "parity/golden.sha256",
+        "README.md",
+        "LLM_SYSTEM.md",
+        ".aikit/decisions.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "2bceda9ecb22c001b3bd94a9601b8bf4a70d2c21",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-stdlib-wave40",
+      "timestamp": 1798335255.45056,
+      "timestamp_str": "2026-12-27 04:34:15",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-stdlib-wave40' completed successfully.",
+      "head": "2bceda9ecb22c001b3bd94a9601b8bf4a70d2c21",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-stdlib-wave40",
+      "timestamp": 1798335309.72617,
+      "timestamp_str": "2026-12-27 04:35:09"
     }
   ],
   "version": 1
