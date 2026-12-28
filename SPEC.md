@@ -250,6 +250,13 @@ a[i] = expr;   store into element i
   and `[N]T` parameter, and the vectorised and packed loop rewrites either prove the
   index in bounds or fall back to the checked form. The step is 1 byte for `[N]u8`,
   4 for `[N]u32` and 8 otherwise; an `f64` element moves through `xmm0`.
+- A counted loop proves `a[i]` in bounds without a runtime check (ADR-733): `while i < N`
+  with `N` a positive literal, `i` non-negative on loop entry, every assignment to `i` in
+  the body a `i = i + k` raise by a non-negative literal `k`, and no nested loop assigning
+  `i`. Inside the body `i` lies in `0 .. N-1`, so when `N` is at most the array's element
+  count the check for the plain index `a[i]` is not emitted. Any other shape - a computed
+  index (`a[i + 1]`), a non-literal step, a branch that resets `i`, a negative seed, or a
+  bound past the array - keeps the check.
 - A static element store writes its frame slot directly. A dynamic one writes through
   the scaled address; when the value is a literal or a name already in a register, that
   write is one memory-operand instruction, and otherwise the element address is parked
@@ -338,7 +345,7 @@ tighter than every operator, `as` included.
 | Uninitialised reads | Impossible: initializers are mandatory and every frame slot is zeroed on entry |
 | Branch never taken | A binding declared inside it reads as `0` |
 | Undeclared read | Rejected before code generation (`E3007`) |
-| Array element address | Element `i` sits at the element span's lowest displacement plus `i * size_of(T)` (1 for u8, 4 for u32, 8 for the rest); literal indices are bounds-checked at analysis time (`E3017`), dynamic indices are bounds-checked at run time (unsigned below `N`, else exit 3) |
+| Array element address | Element `i` sits at the element span's lowest displacement plus `i * size_of(T)` (1 for u8, 4 for u32, 8 for the rest); literal indices are bounds-checked at analysis time (`E3017`), dynamic indices are bounds-checked at run time (unsigned below `N`, else exit 3) unless a counted loop proves `i < N <= count` (ADR-733) |
 | Array element store order | `index`, then `value`; a literal or register value writes in one indexed memory instruction, any other value's address is parked in the frame across its evaluation |
 
 Folding (`optimize.rs`) preserves these answers exactly: it never folds a zero

@@ -233,3 +233,166 @@ fn the_packed_float_pair_refuses_an_out_of_range_or_negative_index() {
         "packed_pair_negative",
     );
 }
+
+fn listing(source: &str, name: &str) -> String {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let binary = root.join("rust/target/debug/cairn-rs").with_extension("exe");
+    let folder = std::env::temp_dir().join(format!("cairn-array-elide-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join(format!("{name}.crn"));
+    std::fs::write(&path, source).unwrap();
+    let output = std::process::Command::new(binary)
+        .arg("listing")
+        .arg(&path)
+        .output()
+        .expect("build the Rust binary before running this test");
+    let _ = std::fs::remove_file(&path);
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+// ADR-733: a counted loop (`while i < N` with i seeded to a non-negative
+// literal and only raised by literal steps) proves every `a[i]` read inside
+// the body in bounds, so the runtime check is elided and no `bounds.ok` label
+// is emitted for it. Both the optimised and the unoptimised builds elide.
+#[test]
+fn a_counted_loop_over_its_array_elides_the_bounds_checks() {
+    let source = "fn main() -> i64 {\n\
+        var a: [8]i64 = [0; 8];\n\
+        var i: i64 = 0;\n\
+        var total: i64 = 0;\n\
+        while i < 8 { a[i] = i + 1; i = i + 1; }\n\
+        i = 0;\n\
+        while i < 8 { total = total + a[i]; i = i + 1; }\n\
+        print(total);\n\
+        return 0;\n\
+    }";
+    assert_eq!(run(source, "elided-counted-loop", true), "36");
+    assert_eq!(run(source, "elided-counted-loop-raw", false), "36");
+    let text = listing(source, "elided-counted-loop-listing");
+    assert!(
+        !text.contains("bounds.ok."),
+        "a counted loop over the array must elide its bounds checks:\n{text}"
+    );
+}
+
+// After loop lowering a `for i in 0..N` body is the same counted while shape
+// with an `i = i + 1` step, so the same proof applies.
+#[test]
+fn a_counted_for_loop_elides_its_bounds_check() {
+    let source = "fn main() -> i64 {\n\
+        var a: [10]i64 = [0; 10];\n\
+        for i in 0..10 { a[i] = i * 2; }\n\
+        var total: i64 = 0;\n\
+        for j in 1..10 { total = total + a[j]; }\n\
+        print(total);\n\
+        return 0;\n\
+    }";
+    assert_eq!(run(source, "elided-for-loop", true), "90");
+    assert_eq!(run(source, "elided-for-loop-raw", false), "90");
+    let text = listing(source, "elided-for-loop-listing");
+    assert!(
+        !text.contains("bounds.ok."),
+        "a counted for loop over the array must elide its bounds checks:\n{text}"
+    );
+}
+
+// The proof refuses anything that could let the index leave `[0, N)`:
+// a bound past the array, a negative seed, a negative or non-literal step,
+// or a branch that assigns the counter something other than a raise.
+#[test]
+fn an_unproven_counted_loop_keeps_its_bounds_check() {
+    let past_the_array = "fn main() -> i64 { var a: [4]i64 = [0; 4]; var i: i64 = 0; while i < 8 { a[i] = i; i = i + 1; } return 0; }";
+    assert_traps(past_the_array, "counted_past_size");
+    let text = listing(past_the_array, "counted-past-size-listing");
+    assert!(text.contains("bounds.ok."), "a bound past the array keeps its check:\n{text}");
+
+    let negative_seed = "fn main() -> i64 { var a: [4]i64 = [0; 4]; var i: i64 = 0 - 1; while i < 4 { a[i] = 0; i = i + 1; } return 0; }";
+    assert_traps(negative_seed, "counted_negative_seed");
+    let text = listing(negative_seed, "counted-negative-seed-listing");
+    assert!(text.contains("bounds.ok."), "a negative seed keeps its check:\n{text}");
+
+    let negative_step = "fn main() -> i64 { var a: [4]i64 = [0; 4]; var i: i64 = 2; while i < 4 { a[i] = 0; i = i + 0 - 1; } return 0; }";
+    assert_traps(negative_step, "counted_negative_step");
+    let text = listing(negative_step, "counted-negative-step-listing");
+    assert!(text.contains("bounds.ok."), "a negative step keeps its check:\n{text}");
+
+    let variable_step = "fn main() -> i64 { var a: [8]i64 = [0; 8]; var i: i64 = 0; var step: i64 = 1; while i < 8 { a[i] = 1; i = i + step; } print(1); return 0; }";
+    assert_eq!(run(variable_step, "counted_variable_step", true), "1");
+    let text = listing(variable_step, "counted-variable-step-listing");
+    assert!(text.contains("bounds.ok."), "a non-literal step keeps its check:\n{text}");
+
+    let branch_reset = "fn main() -> i64 {\n\
+        var a: [4]i64 = [0; 4];\n\
+        var i: i64 = 0;\n\
+        var n: i64 = 0;\n\
+        while i < 4 {\n\
+            a[i] = 1;\n\
+            if n == 0 { i = 0 - 1; n = 1; } else { i = i + 1; }\n\
+        }\n\
+        return 0;\n\
+    }";
+    assert_traps(branch_reset, "counted_branch_reset");
+    let text = listing(branch_reset, "counted-branch-reset-listing");
+    assert!(text.contains("bounds.ok."), "a branch resetting the counter keeps its check:\n{text}");
+}
+
+// The proof applies to `[N]T` parameters too: the reference array's bounds
+// are known from the declared size.
+#[test]
+fn a_counted_loop_over_a_reference_array_elides_the_bounds_checks() {
+    let source = "fn fill(a: [8]i64) -> i64 {\n\
+        var i: i64 = 0;\n\
+        while i < 8 { a[i] = i * 3; i = i + 1; }\n\
+        return a[7];\n\
+    }\n\
+    fn main() -> i64 { var x: [8]i64 = [0; 8]; print(fill(x)); return 0; }";
+    assert_eq!(run(source, "elided-ref-loop", true), "21");
+    assert_eq!(run(source, "elided-ref-loop-raw", false), "21");
+    let text = listing(source, "elided-ref-loop-listing");
+    assert!(
+        !text.contains("bounds.ok."),
+        "a counted loop over a reference array must elide its bounds checks:\n{text}"
+    );
+}
+
+// Nested counted loops keep both counters' proofs: the outer loop's counter
+// is untouched by the inner one, and each inner loop seeds its own.
+#[test]
+fn nested_counted_loops_elide_both_bounds_checks() {
+    let source = "fn main() -> i64 {\n\
+        var a: [4]i64 = [0; 4];\n\
+        var i: i64 = 0;\n\
+        while i < 4 {\n\
+            var j: i64 = 0;\n\
+            while j < 4 { a[i] = a[i] + j; j = j + 1; }\n\
+            i = i + 1;\n\
+        }\n\
+        print(a[0] + a[1] + a[2] + a[3]);\n\
+        return 0;\n\
+    }";
+    assert_eq!(run(source, "elided-nested-loops", true), "24");
+    assert_eq!(run(source, "elided-nested-loops-raw", false), "24");
+    let text = listing(source, "elided-nested-loops-listing");
+    assert!(
+        !text.contains("bounds.ok."),
+        "nested counted loops must elide their bounds checks:\n{text}"
+    );
+}
+
+// An index expression that is not the plain loop counter (like `i + 1`)
+// is untouched by the proof and keeps its runtime check.
+#[test]
+fn a_computed_index_inside_a_counted_loop_keeps_its_check() {
+    let source = "fn main() -> i64 {\n\
+        var a: [8]i64 = [0; 8];\n\
+        var i: i64 = 0;\n\
+        var total: i64 = 0;\n\
+        while i < 7 { total = total + a[i + 1]; i = i + 1; }\n\
+        print(total);\n\
+        return 0;\n\
+    }";
+    assert_eq!(run(source, "counted-computed-index", true), "0");
+    assert_eq!(run(source, "counted-computed-index-raw", false), "0");
+    let text = listing(source, "counted-computed-index-listing");
+    assert!(text.contains("bounds.ok."), "a computed index keeps its check:\n{text}");
+}

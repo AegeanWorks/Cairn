@@ -304,3 +304,19 @@ fn capabilities_and_docs_publish_sret_and_the_c_facing_layout() {
         .expect("README.md is part of the contract");
     assert!(readme.contains("| E3048 | Struct pointer argument needs a matching struct binding |"));
 }
+
+#[test]
+fn capabilities_and_docs_publish_bounds_check_elision() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"bounds_elision\": \"a counted loop (while i < N, N positive literal;"));
+    assert!(json.contains("proves a[i] in bounds when N <= element count and skips the runtime check (ADR-733)\""));
+    let spec = spec();
+    assert!(spec.contains("A counted loop proves `a[i]` in bounds without a runtime check (ADR-733)"));
+    assert!(spec.contains("unless a counted loop proves `i < N <= count` (ADR-733)"));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("proves `a[i]` in bounds and drops the check (ADR-733)"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("a counted loop's proven `a[i]` skips that check (ADR-733)"));
+}

@@ -116,6 +116,16 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
       `farray` +20.9% beyond noise (`array_sum` +5.8% and `sieve` +2.9% within noise);
       check elision by loop-range proof is the follow-up optimization (M2a-opt) and is not
       part of this wave.
+    - **M2a-opt landed (2026-12-28, ADR-733)**: a counted loop (`while i < N`, `N` a
+      positive literal, `i` non-negative at entry and only raised by non-negative literals
+      in non-looping body code) proves the plain index `a[i]` in bounds when `N <=` the
+      element count and skips the runtime check in the Rust generator (reference arrays and
+      constants included); the facts are tracked sequentially, invalidated across branches
+      and loop iterations, and isolated across generator inlining. `farray`, `array_sum` and
+      `sieve` are back within the benchmark noise band; `sort` (+33%) and `quicksort`
+      (+25%) remain beyond noise because their partition indices are data-dependent. Golden
+      hashes for `arraywrite` (back to its pre-bounds-check bytes), `array_sum` and `sieve`
+      were refreshed.
   - **2b - allocation model**: ADR deciding the heap over the arena: `alloc(n)`/`free(p)`
     builtins (or a heap-backed `Buf`), Windows `HeapAlloc`/`VirtualAlloc` and Linux `mmap`
     integrated into the existing per-target branches (`generator.rs` has ~20

@@ -403,7 +403,7 @@ an in-test evaluator, and reduces a mismatch to a small failing program;
 
 ## Performance, measured and honestly bounded
 
-Cairn emits direct machine code with no interpreter loop or GC; only dynamic fixed-array and slice indices are bounds-checked. The
+Cairn emits direct machine code with no interpreter loop or GC; only dynamic fixed-array and slice indices are bounds-checked, and a counted loop's proven `a[i]` skips that check (ADR-733). The
 generated code is one instruction per operation; the first six slots stay in registers. `benchmarks/run_benchmarks.py` reproduces every number below,
 adding baseline columns when a C, C++ or Rust compiler is on `PATH`
 (`baseline: unavailable` otherwise).
@@ -411,8 +411,7 @@ adding baseline columns when a C, C++ or Rust compiler is on `PATH`
 Measured on Windows x86-64 with the Rust release compiler against MinGW GCC/G++ 16.2.0 (`-O2`)
 and rustc 1.100.0 (pc-windows-gnu). Numbers are the newest clean `.aikit/benchmark_history.jsonl`
 record (`86b54cd`, pre-ADR-362), pinned to one CPU: nine rounds, best kept, drained to the null
-device. Runs drift about 10 percent, so a smaller gap is a tie, not a standing; a 10 ms case is
-mostly process spawn:
+device. Runs drift about 10 percent: a smaller gap is a tie; a 10 ms case is mostly spawn:
 
 | Case | Work | Cairn | C | C++ | Rust | Cairn image |
 |---|---|---|---|---|---|---|

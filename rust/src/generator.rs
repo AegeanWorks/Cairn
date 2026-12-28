@@ -924,6 +924,102 @@ fn immediate_store<'a>(index: &Expr, value: &Expr, homes: &'a [(i64, &'a str)])
     Some((home_for(*index_slot, homes)?, *number as i64))
 }
 
+/// True when `value` is `slot + k` or `k + slot` with a non-negative literal `k`.
+fn increments_slot_by_literal(value: &Expr, slot: i64) -> bool {
+    let Expr::Binary { op, children, .. } =
+        crate::optimize::peel_parens(Some(value)).unwrap()
+    else {
+        return false;
+    };
+    if op.as_str() != "+" {
+        return false;
+    }
+    let crate::syntax::ExprPair { left, right } = &**children;
+    let amount = match (
+        crate::optimize::peel_parens(Some(left)).unwrap(),
+        crate::optimize::peel_parens(Some(right)).unwrap(),
+    ) {
+        (Expr::Name { slot: found, .. }, Expr::IntLiteral { value, .. }) if *found == slot => {
+            *value
+        }
+        (Expr::IntLiteral { value, .. }, Expr::Name { slot: found, .. }) if *found == slot => {
+            *value
+        }
+        _ => return false,
+    };
+    amount >= 0
+}
+
+/// Every assignment to `slot` anywhere in `block` (including nested blocks,
+/// arms and loops) targets `slot`. Used to refuse a counted-loop proof when a
+/// nested loop can raise the counter an unbounded number of times.
+fn block_assigns_slot(block: &crate::syntax::Block, slot: i64) -> bool {
+    block.statements.iter().any(|statement| match statement {
+        Stmt::Assign { slot: target, .. } => *target == slot,
+        Stmt::If { then_block, else_block, .. } => {
+            block_assigns_slot(then_block, slot)
+                || else_block.as_ref().is_some_and(|block| block_assigns_slot(block, slot))
+        }
+        Stmt::While { body, .. } | Stmt::For { body, .. } | Stmt::Block(body) => {
+            block_assigns_slot(body, slot)
+        }
+        Stmt::Match { arms, .. } => arms.iter().any(|arm| block_assigns_slot(&arm.body, slot)),
+        _ => false,
+    })
+}
+
+/// The counted-loop proof guard (ADR-733): in non-looping code of the body
+/// every assignment to `slot` is a raise by a non-negative literal, and a
+/// nested loop may not assign `slot` at all.
+fn loop_body_increments_only(block: &crate::syntax::Block, slot: i64) -> bool {
+    block.statements.iter().all(|statement| match statement {
+        Stmt::Assign { slot: target, index, field, value, .. } if *target == slot => {
+            index.is_none() && field.is_none() && increments_slot_by_literal(value, slot)
+        }
+        Stmt::If { then_block, else_block, .. } => {
+            loop_body_increments_only(then_block, slot)
+                && else_block.as_ref().map_or(true, |block| {
+                    loop_body_increments_only(block, slot)
+                })
+        }
+        Stmt::Block(inner) => loop_body_increments_only(inner, slot),
+        Stmt::While { body: inner, .. } | Stmt::For { body: inner, .. } => {
+            !block_assigns_slot(inner, slot)
+        }
+        Stmt::Match { arms, .. } => arms.iter().all(|arm| loop_body_increments_only(&arm.body, slot)),
+        _ => true,
+    })
+}
+
+/// Every slot a statement can write, recursively (for invalidating range
+/// facts after a compound statement).
+fn statement_written_slots(statement: &Stmt, out: &mut Vec<i64>) {
+    match statement {
+        Stmt::Let { slot, .. } | Stmt::Assign { slot, .. } => out.push(*slot),
+        Stmt::If { then_block, else_block, .. } => {
+            block_written_slots(then_block, out);
+            if let Some(block) = else_block {
+                block_written_slots(block, out);
+            }
+        }
+        Stmt::While { body, .. } | Stmt::For { body, .. } | Stmt::Block(body) => {
+            block_written_slots(body, out);
+        }
+        Stmt::Match { arms, .. } => {
+            for arm in arms {
+                block_written_slots(&arm.body, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn block_written_slots(block: &crate::syntax::Block, out: &mut Vec<i64>) {
+    for statement in &block.statements {
+        statement_written_slots(statement, out);
+    }
+}
+
 /// The constant shift a self-call's argument adds to the inlined parameter.
 fn delta_argument(expression: &Expr, slot: i64) -> Option<i64> {
     match crate::optimize::peel_parens(Some(expression)).unwrap() {
@@ -1127,6 +1223,10 @@ pub struct CodeGenerator<'a> {
     current_return_slice: bool,
     /// The current function's aggregate return width in words, or 0 (ADR-395).
     current_return_aggregate: i64,
+    /// Counted-loop bounds facts (ADR-733): `(slot, lower, upper)` meaning the
+    /// slot holds a value provably in `[lower, upper)` at this point of the
+    /// emitted code. Only facts with `lower >= 0` are ever inserted.
+    range_facts: Vec<(i64, i64, i64)>,
     /// f64 literal bits -> the `.rodata` label that materializes them.
     float_labels: FastMap<u64, std::rc::Rc<str>>,
     /// Per-loop float hoist plans (statement pointer -> bits + xmm hoist register).
@@ -1517,6 +1617,7 @@ impl<'a> CodeGenerator<'a> {
             current_return_float: false,
             current_return_slice: false,
             current_return_aggregate: 0,
+            range_facts: Vec::new(),
             float_labels: FastMap::default(),
             float_hoist_plans: SmallMap::new(),
             float_hoist_imm: SmallMap::new(),
@@ -1961,6 +2062,7 @@ impl<'a> CodeGenerator<'a> {
         let mut facts = analyze_function(function);
         self.arrays = std::mem::take(&mut facts.arrays);
         self.float_slots = std::mem::take(&mut facts.float_slots);
+        self.range_facts.clear();
         self.current_return_float = function.return_type == "f64";
         self.current_return_slice = function.return_type.starts_with("[]");
         self.current_return_aggregate = if self.struct_first.allows(&function.return_type) {
@@ -2435,7 +2537,7 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.mov_imm64("rax", 0);
             }
             for (index, statement) in body.statements.iter().enumerate() {
-                self.emit_statement(statement, index + 1 == body.statements.len(), &homes);
+                self.emit_tracked(statement, index + 1 == body.statements.len(), &homes);
             }
         }
         self.assembler.label(&self.epilogue);
@@ -2553,7 +2655,7 @@ impl<'a> CodeGenerator<'a> {
                 }
                 Expr::Name { slot: index_slot, .. } => {
                     if let Some(index_home) = home_for(*index_slot, homes) {
-                        self.emit_index_bounds(index_home, size);
+                        self.emit_index_check(index, index_home, size);
                         // The base pointer's home is callee-saved and
                         // nothing evaluated here can write it, so the access
                         // addresses through the home directly.
@@ -2583,7 +2685,7 @@ impl<'a> CodeGenerator<'a> {
             Expr::Name { slot: index_slot, .. } => {
                 match home_for(*index_slot, homes) {
                     Some(index_home) => {
-                        self.emit_index_bounds(index_home, size);
+                        self.emit_index_check(index, index_home, size);
                         self.assembler.mov_load_indexed(
                             "rax", "rbp", index_home, 3,
                             crate::codegen::array_element_base(slot, size as i64));
@@ -3768,7 +3870,7 @@ impl<'a> CodeGenerator<'a> {
                     && !self.ref_arrays.iter().any(|(s, _)| *s == *slot) =>
             {
                 let (index_home, value_home) = register_store(index, value, homes).unwrap();
-                self.emit_index_bounds(index_home, *size);
+                self.emit_index_check(index, index_home, *size);
                 let displacement = crate::codegen::array_element_base(*slot, *size as i64);
                 self.assembler.mov_store_indexed("rbp", index_home, 3, displacement, value_home);
             }
@@ -3777,7 +3879,7 @@ impl<'a> CodeGenerator<'a> {
                     && !self.ref_arrays.iter().any(|(s, _)| *s == *slot) =>
             {
                 let (index_home, number) = immediate_store(index, value, homes).unwrap();
-                self.emit_index_bounds(index_home, *size);
+                self.emit_index_check(index, index_home, *size);
                 let displacement = crate::codegen::array_element_base(*slot, *size as i64);
                 self.assembler.mov_store_indexed_imm("rbp", index_home, 3, displacement, number);
             }
@@ -3870,7 +3972,7 @@ impl<'a> CodeGenerator<'a> {
                     let base = home_for(*slot, homes);
                     match anchor {
                         Anchor::Home(index_home) => {
-                            self.emit_index_bounds(index_home, *size);
+                            self.emit_index_check(index, index_home, *size);
                             if let Some(base) = base {
                                 self.assembler.mov_store_indexed(base, index_home, 3, 0, "rax");
                             } else {
@@ -3889,7 +3991,7 @@ impl<'a> CodeGenerator<'a> {
                             self.assembler.mov_store_reg("rdx", "rax");
                         }
                         Anchor::Register(register) => {
-                            self.emit_index_bounds(register, *size);
+                            self.emit_index_check(index, register, *size);
                             if let Some(base) = base {
                                 self.assembler.mov_store_indexed(base, register, 3, 0, "rax");
                             } else {
@@ -3900,7 +4002,7 @@ impl<'a> CodeGenerator<'a> {
                         Anchor::Pushed => {
                             self.assembler.pop("rcx");
                             self.depth -= 8;
-                            self.emit_index_bounds("rcx", *size);
+                            self.emit_index_check(index, "rcx", *size);
                             if let Some(base) = base {
                                 self.assembler.mov_store_indexed(base, "rcx", 3, 0, "rax");
                             } else {
@@ -3912,7 +4014,7 @@ impl<'a> CodeGenerator<'a> {
                 } else {
                 match anchor {
                     Anchor::Home(index_home) => {
-                        self.emit_index_bounds(index_home, *size);
+                        self.emit_index_check(index, index_home, *size);
                         self.assembler.mov_store_indexed(
                             "rbp", index_home, 3, displacement, "rax");
                     }
@@ -3922,14 +4024,14 @@ impl<'a> CodeGenerator<'a> {
                         self.assembler.binary_store_rbp(0x89, offset, "rax");
                     }
                     Anchor::Register(register) => {
-                        self.emit_index_bounds(register, *size);
+                        self.emit_index_check(index, register, *size);
                         self.assembler.mov_store_indexed(
                             "rbp", register, 3, displacement, "rax");
                     }
                     Anchor::Pushed => {
                         self.assembler.pop("rcx");
                         self.depth -= 8;
-                        self.emit_index_bounds("rcx", *size);
+                        self.emit_index_check(index, "rcx", *size);
                         self.assembler.mov_store_indexed("rbp", "rcx", 3, displacement, "rax");
                     }
                 }
@@ -3968,6 +4070,22 @@ impl<'a> CodeGenerator<'a> {
                 }
             }
             Stmt::While { condition, body, countdown, .. } => {
+                // Counted-loop proof (ADR-733): the entry fact establishes the
+                // counter in `[0, N)` for the body; afterwards the loop may
+                // have raised it, so the entry fact is restored and every slot
+                // the body writes loses its fact, except a proved counter that
+                // stays non-negative (the body only raised it).
+                let saved_facts = self.range_facts.clone();
+                let mut written = Vec::new();
+                block_written_slots(body, &mut written);
+                let proof = self.counted_loop_proof(condition, body, *countdown);
+                // A fact from before the loop does not hold inside it for a
+                // slot the loop writes: an earlier iteration may have changed
+                // it. The proof's own counter fact is set fresh below.
+                self.range_facts.retain(|(slot, _, _)| !written.contains(slot));
+                if let Some((slot, upper)) = proof {
+                    self.set_range_fact(slot, 0, upper);
+                }
                 let plan = self.hoist_plans.get(&(statement as *const Stmt as usize)).cloned();
                 let saved = self.hoist_imm.clone();
                 if let Some(plan) = plan {
@@ -3997,6 +4115,11 @@ impl<'a> CodeGenerator<'a> {
                 }
                 self.hoist_imm = saved;
                 self.float_hoist_imm = float_saved;
+                self.range_facts = saved_facts;
+                self.range_facts.retain(|(slot, _, _)| !written.contains(slot));
+                if let Some((slot, _)) = proof {
+                    self.range_facts.push((slot, 0, i64::MAX));
+                }
             }
             Stmt::Break { .. } => {
                 if let Some(target) = self.break_targets.last().cloned() {
@@ -4050,8 +4173,33 @@ impl<'a> CodeGenerator<'a> {
                 index += 2;
                 continue;
             }
-            self.emit_statement(&statements[index], tail && index + 1 == statements.len(), homes);
+            let statement = &statements[index];
+            self.emit_tracked(statement, tail && index + 1 == statements.len(), homes);
             index += 1;
+        }
+    }
+
+    /// Emit one statement and keep the counted-loop range facts sound around
+    /// it (ADR-733): a plain let/assign updates its slot's fact sequentially,
+    /// a compound statement other than a while keeps only the facts of slots
+    /// it cannot write, and a while maintains its own facts in its arm.
+    fn emit_tracked(&mut self, statement: &Stmt, tail: bool, homes: &[(i64, &str)]) {
+        let compound = !matches!(statement,
+            Stmt::Let { .. } | Stmt::Assign { .. } | Stmt::Return { .. }
+                | Stmt::ExprStmt { .. } | Stmt::Break { .. } | Stmt::Continue { .. });
+        let saved_facts = if compound && !matches!(statement, Stmt::While { .. }) {
+            Some(self.range_facts.clone())
+        } else {
+            None
+        };
+        self.emit_statement(statement, tail, homes);
+        if let Some(saved) = saved_facts {
+            let mut written = Vec::new();
+            statement_written_slots(statement, &mut written);
+            self.range_facts = saved;
+            self.range_facts.retain(|(slot, _, _)| !written.contains(slot));
+        } else if !matches!(statement, Stmt::While { .. }) {
+            self.update_range_facts(statement);
         }
     }
 
@@ -4112,7 +4260,9 @@ impl<'a> CodeGenerator<'a> {
                 "rax"
             }
         };
-        self.emit_index_bounds(index_home, pair_bound - 1);
+        if !self.bounds_proven_slot(*i_slot, pair_bound - 1) {
+            self.emit_index_bounds(index_home, pair_bound - 1);
+        }
         self.emit_packed_operand(&plan.left, "xmm0", index_home, homes);
         self.emit_packed_operand(&plan.right, "xmm1", index_home, homes);
         self.assembler.packed_arith(plan.opcode, "xmm0", "xmm1");
@@ -4964,7 +5114,7 @@ Some((*slot, *index_slot))
         match index {
             Expr::Name { slot, .. } => match home_for(*slot, homes) {
                 Some(index_home) => {
-                    self.emit_index_bounds(index_home, size);
+                    self.emit_index_check(index, index_home, size);
                     self.assembler.group1_store_indexed_imm(7, "rbp", index_home, 3, base, literal);
                     true
                 }
@@ -5257,7 +5407,7 @@ Some((*slot, *index_slot))
                         "rax"
                     }
                 };
-                self.emit_index_bounds(index_home, *size);
+                self.emit_index_check(index, index_home, *size);
                 if let Some(base) = home_for(*slot, homes) {
                     self.assembler.mov_load_indexed("rax", base, index_home, 3, 0);
                 } else {
@@ -5276,7 +5426,7 @@ Some((*slot, *index_slot))
                         "rax"
                     }
                 };
-                self.emit_index_bounds(index_home, *size);
+                self.emit_index_check(index, index_home, *size);
                 self.assembler.mov_load_indexed(
                     "rax", "rbp", index_home, 3,
                     crate::codegen::array_element_base(*slot, *size as i64));
@@ -6433,10 +6583,14 @@ Some((*slot, *index_slot))
             "{}.pair", crate::codegen::function_label(&self.current_name)));
         self.delta_value -= delta;
         self.inline_depth += 1;
+        // The inlined copy re-enters the body: the caller's range facts do
+        // not describe this copy's entry state (ADR-733).
+        let saved_facts = std::mem::take(&mut self.range_facts);
         let body = std::rc::Rc::clone(&self.current_body);
         for (index, statement) in body.statements.iter().enumerate() {
             self.emit_statement(statement, index + 1 == body.statements.len(), homes);
         }
+        self.range_facts = saved_facts;
         self.assembler.label(&self.epilogue);
         self.epilogue = saved_epilogue;
         self.delta_value = saved_delta;
@@ -6512,8 +6666,10 @@ Some((*slot, *index_slot))
         self.epilogue = label;
         self.inline_depth += 1;
         self.delta_value -= delta;
+        let saved_facts = std::mem::take(&mut self.range_facts);
         let body = std::rc::Rc::clone(&self.current_body);
         self.emit_block(&body, true, homes);
+        self.range_facts = saved_facts;
         self.assembler.label(&self.epilogue);
         self.epilogue = saved_epilogue;
         self.delta_value = saved_value;
@@ -6841,9 +6997,14 @@ Some((*slot, *index_slot))
         if !statements.last().is_some_and(|last| matches!(last, Stmt::Return { .. })) {
             self.assembler.mov_imm64("rax", 0);
         }
+        // The guest's slots are numbered independently of the caller's: the
+        // caller's range facts must not prove anything about guest slots
+        // (ADR-733).
+        let saved_facts = std::mem::take(&mut self.range_facts);
         for (index, statement) in statements.iter().enumerate() {
             self.emit_statement(statement, index + 1 == statements.len(), &guest_homes);
         }
+        self.range_facts = saved_facts;
         let epilogue = self.epilogue.clone();
         self.assembler.label(&epilogue);
         for home in spill.iter().rev() {
@@ -10474,15 +10635,133 @@ Some((*slot, *index_slot))
 
     /// Check an index expression already evaluated into `register`: a literal is
     /// decided here (in range emits nothing, out of range traps where it stands),
-    /// a dynamic index gets the runtime bounds check.
+    /// a dynamic index gets the runtime bounds check unless a counted-loop fact
+    /// proves it in `[0, size)` (ADR-733).
     fn emit_index_check(&mut self, index: &Expr, register: &str, size: usize) {
         if let Some(offset) = literal_offset(index) {
             if offset < 0 || offset >= size as i64 {
                 self.emit_arena_trap();
             }
-        } else {
+        } else if !self.bounds_proven_index(index, size) {
             self.emit_index_bounds(register, size);
         }
+    }
+
+    /// Whether the current point of the emitted code has a counted-loop fact
+    /// showing `slot` in `[0, size)` (ADR-733).
+    fn bounds_proven_slot(&self, slot: i64, size: usize) -> bool {
+        self.range_facts.iter().any(|&(fact, lower, upper)| {
+            fact == slot && lower >= 0 && upper <= size as i64
+        })
+    }
+
+    /// The same proof for an index expression: only the plain loop counter
+    /// name qualifies; a computed index (`i + 1`) keeps its check.
+    fn bounds_proven_index(&self, index: &Expr, size: usize) -> bool {
+        match crate::optimize::peel_parens(Some(index)).unwrap() {
+            Expr::Name { slot, .. } => self.bounds_proven_slot(*slot, size),
+            _ => false,
+        }
+    }
+
+    /// Replace any fact for `slot` with `(slot, lower, upper)`.
+    fn set_range_fact(&mut self, slot: i64, lower: i64, upper: i64) {
+        self.range_facts.retain(|(fact, _, _)| *fact != slot);
+        self.range_facts.push((slot, lower, upper));
+    }
+
+    /// After one sequential statement of a block: seed or update the fact for
+    /// its target slot from a literal or a `slot + literal` raise.
+    fn update_range_facts(&mut self, statement: &Stmt) {
+        match statement {
+            Stmt::Let { slot, value, .. }
+            | Stmt::Assign { slot, value, index: None, field: None, .. } => {
+                self.assign_range_fact(*slot, value);
+            }
+            Stmt::Assign { slot, .. } => {
+                self.range_facts.retain(|(fact, _, _)| fact != slot);
+            }
+            _ => {}
+        }
+    }
+
+    fn assign_range_fact(&mut self, slot: i64, value: &Expr) {
+        use crate::syntax::ExprPair;
+        let new = match crate::optimize::peel_parens(Some(value)).unwrap() {
+            Expr::IntLiteral { value, .. } if *value >= 0 && *value < i64::MAX as i128 => {
+                Some((*value as i64, *value as i64 + 1))
+            }
+            Expr::Binary { op, children, .. } if op.as_str() == "+" => {
+                let ExprPair { left, right } = &**children;
+                let amount = match (
+                    crate::optimize::peel_parens(Some(left)).unwrap(),
+                    crate::optimize::peel_parens(Some(right)).unwrap(),
+                ) {
+                    (Expr::Name { slot: found, .. }, Expr::IntLiteral { value, .. })
+                        if *found == slot && *value >= 0 && *value < i64::MAX as i128 =>
+                    {
+                        Some(*value as i64)
+                    }
+                    (Expr::IntLiteral { value, .. }, Expr::Name { slot: found, .. })
+                        if *found == slot && *value >= 0 && *value < i64::MAX as i128 =>
+                    {
+                        Some(*value as i64)
+                    }
+                    _ => None,
+                };
+                amount.and_then(|amount| {
+                    self.range_facts
+                        .iter()
+                        .find(|(fact, _, _)| *fact == slot)
+                        .map(|&(_, lower, upper)| (lower, upper.saturating_add(amount)))
+                })
+            }
+            _ => None,
+        };
+        self.range_facts.retain(|(fact, _, _)| *fact != slot);
+        if let Some((lower, upper)) = new {
+            self.range_facts.push((slot, lower, upper));
+        }
+    }
+
+    /// `while i < N` (N a positive literal) with i non-negative at entry and
+    /// every assignment to i in the body a raise by a non-negative literal in
+    /// non-looping code: inside the body i is provably in `[0, N)` (ADR-733).
+    fn counted_loop_proof(&self, condition: &Expr, body: &crate::syntax::Block,
+                          countdown: bool) -> Option<(i64, i64)> {
+        if countdown {
+            return None;
+        }
+        let Expr::Binary { op, children, .. } =
+            crate::optimize::peel_parens(Some(condition)).unwrap()
+        else {
+            return None;
+        };
+        if op.as_str() != "<" {
+            return None;
+        }
+        let Expr::Name { slot, .. } =
+            crate::optimize::peel_parens(Some(&children.left)).unwrap()
+        else {
+            return None;
+        };
+        let Expr::IntLiteral { value, .. } =
+            crate::optimize::peel_parens(Some(&children.right)).unwrap()
+        else {
+            return None;
+        };
+        if *value < 1 || *value > i64::MAX as i128 {
+            return None;
+        }
+        let entry_nonneg = self.range_facts.iter()
+            .any(|&(fact, lower, _)| fact == *slot && lower >= 0);
+        if !entry_nonneg {
+            return None;
+        }
+        if !loop_body_increments_only(body, *slot) {
+            return None;
+        }
+        Some((*slot, *value as i64))
     }
 
     /// Bump `rcx` bytes: address in rax, length in rdx; traps when exhausted.
