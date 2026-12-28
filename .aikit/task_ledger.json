@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798447335.42448,
-    "completed_head": "f24e651663b943d0bd28f6058c6a9fee415f79f6",
-    "completed_tree": "5eb71d2b4839dc7cbc6e4557a148673cee3d270f",
+    "completed_at": 1798455481.97328,
+    "completed_head": "a4aa6dfc3a7963baa054631c90a6c169e260a3cb",
+    "completed_tree": "d47ab6f5def8e0ffd584beaafd30698508725594",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798454473.60518,
+    "lease_until": 1798462635.96727,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-language-m2a",
-    "updated_at": 1798447273.60518,
+    "task_id": "cairn-language-m2b",
+    "updated_at": 1798455435.96727,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,77 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-stdlib-wave44' completed successfully.",
-      "head": "b1e785d0d1293ce6ae5283b6052c77b08b2471b7",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-stdlib-wave44",
-      "timestamp": 1798360432.51595,
-      "timestamp_str": "2026-12-27 11:33:52"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[3/3] Implemented path_without_ext, bytes_escape_regex, bytes_unescape_regex, bytes_trim_left_chars, bytes_trim_right_chars, bytes_count_any; 533/533 tests + 591/591 golden hashes pass; ADR-723; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "c57e3f0d6242b6f63f8d8fc43fd5a03af93953d3",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave45",
-      "timestamp": 1798383624.33047,
-      "timestamp_str": "2026-12-27 18:00:24",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/3] Add 6 Wave 45 builtins (path_without_ext, bytes_escape_regex, bytes_unescape_regex, bytes_trim_left_chars, bytes_trim_right_chars, bytes_count_any) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-723, KB, and deliver",
-      "files_affected": [],
-      "head": "c57e3f0d6242b6f63f8d8fc43fd5a03af93953d3",
-      "impact_assessment": {
-        "benefits": "Zero-allocation subslice/passthrough paths where possible, arena-backed escaping and trimming with the existing membership table, and zero baseline binary overhead.",
-        "mitigation": "Verified zero collisions via git grep -w; implement six emitters using rax/rcx/rdx/rsi/r8/r9 plus saved rdi where needed; register needed builtins in uses_arena; register all six in BUILTINS, builtin_arity, builtin_return, dispatch, capabilities, README, LLM_SYSTEM; add failing-first tests with hex-encoded backslash cases covering all matrices.",
-        "risks": "contract: new builtins must not collide with corpus/library and must not alter baseline IAT; dependency: zero new crates; concurrency: single-threaded stack/arena ops; state: emit_arena_bump clobbers rax/rdx/rsi but preserves rcx; trim_left/right reuse mode-parameterized emit_bytes_trim_chars; trim_left/right/escape/unescape allocators need balanced push/pop rdi and 16-byte depth accounting; count_any keeps i and count in a 16-byte stack frame and preserves chars.len in rdx across loops; path_without_ext must return whole path on leading dot, dot after separator, separator before dot, trailing separator, empty input.",
-        "why": "Add path extension removal, regex-literal escaping/unescaping, one-sided character-set trimming, and byte-set frequency counting as completion of the text/path helper suite."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "003359c0241fc66b486d9fd3f647a0977bda08a716c086da9718a92a7b55eb8c",
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave45",
-      "timestamp": 1798383689.31915,
-      "timestamp_str": "2026-12-27 18:01:29",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "checklists": "passed",
@@ -527,6 +456,92 @@
       "task_id": "cairn-language-m2a",
       "timestamp": 1798447335.42448,
       "timestamp_str": "2026-12-28 11:42:15"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/4] Add failing-first heap tests in arena.rs and elf.rs: heap_alloc returns a zeroed checked slice, round-trips 20 MiB (> 16 MiB arena), refuses n <= 0 and impossible sizes with an empty slice, heap_free returns 0 and is a no-op on empty, independent blocks, repeated alloc/free cycles, HeapAlloc/HeapFree/GetProcessHeap imports appear only when used, Linux ELF works under WSL; [2/4] Implement heap_alloc(n) -> []u8 and heap_free(s) -> i64 in sema (BUILTINS/arity/return) and generator (Windows GetProcessHeap+HeapAlloc+HeapFree, Linux mmap/munmap syscalls, 16-byte header storing allocation size, 16-byte aligned returned pointer, empty-slice failure convention); [3/4] Publish the heap contract in capabilities (heap section, guarantees caveat) and update SPEC, README, LLM_SYSTEM, capjson golden hash, ADR-729 and the readiness plan; [4/4] Sync KB, run cargo test, budgets, benchmark compare, all 9 gates and deliver",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "rust/tests/suite/elf.rs",
+        "SPEC.md",
+        "README.md",
+        "LLM_SYSTEM.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "3c6b02d7b991656d055e7e960d23dd54f702fe30",
+      "impact_assessment": {
+        "benefits": "Programs get a heap: heap_alloc(n) returns a zeroed checked []u8 from the OS heap (HeapAlloc on Windows, mmap on Linux), heap_free returns memory; allocations larger than the arena round-trip; the OS failure convention is an empty slice instead of a trap; unused programs keep identical images.",
+        "mitigation": "Write failing-first tests for each path, implement the two builtins in sema and generator following fs_*/arena_* emitter patterns (push_extra_homes, rdi save/restore, 32-byte shadow space), verify Windows and WSL Linux runs, refresh only the capjson hash, run cargo test, arena/speed budgets and 9 gates.",
+        "risks": "contract: capabilities.builtins and a new heap section change the capjson digest only, Windows imports grow only for programs calling heap builtins, no runtime/code layout change for existing programs; dependency: std-only, syscalls are raw as elsewhere; concurrency: none, single-threaded; state: 16-byte header before the returned pointer, heap_free must receive the pointer heap_alloc returned (freeing sub-slices or foreign addresses is documented UB), freeing empty is a no-op, blocks are 16-byte aligned and zeroed, n+16 overflow and OS failures return empty.",
+        "why": "The language has only a 16 MiB static bump arena with no free: any workload above 16 MiB or with repeated allocation cannot run, and the readiness plan's M2b requires a heap allocation model backed by the OS on both targets."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "d0679b6cfd7295e729a485d2a96851a5dd226fca26840876f9a2047deece773a",
+      "status": "in_progress",
+      "task_id": "cairn-language-m2b",
+      "timestamp": 1798453720.62568,
+      "timestamp_str": "2026-12-28 13:28:40",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[4/4] Added heap_alloc(n) -> []u8 and heap_free(s) -> i64 builtins: Windows GetProcessHeap+HeapAlloc(HEAP_ZERO_MEMORY)+HeapFree imported only when used, Linux mmap/munmap syscalls, 16-byte size header, 16-byte-aligned zeroed blocks, empty-slice failure convention (n <= 0, overflow, OS refusal) and no-op free on empty; capabilities publishes a heap section and qualifies the no-UB guarantee with the ownership rule; SPEC §10, README, LLM_SYSTEM and docs contract test updated; 7 failing-first tests (20 MiB round-trip, refusal, reuse, 2000-cycle, import gating, WSL Linux); 558 tests pass (1 ignored), 591 golden checks pass (only capjson digest moved), speed 30/33 ms and arena 0.67 MiB budgets pass, 9/9 gates, ADR-729; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/arena.rs",
+        "rust/tests/suite/elf.rs",
+        "rust/tests/suite/docs.rs",
+        "SPEC.md",
+        "README.md",
+        "LLM_SYSTEM.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "a4aa6dfc3a7963baa054631c90a6c169e260a3cb",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-language-m2b",
+      "timestamp": 1798455435.96727,
+      "timestamp_str": "2026-12-28 13:57:15",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-language-m2b' completed successfully.",
+      "head": "a4aa6dfc3a7963baa054631c90a6c169e260a3cb",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-language-m2b",
+      "timestamp": 1798455481.97328,
+      "timestamp_str": "2026-12-28 13:58:01"
     }
   ],
   "version": 1
