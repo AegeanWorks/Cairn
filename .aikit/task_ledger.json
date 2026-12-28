@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798490269.22369,
-    "completed_head": "4d49aedeeecd84037af1b11ca916b2b5150209b5",
-    "completed_tree": "0e89948ccfb3feb675ac3e160bd64037ce3ad7d0",
+    "completed_at": 1798498369.59286,
+    "completed_head": "fdbd65c696988306f4beee4fb5a51e3b62ad6e6f",
+    "completed_tree": "3a90feb74a97321043b509e68342aea0f35c81bd",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798497406.96868,
+    "lease_until": 1798505518.71368,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-language-m3c",
-    "updated_at": 1798490206.96868,
+    "task_id": "cairn-language-m2aopt",
+    "updated_at": 1798498318.71368,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,78 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[4/4] SPEC.md now describes the shipped surface: import/mod, structs/enums/match/const/slices, Windows+Linux targets, sixteen parameters, capabilities.builtins as canonical list, current CLI commands, full syntax grammar and corrected non-goals; LLM_SYSTEM.md fixed to sixteen parameters, compact array sizes and accurate does-not-exist/forbidden lists; docs.rs adds spec/LLM drift tests; 540 tests pass (1 ignored), 591 golden hashes pass, 9/9 gates, ADR-726; checklists: passed",
-      "files_affected": [
-        "SPEC.md",
-        "LLM_SYSTEM.md",
-        "rust/tests/suite/docs.rs",
-        ".aikit/decisions.md"
-      ],
-      "head": "ed490fe8e8835e18591b17eff418850661666057",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-language-m1b",
-      "timestamp": 1798409241.40909,
-      "timestamp_str": "2026-12-28 01:07:21",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-language-m1b' completed successfully.",
-      "head": "ed490fe8e8835e18591b17eff418850661666057",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-language-m1b",
-      "timestamp": 1798409381.9384,
-      "timestamp_str": "2026-12-28 01:09:41"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/3] Publish a machine-readable stability object in capabilities.rs (status, policy ADR-727, one-minor deprecation rule, reserved codes E1002/E3002, no-reuse rule pasted into the manifest) and refresh the capjson golden hash; [2/3] Add SPEC §17 Stability and deprecation plus docs.rs assertions on the stability manifest and SPEC section; record ADR-727 and sync KB; [3/3] Run cargo test, all 9 gates, deliver",
-      "files_affected": [
-        "rust/src/capabilities.rs",
-        "parity/golden.sha256",
-        "SPEC.md",
-        "rust/tests/suite/docs.rs",
-        ".aikit/decisions.md"
-      ],
-      "head": "37deb12366e4eaa573a692088b21b6f6f483b329",
-      "impact_assessment": {
-        "benefits": "capabilities publishes a stability object (status, policy ADR, deprecation window, reserved codes, reuse rule) and SPEC §17 states the contract, closing the last M1 truth item.",
-        "mitigation": "Add the object right after language_version, rebuild debug binary, recompute the capabilities digest, add docs.rs assertions, run cargo test (591 golden hashes) and all 9 gates.",
-        "risks": "contract: capabilities golden chash (capjson/capabilities.txt) moves; no other golden hash should move; dependency: none, std-only; concurrency: none; state: additive manifest key after language_version, existing consumers (certify, seed-manifest) read only named keys.",
-        "why": "The readiness plan records that versioning/stability, deprecation and reserved codes exist only as prose notes (README:255, SPEC:3), not as a policy or machine contract; agents and the compiler cannot tell what is stable or what a code change is allowed to do."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "5ff1041bcfeec4c3918f4f98fa382bf16df01e215e22f2d7812162918b76de98",
-      "status": "in_progress",
-      "task_id": "cairn-language-m1c",
-      "timestamp": 1798409451.87003,
-      "timestamp_str": "2026-12-28 01:10:51",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "checklists": "passed",
@@ -590,6 +518,89 @@
       "task_id": "cairn-language-m3c",
       "timestamp": 1798490269.22369,
       "timestamp_str": "2026-12-28 23:37:49"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/4] Add failing-first elision tests in array_store.rs (listing helper asserting no bounds.ok labels for counted while/for/reference-array/nested loops and checks kept for computed index, bound past size, negative seed/step, variable step, branch reset); [2/4] Implement sequential range_facts tracking in generator.rs (emit_tracked for blocks and top-level statements, compound invalidation, While-arm counted_loop_proof with body-written fact drop and post-loop nonneg counter, bounds_proven_index/slot in emit_index_check and the packed-pair guard, isolation across generator inlining); [3/4] Publish arrays.bounds_elision in capabilities, update SPEC 6.4/7, README, LLM_SYSTEM, docs contract test, refresh 9 golden hashes and capjson digest, record ADR-733 and plan M2a-opt note; [4/4] Sync KB, run cargo test, budgets, benchmark compare, all 9 gates and deliver",
+      "files_affected": [
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/array_store.rs",
+        "rust/tests/suite/docs.rs",
+        "SPEC.md",
+        "README.md",
+        "LLM_SYSTEM.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "fdbd65c696988306f4beee4fb5a51e3b62ad6e6f",
+      "impact_assessment": {
+        "benefits": "Counted-loop array code returns to pre-bounds-check speed: farray, array_sum and sieve are back within the benchmark noise band and arraywrite's codegen/buildimage/listjson hashes return to their pre-ADR-728 bytes; all unproven shapes keep the trap.",
+        "mitigation": "Track facts sequentially with emit_tracked and emit_block/top-level parity; drop body-written facts inside while, restore after and re-add proved counter nonneg; isolate facts around try_emit_foreign_inline, emit_pair_body_copy, emit_delta_self_call; negative tests for every unproven shape assert trap exit 3 and bounds.ok retained; benchmarks compare and budgets rerun.",
+        "risks": "contract: 9 golden hashes (codegen/buildimage/listjson of arraywrite, array_sum, sieve) and capjson digest move, no other program hash changes; dependency: none, std-only; concurrency: none; state: range_facts must stay sound across branches, loop iterations and generator inlining (saved/cleared around inline copies; body-written slots dropped inside loops); fixed slots not stored across calls.",
+        "why": "ADR-728 bounds checks cost farray +20.9%, sort +32.8% and quicksort +25.0% beyond noise; counted loops (while i < N with i non-negative and raised by literal steps) provably keep a[i] in bounds for N <= array size and can skip the runtime check safely."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "6aee2f1856af399d7aca338d9b7106d0c1cda89f3f8bf1bfe870e1e054ba1ce8",
+      "status": "in_progress",
+      "task_id": "cairn-language-m2aopt",
+      "timestamp": 1798498308.81279,
+      "timestamp_str": "2026-12-29 01:51:48",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[4/4] Counted-loop bounds-check elision landed: generator tracks sequential range_facts (emit_tracked in emit_block and top-level statements, compound invalidation, counted_loop_proof in the While arm with body-written fact drop and post-loop non-negative counter, bounds_proven_index/slot in emit_index_check and packed-pair guard, fact isolation across inlined bodies); capabilities arrays.bounds_elision, SPEC 6.4/7, README, LLM_SYSTEM, docs contract test; 7 new array_store tests; 596 tests pass (1 ignored), 591 golden checks pass (9 hashes refreshed: arraywrite back to pre-ADR-728 bytes, array_sum, sieve; capjson digest), budgets pass, benchmarks: farray/array_sum/sieve within noise, sort +33%/quicksort +25% still data-dependent, ADR-733; checklists: passed",
+      "files_affected": [
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/array_store.rs",
+        "rust/tests/suite/docs.rs",
+        "SPEC.md",
+        "README.md",
+        "LLM_SYSTEM.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "fdbd65c696988306f4beee4fb5a51e3b62ad6e6f",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-language-m2aopt",
+      "timestamp": 1798498318.71368,
+      "timestamp_str": "2026-12-29 01:51:58",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-language-m2aopt' completed successfully.",
+      "head": "fdbd65c696988306f4beee4fb5a51e3b62ad6e6f",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-language-m2aopt",
+      "timestamp": 1798498369.59286,
+      "timestamp_str": "2026-12-29 01:52:49"
     }
   ],
   "version": 1
