@@ -7196,6 +7196,18 @@ Some((*slot, *index_slot))
                 self.emit_arena_reset(arguments, homes);
                 return;
             }
+            "heap_alloc" => {
+                self.push_extra_homes();
+                self.emit_heap_alloc(arguments, homes);
+                self.pop_extra_homes();
+                return;
+            }
+            "heap_free" => {
+                self.push_extra_homes();
+                self.emit_heap_free(arguments, homes);
+                self.pop_extra_homes();
+                return;
+            }
             "slice_from" => self.emit_slice_from(arguments, homes),
             "buf_new" => self.emit_buf_new(arguments, homes),
             "buf_at" => self.emit_buf_at(arguments, homes),
@@ -10243,6 +10255,126 @@ Some((*slot, *index_slot))
         self.emit_arena_trap();
         self.assembler.label(&ok);
         self.assembler.mov_store_rip("rax", crate::runtime::ARENA_CURSOR_LABEL);
+    }
+
+    /// `heap_alloc(n) -> []u8`: a zeroed block of n bytes from the OS heap
+    /// (Windows HeapAlloc, Linux anonymous mmap). A 16-byte header before the
+    /// returned pointer holds the allocation length, so `heap_free` can release
+    /// it on both targets. A non-positive n, a length overflow or an OS refusal
+    /// returns an empty slice instead of trapping (ADR-729).
+    fn emit_heap_alloc(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_expression(&arguments[0], homes);
+        let empty = self.fresh("heap.alloc.empty");
+        let fail = self.fresh("heap.alloc.fail");
+        let done = self.fresh("heap.alloc.done");
+        self.assembler.test("rax");
+        self.assembler.jcc("le", &empty);
+        self.assembler.add_imm("rax", 16);
+        self.assembler.test("rax");
+        self.assembler.jcc("le", &empty);
+        self.assembler.push("rax");
+        self.depth += 8;
+        if self.target == crate::target::Target::Linux {
+            self.assembler.push("rdi");
+            self.depth += 8;
+            self.assembler.mov_reg_reg("rsi", "rax");
+            self.assembler.xor_zero("rdi");
+            self.assembler.mov_imm32("rdx", 3); // PROT_READ | PROT_WRITE
+            self.assembler.mov_imm32("r10", 0x22); // MAP_PRIVATE | MAP_ANONYMOUS
+            self.assembler.mov_imm64("r8", -1);
+            self.assembler.xor_zero("r9");
+            self.assembler.mov_imm32("rax", 9); // SYS_mmap
+            self.assembler.syscall();
+            self.assembler.mov_imm64("rcx", -4096);
+            self.assembler.cmp_reg_reg("rax", "rcx");
+            self.assembler.jcc("ae", &fail);
+            self.assembler.mov_store_reg("rax", "rsi");
+            self.assembler.lea_imm("rax", "rax", 16);
+            self.assembler.pop("rdi");
+            self.depth -= 8;
+            self.assembler.pop("rdx");
+            self.depth -= 8;
+            self.assembler.sub_imm("rdx", 16);
+            self.assembler.jmp(&done);
+            self.assembler.label(&fail);
+            self.assembler.pop("rdi");
+            self.depth -= 8;
+            self.assembler.add_rsp(8);
+            self.depth -= 8;
+        } else {
+            self.need_kernel32("GetProcessHeap");
+            self.need_kernel32("HeapAlloc");
+            let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+            let frame = 32 + pad;
+            self.assembler.sub_rsp(frame);
+            self.assembler.call_indirect_iat("GetProcessHeap");
+            self.assembler.add_rsp(frame);
+            self.assembler.mov_reg_reg("rcx", "rax");
+            self.assembler.mov_load_rsp("r8");
+            self.assembler.mov_imm32("rdx", 8); // HEAP_ZERO_MEMORY
+            let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+            let frame = 32 + pad;
+            self.assembler.sub_rsp(frame);
+            self.assembler.call_indirect_iat("HeapAlloc");
+            self.assembler.add_rsp(frame);
+            self.assembler.test("rax");
+            self.assembler.jcc("z", &fail);
+            self.assembler.pop("rdx");
+            self.depth -= 8;
+            self.assembler.mov_store_reg("rax", "rdx");
+            self.assembler.lea_imm("rax", "rax", 16);
+            self.assembler.sub_imm("rdx", 16);
+            self.assembler.jmp(&done);
+            self.assembler.label(&fail);
+            self.assembler.add_rsp(8);
+            self.depth -= 8;
+        }
+        self.assembler.label(&empty);
+        self.assembler.xor_zero("rax");
+        self.assembler.xor_zero("rdx");
+        self.assembler.label(&done);
+    }
+
+    /// `heap_free(s) -> i64`: releases the block `heap_alloc` returned and
+    /// answers 0; an empty slice (a refused allocation) is a no-op (ADR-729).
+    fn emit_heap_free(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        let done = self.fresh("heap.free.done");
+        self.assembler.test("rax");
+        self.assembler.jcc("z", &done);
+        if self.target == crate::target::Target::Linux {
+            self.assembler.push("rdi");
+            self.depth += 8;
+            self.assembler.lea_imm("rdi", "rax", -16);
+            self.assembler.mov_load("rsi", "rdi");
+            self.assembler.mov_imm32("rax", 11); // SYS_munmap
+            self.assembler.syscall();
+            self.assembler.pop("rdi");
+            self.depth -= 8;
+            self.assembler.xor_zero("rax");
+        } else {
+            self.need_kernel32("GetProcessHeap");
+            self.need_kernel32("HeapFree");
+            self.assembler.lea_imm("rax", "rax", -16);
+            self.assembler.push("rax");
+            self.depth += 8;
+            let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+            let frame = 32 + pad;
+            self.assembler.sub_rsp(frame);
+            self.assembler.call_indirect_iat("GetProcessHeap");
+            self.assembler.add_rsp(frame);
+            self.assembler.mov_reg_reg("rcx", "rax");
+            self.assembler.xor_zero("rdx");
+            self.assembler.pop("r8");
+            self.depth -= 8;
+            let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+            let frame = 32 + pad;
+            self.assembler.sub_rsp(frame);
+            self.assembler.call_indirect_iat("HeapFree");
+            self.assembler.add_rsp(frame);
+            self.assembler.xor_zero("rax");
+        }
+        self.assembler.label(&done);
     }
 
     fn emit_buf_clear(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {

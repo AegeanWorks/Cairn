@@ -362,6 +362,8 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("url_encode", 1),
     ("url_decode", 1),
     ("syscall", 4),
+    ("heap_alloc", 1),
+    ("heap_free", 1),
 ];
 
 /// `exit(code)` stops the program, so it has no value and may only stand as its own statement.
@@ -389,7 +391,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "saturating_mul" | "abs_diff" | "saturating_div" | "str_chr" | "str_str"
         | "str_rchr" | "str_starts_with" | "str_ends_with" | "ucmp_lt" | "ucmp_le"
         | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr" | "fmin" | "fmax" => Some(2),
-        "slice_len" | "slice_data" | "arena_alloc" | "arena_reset" | "buf_new"
+        "slice_len" | "slice_data" | "arena_alloc" | "arena_reset" | "heap_alloc" | "heap_free" | "buf_new"
         | "buf_view" | "buf_len" | "buf_clear" | "buf_pop" | "map_new" | "map_len"
         | "parse_i64" | "is_i64" | "eprint_str" | "print_bytes" | "sleep_ms"
         | "fs_read" | "fs_exists" | "fs_is_dir" | "fs_is_file" | "fs_remove" | "fs_mkdir" | "fs_rmdir"
@@ -767,7 +769,7 @@ impl Analyzer {
             "buf_new" | "buf_push" | "buf_set" | "buf_set_u16_le" | "buf_set_u32_le" | "buf_set_u16_be" | "buf_set_u32_be" | "buf_set_u64_le" | "buf_set_u64_be" | "buf_set_f32_le" | "buf_set_f32_be" | "buf_set_f64_le" | "buf_set_f64_be" | "buf_at" | "buf_clear" | "buf_pop" | "buf_truncate"
             | "buf_push_str" | "buf_push_i64" | "buf_push_hex" | "buf_push_f64" | "buf_push_f64_le" | "buf_push_f64_be" | "buf_push_f32_le" | "buf_push_f32_be" | "buf_push_repeat" | "buf_push_u16_le" | "buf_push_u16_be" | "buf_push_u32_le" | "buf_push_i64_le" | "buf_push_u32_be" | "buf_push_i64_be" => Some("Buf"),
             "map_new" | "map_set" | "map_del" => Some("Map"),
-            "arena_alloc" | "slice_from" | "buf_view" | "fs_read" | "env_get" | "arg_slice"
+            "arena_alloc" | "heap_alloc" | "slice_from" | "buf_view" | "fs_read" | "env_get" | "arg_slice"
             | "fs_cwd" | "fs_temp_dir" | "stdin_read_all" | "stdin_read_line" | "bytes_trim" | "bytes_trim_left" | "bytes_trim_right" | "bytes_to_lower" | "bytes_to_upper"
             | "bytes_sub" | "bytes_concat" | "bytes_replace" | "bytes_replace_nocase" | "bytes_swap_case" | "bytes_capitalize" | "bytes_title_case" | "bytes_json_escape" | "bytes_json_unescape" | "bytes_html_escape" | "bytes_html_unescape" | "bytes_c_escape" | "bytes_c_unescape" | "bytes_form_encode" | "bytes_form_decode" | "bytes_csv_escape" | "bytes_csv_unescape" | "bytes_between" | "bytes_repeat_byte" | "bytes_xor_bytes" | "bytes_utf8_truncate" | "bytes_shell_quote" | "bytes_shell_unquote" | "bytes_rot13" | "bytes_decapitalize" | "bytes_squeeze_whitespace" | "bytes_last_line" | "bytes_reverse_words" | "bytes_utf8_substr" | "bytes_trim_byte" | "bytes_squeeze" | "bytes_remove_byte" | "bytes_lstrip_byte" | "bytes_rstrip_byte" | "bytes_split_char" | "bytes_center" | "bytes_repeat" | "bytes_reverse" | "bytes_pad_left" | "bytes_pad_right" | "bytes_strip_prefix" | "bytes_strip_suffix" | "bytes_before" | "bytes_after" | "bytes_before_last" | "bytes_after_last" | "hex_encode" | "hex_decode" | "base64_encode" | "base64_decode" | "url_encode" | "url_decode" | "path_join" | "path_ext" | "path_basename" | "path_dirname" | "path_stem" | "path_without_ext" | "bytes_escape_regex" | "bytes_unescape_regex" | "bytes_trim_left_chars" | "bytes_trim_right_chars" | "bytes_rotate_left" | "bytes_rotate_right" | "bytes_utf8_encode" | "bytes_utf16le_encode" | "bytes_utf16le_decode" | "bytes_utf16be_encode" | "bytes_utf16be_decode" | "bytes_strip_bom" | "bytes_utf8_with_bom" | "bytes_utf16le_encode_bom" | "bytes_utf16be_encode_bom" | "bytes_utf16_decode_auto" | "bytes_utf32le_encode" | "bytes_utf32le_decode" | "bytes_utf32be_encode" | "bytes_utf32be_decode" | "bytes_utf32le_encode_bom" | "bytes_utf32be_encode_bom" | "bytes_utf32_decode_auto" | "hash_sha256" | "hash_sha256_hex" | "hash_sha1" | "hash_sha1_hex" | "hash_sha512" | "hash_sha512_hex" | "hash_sha384" | "hash_sha384_hex" | "hash_sha224" | "hash_sha224_hex" | "base64url_encode" | "base64url_encode_unpadded" | "base64url_decode" | "hash_hmac_sha256" | "hash_hmac_sha256_hex" | "hash_hmac_sha1" | "hash_hmac_sha1_hex" | "hash_hmac_sha512" | "hash_hmac_sha512_hex" | "hash_sha512_256" | "hash_sha512_256_hex" | "hash_hmac_sha384" | "hash_hmac_sha384_hex" | "bytes_hexdump" | "bytes_line" | "bytes_trim_chars" | "bytes_chomp" | "bytes_split_whitespace" | "bytes_strip_prefix_nocase" | "path_normalize" => Some("[]u8"),
             _ => None,

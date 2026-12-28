@@ -556,6 +556,14 @@ fn capabilities() -> Json {
             ("return", Json::string("[]T return: data in rax, count in rdx")),
             ("element_stride", Json::string("1 for []u8, 4 for []u32, 8 otherwise")),
         ])),
+        ("heap", object(vec![
+            ("storage", Json::string("OS heap: GetProcessHeap + HeapAlloc(HEAP_ZERO_MEMORY)/HeapFree imported from kernel32 on Windows only when a heap builtin is used; anonymous mmap/munmap syscalls on Linux")),
+            ("heap_alloc", Json::string("heap_alloc(n) -> []u8; zeroed block of n bytes, 16-byte aligned, with a 16-byte size header; returns an empty slice when n <= 0, the length overflows, or the OS refuses memory; never traps")),
+            ("heap_free", Json::string("heap_free(s) -> i64; releases a block returned by heap_alloc and answers 0; an empty slice is a no-op")),
+            ("failure", Json::string("null-failure convention: check slice_len(h) == 0 after heap_alloc; never a trap")),
+            ("ownership", Json::string("free each block once with a slice whose data word is the pointer heap_alloc returned; freeing a sub-slice, a foreign address or an already-freed block, or reading after free, is undefined behaviour")),
+            ("arena", Json::string("the static arena stays for compiler scratch and short-lived buffers; heap blocks are independent of arena_reset")),
+        ])),
         ("enums", object(vec![
             ("declaration", Json::string("enum Name { Variant, Variant(T, ...) }")),
             ("representation", Json::string("one tag slot plus the widest payload, same run for every variant")),
@@ -634,7 +642,7 @@ fn capabilities() -> Json {
             ("summary", Json::string(entry.summary)),
         ])).collect())),
         ("guarantees", Json::Array([
-            "no undefined behaviour: integer overflow wraps, integer division by zero traps, array and slice indices trap with exit code 3 when out of range; f64 arithmetic follows IEEE-754",
+            "no undefined behaviour in the checked surface: integer overflow wraps, integer division by zero traps, array and slice indices trap with exit code 3 when out of range; f64 arithmetic follows IEEE-754; heap_free must receive a live pointer from heap_alloc, otherwise behaviour is undefined",
             "deterministic output: the same source produces byte-identical executables",
             "no external toolchain: no assembler, linker, C compiler or runtime library",
             "no third-party dependency: the compiler imports only the Rust standard library",

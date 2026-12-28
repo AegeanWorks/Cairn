@@ -133,7 +133,8 @@ fn main() -> i64 {
   `ceil(f)`, `fabs(f)`, `ftrunc(f)`, `fround(f)`, `fmin(a, b)` and `fmax(a, b)` are SSE
   intrinsics; `is_nan(f)` and `is_inf(f)` classify IEEE-754 specials (1/0); `f64_bits` /
   `f64_from_bits` reinterpret raw bits. `arena_mark()` / `arena_reset(m)` snapshot and
-  reclaim the bump arena; `buf_len`/`buf_clear` and `map_len`/`map_del` inspect and reset
+  reclaim the bump arena; `heap_alloc(n)` returns a zeroed checked `[]u8` from the OS heap
+  (empty on refusal) and `heap_free(h)` releases it; `buf_len`/`buf_clear` and `map_len`/`map_del` inspect and reset
   or delete entries in `Buf` and `Map`; `mem_set`/`mem_copy`/`mem_cmp` provide checked
   byte-slice memory ops; `parse_i64`/`is_i64` parse and validate signed decimal `[]u8`
   slices; `parse_hex`/`is_hex` and `parse_f64`/`is_f64` parse and validate hexadecimal and decimal float `[]u8` slices; `eprint_str(s)` writes a byte slice to stderr; `stdin_read_all()`/`stdin_read_line()` read stdin into the arena; `fs_write`/`fs_append`/`fs_read`/`fs_size`/`fs_mtime`/`fs_exists`/`fs_is_dir`/`fs_is_file`/`fs_copy`/`fs_remove`/`fs_mkdir`/`fs_rmdir`/`fs_rename`/`fs_cwd`/`fs_chdir`/`fs_temp_dir`
@@ -310,9 +311,8 @@ aikit check cairn --strict   # every project gate on a clean tree
 - `codes.rs` is the diagnostic registry. Tests assert every crate code literal is registered,
   and every registered code is published here and by `capabilities`.
 - `verify.rs` is pure over bytes and reports `V####` codes. Corruption tests in `rust/tests/suite/backend.rs` show broken signatures and sections named by code.
-- `listing.rs` prints the bytes the PE writer will place in `.text`, grouped by the label that
-  owns them, so a build can be inspected without a debugger.
-- `rust/Cargo.toml` declares no dependencies, and `rust/tests/suite/values.rs` fails if one is added.
+- `listing.rs` prints the `.text` bytes grouped by owning label.
+- `rust/Cargo.toml` declares no dependencies; `rust/tests/suite/values.rs` enforces it.
 
 ## How the compiler works
 
@@ -398,8 +398,7 @@ an in-test evaluator, and reduces a mismatch to a small failing program;
 ## Performance, measured and honestly bounded
 
 Cairn emits direct machine code with no interpreter loop or GC; only dynamic fixed-array and slice indices are bounds-checked. The
-generated code is one instruction per operation; the first six slots stay in registers, and only
-the rest are loaded and stored. `benchmarks/run_benchmarks.py` reproduces every number below,
+generated code is one instruction per operation; the first six slots stay in registers. `benchmarks/run_benchmarks.py` reproduces every number below,
 adding baseline columns when a C, C++ or Rust compiler is on `PATH`
 (`baseline: unavailable` otherwise).
 

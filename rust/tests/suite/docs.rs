@@ -195,6 +195,32 @@ fn capabilities_publish_dynamic_array_bounds_checks() {
 }
 
 #[test]
+fn capabilities_publish_the_heap_contract() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"heap\": {"), "capabilities omits the heap object");
+    assert!(json.contains("\"heap_alloc\": \"heap_alloc(n) -> []u8;"));
+    assert!(json.contains("\"heap_free\": \"heap_free(s) -> i64;"));
+    assert!(json.contains("null-failure convention"));
+    assert!(json.contains("anonymous mmap/munmap syscalls"));
+    assert!(
+        json.contains("heap_free must receive a live pointer from heap_alloc, otherwise behaviour is undefined"),
+        "the no-undefined-behaviour guarantee must state the heap ownership rule"
+    );
+    let spec = spec();
+    assert!(spec.contains("Heap (ADR-729)"));
+    assert!(spec.contains("`heap_alloc(n) -> []u8`"));
+    assert!(spec.contains("`heap_free(s) -> i64`"));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("`heap_alloc(n) -> []u8`"));
+    assert!(card.contains("`heap_free(h) -> i64`"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("`heap_alloc(n)`"));
+    assert!(readme.contains("`heap_free(h)`"));
+}
+
+#[test]
 fn capabilities_publish_both_targets_and_module_support() {
     let json = cairn_rs::capabilities::capabilities_json();
     assert!(json.contains("\"default\": \"windows\""));

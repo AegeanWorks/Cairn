@@ -3359,3 +3359,144 @@ fn wave46_builtins_work() {
         "0\n1\n1\n0\n0\n0\n0\n0\n1\n1\n0\n0\n0\n0\n1\n1\n0\n0\n0\n0\n1\n0\n0\n1\n1\n0\n0\n0\n0\n1\n1\n1\n1\n1\n1\n1\n1\n0\n1\n1\n1\n1\n1\n1\n"
     );
 }
+
+#[test]
+fn heap_alloc_returns_a_zeroed_checked_slice() {
+    assert_eq!(
+        run_source(
+            "heap-zeroed",
+            "fn main() -> i64 {\n\
+                let h: []u8 = heap_alloc(32);\n\
+                print(slice_len(h));\n\
+                print(h[0]);\n\
+                print(h[31]);\n\
+                mem_set(h, 65, 32);\n\
+                print(h[0]);\n\
+                print(h[31]);\n\
+                print(heap_free(h));\n\
+                return 0;\n\
+            }",
+        ),
+        "32\n0\n0\n65\n65\n0\n"
+    );
+}
+
+#[test]
+fn heap_alloc_round_trips_more_than_the_arena() {
+    assert_eq!(
+        run_source(
+            "heap-20m",
+            "fn main() -> i64 {\n\
+                let n: i64 = 20 * 1024 * 1024;\n\
+                let h: []u8 = heap_alloc(n);\n\
+                print(slice_len(h));\n\
+                mem_set(h, 90, n);\n\
+                print(h[0]);\n\
+                print(h[n - 1]);\n\
+                print(heap_free(h));\n\
+                return 0;\n\
+            }",
+        ),
+        "20971520\n90\n90\n0\n"
+    );
+}
+
+#[test]
+fn heap_alloc_refuses_non_positive_and_impossible_sizes() {
+    assert_eq!(
+        run_source(
+            "heap-refuse",
+            "fn main() -> i64 {\n\
+                let z: []u8 = heap_alloc(0);\n\
+                print(slice_len(z));\n\
+                let neg: []u8 = heap_alloc(0 - 5);\n\
+                print(slice_len(neg));\n\
+                let huge: []u8 = heap_alloc(9223372036854775807);\n\
+                print(slice_len(huge));\n\
+                let big: []u8 = heap_alloc(1152921504606846976);\n\
+                print(slice_len(big));\n\
+                print(heap_free(z));\n\
+                print(heap_free(huge));\n\
+                return 0;\n\
+            }",
+        ),
+        "0\n0\n0\n0\n0\n0\n"
+    );
+}
+
+#[test]
+fn heap_blocks_are_independent_and_reusable() {
+    assert_eq!(
+        run_source(
+            "heap-reuse",
+            "fn main() -> i64 {\n\
+                let a: []u8 = heap_alloc(16);\n\
+                let b: []u8 = heap_alloc(16);\n\
+                mem_set(a, 1, 16);\n\
+                print(b[0]);\n\
+                print(a[0]);\n\
+                print(heap_free(a));\n\
+                let c: []u8 = heap_alloc(16);\n\
+                print(slice_len(c));\n\
+                print(c[0]);\n\
+                print(heap_free(b));\n\
+                print(heap_free(c));\n\
+                return 0;\n\
+            }",
+        ),
+        "0\n1\n0\n16\n0\n0\n0\n"
+    );
+}
+
+#[test]
+fn heap_alloc_and_free_cycle_repeatedly() {
+    assert_eq!(
+        run_source(
+            "heap-cycle",
+            "fn main() -> i64 {\n\
+                var bad: i64 = 0;\n\
+                for i in 0..2000 {\n\
+                    let h: []u8 = heap_alloc(256);\n\
+                    if slice_len(h) != 256 { bad = bad + 1; }\n\
+                    mem_set(h, 65, 256);\n\
+                    if h[0] != 65 { bad = bad + 1; }\n\
+                    if h[255] != 65 { bad = bad + 1; }\n\
+                    if heap_free(h) != 0 { bad = bad + 1; }\n\
+                }\n\
+                print(bad);\n\
+                return 0;\n\
+            }",
+        ),
+        "0\n"
+    );
+}
+
+#[test]
+fn the_heap_imports_appear_only_when_used() {
+    let without = cairn_rs::builder::compile_source_for(
+        "fn main() -> i64 { print(1); return 0; }",
+        "<no-heap>",
+        true,
+        cairn_rs::target::Target::Windows,
+    )
+    .expect("a plain program compiles");
+    for name in ["HeapAlloc", "HeapFree", "GetProcessHeap"] {
+        assert!(
+            !without.artifact.imports.iter().any(|import| import.name == name),
+            "a program without heap builtins must not import {name}"
+        );
+    }
+    let with = cairn_rs::builder::compile_source_for(
+        "fn main() -> i64 { let h: []u8 = heap_alloc(8); return heap_free(h); }",
+        "<heap>",
+        true,
+        cairn_rs::target::Target::Windows,
+    )
+    .expect("a heap program compiles");
+    for name in ["HeapAlloc", "HeapFree", "GetProcessHeap"] {
+        assert!(
+            with.artifact.imports.iter().any(|import| import.name == name),
+            "a program that uses heap builtins must import {name}"
+        );
+    }
+}

@@ -59,6 +59,7 @@ return 0;
 - An `extern fn` takes at most sixteen scalar parameters: four in registers, the rest above a 32-byte shadow space.
 - `extern fn Name(a: i64, ...) -> i64;` imports a kernel32 function; `extern "ws2_32.dll" fn Name(...);` imports from that DLL instead (bare `.dll` name, else E3042). Scalar arguments in rcx/rdx/r8/r9 with 32 bytes of shadow space; a void result cannot be bound.
 - `arena_alloc(n) -> []u8` bumps a static arena and traps with exit 3 when exhausted; `slice_from(address, len) -> []u8`; `Buf` is a built-in `{data, len, cap}` with `buf_new`, `buf_push(b, byte) -> Buf` and `buf_view(b) -> []u8`.
+- `heap_alloc(n) -> []u8` returns a zeroed block from the OS heap and an empty slice (len 0) when n <= 0 or the OS refuses; `heap_free(h) -> i64` releases a block `heap_alloc` returned and answers 0. Free each block once with the pointer `heap_alloc` returned; freeing a sub-slice or foreign address, double free and use after free are undefined behaviour.
 - `const NAME: [n]T = [...];` is a constant table in .rodata, usable only as an [n]T argument, `NAME[i]`, or `NAME[..]`.
 - `const NAME: T = expr;` is a compile-time integer constant (i64/usize/u8/u32/u64) folded to a literal at every use; it is immutable and has no storage.
 - `enum Name { Variant, Variant(T, ...) }` is a tagged value (tag slot plus the widest payload); `Variant(a, b)` constructs it and `match v { ... }` is exhaustive with one arm per variant and immutable payload bindings.

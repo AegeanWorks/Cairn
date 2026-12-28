@@ -225,3 +225,46 @@ fn the_syscall_builtin_writes_and_exits_on_linux() {
     assert_eq!(String::from_utf8_lossy(&elf_run.stdout), "hi\nrc=7\n", "write syscall output and exit code");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn heap_alloc_uses_mmap_and_round_trips_more_than_the_arena_on_linux() {
+    // ADR-729: the Linux heap is anonymous mmap/munmap, so the same program
+    // that works on Windows must alloc, write and free on the ELF target.
+    let source = "fn main() -> i64 {\n\
+        let n: i64 = 20 * 1024 * 1024;\n\
+        let h: []u8 = heap_alloc(n);\n\
+        if slice_len(h) != n { print(0 - 1); return 1; }\n\
+        mem_set(h, 66, n);\n\
+        print(h[0]);\n\
+        print(h[n - 1]);\n\
+        print(heap_free(h));\n\
+        let z: []u8 = heap_alloc(0);\n\
+        print(slice_len(z));\n\
+        let huge: []u8 = heap_alloc(1152921504606846976);\n\
+        print(slice_len(huge));\n\
+        let again: []u8 = heap_alloc(16);\n\
+        print(slice_len(again));\n\
+        print(again[0]);\n\
+        print(heap_free(again));\n\
+        return 0;\n\
+    }\n";
+    let folder = scratch("heap-run");
+    let file = folder.join("heap.crn");
+    std::fs::write(&file, source).unwrap();
+    let out = folder.join("heap.elf");
+    build_linux(&file, &out);
+    if !wsl_ready() {
+        eprintln!("no WSL on this host: the heap execution check is skipped");
+        let _ = std::fs::remove_dir_all(&folder);
+        return;
+    }
+    let probe = folder.join("probe.sh");
+    std::fs::write(&probe, format!("cp {} /tmp/cairn-heap\nchmod +x /tmp/cairn-heap\n/tmp/cairn-heap\necho \"rc=$?\"\n", wsl_path(&out))).unwrap();
+    let elf_run = std::process::Command::new("wsl").arg("sh").arg(&wsl_path(&probe)).output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&elf_run.stdout),
+        "66\n66\n0\n0\n0\n16\n0\n0\nrc=0\n",
+        "Linux heap alloc/free output"
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}

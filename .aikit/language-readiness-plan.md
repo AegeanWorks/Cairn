@@ -123,8 +123,21 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
     target; there is no single runtime abstraction module despite that phrasing in the
     first draft), null-failure convention, and what "no undefined behaviour" covers for
     foreign pointers. The arena stays for compiler scratch.
+    - **Landed (2026-12-28, ADR-729)**: `heap_alloc(n) -> []u8` and `heap_free(s) -> i64`
+      builtins. Windows uses `GetProcessHeap` + `HeapAlloc(HEAP_ZERO_MEMORY)` + `HeapFree`
+      imported from kernel32 only when a heap builtin is called; Linux uses anonymous
+      `mmap`/`munmap` syscalls. A 16-byte size header precedes the returned 16-byte-aligned
+      pointer. Failure convention: `heap_alloc` returns an empty slice (`data = 0, len = 0`)
+      for `n <= 0`, length overflow or OS refusal and never traps; `heap_free` on an empty
+      slice is a no-op and returns 0. Ownership rule (the one unchecked corner): free each
+      block once with a slice whose data word is the pointer `heap_alloc` returned; freeing
+      a sub-slice, foreign address or freed block, or reading after free, is undefined
+      behaviour. No heap-backed `Buf` yet (Buf/Map stay arena-backed).
   - **2c - allocator surface**: `lib/core.crn` allocator helpers and a documented free rule;
     no GC and no ownership types unless the ADR chooses them.
+    - **Partly landed (ADR-729)**: the free rule is documented in capabilities/SPEC/README/
+      LLM_SYSTEM; no helpers were added to `lib/core.crn` (it is the self-hosted compiler
+      core, not a user library) and no GC or ownership types are planned.
 - **Gate**: dynamic out-of-bounds `[N]T` read and write trap exit 3 in both compilers; a
   heap allocation larger than the 16 MiB arena round-trips; the
   `python scripts/c3_smoke.py <case>` diagnostic keeps its VM reference match (`c3_smoke`
