@@ -1044,9 +1044,15 @@ pub struct CodeGenerator<'a> {
     /// Frame slots of every declared struct, by name (ADR-392).
     struct_slots: FastMap<String, usize>,
     struct_first: FirstByteFilter,
+    /// Per declared struct, which fields hold f64 (ADR-731): field reads and
+    /// literal arguments for those slots ride xmm instead of rax.
+    struct_float_fields: FastMap<String, Vec<bool>>,
     /// Whole-value slots of every declared enum, by name (ADR-393).
     enum_slots: FastMap<String, usize>,
     enum_first: FirstByteFilter,
+    /// Per declared enum, per variant (in declaration order), which payload
+    /// positions hold f64 (ADR-731).
+    enum_float_payloads: FastMap<String, Vec<Vec<bool>>>,
     /// The program declares the library's own `Token` shape (seven variants in
     /// the library's order). The native `token_at` lowering (ADR-625) needs it:
     /// a user enum that happens to be named `Token` must keep its own body.
@@ -1467,8 +1473,10 @@ impl<'a> CodeGenerator<'a> {
             function_labels: Vec::new(),
             struct_slots: FastMap::default(),
             struct_first: FirstByteFilter::default(),
+            struct_float_fields: FastMap::default(),
             enum_slots: FastMap::default(),
             enum_first: FirstByteFilter::default(),
+            enum_float_payloads: FastMap::default(),
             library_token_enum: false,
             const_tables: FastMap::default(),
             const_first: FirstByteFilter::default(),
@@ -3176,10 +3184,20 @@ impl<'a> CodeGenerator<'a> {
             }
             // `return Variant(a, b);` (ADR-730): the payload words are evaluated
             // and parked, then the tag lands in the first word and the payload
-            // words pop into the remaining return registers in order.
-            Expr::EnumLiteral { tag, arguments, .. } => {
-                for argument in arguments {
-                    self.emit_expression(argument, homes);
+            // words pop into the remaining return registers in order. A float
+            // payload rides xmm into rax as its bit pattern (ADR-731).
+            Expr::EnumLiteral { enum_name, tag, arguments, .. } => {
+                for (index, argument) in arguments.iter().enumerate() {
+                    let is_float = self.enum_float_payloads.get(enum_name.as_ref())
+                        .and_then(|variants| variants.get(*tag as usize))
+                        .and_then(|mask| mask.get(index).copied())
+                        .unwrap_or(false);
+                    if is_float {
+                        self.emit_float_expr(argument, homes);
+                        self.assembler.movq_to_reg("rax", "xmm0");
+                    } else {
+                        self.emit_expression(argument, homes);
+                    }
                     self.assembler.push("rax");
                     self.depth += 8;
                 }
@@ -3461,7 +3479,16 @@ impl<'a> CodeGenerator<'a> {
                         self.assembler.mov_imm64("rax", *tag as i64);
                         self.store_slot(*slot, "rax", homes);
                         for (index, argument) in arguments.iter().enumerate() {
-                            self.emit_expression(argument, homes);
+                            let is_float = self.enum_float_payloads.get(type_name)
+                                .and_then(|variants| variants.get(*tag as usize))
+                                .and_then(|mask| mask.get(index).copied())
+                                .unwrap_or(false);
+                            if is_float {
+                                self.emit_float_expr(argument, homes);
+                                self.assembler.movq_to_reg("rax", "xmm0");
+                            } else {
+                                self.emit_expression(argument, homes);
+                            }
                             self.store_slot(*slot + 1 + index as i64, "rax", homes);
                         }
                     }
@@ -3517,7 +3544,15 @@ impl<'a> CodeGenerator<'a> {
                 match value {
                     Expr::StructLiteral { arguments, .. } => {
                         for (index, argument) in arguments.iter().enumerate() {
-                            self.emit_expression(argument, homes);
+                            let is_float = self.struct_float_fields.get(type_name)
+                                .and_then(|mask| mask.get(index).copied())
+                                .unwrap_or(false);
+                            if is_float {
+                                self.emit_float_expr(argument, homes);
+                                self.assembler.movq_to_reg("rax", "xmm0");
+                            } else {
+                                self.emit_expression(argument, homes);
+                            }
                             self.store_slot(*slot + index as i64, "rax", homes);
                         }
                     }
@@ -3557,6 +3592,10 @@ impl<'a> CodeGenerator<'a> {
                     _ => {}
                 }
             }            // A field store resolves to the field's absolute slot in sema.
+            // An f64 field store (ADR-731) rides xmm like a float binding.
+            Stmt::Assign { slot, field: Some(_), float: true, value, .. } => {
+                self.emit_float_assignment(*slot, value, homes);
+            }
             Stmt::Assign { slot, field: Some(_), value, .. } => {
                 self.emit_value(*slot, value, homes);
             }            Stmt::Let { slot, type_name, value, .. } if type_name.starts_with("[]") => {
@@ -5345,12 +5384,26 @@ Some((*slot, *index_slot))
                     .map(|(_, register)| *register)
                 {
                     self.assembler.movapd_reg(destination, home);
+                } else if let Some(home) = home_for(*slot, homes) {
+                    // A float payload binding outside float_slots (ADR-731)
+                    // lives in a general-purpose home holding the bits.
+                    self.assembler.movq_from_reg(destination, home);
                 } else {
                     self.assembler.movsd_load_rbp(destination, crate::codegen::slot_offset(*slot));
                 }
             }
             Expr::Index { index, slot, size, float: true, .. } => {
                 self.emit_float_index_load(*slot, *size, index, destination, homes);
+            }
+            // An f64 struct field or payload slot (ADR-731): the slot carries
+            // the float bit pattern, either in a general-purpose home or in
+            // the frame at the field's displacement.
+            Expr::Field { slot, .. } => {
+                if let Some(home) = home_for(*slot, homes) {
+                    self.assembler.movq_from_reg(destination, home);
+                } else {
+                    self.assembler.movsd_load_rbp(destination, crate::codegen::slot_offset(*slot));
+                }
             }
             Expr::FBinary { op, children, .. } => {
                 let crate::syntax::ExprPair { left, right } = &**children;
@@ -5552,6 +5605,14 @@ Some((*slot, *index_slot))
     /// home - no xmm0 round trip, no final store. Otherwise the value lands
     /// in xmm0 and stores through `store_float_slot`.
     fn emit_float_assignment(&mut self, slot: i64, value: &Expr, homes: &[(i64, &str)]) {
+        // An f64 field or match binding may sit in a general-purpose home
+        // (ADR-731): the float bit pattern is written there through rax the
+        // same way the float argument path parks it.
+        if let Some(home) = home_for(slot, homes) {
+            self.emit_float_expr(value, homes);
+            self.assembler.movq_to_reg(home, "xmm0");
+            return;
+        }
         let home = self.float_homes.iter()
             .find(|(found, _)| *found == slot)
             .map(|(_, register)| *register);
@@ -25156,6 +25217,18 @@ Some((*slot, *index_slot))
         // `Outcome` is predeclared (ADR-730): one tag slot plus one i64 payload.
         self.enum_slots.insert("Outcome".to_string(), 2);
         self.enum_first.insert("Outcome");
+        self.enum_float_payloads = program.enums.iter()
+            .map(|declared| {
+                let variants: Vec<Vec<bool>> = declared.variants.iter()
+                    .map(|variant| variant.payload.iter().map(|t| t == "f64").collect::<Vec<bool>>())
+                    .collect();
+                (declared.name.to_string(), variants)
+            })
+            .collect();
+        self.enum_float_payloads.insert(
+            "Outcome".to_string(),
+            vec![vec![false], vec![false]],
+        );
         // The library's `Token`: Number, Bytes, Word, Punct, Operator, End,
         // Float, the two-word payloads exactly as the library declares them.
         self.library_token_enum = program.enums.iter().any(|declared| {
@@ -25168,6 +25241,14 @@ Some((*slot, *index_slot))
         });
         self.struct_slots = program.structs.iter()
             .map(|declared| (declared.name.to_string(), declared.fields.len()))
+            .collect();
+        self.struct_float_fields = program.structs.iter()
+            .map(|declared| {
+                let mask: Vec<bool> = declared.fields.iter()
+                    .map(|field| field.type_name == "f64")
+                    .collect();
+                (declared.name.to_string(), mask)
+            })
             .collect();
         // `Buf` is built in and has no AST declaration (ADR-399).
         self.struct_slots.insert("Buf".to_string(), 3);

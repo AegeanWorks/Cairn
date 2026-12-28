@@ -62,8 +62,8 @@ return 0;
 - `heap_alloc(n) -> []u8` returns a zeroed block from the OS heap and an empty slice (len 0) when n <= 0 or the OS refuses; `heap_free(h) -> i64` releases a block `heap_alloc` returned and answers 0. Free each block once with the pointer `heap_alloc` returned; freeing a sub-slice or foreign address, double free and use after free are undefined behaviour.
 - `const NAME: [n]T = [...];` is a constant table in .rodata, usable only as an [n]T argument, `NAME[i]`, or `NAME[..]`.
 - `const NAME: T = expr;` is a compile-time integer constant (i64/usize/u8/u32/u64) folded to a literal at every use; it is immutable and has no storage.
-- `enum Name { Variant, Variant(T, ...) }` is a tagged value (tag slot plus the widest payload); `Variant(a, b)` constructs it and `match v { ... }` is exhaustive with one arm per variant and immutable payload bindings.
-- `struct Name { field: T, ... }` is a record with integer fields laid out in declaration order; `Name(a, b)` constructs, `p.x` reads, `p.x = v` writes; there is no field pointer and no padding.
+- `enum Name { Variant, Variant(T, ...) }` is a tagged value (tag slot plus the widest payload); each payload `T` is an integer scalar or `f64`; `Variant(a, b)` constructs it and `match v { ... }` is exhaustive with one arm per variant and immutable payload bindings.
+- `struct Name { field: T, ... }` is a record with integer or `f64` fields laid out in declaration order; `Name(a, b)` constructs, `p.x` reads, `p.x = v` writes (an `f64` field is read/written as a float); there is no field pointer and no padding.
 - `[]T` is a checked slice; `a[..]` slices an array, `b"..."` is a byte-literal slice, and `slice_len(s)` is its element count; an out-of-range index exits 3. A slice passes as two argument words (address, count) and returns address in rax, count in rdx.
 - `expr as T` is the only explicit conversion; `T` is `i64`, `f64`, `usize`, `u8`,
   `u32` or `u64`. `i64 as f64`

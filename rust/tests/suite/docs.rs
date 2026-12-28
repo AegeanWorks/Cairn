@@ -264,3 +264,22 @@ fn capabilities_and_docs_publish_the_outcome_contract() {
     assert!(readme.contains("- **Outcome**: `Outcome` is predeclared"));
     assert!(readme.contains("| E3045 | Propagation needs a function returning Outcome |"));
 }
+
+#[test]
+fn capabilities_and_docs_publish_float_fields_and_payloads() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"payload\": \"integer scalars or f64 in this wave; an f64 payload slot holds its bit pattern\""));
+    assert!(json.contains("\"fields\": \"i64, usize, u8, f64, u32 or u64 in this wave\""));
+    assert!(json.contains("\"layout\": \"declaration order, one 8-byte slot per field (integers, or an f64 bit pattern), no padding\""));
+    assert!(json.contains("\"summary\": \"Struct field type is not an integer scalar or f64\""));
+    let spec = spec();
+    assert!(spec.contains("An `f64` field or payload occupies one slot holding its IEEE-754 bit pattern (ADR-731)"));
+    assert!(spec.contains("Each payload `T` is an integer scalar or `f64` (ADR-731)"));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("each payload `T` is an integer scalar or `f64`"));
+    assert!(card.contains("record with integer or `f64` fields"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("| E3027 | Struct field type is not an integer scalar or f64 |"));
+}

@@ -74,7 +74,7 @@ fn struct_unknown_field_is_refused() {
 fn wide_struct_duplicate_check_uses_only_accepted_fields() {
     let fields = (0..40).map(|i| format!("f{i}: i64")).collect::<Vec<_>>().join(", ");
     let source = format!(
-        "struct Wide {{ {fields}, extra: f64, extra: i64, extra: f64 }}\nfn main() -> i64 {{ return 0; }}"
+        "struct Wide {{ {fields}, extra: Buf, extra: i64, extra: Buf }}\nfn main() -> i64 {{ return 0; }}"
     );
     let mut program = cairn_rs::parser::parse(&source, "<test>").unwrap();
     let error = cairn_rs::sema::analyze(&mut program, "<test>").unwrap_err();
@@ -207,26 +207,26 @@ fn nested_match_restores_each_arm_and_its_enclosing_scope() {
 
 #[test]
 fn invalid_enum_variant_does_not_reserve_its_name() {
-    let source = "enum Value { Item(f64), Item, Item }\nfn main() -> i64 { return 0; }";
+    let source = "enum Value { Item(Buf), Item, Item }\nfn main() -> i64 { return 0; }";
     let mut program = cairn_rs::parser::parse(source, "<test>").unwrap();
     let error = cairn_rs::sema::analyze(&mut program, "<test>").unwrap_err();
     let messages: Vec<_> = error.diagnostics.iter().map(|d| d.message.as_str()).collect();
     assert_eq!(messages, vec![
-        "variant 'Item' has payload type 'f64'",
+        "variant 'Item' has payload type 'Buf'",
         "variant 'Item' is declared twice",
     ]);
 }
 
 #[test]
 fn enum_variant_namespace_preserves_declaration_order_and_rejected_names() {
-    let source = "enum First { Keep, Bad(f64), Local, Local }\n\
+    let source = "enum First { Keep, Bad(Buf), Local, Local }\n\
         enum Second { Bad, Keep, Bad }\n\
         fn main() -> i64 { return 0; }";
     let mut program = cairn_rs::parser::parse(source, "<test>").unwrap();
     let error = cairn_rs::sema::analyze(&mut program, "<test>").unwrap_err();
     let messages: Vec<_> = error.diagnostics.iter().map(|d| d.message.as_str()).collect();
     assert_eq!(messages, vec![
-        "variant 'Bad' has payload type 'f64'",
+        "variant 'Bad' has payload type 'Buf'",
         "variant 'Local' is declared twice",
         "variant 'Keep' is already used by another enum",
         "variant 'Bad' is declared twice",

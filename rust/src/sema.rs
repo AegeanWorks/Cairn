@@ -766,12 +766,12 @@ impl Analyzer {
                 let mut fields = Vec::new();
                 let mut bad = false;
                 for type_name in &variant.payload {
-                    if !matches!(type_name.as_str(), "i64" | "usize" | "u8" | "u32" | "u64") {
-                        self.report("E3031", &format!("variant '{}' has payload type '{}'", variant.name, type_name), "A payload is one integer scalar in this wave.", variant.span, path);
+                    if !matches!(type_name.as_str(), "i64" | "usize" | "u8" | "u32" | "u64" | "f64") {
+                        self.report("E3031", &format!("variant '{}' has payload type '{}'", variant.name, type_name), "A payload is one integer scalar or f64 in this wave.", variant.span, path);
                         bad = true;
                         continue;
                     }
-                    fields.push((width_of_type(type_name), false));
+                    fields.push((width_of_type(type_name), type_name == "f64"));
                 }
                 if bad { continue; }
                 payload = payload.max(fields.len() as i64);
@@ -868,9 +868,9 @@ impl Analyzer {
                 }
                 let width = width_of_type(&field.type_name);
                 let float = field.type_name == "f64";
-                let scalar = matches!(field.type_name.as_str(), "i64" | "usize" | "u8" | "u32" | "u64");
+                let scalar = matches!(field.type_name.as_str(), "i64" | "usize" | "u8" | "u32" | "u64" | "f64");
                 if !scalar {
-                    self.report("E3027", &format!("field '{}' has type '{}'", field.name, field.type_name), "A field is one integer scalar type in this wave; f64 and nested structs arrive later.", field.span, path);
+                    self.report("E3027", &format!("field '{}' has type '{}'", field.name, field.type_name), "A field is one integer scalar or f64 in this wave; slices and nested aggregates arrive later.", field.span, path);
                     continue;
                 }
                 let _ = width;

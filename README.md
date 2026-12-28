@@ -258,7 +258,7 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3024 | A struct field cannot initialize a binding |
 | E3025 | Struct name collides with a type, function or builtin |
 | E3026 | Duplicate struct field |
-| E3027 | Struct field type is not an integer scalar |
+| E3027 | Struct field type is not an integer scalar or f64 |
 | E3028 | Struct initializer or constructor does not match a struct |
 | E3029 | Field access or assignment needs a struct binding and field |
 | E3031 | Enum name, variant name or payload type conflict |

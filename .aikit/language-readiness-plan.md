@@ -187,6 +187,12 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
     fields and enum payload data; define their slot layout and update
     `rust/tests/suite/layout.rs`, `capabilities.layout` and SPEC §7. Verified: `layout.rs`
     exists.
+    - **Partly landed (2026-12-28, ADR-731)**: `f64` struct fields and enum payloads are
+      accepted (one 8-byte slot holding the float bit pattern; reads/writes ride xmm via
+      `struct_float_fields`/`enum_float_payloads` masks, literal construction and direct
+      variant returns handle float arguments, E3020 still guards the operand type).
+      Slices and nested aggregates as fields/payloads remain; they need the sret/return-cap
+      decision in 3c first.
   - **3c - returns and FFI layout**: decide the four-word return cap with a hidden sret
     pointer in both ABIs (or keep the cap and document the workaround); add a C-facing byte
     layout rule for structs passed to `extern` and a C-twin test. Verified coupling: a

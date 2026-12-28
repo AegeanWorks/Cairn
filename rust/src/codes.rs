@@ -55,7 +55,7 @@ pub const REGISTRY: &[Code] = &[
     Code::new("E3024", "semantics", "A struct field cannot initialize a binding"),
     Code::new("E3025", "semantics", "Struct name collides with a type, function or builtin"),
     Code::new("E3026", "semantics", "Duplicate struct field"),
-    Code::new("E3027", "semantics", "Struct field type is not an integer scalar"),
+    Code::new("E3027", "semantics", "Struct field type is not an integer scalar or f64"),
     Code::new("E3028", "semantics", "Struct initializer or constructor does not match a struct"),
     Code::new("E3029", "semantics", "Field access or assignment needs a struct binding and field"),
     Code::new("E3031", "semantics", "Enum name, variant name or payload type conflict"),

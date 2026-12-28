@@ -150,3 +150,136 @@ fn aggregate_return_words_equal_the_field_count() {
         "456\n"
     );
 }
+
+fn first_error_code(source: &str) -> String {
+    let mut program = cairn_rs::parser::parse(source, "<test>").unwrap();
+    match cairn_rs::sema::analyze(&mut program, "<test>") {
+        Ok(_) => panic!("expected a diagnostic error"),
+        Err(error) => error.diagnostics[0].code.clone(),
+    }
+}
+
+// ADR-731: an f64 field is one 8-byte slot holding the float's bit pattern.
+#[test]
+fn f64_struct_fields_hold_float_values() {
+    assert_eq!(
+        run_source("f64-field-basic", "struct Sample { value: f64, count: i64 }\n\
+        fn main() -> i64 {\n\
+            let s: Sample = Sample(1.5, 7);\n\
+            print_float(s.value);\n\
+            print(s.count);\n\
+            let marker: i64 = 99;\n\
+            print(marker);\n\
+            return 0;\n\
+        }"),
+        "1.500000\n7\n99\n"
+    );
+}
+
+#[test]
+fn f64_struct_fields_take_arithmetic_and_assignment() {
+    assert_eq!(
+        run_source("f64-field-ops", "struct Sample { value: f64, count: i64 }\n\
+        fn main() -> i64 {\n\
+            var s: Sample = Sample(1.5, 2);\n\
+            s.value = s.value + 0.25;\n\
+            print_float(s.value);\n\
+            s.value = s.value * 2.0;\n\
+            print_float(s.value);\n\
+            print(s.count);\n\
+            return 0;\n\
+        }"),
+        "1.750000\n3.500000\n2\n"
+    );
+}
+
+#[test]
+fn f64_struct_fields_compare_and_cross_functions() {
+    assert_eq!(
+        run_source("f64-field-calls", "struct Sample { value: f64, count: i64 }\n\
+        fn double(v: f64) -> f64 { return v * 2.0; }\n\
+        fn keep(s: Sample) -> Sample { return s; }\n\
+        fn main() -> i64 {\n\
+            let a: Sample = Sample(1.25, 4);\n\
+            let b: Sample = keep(a);\n\
+            print_float(double(b.value));\n\
+            if b.value < 2.0 { print(1); } else { print(0); }\n\
+            if b.value == 1.25 { print(1); } else { print(0); }\n\
+            return 0;\n\
+        }"),
+        "2.500000\n1\n1\n"
+    );
+}
+
+// A function returning f64 reads a field straight into xmm0.
+#[test]
+fn f64_struct_field_returns_through_a_float_function() {
+    assert_eq!(
+        run_source("f64-field-return", "struct Sample { value: f64 }\n\
+        fn read(s: Sample) -> f64 { return s.value; }\n\
+        fn make() -> Sample { let s: Sample = Sample(3.5); return s; }\n\
+        fn main() -> i64 {\n\
+            let m: Sample = make();\n\
+            print_float(read(m));\n\
+            return 0;\n\
+        }"),
+        "3.500000\n"
+    );
+}
+
+// ADR-731: an enum payload may be f64; the payload slot holds the bit
+// pattern and a match binding carries it in xmm on read.
+#[test]
+fn f64_enum_payloads_round_trip() {
+    assert_eq!(
+        run_source("f64-payload", "enum Reading { Empty, Temp(f64), Span(f64, f64) }\n\
+        fn show(r: Reading) -> i64 {\n\
+            match r {\n\
+                Empty() => { print(0 - 1); }\n\
+                Temp(t) => { print_float(t); }\n\
+                Span(lo, hi) => { print_float(hi - lo); }\n\
+            }\n\
+            return 0;\n\
+        }\n\
+        fn make(k: i64) -> Reading {\n\
+            if k == 0 { return Empty(); }\n\
+            if k == 1 { return Temp(2.5); }\n\
+            return Span(1.0, 4.5);\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let first: Reading = make(1);\n\
+            show(first);\n\
+            let second: Reading = make(2);\n\
+            show(second);\n\
+            let third: Reading = make(0);\n\
+            show(third);\n\
+            let r: Reading = Temp(8.25);\n\
+            match r { Empty() => { print(0); } Temp(t) => { print_float(t + 0.5); } Span(lo, hi) => { print_float(lo); } }\n\
+            return 0;\n\
+        }"),
+        "2.500000\n3.500000\n-1\n8.750000\n"
+    );
+}
+
+#[test]
+fn float_struct_fields_and_payloads_still_check_their_types() {
+    // `P(1, 2)` puts an i64 into an f64 field: still E3020.
+    assert_eq!(
+        first_error_code(
+            "struct P { x: f64, y: i64 }\nfn main() -> i64 { let p: P = P(1, 2); return 0; }"
+        ),
+        "E3020"
+    );
+    assert_eq!(
+        first_error_code(
+            "enum V { F(f64) }\nfn main() -> i64 { let v: V = F(2); return 0; }"
+        ),
+        "E3020"
+    );
+    assert_eq!(
+        first_error_code(
+            "struct P { x: f64 }\nfn main() -> i64 { var p: P = P(1.0); p.x = 2; return 0; }"
+        ),
+        "E3020"
+    );
+}

@@ -569,7 +569,7 @@ fn capabilities() -> Json {
             ("representation", Json::string("one tag slot plus the widest payload, same run for every variant")),
             ("construction", Json::string("Variant(value, ...); variant names share one namespace")),
             ("match", Json::string("match value { Variant(a, b) => { ... } ... }; exhaustive, one arm per variant")),
-            ("payload", Json::string("integer scalars in this wave")),
+            ("payload", Json::string("integer scalars or f64 in this wave; an f64 payload slot holds its bit pattern")),
             ("parameter", Json::string("one argument word per value slot, tag first; a binding of the same enum")),
             ("return", Json::string("one word per value slot in rax/rdx/r8/r9, at most four; return a binding, a call or a variant constructor of that enum")),
         ])),
@@ -583,10 +583,10 @@ fn capabilities() -> Json {
         ])),
         ("structs", object(vec![
             ("declaration", Json::string("struct Name { field: T, ... }")),
-            ("layout", Json::string("declaration order, one 8-byte slot per integer field, no padding")),
+            ("layout", Json::string("declaration order, one 8-byte slot per field (integers, or an f64 bit pattern), no padding")),
             ("construction", Json::string("Name(value, ...) in field order")),
             ("access", Json::string("p.x reads, p.x = value writes")),
-            ("fields", Json::string("i64, usize, u8, u32 or u64 in this wave")),
+            ("fields", Json::string("i64, usize, u8, f64, u32 or u64 in this wave")),
             ("parameter", Json::string("one argument word per value slot, in order; a binding of the same struct")),
             ("return", Json::string("one word per value slot in rax/rdx/r8/r9, at most four; return a binding")),
         ])),        ("arrays", object(vec![
