@@ -236,10 +236,14 @@ a[i] = expr;   store into element i
   array literals may not nest inside one another, and an element is not assignable
   through anything but a plain `a[i] =` statement.
 - A literal index outside `0 .. N-1` is `E3017` at analysis time. A dynamic index is
-  scaled by 8 and added to the element span's lowest displacement, so element `i` sits
-  at the same frame slot a static analysis would name; there is no runtime bounds check,
-  and an out-of-range dynamic index addresses foreign frame slots or beyond. The eight-
-  byte step is the same for `[N]i64` and `[N]f64`; an `f64` element moves through `xmm0`.
+  checked at run time against `N` with one unsigned comparison: a negative value or a
+  value at least `N` traps with exit code 3 (the slice bounds trap; buffered stdout is
+  flushed first) before anything is read or written. In range, the index is scaled and
+  added to the element span's lowest displacement, so element `i` sits at the same frame
+  slot a static analysis would name. The check covers every fixed array, constant table
+  and `[N]T` parameter, and the vectorised and packed loop rewrites either prove the
+  index in bounds or fall back to the checked form. The step is 1 byte for `[N]u8`,
+  4 for `[N]u32` and 8 otherwise; an `f64` element moves through `xmm0`.
 - A static element store writes its frame slot directly. A dynamic one writes through
   the scaled address; when the value is a literal or a name already in a register, that
   write is one memory-operand instruction, and otherwise the element address is parked
@@ -252,6 +256,7 @@ a[i] = expr;   store into element i
 |---|---|
 | Integer overflow | Wraps two's complement |
 | Integer division by zero | Trap: message on stderr, exit code 3 |
+| Array or slice index out of range | Trap: exit code 3 (silent, like the slice bounds trap) |
 | Integer division rounding | Truncates toward zero; `%` keeps the dividend's sign || Float literal | A finite `f64`; `1.5`, `2.0e-2` or `1e3`; malformed or out of range is `E1005` |
 | Float arithmetic | IEEE-754 double for `+ - * /`; `%`, bitwise and shifts have no `f64` form (`E3019`) |
 | Float division by zero | IEEE-754 infinity or NaN; only integer division traps |
@@ -310,7 +315,7 @@ a[i] = expr;   store into element i
 | Uninitialised reads | Impossible: initializers are mandatory and every frame slot is zeroed on entry |
 | Branch never taken | A binding declared inside it reads as `0` |
 | Undeclared read | Rejected before code generation (`E3007`) |
-| Array element address | Element `i` sits at the element span's lowest displacement plus `i * size_of(T)` (1 for u8, 4 for u32, 8 for the rest); static indices are bounds-checked at analysis time (`E3017`), dynamic indices are never re-checked at runtime |
+| Array element address | Element `i` sits at the element span's lowest displacement plus `i * size_of(T)` (1 for u8, 4 for u32, 8 for the rest); literal indices are bounds-checked at analysis time (`E3017`), dynamic indices are bounds-checked at run time (unsigned below `N`, else exit 3) |
 | Array element store order | `index`, then `value`; a literal or register value writes in one indexed memory instruction, any other value's address is parked in the frame across its evaluation |
 
 Folding (`optimize.rs`) preserves these answers exactly: it never folds a zero

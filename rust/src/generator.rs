@@ -2513,6 +2513,7 @@ impl<'a> CodeGenerator<'a> {
         if self.is_ref_array(slot) {
             match index {
                 Expr::IntLiteral { value, .. } => {
+                    self.emit_index_check(index, "rax", size);
                     self.load_slot(slot, "rax", homes);
                     self.assembler.lea_imm("rax", "rax", 8 * *value as i64);
                     self.assembler.mov_load("rax", "rax");
@@ -2520,6 +2521,7 @@ impl<'a> CodeGenerator<'a> {
                 }
                 Expr::Name { slot: index_slot, .. } => {
                     if let Some(index_home) = home_for(*index_slot, homes) {
+                        self.emit_index_bounds(index_home, size);
                         // The base pointer's home is callee-saved and
                         // nothing evaluated here can write it, so the access
                         // addresses through the home directly.
@@ -2541,6 +2543,7 @@ impl<'a> CodeGenerator<'a> {
         }
         match index {
             Expr::IntLiteral { value, .. } => {
+                self.emit_index_check(index, "rax", size);
                 self.assembler.mov_load_rbp(
                     "rax", crate::codegen::slot_offset(slot + size as i64 - 1 - *value as i64));
                 true
@@ -2548,6 +2551,7 @@ impl<'a> CodeGenerator<'a> {
             Expr::Name { slot: index_slot, .. } => {
                 match home_for(*index_slot, homes) {
                     Some(index_home) => {
+                        self.emit_index_bounds(index_home, size);
                         self.assembler.mov_load_indexed(
                             "rax", "rbp", index_home, 3,
                             crate::codegen::array_element_base(slot, size as i64));
@@ -3108,6 +3112,7 @@ impl<'a> CodeGenerator<'a> {
         let base = self.array_base_disp(slot, size);
         let reference = self.ref_arrays.iter().any(|(found, _)| *found == slot);
         if let Some(offset) = literal_offset(index) {
+            self.emit_index_check(index, "rax", size);
             if reference {
                 self.load_slot(slot, "rcx", homes);
                 self.assembler.lea_imm("rcx", "rcx", offset * element);
@@ -3116,6 +3121,7 @@ impl<'a> CodeGenerator<'a> {
             }
         } else {
             self.emit_expression(index, homes);
+            self.emit_index_check(index, "rax", size);
             if reference {
                 self.load_slot(slot, "rcx", homes);
                 self.assembler.lea_scale("rcx", "rcx", "rax", scale_of(element), 0);
@@ -3132,6 +3138,7 @@ impl<'a> CodeGenerator<'a> {
         let base = self.array_base_disp(slot, size);
         let reference = self.ref_arrays.iter().any(|(found, _)| *found == slot);
         if let Some(offset) = literal_offset(index) {
+            self.emit_index_check(index, "rax", size);
             if reference {
                 self.load_slot(slot, "rcx", homes);
                 self.assembler.lea_imm("rcx", "rcx", offset * element);
@@ -3140,6 +3147,7 @@ impl<'a> CodeGenerator<'a> {
             }
         } else {
             self.emit_expression(index, homes);
+            self.emit_index_check(index, "rax", size);
             if reference {
                 self.load_slot(slot, "rcx", homes);
                 self.assembler.lea_scale("rcx", "rcx", "rax", scale_of(element), 0);
@@ -3592,6 +3600,7 @@ impl<'a> CodeGenerator<'a> {
             // for a reference array.
             Stmt::Assign { slot, value, index: Some(index), array_size: Some(size), float: true, .. } => {
                 self.emit_expression(index, homes);
+                self.emit_index_check(index, "rax", *size);
                 self.assembler.push("rax");
                 self.depth += 8;
                 self.emit_float_expr_into(value, "xmm0", homes);
@@ -3614,6 +3623,7 @@ impl<'a> CodeGenerator<'a> {
                     && !self.ref_arrays.iter().any(|(s, _)| *s == *slot) =>
             {
                 let (index_home, value_home) = register_store(index, value, homes).unwrap();
+                self.emit_index_bounds(index_home, *size);
                 let displacement = crate::codegen::array_element_base(*slot, *size as i64);
                 self.assembler.mov_store_indexed("rbp", index_home, 3, displacement, value_home);
             }
@@ -3622,6 +3632,7 @@ impl<'a> CodeGenerator<'a> {
                     && !self.ref_arrays.iter().any(|(s, _)| *s == *slot) =>
             {
                 let (index_home, number) = immediate_store(index, value, homes).unwrap();
+                self.emit_index_bounds(index_home, *size);
                 let displacement = crate::codegen::array_element_base(*slot, *size as i64);
                 self.assembler.mov_store_indexed_imm("rbp", index_home, 3, displacement, number);
             }
@@ -3714,6 +3725,7 @@ impl<'a> CodeGenerator<'a> {
                     let base = home_for(*slot, homes);
                     match anchor {
                         Anchor::Home(index_home) => {
+                            self.emit_index_bounds(index_home, *size);
                             if let Some(base) = base {
                                 self.assembler.mov_store_indexed(base, index_home, 3, 0, "rax");
                             } else {
@@ -3722,6 +3734,7 @@ impl<'a> CodeGenerator<'a> {
                             }
                         }
                         Anchor::Constant(constant) => {
+                            self.emit_index_check(index, "rax", *size);
                             if let Some(base) = base {
                                 self.assembler.lea_imm("rdx", base, 8 * constant as i64);
                             } else {
@@ -3731,6 +3744,7 @@ impl<'a> CodeGenerator<'a> {
                             self.assembler.mov_store_reg("rdx", "rax");
                         }
                         Anchor::Register(register) => {
+                            self.emit_index_bounds(register, *size);
                             if let Some(base) = base {
                                 self.assembler.mov_store_indexed(base, register, 3, 0, "rax");
                             } else {
@@ -3741,6 +3755,7 @@ impl<'a> CodeGenerator<'a> {
                         Anchor::Pushed => {
                             self.assembler.pop("rcx");
                             self.depth -= 8;
+                            self.emit_index_bounds("rcx", *size);
                             if let Some(base) = base {
                                 self.assembler.mov_store_indexed(base, "rcx", 3, 0, "rax");
                             } else {
@@ -3751,17 +3766,25 @@ impl<'a> CodeGenerator<'a> {
                     }
                 } else {
                 match anchor {
-                    Anchor::Home(index_home) => self.assembler.mov_store_indexed(
-                        "rbp", index_home, 3, displacement, "rax"),
+                    Anchor::Home(index_home) => {
+                        self.emit_index_bounds(index_home, *size);
+                        self.assembler.mov_store_indexed(
+                            "rbp", index_home, 3, displacement, "rax");
+                    }
                     Anchor::Constant(constant) => {
+                        self.emit_index_check(index, "rax", *size);
                         let offset = displacement + 8 * constant as i64;
                         self.assembler.binary_store_rbp(0x89, offset, "rax");
                     }
-                    Anchor::Register(register) => self.assembler.mov_store_indexed(
-                        "rbp", register, 3, displacement, "rax"),
+                    Anchor::Register(register) => {
+                        self.emit_index_bounds(register, *size);
+                        self.assembler.mov_store_indexed(
+                            "rbp", register, 3, displacement, "rax");
+                    }
                     Anchor::Pushed => {
                         self.assembler.pop("rcx");
                         self.depth -= 8;
+                        self.emit_index_bounds("rcx", *size);
                         self.assembler.mov_store_indexed("rbp", "rcx", 3, displacement, "rax");
                     }
                 }
@@ -3926,6 +3949,15 @@ impl<'a> CodeGenerator<'a> {
         if !matches_step { return false; }
         let Some(plan) = self.packed_pair_plan(value_a, value_b, *i_slot)
             else { return false };
+        // The pair touches element i and i+1 of the target and of every array
+        // it reads, so both lanes are in bounds only while i <= min_size - 2.
+        let mut pair_bound = *size_a;
+        for operand in [&plan.left, &plan.right] {
+            if let PackedOperand::Elements { size, .. } = operand {
+                pair_bound = pair_bound.min(*size);
+            }
+        }
+        if pair_bound < 2 { return false; }
         // One address for the whole pair: element i occupies [i*8,
         // i*8+8), exactly the 16 bytes movupd moves.
         let index_home = match home_for(*i_slot, homes) {
@@ -3935,6 +3967,7 @@ impl<'a> CodeGenerator<'a> {
                 "rax"
             }
         };
+        self.emit_index_bounds(index_home, pair_bound - 1);
         self.emit_packed_operand(&plan.left, "xmm0", index_home, homes);
         self.emit_packed_operand(&plan.right, "xmm1", index_home, homes);
         self.assembler.packed_arith(plan.opcode, "xmm0", "xmm1");
@@ -4239,6 +4272,7 @@ impl<'a> CodeGenerator<'a> {
         let Stmt::Assign { slot: store_slot, index: Some(store_index), value: store_value,
                            array_size, .. } = &body.statements[0] else { return false; };
         let Some(array_size) = array_size else { return false; };
+        if bound > *array_size as i128 { return false; }
         let Expr::Binary {op: add_op, children, ..} = store_value else {
             return false;
         };
@@ -4283,6 +4317,15 @@ impl<'a> CodeGenerator<'a> {
             return false;
         }
         let displacement = crate::codegen::array_element_base(*store_slot, *array_size as i64);
+        // The loop condition is a signed `i < bound`; the body runs only for
+        // i >= 0 below bound. A negative i would pass the signed test and read
+        // before the array, so trap it here; i >= bound exits without a body.
+        let in_range = self.fresh("vec_rmw.range");
+        self.assembler.cmp_imm(index_home, bound as i64);
+        self.assembler.jcc("ge", &end);
+        self.assembler.jcc("b", &in_range);
+        self.emit_arena_trap();
+        self.assembler.label(&in_range);
         self.assembler.movq_from_reg("xmm1", addend_home);
         self.assembler.punpcklqdq("xmm1", "xmm1");
         // Four elements per iteration while at least four remain. The second
@@ -4776,6 +4819,7 @@ Some((*slot, *index_slot))
         match index {
             Expr::Name { slot, .. } => match home_for(*slot, homes) {
                 Some(index_home) => {
+                    self.emit_index_bounds(index_home, size);
                     self.assembler.group1_store_indexed_imm(7, "rbp", index_home, 3, base, literal);
                     true
                 }
@@ -4785,6 +4829,7 @@ Some((*slot, *index_slot))
                 if !(-0x80000000..=0x7FFFFFFF).contains(value) {
                     return false;
                 }
+                self.emit_index_check(index, "rax", size);
                 let offset = base + 8 * (*value as i64);
                 self.assembler.group1_store_rbp_imm(7, offset, literal);
                 true
@@ -4957,13 +5002,14 @@ Some((*slot, *index_slot))
                     _ => self.emit_binary("+", left, right, homes),
                 }
             }
-            Expr::Index { operand, index, slot, width, slice_all: false, .. } if *slot < 0 => {
+            Expr::Index { operand, index, slot, size, width, slice_all: false, .. } if *slot < 0 => {
                 let Expr::Name { name, .. } = operand.as_ref() else {
                     self.assembler.xor_zero("rax");
                     return;
                 };
                 let label = self.table_label(name);
                 self.emit_expression(index, homes);
+                self.emit_index_check(index, "rax", *size);
                 self.assembler.lea_rip("rdx", &label);
                 match *width {
                     1 => {
@@ -5011,21 +5057,23 @@ Some((*slot, *index_slot))
             Expr::Index { index, slot, size, width, .. } if *width == 1 || *width == 2 => {
                 self.emit_compact_index_load(*slot, *size, *width, index, homes);
             }
-            Expr::Index { operand, index, slot: base, .. }
+            Expr::Index { operand, index, slot: base, size, .. }
                 if matches!(operand.as_ref(), Expr::Name { .. })
                     && matches!(index.as_ref(), Expr::IntLiteral { .. })
                     && self.ref_arrays.iter().any(|(s, _)| *s == *base) =>
             {
                 let Expr::IntLiteral { value, .. } = index.as_ref() else { unreachable!() };
+                self.emit_index_check(index, "rax", *size);
                 self.load_slot(*base, "rax", homes);
                 self.assembler.lea_imm("rax", "rax", 8 * *value as i64);
                 self.assembler.mov_load("rax", "rax");
             }
-            Expr::Index { operand, index, slot: base, .. }
+            Expr::Index { operand, index, slot: base, size, .. }
                 if matches!(operand.as_ref(), Expr::Name { .. })
                     && matches!(index.as_ref(), Expr::IntLiteral { .. }) =>
             {
                 let Expr::IntLiteral { value, .. } = index.as_ref() else { unreachable!() };
+                self.emit_index_check(index, "rax", *size);
                 let size = self.arrays.iter()
                     .find(|(span_base, _)| span_base == base)
                     .map(|(_, size)| *size)
@@ -5045,6 +5093,7 @@ Some((*slot, *index_slot))
                         "rax"
                     }
                 };
+                self.emit_index_bounds(index_home, *size);
                 if let Some(base) = home_for(*slot, homes) {
                     self.assembler.mov_load_indexed("rax", base, index_home, 3, 0);
                 } else {
@@ -5063,6 +5112,7 @@ Some((*slot, *index_slot))
                         "rax"
                     }
                 };
+                self.emit_index_bounds(index_home, *size);
                 self.assembler.mov_load_indexed(
                     "rax", "rbp", index_home, 3,
                     crate::codegen::array_element_base(*slot, *size as i64));
@@ -5074,6 +5124,7 @@ Some((*slot, *index_slot))
                 // rax, then load through the pointer - the base slot's home
                 // directly when it has one, rdx otherwise.
                 self.emit_expression(index, homes);
+                self.emit_index_check(index, "rax", *size);
                 if let Some(base) = home_for(*slot, homes) {
                     self.assembler.mov_load_indexed("rax", base, "rax", 3, 0);
                 } else {
@@ -5084,6 +5135,7 @@ Some((*slot, *index_slot))
             Expr::Index { index, slot, size, .. } => {
                 // Any computed index: evaluate it into rax, then load through it.
                 self.emit_expression(index, homes);
+                self.emit_index_check(index, "rax", *size);
                 self.assembler.mov_load_indexed(
                     "rax", "rbp", "rax", 3,
                     crate::codegen::array_element_base(*slot, *size as i64));
@@ -5223,6 +5275,7 @@ Some((*slot, *index_slot))
     fn emit_float_index_load(&mut self, slot: i64, size: usize, index: &Expr,
                              destination: &str, homes: &[(i64, &str)]) {
         self.emit_expression(index, homes);
+        self.emit_index_check(index, "rax", size);
         if self.ref_arrays.iter().any(|(base, _)| *base == slot) {
             self.load_slot(slot, "rdx", homes);
             self.assembler.movsd_load_indexed(destination, "rdx", "rax", 3, 0);
@@ -10134,6 +10187,29 @@ Some((*slot, *index_slot))
             self.assembler.call_indirect_iat("ExitProcess");
         }
         self.assembler.hlt();
+    }
+
+    /// Trap (exit 3) unless `register` holds an unsigned index below `size`.
+    /// Negative indices are huge unsigned values, so one comparison catches both ends.
+    fn emit_index_bounds(&mut self, register: &str, size: usize) {
+        let ok = self.fresh("bounds.ok");
+        self.assembler.cmp_imm(register, size as i64);
+        self.assembler.jcc("b", &ok);
+        self.emit_arena_trap();
+        self.assembler.label(&ok);
+    }
+
+    /// Check an index expression already evaluated into `register`: a literal is
+    /// decided here (in range emits nothing, out of range traps where it stands),
+    /// a dynamic index gets the runtime bounds check.
+    fn emit_index_check(&mut self, index: &Expr, register: &str, size: usize) {
+        if let Some(offset) = literal_offset(index) {
+            if offset < 0 || offset >= size as i64 {
+                self.emit_arena_trap();
+            }
+        } else {
+            self.emit_index_bounds(register, size);
+        }
     }
 
     /// Bump `rcx` bytes: address in rax, length in rdx; traps when exhausted.

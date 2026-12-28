@@ -581,12 +581,13 @@ fn capabilities() -> Json {
                 Json::string("[v; N]"), Json::string("[e0, e1, ...]"),
             ].to_vec())),
             ("element_count", Json::string("1 .. 65536 (E3014)")),
-            ("index", Json::string("a[i]; literal indices bounds-checked (E3017), dynamic not")),
+            ("index", Json::string("a[i]; literal indices bounds-checked at analysis time (E3017), dynamic indices checked at run time; out of range exits 3")),
         ])),
         ("semantics", object(vec![
             ("overflow", Json::string("wraps")),
             ("division", Json::string("truncates toward zero")),
             ("division_by_zero", Json::string("integer division traps with exit code 3")),
+            ("array_bounds", Json::string("a dynamic fixed-array index out of range traps with exit code 3, like a slice index")),
             ("float_division_by_zero", Json::string("IEEE-754 infinity or NaN; no trap")),
             ("float_comparison", Json::string("ordered; NaN makes ==, <, <=, > and >= false, and != true")),
             ("int_float_mix", Json::string("E3019 without an explicit cast")),
@@ -633,7 +634,7 @@ fn capabilities() -> Json {
             ("summary", Json::string(entry.summary)),
         ])).collect())),
         ("guarantees", Json::Array([
-            "no undefined behaviour: integer overflow wraps, integer division by zero traps; f64 arithmetic follows IEEE-754",
+            "no undefined behaviour: integer overflow wraps, integer division by zero traps, array and slice indices trap with exit code 3 when out of range; f64 arithmetic follows IEEE-754",
             "deterministic output: the same source produces byte-identical executables",
             "no external toolchain: no assembler, linker, C compiler or runtime library",
             "no third-party dependency: the compiler imports only the Rust standard library",

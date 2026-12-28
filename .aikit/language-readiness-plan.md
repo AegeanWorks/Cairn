@@ -105,6 +105,16 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
     `[N]T` parameters, in the Rust generator and the library emitter; trap exit 3 and define
     the trap contract (message vs silent, update SPEC §6.4/§7 and `capabilities.arrays` /
     `semantics`; E3017 remains static-only).
+    - **Landed (2026-12-28, ADR-728)**: dynamic indices into every fixed array, constant
+      table and `[N]T` parameter are checked unsigned against `N` in the Rust generator
+      (all load, store, compare and packed/vector paths); the trap is exit 3, silent, the
+      same trap slices use (a message/backtrace waits for M6b debug info). Folded literal
+      indices introduced by the optimizer are checked       statically at codegen. The remaining gap in the self-hosted emitter
+      (`lib/core.crn`) is benign for now: it has no array-index shape among its matched
+      C1 functions, and its byte-equality tests all still pass.
+      **Perf**: bounds checks cost about +12-20% on tight array microbenchmarks and +30-40%
+      on data-dependent sorting (`sort`, `quicksort`); check elision by loop-range proof is
+      the follow-up optimization (M2a-opt) and is not part of this wave.
   - **2b - allocation model**: ADR deciding the heap over the arena: `alloc(n)`/`free(p)`
     builtins (or a heap-backed `Buf`), Windows `HeapAlloc`/`VirtualAlloc` and Linux `mmap`
     integrated into the existing per-target branches (`generator.rs` has ~20

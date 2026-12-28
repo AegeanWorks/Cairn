@@ -246,7 +246,7 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3014 | Array declaration, size range, or initializer literal length mismatch |
 | E3015 | Indexed a scalar instead of an array |
 | E3016 | A whole array used as a value instead of an indexed element |
-| E3017 | Static index literal outside `0 .. N-1`; dynamic bounds are undefined |
+| E3017 | Static index literal outside `0 .. N-1`; dynamic out-of-range indices trap with exit 3 |
 | E3018 | A call argument does not match an array parameter's element count or kind |
 | E3019 | `i64` and `f64` mixed without a cast, or an operator with no `f64` form |
 | E3020 | A float value where `i64` is required (or the reverse) |
@@ -305,12 +305,11 @@ cargo test --quiet --manifest-path rust/Cargo.toml   # std-only Rust test suite
 aikit check cairn --strict   # every project gate on a clean tree
 ```
 
-- `capabilities.rs` builds its object from the same constants the parser, sema, optimiser and
-  image use, so it cannot drift from the compiler without a test failing.
+- `capabilities.rs` builds its object from the constants the parser, sema, optimiser and
+  image use, so tests catch drift.
 - `codes.rs` is the diagnostic registry. Tests assert every crate code literal is registered,
   and every registered code is published here and by `capabilities`.
-- `verify.rs` is pure over bytes and reports `V####` codes; it writes nothing and executes
-  nothing. Corruption tests in `rust/tests/suite/backend.rs` show a broken signature and a broken section each named by code.
+- `verify.rs` is pure over bytes and reports `V####` codes. Corruption tests in `rust/tests/suite/backend.rs` show broken signatures and sections named by code.
 - `listing.rs` prints the bytes the PE writer will place in `.text`, grouped by the label that
   owns them, so a build can be inspected without a debugger.
 - `rust/Cargo.toml` declares no dependencies, and `rust/tests/suite/values.rs` fails if one is added.
@@ -398,7 +397,7 @@ an in-test evaluator, and reduces a mismatch to a small failing program;
 
 ## Performance, measured and honestly bounded
 
-Cairn emits direct machine code with no interpreter loop, no bounds checks and no GC. The
+Cairn emits direct machine code with no interpreter loop or GC; only dynamic fixed-array and slice indices are bounds-checked. The
 generated code is one instruction per operation; the first six slots stay in registers, and only
 the rest are loaded and stored. `benchmarks/run_benchmarks.py` reproduces every number below,
 adding baseline columns when a C, C++ or Rust compiler is on `PATH`

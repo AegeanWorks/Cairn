@@ -78,7 +78,7 @@ return 0;
   element 0 is lowest. Fill `[v; N]` or aggregate
   `[e0, e1, ...]` of exactly N elements (`E3014`); the element type is strict (`E3020`).
   `a[i]` reads, `a[i] = expr;` writes; literal indices are bounds-checked (`E3017`),
-  dynamic indices are not.
+  dynamic indices are checked at run time and an out-of-range or negative index exits 3.
 - At most 16 parameters: the first 4 ride their positional register (`rcx`, `rdx`, `r8`,
   `r9` for integers; `xmm0`..`xmm3` for floats at the same position), the rest in the
   caller's 8-byte outgoing stack slots. An `[N]T` parameter passes the caller's array by
