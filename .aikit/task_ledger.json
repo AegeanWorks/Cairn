@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798411888.56553,
-    "completed_head": "44a50aa5ac1dac31c508adb31346d4d165382a03",
-    "completed_tree": "aed321b974a174715c4490081927e1523b1f42a1",
+    "completed_at": 1798447335.42448,
+    "completed_head": "f24e651663b943d0bd28f6058c6a9fee415f79f6",
+    "completed_tree": "5eb71d2b4839dc7cbc6e4557a148673cee3d270f",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798419019.44611,
+    "lease_until": 1798454473.60518,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-language-m1c",
-    "updated_at": 1798411819.44611,
+    "task_id": "cairn-language-m2a",
+    "updated_at": 1798447273.60518,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,86 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-stdlib-wave43' completed successfully.",
-      "head": "16ad3cde3edc5c67959912e1288adbc2ec061803",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-stdlib-wave43",
-      "timestamp": 1798356225.60651,
-      "timestamp_str": "2026-12-27 10:23:45"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/3] Add 6 Wave 44 builtins (bytes_reverse_words, bytes_levenshtein, bytes_longest_run, bytes_utf8_substr, bytes_utf8_find, bytes_utf8_byte_index) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-722, KB, and deliver",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md"
-      ],
-      "head": "bd795208fe2e85752622a92d0665e56b544d9ca0",
-      "impact_assessment": {
-        "benefits": "Completes the text toolkit with arena-backed reverse-words, a two-row Levenshtein DP over the 16 MB arena, zero-allocation UTF-8 substring/codepoint-index slices, and reuse of the shared emit_utf8_decode loop, inline x86-64 with zero baseline binary overhead.",
-        "mitigation": "Verified zero collisions via git grep -w; implement six emitters with rax/rcx/rdx/rsi/r8/r9 plus stacked saved rdi where needed; register reverse_words/levenshtein in uses_arena; register all six in BUILTINS, builtin_arity, builtin_return (reverse_words/utf8_substr as []u8), dispatch, capabilities, README, LLM_SYSTEM; add failing-first tests with Python-verified expectations covering empty inputs, masking, high bytes, and OOB indices.",
-        "risks": "contract: new builtins must not collide with corpus/library and must not alter baseline IAT; dependency: zero new crates; concurrency: single-threaded stack/arena ops; state: emit_arena_bump clobbers rax/rdx/rsi but preserves rcx and the 16 MB arena absorbs 2*(m+1) DP rows; levenshtein stack frame has fixed slots and swaps row pointers each pass; reverse_words must scan backwards without overreading and emit single-space separators only between tokens; utf8_find stacks cp across emit_utf8_decode (which clobbers rax/rcx/rdx but preserves r8/r9/rsi); utf8_substr/byte_index count non-continuation bytes (0x80..0xBF excluded) and handle negative/OOB indices and count<=0.",
-        "why": "Add word-order reversal, edit distance, longest-run measurement, and UTF-8 codepoint-index helpers so text processing and similarity checks do not need hand-rolled loops."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "9b60b9a7496c3b0a82ed5960d954fcf3bad7e7247448d00ba20d4257f26b5b7b",
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave44",
-      "timestamp": 1798358890.91339,
-      "timestamp_str": "2026-12-27 11:08:10",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[3/3] Implemented bytes_reverse_words, bytes_levenshtein, bytes_longest_run, bytes_utf8_substr, bytes_utf8_find, bytes_utf8_byte_index; 532/532 tests + 591/591 golden hashes pass; ADR-722; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "b1e785d0d1293ce6ae5283b6052c77b08b2471b7",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave44",
-      "timestamp": 1798360363.89279,
-      "timestamp_str": "2026-12-27 11:32:43",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "delivery": {
@@ -525,6 +445,88 @@
       "task_id": "cairn-language-m1c",
       "timestamp": 1798411888.56553,
       "timestamp_str": "2026-12-28 01:51:28"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/4] Add failing-first tests in array_store.rs: dynamic out-of-range index traps exit 3 on load/store for local i64, u8/u32 compact, f64, reference array, const table, fast-path sum, compare and vector/packed loops; then add a shared bounds-check emitter in generator.rs (unsigned compare against N, static literal check, existing exit-3 trap) and apply it to every fixed-array load/store path; [2/4] Guard the peepholes (packed f64 pair, vector RMW) with runtime in-bounds checks or proofs so they never bypass the trap; [3/4] Update capabilities arrays/semantics/guarantees, SPEC §6.4/§7, README and LLM_SYSTEM claims, update changed golden hashes, record ADR-728 and update the readiness plan; [4/4] Sync KB, run cargo test, benchmarks compare, all 9 gates and deliver",
+      "files_affected": [
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/array_store.rs",
+        "SPEC.md",
+        "README.md",
+        "LLM_SYSTEM.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "4f2418038dbd494852da10affc169eb8a59fb77e",
+      "impact_assessment": {
+        "benefits": "Out-of-range dynamic indices trap with exit 3 on both targets for every array form, matching slice bounds; the language can honestly claim no out-of-bounds memory access for fixed arrays; fast paths keep their speed for in-range loops.",
+        "mitigation": "Write failing-first trap tests for each path; implement a shared emit_index_bounds/emit_index_check helper reusing emit_arena_trap; patch every Expr::Index load/store/compare site and the two peepholes; add static checks for folded literals; run full cargo test, speed/arena budgets, benchmark compare, aikit gates.",
+        "risks": "contract: generated bytes change for programs with dynamic fixed-array indices (golden codegen/buildimage/listjson/verifyjson hashes move), capabilities arrays/semantics/guarantees and capjson digest move, no runtime/code layout change; dependency: none, std-only; concurrency: none; state: packed pair and vector RMW peepholes must include checks or fall back; speed_budget compile time may rise slightly, benchmark runtimes may rise within or beyond the 10% noise band and need ADR justification if beyond.",
+        "why": "Dynamic indices into fixed arrays [N]T, const tables and reference arrays are unchecked: a[i] with i out of range reads foreign frame slots (probe printed 0, exit 0), writes corrupt frames, and the packed/vector peepholes also bypass checks; SPEC/capabilities/README admit no runtime check, contradicting the no-undefined-behaviour guarantee."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "c6492bc342735e49ed81b7e4bc356b07f4cdbbda1a90251e753e0a4aafeb0c55",
+      "status": "in_progress",
+      "task_id": "cairn-language-m2a",
+      "timestamp": 1798444730.00535,
+      "timestamp_str": "2026-12-28 10:58:50",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[4/4] Dynamic fixed-array indices are bounds-checked (unsigned below N, exit-3 trap shared with slices) across every load/store/compare/compact/float/reference/const-table path; packed f64 pair and vector RMW peepholes carry their own in-bounds guards; folded literal indices are decided statically; SPEC 6.4/7, capabilities arrays/semantics/guarantees, README and LLM_SYSTEM updated; 8 failing-first trap tests + docs contract test; 12 golden hashes + capjson refreshed; 550 tests pass (1 ignored), 591 golden checks pass, speed/arena budgets pass, 9/9 gates, G-004 regressions justified in ADR-728; checklists: passed",
+      "files_affected": [
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/array_store.rs",
+        "rust/tests/suite/docs.rs",
+        "SPEC.md",
+        "README.md",
+        "LLM_SYSTEM.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "f24e651663b943d0bd28f6058c6a9fee415f79f6",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-language-m2a",
+      "timestamp": 1798447273.60518,
+      "timestamp_str": "2026-12-28 11:41:13",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-language-m2a' completed successfully.",
+      "head": "f24e651663b943d0bd28f6058c6a9fee415f79f6",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-language-m2a",
+      "timestamp": 1798447335.42448,
+      "timestamp_str": "2026-12-28 11:42:15"
     }
   ],
   "version": 1
