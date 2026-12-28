@@ -283,3 +283,24 @@ fn capabilities_and_docs_publish_float_fields_and_payloads() {
         .expect("README.md is part of the contract");
     assert!(readme.contains("| E3027 | Struct field type is not an integer scalar or f64 |"));
 }
+
+#[test]
+fn capabilities_and_docs_publish_sret_and_the_c_facing_layout() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("wider returns write through a hidden destination pointer passed as argument word 0 (ADR-732)"));
+    assert!(json.contains("C-facing layout: a struct's bytes are one little-endian 8-byte field per field in declaration order"));
+    assert!(json.contains("\"struct_pointers\": \"*Name (Name a declared struct) takes a binding of that struct;"));
+    assert!(json.contains("\"code\": \"E3048\""));
+    assert!(json.contains("\"summary\": \"Struct pointer argument needs a matching struct binding\""));
+    let spec = spec();
+    assert!(spec.contains("C-facing layout (ADR-732, completing ADR-398)"));
+    assert!(spec.contains("wider aggregate return uses the hidden destination pointer (ADR-732)"));
+    assert!(spec.contains("`*Struct` pointers"));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("A `*Struct` extern parameter (a declared struct) takes a binding of that struct"));
+    assert!(card.contains("hidden destination pointer (argument word 0)"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("| E3048 | Struct pointer argument needs a matching struct binding |"));
+}

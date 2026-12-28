@@ -276,6 +276,7 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3045 | Propagation needs a function returning Outcome |
 | E3046 | Propagation operand is not an Outcome value |
 | E3047 | Binding initialized with propagation is not i64 |
+| E3048 | Struct pointer argument needs a matching struct binding |
 | E4001 | Linker could not build the image for the target |
 
 `E1002` and `E3002` are reserved and must not be reused.

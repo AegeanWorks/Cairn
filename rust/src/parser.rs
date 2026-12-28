@@ -912,20 +912,46 @@ impl Parser {
         if self.peek().is_symbol("*") {
             let star = self.advance();
             let element = self.peek().clone();
-            if element.kind != "ident" || element.text.as_ref() != "u8" {
-                return Err(self.expected("the pointer type '*u8'"));
+            if element.kind != "ident" {
+                return Err(self.expected("the pointer type '*u8' or '*Struct'"));
             }
-            self.advance();
+            // `*u8`, `*Struct`, or a qualified `*mod::Struct` (ADR-732).
+            let mut target = element.text.into_owned();
+            let mut consumed = 1usize;
+            if self.nth(1).map(|t| t.is_symbol(":")) == Some(true)
+                && self.nth(2).map(|t| t.is_symbol(":")) == Some(true)
+                && self.nth(3).map(|t| t.kind == "ident") == Some(true)
+            {
+                let member = self.nth(3).unwrap();
+                target = format!("{}::{}", target, member.text);
+                consumed = 4;
+            }
+            for _ in 0..consumed {
+                self.advance();
+            }
             if !allow_array {
                 return Err(fail(
                     "E2002",
                     "a pointer type needs a local, parameter or return position",
-                    "Write '*u8' in a declaration.",
+                    "Write '*u8' or '*StructName' in a declaration.",
                     star.span,
                     &self.path,
                 ));
             }
-            return Ok((None, "*u8".to_string()));
+            if target != "u8" && !self.declared_structs.contains_key(target.as_str()) {
+                if self.deferred_types {
+                    self.pending_types.push(Cow::Owned(target.clone()));
+                } else {
+                    return Err(fail(
+                        "E2002",
+                        &format!("unknown type '*{}'", target),
+                        "Declare the struct first; '*u8' and '*StructName' are the pointer types.",
+                        star.span,
+                        &self.path,
+                    ));
+                }
+            }
+            return Ok((None, format!("*{}", target)));
         }
         let token = self.peek().clone();
         if token.kind != "ident" {

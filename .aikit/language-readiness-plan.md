@@ -198,6 +198,13 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
     layout rule for structs passed to `extern` and a C-twin test. Verified coupling: a
     slice field costs 2 slots and nested aggregates sum their slots, so 3c (sret or an
     explicit slot budget) is a prerequisite for most of 3b, not an independent follow-up.
+    - **Landed (2026-12-28, ADR-732)**: wide aggregate returns (more than four slots) use a
+      hidden destination pointer passed as argument word 0 (`rcx`); user argument words
+      shift one position; `E3037` is retired. The C-facing struct byte layout is published
+      (`capabilities.layout.ffi`, SPEC §10) and `extern fn f(s: *Struct)` passes a pointer
+      to a call-site copy in that layout, proven by a gcc-built C-twin DLL test. Also fixed
+      parenthesized aggregate call initializers. Remaining in 3b: slice and
+      nested-aggregate fields (now unblocked).
 - **Gate**: error propagation example compiles and runs in both compilers; nested
   struct/enum with `f64` and slice fields round-trips; 6+ slot struct return works (or the
   documented cap test stays); extern struct layout matches a C twin on Windows; suite green.

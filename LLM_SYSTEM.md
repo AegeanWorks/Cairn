@@ -50,13 +50,14 @@ return 0;
   `ucmp_lt/le/gt/ge`, `udiv`, `umod` and `ushr` for unsigned comparison, division,
   remainder and logical shift above `i64.max`.
 - `true` is `1`, `false` is `0`. String literals (`"bytes"`) are read-only `i64` handles.
-- A struct or enum parameter takes one argument word per value slot (tag first for an enum) and must be passed as a binding of the same type. An aggregate return writes one word per slot into rax/rdx/r8/r9 (at most four) and must return a binding or a call.
+- A struct or enum parameter takes one argument word per value slot (tag first for an enum) and must be passed as a binding of the same type. An aggregate return of up to four slots writes one word per slot into rax/rdx/r8/r9; a wider one (more than four slots) uses a hidden destination pointer (argument word 0) and writes its slots through it (ADR-732). Return a binding, a call returning that type, or an enum variant constructor.
 - `buf_set(b, index, byte) -> Buf` is a checked random write inside a buffer; adapters build flat node arenas with it.
 - `buf_push` grows a full buffer (8, then doubling); `Map` is a built-in {keys, values, len, cap} with `map_new`, `map_set`, `map_get` (0 on miss) and `map_has`.
 - `slice_data(s) -> usize` answers a slice's data word; sub-slice with `slice_from(slice_data(text) + at, n)`.
 - A byte literal's data is NUL-terminated in .rodata while its slice length is the byte count, so it can be passed to a C API.
 - A `*u8` extern parameter takes a []u8 binding (data word), a literal (NUL-terminated copy) or an integer address; length is separate and slices are not auto-terminated.
-- An `extern fn` takes at most sixteen scalar parameters: four in registers, the rest above a 32-byte shadow space.
+- A `*Struct` extern parameter (a declared struct) takes a binding of that struct; the pointer addresses a call-site copy whose bytes are `struct_size * 8`: one 8-byte little-endian field per field in declaration order (integers as 64-bit values, f64 as its IEEE-754 bits), identical to a C struct of int64_t/double fields (ADR-732). A wrong argument is E3048.
+- An `extern fn` takes at most sixteen parameters (scalars, `*u8` or `*Struct` pointers): four in registers, the rest above a 32-byte shadow space.
 - `extern fn Name(a: i64, ...) -> i64;` imports a kernel32 function; `extern "ws2_32.dll" fn Name(...);` imports from that DLL instead (bare `.dll` name, else E3042). Scalar arguments in rcx/rdx/r8/r9 with 32 bytes of shadow space; a void result cannot be bound.
 - `arena_alloc(n) -> []u8` bumps a static arena and traps with exit 3 when exhausted; `slice_from(address, len) -> []u8`; `Buf` is a built-in `{data, len, cap}` with `buf_new`, `buf_push(b, byte) -> Buf` and `buf_view(b) -> []u8`.
 - `heap_alloc(n) -> []u8` returns a zeroed block from the OS heap and an empty slice (len 0) when n <= 0 or the OS refuses; `heap_free(h) -> i64` releases a block `heap_alloc` returned and answers 0. Free each block once with the pointer `heap_alloc` returned; freeing a sub-slice or foreign address, double free and use after free are undefined behaviour.
@@ -84,8 +85,8 @@ return 0;
   `r9` for integers; `xmm0`..`xmm3` for floats at the same position), the rest in the
   caller's 8-byte outgoing stack slots. An `[N]T` parameter passes the caller's array by
   reference. Return type is `i64`, `f64`, `usize`, `u8`, `u32`, `u64` (float returns
-  in `xmm0`), `[]T`, a struct or an enum (aggregate returns move one word per slot in
-  rax/rdx/r8/r9, at most four). ASCII
+  in `xmm0`), `[]T`, a struct or an enum (aggregate returns of up to four slots move one
+  word per slot in rax/rdx/r8/r9; wider ones write through a hidden destination pointer). ASCII
   names, no shadowing, flat function scope, every slot zeroed on entry.
 - Outcome: `Outcome` is predeclared (`Ok(i64)`, `Err(i64)`; the three names are
   reserved). Build it in a binding or directly: `let r: Outcome = Ok(v);`,

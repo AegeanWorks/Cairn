@@ -467,8 +467,15 @@ struct TableInfo {
     width: u8,
 }
 
-/// The widest aggregate a function may return: rax, rdx, r8 and r9 (ADR-395).
-const MAX_RETURN_WORDS: i64 = 4;
+/// The widest aggregate a function returns in rax, rdx, r8 and r9 (ADR-395).
+/// A wider aggregate return uses a hidden destination pointer instead (ADR-732).
+pub const MAX_RETURN_WORDS: i64 = 4;
+
+/// Whether an aggregate of `slots` words returns through the hidden destination
+/// pointer (argument word 0) rather than the four return registers (ADR-732).
+pub fn return_uses_sret(slots: i64) -> bool {
+    slots > MAX_RETURN_WORDS
+}
 
 /// No struct: the value is a scalar, array or slice.
 const NO_STRUCT: u16 = u16::MAX;
@@ -516,6 +523,9 @@ pub struct Analyzer {
     /// Imported functions: which parameters are `*u8` pointers (ADR-404).
     extern_pointers: FastMap<Cow<'static, str>, Vec<bool>>,
     extern_pointer_first: [u64; 4],
+    /// Imported functions: which parameters are `*Struct` pointers and the
+    /// declared struct each names (ADR-732).
+    extern_struct_pointers: FastMap<Cow<'static, str>, Vec<Option<Cow<'static, str>>>>,
     /// The return type of the function being checked.
     current_return: String,
     bindings: FastMap<Cow<'static, str>, Binding>,
@@ -545,6 +555,7 @@ impl Analyzer {
             externs: FastMap::default(),
             extern_pointers: FastMap::default(),
             extern_pointer_first: [0; 4],
+            extern_struct_pointers: FastMap::default(),
             current_return: "i64".to_string(),
             bindings: FastMap::default(),
             binding_cache: [None, None, None, None],
@@ -995,13 +1006,38 @@ impl Analyzer {
             }
             let mut widths = Vec::with_capacity(declared.parameters.len());
             let mut floats = Vec::with_capacity(declared.parameters.len());
+            let mut struct_pointers: Vec<Option<Cow<'static, str>>> =
+                Vec::with_capacity(declared.parameters.len());
             for parameter in &declared.parameters {
+                if let Some(target) = parameter.type_name.strip_prefix('*') {
+                    // `*u8` keeps the byte-pointer checks; `*Struct` names a
+                    // declared user struct passed by pointer in the C layout.
+                    if target == "u8" {
+                        struct_pointers.push(None);
+                    } else if program.structs.iter().any(|declared| declared.name == target) {
+                        struct_pointers.push(Some(Cow::Owned(target.to_string())));
+                    } else {
+                        self.report(
+                            "E3042",
+                            &format!("parameter '{}' has unknown struct pointer type '{}'", parameter.name, parameter.type_name),
+                            "A '*Name' parameter names a declared struct; '*u8' is the byte pointer.",
+                            parameter.span,
+                            path,
+                        );
+                        struct_pointers.push(None);
+                    }
+                    widths.push(0);
+                    floats.push(false);
+                    continue;
+                }
                 if parameter.array_size.is_some() || parameter.type_name.starts_with("[]")
                     || self.struct_id(&parameter.type_name).is_some()
                     || self.enum_id(&parameter.type_name).is_some() {
-                    self.report("E3042", &format!("parameter '{}' has non-scalar type '{}'", parameter.name, parameter.type_name), "An imported function takes scalar parameters in this wave.", parameter.span, path);
+                    self.report("E3042", &format!("parameter '{}' has non-scalar type '{}'", parameter.name, parameter.type_name), "An imported function takes scalar parameters only, a []u8 (its data word), a `*u8` pointer or a `*Struct` pointer; wrap the value.", parameter.span, path);
+                    struct_pointers.push(None);
                     continue;
                 }
+                struct_pointers.push(None);
                 widths.push(width_of_type(&parameter.type_name));
                 floats.push(parameter.type_name == "f64");
             }
@@ -1025,6 +1061,7 @@ impl Analyzer {
             }
             self.extern_pointers.insert(declared.name.clone(),
                 declared.parameters.iter().map(|p| p.type_name == "*u8").collect());
+            self.extern_struct_pointers.insert(declared.name.clone(), struct_pointers);
             self.externs.insert(declared.name.clone(), declared.return_type.is_some());
         }
     }
@@ -1064,16 +1101,13 @@ impl Analyzer {
         self.slots = 0;
         self.loop_depth = 0;
         self.current_return = function.return_type.clone();
-        if let Some(slots) = self.aggregate_slots(&function.return_type) {
-            if slots > MAX_RETURN_WORDS as i64 {
-                self.report(
-                    "E3037",
-                    &format!("function '{}' returns '{}', which is {} slots", function.name, function.return_type, slots),
-                    "A return carries at most four words; shrink the aggregate or return a scalar.",
-                    function.span,
-                    path,
-                );
-            }
+        // A wide aggregate return uses a hidden destination pointer (ADR-732):
+        // slot 0 is reserved for that pointer before any parameter or local,
+        // so a sret function's parameter slots start at 1.
+        if self.aggregate_slots(&function.return_type)
+            .is_some_and(return_uses_sret)
+        {
+            self.new_slot();
         }
         if function.return_type != "i64" && function.return_type != "f64" && function.return_type != "usize" && width_of_type(&function.return_type) == 0 && !function.return_type.starts_with("[]") && self.aggregate_slots(&function.return_type).is_none() {
             self.report(
@@ -2304,6 +2338,27 @@ impl Analyzer {
             _ => {}
         }
     }
+    /// A `*Name` parameter names a declared struct and takes a binding of
+    /// that struct: the generator passes a pointer to a call-site copy in the
+    /// C-facing byte layout (ADR-732).
+    fn check_struct_pointer_argument(&mut self, argument: &Expr, callee: &str, index: usize, declared: &str, path: &str) {
+        let want_struct = self.struct_id(declared);
+        let matches = match argument.unwrap_parens() {
+            Expr::Name { name, .. } => self.lookup_binding(name).is_some_and(|binding| {
+                want_struct.is_some() && binding.struct_id == want_struct.unwrap()
+            }),
+            _ => false,
+        };
+        if !matches {
+            self.report(
+                "E3048",
+                &format!("argument {} of '{}' must be a '{}' binding", index + 1, callee, declared),
+                "Pass a binding of the struct; the pointer is a call-site copy in the C layout.",
+                argument.span(),
+                path,
+            );
+        }
+    }
     /// An aggregate parameter takes a binding of the same struct or enum; a
     /// literal has no run of its own to pass in this wave (ADR-394).
     fn check_aggregate_argument(&mut self, argument: &Expr, callee: &str, index: usize, declared: &str, path: &str) {
@@ -2665,6 +2720,14 @@ impl Analyzer {
         self.extern_pointers.get(name).cloned()
     }
 
+    fn extern_struct_pointer_flags(&self, name: &str) -> Option<Vec<Option<Cow<'static, str>>>> {
+        let &byte = name.as_bytes().first()?;
+        if self.extern_pointer_first[(byte >> 6) as usize] & (1u64 << (byte & 63)) == 0 {
+            return None;
+        }
+        self.extern_struct_pointers.get(name).cloned()
+    }
+
     fn const_table(&self, name: &str) -> Option<TableInfo> {
         let &byte = name.as_bytes().first()?;
         if self.const_table_first[(byte >> 6) as usize] & (1u64 << (byte & 63)) == 0 {
@@ -2839,6 +2902,7 @@ impl Analyzer {
         let width_args = params.as_ref().map(|p| p.widths.as_ref());
         let type_args = params.as_ref().and_then(|p| p.types.as_deref());
         let pointer_flags = self.extern_pointer_flags(name);
+        let struct_pointer_args = self.extern_struct_pointer_flags(name);
         let unsigned_call = width_args.map_or(false, |widths| widths.iter().any(|w| *w == 3))
             || matches!(name.as_ref(), "ucmp_lt" | "ucmp_le" | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr");
         let saved_literal_max = self.literal_max;
@@ -2855,6 +2919,11 @@ impl Analyzer {
                     }
                     if pointer_flags.as_ref().and_then(|flags| flags.get(index)).copied().unwrap_or(false) {
                         self.check_pointer_argument(argument, name, index, path);
+                    }
+                    if let Some(declared) = struct_pointer_args.as_ref()
+                        .and_then(|flags| flags.get(index)).cloned().flatten()
+                    {
+                        self.check_struct_pointer_argument(argument, name, index, declared.as_ref(), path);
                     }
                     let argument_float = self.float_of(argument);
                     let wants_float = float_args.and_then(|k| k.get(index)).copied();

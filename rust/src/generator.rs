@@ -10,6 +10,17 @@ use crate::machine::{Assembler, LabelName};
 use crate::runtime::{emit_runtime, OUT_FLUSH_LABEL, PRINT_CHAR_LABEL, PRINT_HEX_LABEL, PRINT_LABEL};
 use crate::syntax::{Expr, Program, Stmt};
 
+/// Where a wide aggregate return lands (ADR-732). The hidden destination
+/// pointer is argument word 0; `Slots` names the caller's binding that a
+/// caller-allocated stack temporary is copied into after the call, while
+/// `PointerSlot` passes on the pointer already held in that slot (the
+/// enclosing function's own sret pointer in `return call(...)`).
+#[derive(Clone, Copy)]
+enum SretDestination {
+    Slots(i64),
+    PointerSlot(i64),
+}
+
 /// The array spans declared in one function: `(base slot, element count)`.
 fn collect_arrays(block: &crate::syntax::Block, found: &mut Vec<(i64, usize)>) {
     for statement in &block.statements {
@@ -1065,6 +1076,9 @@ pub struct CodeGenerator<'a> {
     extern_first: FirstByteFilter,
     /// The DLL each extern imports from, by its (possibly qualified) name.
     extern_dlls: FastMap<String, String>,
+    /// Per extern function, per parameter: the slot count of a `*Struct`
+    /// pointer parameter (ADR-732); `None` for every other parameter.
+    extern_struct_args: FastMap<String, Vec<Option<usize>>>,
     /// Extra Win32 imports requested lazily by OS/FS builtins (ADR-680, ADR-682).
     builtin_imports: Vec<(&'static str, &'static str)>,
     /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
@@ -1483,6 +1497,7 @@ impl<'a> CodeGenerator<'a> {
             externs: FastMap::default(),
             extern_first: FirstByteFilter::default(),
             extern_dlls: FastMap::default(),
+            extern_struct_args: FastMap::default(),
             builtin_imports: Vec::new(),
             pure_functions: FastMap::default(),
             nonnegative_slots: SlotSet::default(),
@@ -1962,6 +1977,9 @@ impl<'a> CodeGenerator<'a> {
         })
         .map(|slots| slots as i64)
         .unwrap_or(0);
+        // A wide aggregate return uses the hidden destination pointer (ADR-732):
+        // sema reserved slot 0 for it and every argument word shifts by one.
+        let sret_function = crate::sema::return_uses_sret(self.current_return_aggregate);
         let mut ranked = Self::home_slots(function, &self.arrays, &facts.ranks);
         // A float slot never takes a general-purpose home (routing its value
         // through rax would lose the low bits); it takes an xmm home instead,
@@ -1998,7 +2016,7 @@ impl<'a> CodeGenerator<'a> {
         );
         let argument_words: i64 = function.parameters.iter()
             .map(|p| self.parameter_word_count(&p.type_name))
-            .sum();
+            .sum::<i64>() + i64::from(sret_function);
         let frame_function = function.slots > callee_homes
             || argument_words > 4
             || function.return_type.starts_with("[]")
@@ -2201,6 +2219,12 @@ impl<'a> CodeGenerator<'a> {
         }
         self.depth = 0;
         let mut word = 0i64;
+        if sret_function {
+            // The hidden destination pointer arrives as argument word 0 (rcx)
+            // and lives in the reserved slot 0 (ADR-732).
+            self.store_slot(0, "rcx", &homes);
+            word = 1;
+        }
         for parameter in function.parameters.iter() {
             let parameter_words = self.parameter_word_count(&parameter.type_name);
             let parameter_float = self.float_slots.contains(&parameter.slot);
@@ -3175,6 +3199,10 @@ impl<'a> CodeGenerator<'a> {
     /// Emit a struct or enum return: one word per value slot, in order
     /// (ADR-395). The value is always a binding, so each word is a slot load.
     fn emit_aggregate_return(&mut self, value: &Expr, homes: &[(i64, &str)]) {
+        if crate::sema::return_uses_sret(self.current_return_aggregate) {
+            self.emit_sret_return(value, homes);
+            return;
+        }
         match crate::optimize::peel_parens(Some(value)).unwrap() {
             Expr::Name { slot, .. } => {
                 for word in 0..self.current_return_aggregate {
@@ -3210,6 +3238,50 @@ impl<'a> CodeGenerator<'a> {
             }
             // A call already leaves its words in the return registers, so it must
             // be emitted; handling only names silently dropped the call entirely.
+            other => self.emit_expression(other, homes),
+        }
+    }
+
+    /// A wide aggregate return (ADR-732): the hidden destination pointer sits
+    /// in slot 0; every slot of the value is written through it at [ptr + 8*i].
+    fn emit_sret_return(&mut self, value: &Expr, homes: &[(i64, &str)]) {
+        let slots = self.current_return_aggregate;
+        match crate::optimize::peel_parens(Some(value)).unwrap() {
+            Expr::Name { slot, .. } => {
+                for word in 0..slots {
+                    self.load_slot(*slot + word, "rax", homes);
+                    self.load_slot(0, "rcx", homes);
+                    self.assembler.mov_store_disp("rcx", 8 * word, "rax");
+                }
+            }
+            Expr::EnumLiteral { enum_name, tag, arguments, .. } => {
+                self.load_slot(0, "rcx", homes);
+                self.assembler.mov_imm64("rax", *tag as i64);
+                self.assembler.mov_store_disp("rcx", 0, "rax");
+                for (index, argument) in arguments.iter().enumerate() {
+                    let is_float = self.enum_float_payloads.get(enum_name.as_ref())
+                        .and_then(|variants| variants.get(*tag as usize))
+                        .and_then(|mask| mask.get(index).copied())
+                        .unwrap_or(false);
+                    if is_float {
+                        self.emit_float_expr(argument, homes);
+                        self.assembler.movq_to_reg("rax", "xmm0");
+                    } else {
+                        self.emit_expression(argument, homes);
+                    }
+                    // Evaluating an argument may clobber rcx; reload the pointer.
+                    self.load_slot(0, "rcx", homes);
+                    self.assembler.mov_store_disp("rcx", 8 * (index as i64 + 1), "rax");
+                }
+            }
+            Expr::Call { name, arguments, .. } => {
+                if let Some(callee_index) = self.function_index.get(name.as_ref()).copied() {
+                    self.emit_sret_call(name, arguments, homes, callee_index,
+                                        SretDestination::PointerSlot(0));
+                } else {
+                    self.emit_expression(value, homes);
+                }
+            }
             other => self.emit_expression(other, homes),
         }
     }
@@ -3474,7 +3546,9 @@ impl<'a> CodeGenerator<'a> {
                 if self.enum_first.allows(type_name)
                     && self.enum_slots.contains_key(type_name) => {
                 let slots = self.enum_slots[type_name];
-                match value {
+                // A parenthesised initializer is the same value: match through
+                // the parentheses or `(call())` would fall into `_` and emit nothing.
+                match value.unwrap_parens() {
                     Expr::EnumLiteral { tag, arguments, .. } => {
                         self.assembler.mov_imm64("rax", *tag as i64);
                         self.store_slot(*slot, "rax", homes);
@@ -3498,11 +3572,16 @@ impl<'a> CodeGenerator<'a> {
                             self.store_slot(*slot + index, "rax", homes);
                         }
                     }
-                    Expr::Call { .. } => {
-                        self.emit_expression(value, homes);
-                        for index in 0..slots as i64 {
-                            let register = crate::codegen::RETURN_REGISTERS[index as usize];
-                            self.store_slot(*slot + index, register, homes);
+                    Expr::Call { name, arguments, .. } => {
+                        if let Some((callee_index, wide)) = self.sret_callee_slots(name) {
+                            self.emit_sret_call_to_slots(
+                                name, arguments, homes, callee_index, wide, *slot);
+                        } else {
+                            self.emit_expression(value, homes);
+                            for index in 0..slots as i64 {
+                                let register = crate::codegen::RETURN_REGISTERS[index as usize];
+                                self.store_slot(*slot + index, register, homes);
+                            }
                         }
                     }
                     _ => {}
@@ -3541,7 +3620,7 @@ impl<'a> CodeGenerator<'a> {
                 if self.struct_first.allows(type_name)
                     && self.struct_slots.contains_key(type_name) => {
                 let count = self.struct_slots[type_name];
-                match value {
+                match value.unwrap_parens() {
                     Expr::StructLiteral { arguments, .. } => {
                         for (index, argument) in arguments.iter().enumerate() {
                             let is_float = self.struct_float_fields.get(type_name)
@@ -3562,11 +3641,16 @@ impl<'a> CodeGenerator<'a> {
                             self.store_slot(*slot + index, "rax", homes);
                         }
                     }
-                    Expr::Call { .. } => {
-                        self.emit_expression(value, homes);
-                        for index in 0..count as i64 {
-                            let register = crate::codegen::RETURN_REGISTERS[index as usize];
-                            self.store_slot(*slot + index, register, homes);
+                    Expr::Call { name, arguments, .. } => {
+                        if let Some((callee_index, wide)) = self.sret_callee_slots(name) {
+                            self.emit_sret_call_to_slots(
+                                name, arguments, homes, callee_index, wide, *slot);
+                        } else {
+                            self.emit_expression(value, homes);
+                            for index in 0..count as i64 {
+                                let register = crate::codegen::RETURN_REGISTERS[index as usize];
+                                self.store_slot(*slot + index, register, homes);
+                            }
                         }
                     }
                     _ => {}
@@ -3575,12 +3659,17 @@ impl<'a> CodeGenerator<'a> {
             // A whole-aggregate assignment copies the run: a call delivers the
             // words in the return registers, a binding copies its slots (ADR-400).
             Stmt::Assign { slot, aggregate, value, .. } if *aggregate > 0 => {
-                match value {
-                    Expr::Call { .. } => {
-                        self.emit_expression(value, homes);
-                        for index in 0..*aggregate as i64 {
-                            let register = crate::codegen::RETURN_REGISTERS[index as usize];
-                            self.store_slot(*slot + index, register, homes);
+                match value.unwrap_parens() {
+                    Expr::Call { name, arguments, .. } => {
+                        if let Some((callee_index, wide)) = self.sret_callee_slots(name) {
+                            self.emit_sret_call_to_slots(
+                                name, arguments, homes, callee_index, wide, *slot);
+                        } else {
+                            self.emit_expression(value, homes);
+                            for index in 0..*aggregate as i64 {
+                                let register = crate::codegen::RETURN_REGISTERS[index as usize];
+                                self.store_slot(*slot + index, register, homes);
+                            }
                         }
                     }
                     Expr::Name { slot: source, .. } => {
@@ -5687,10 +5776,40 @@ Some((*slot, *index_slot))
     /// Argument words one parameter of this declared type takes: two for a
     /// slice (address, length), one per value slot for a struct or an enum,
     /// one otherwise (ADR-394).
+    /// Whole-value slots of a declared struct or enum (Buf/Map are structs too;
+    /// Outcome is an enum). `None` for scalars, slices, arrays and pointers.
+    fn aggregate_slots_of(&self, type_name: &str) -> Option<i64> {
+        if self.struct_first.allows(type_name) {
+            if let Some(slots) = self.struct_slots.get(type_name) {
+                return Some(*slots as i64);
+            }
+        }
+        if self.enum_first.allows(type_name) {
+            if let Some(slots) = self.enum_slots.get(type_name) {
+                return Some(*slots as i64);
+            }
+        }
+        None
+    }
+
+    /// `(callee index, slots)` when a call to `name` returns a wide aggregate
+    /// through the hidden destination pointer (ADR-732).
+    fn sret_callee_slots(&self, name: &str) -> Option<(usize, i64)> {
+        let index = *self.function_index.get(name)?;
+        let slots = self.aggregate_slots_of(&self.functions[index].return_type)?;
+        if crate::sema::return_uses_sret(slots) {
+            Some((index, slots))
+        } else {
+            None
+        }
+    }
+
     fn parameter_word_count(&self, type_name: &str) -> i64 {
         if type_name.starts_with("[]") {
             2
-        } else if matches!(type_name, "i64" | "f64" | "usize" | "u8" | "u32" | "u64" | "*u8") {
+        } else if matches!(type_name, "i64" | "f64" | "usize" | "u8" | "u32" | "u64") {
+            1
+        } else if type_name.starts_with('*') {
             1
         } else if self.struct_first.allows(type_name) {
             if let Some(slots) = self.struct_slots.get(type_name) {
@@ -10120,10 +10239,42 @@ Some((*slot, *index_slot))
             self.depth += 8;
         }
         let count = arguments.len() as i64;
+        // A `*Struct` parameter receives a pointer to a call-site copy of the
+        // binding's slots in the C-facing layout (ADR-732): the copies are
+        // reserved first, above the parked argument words.
+        let struct_args = self.extern_struct_args.get(name).cloned().unwrap_or_default();
+        let temp_words: i64 = struct_args.iter().flatten().map(|slots| *slots as i64).sum();
+        if temp_words > 0 {
+            self.assembler.sub_rsp(8 * temp_words);
+            self.depth += 8 * temp_words;
+        }
+        let mut temp_consumed = 0i64;
         // Left-to-right evaluation, each word parked; the parking slot is read
         // back relative to rsp after the outgoing area is reserved.
-        for argument in arguments {
-            self.emit_expression(argument, homes);
+        for (index, argument) in arguments.iter().enumerate() {
+            let struct_slots = struct_args.get(index).copied().flatten();
+            if let Some(slots) = struct_slots {
+                if let Expr::Name { slot: base, .. } =
+                    crate::optimize::peel_parens(Some(argument)).unwrap()
+                {
+                    // Parked words sit above the temp; temp k sits above the
+                    // temps before it (all below the extra homes saved earlier).
+                    let distance = 8 * index as i64 + 8 * temp_consumed;
+                    for offset in 0..slots as i64 {
+                        self.load_slot(*base + offset, "rax", homes);
+                        self.assembler.mov_store_rsp_disp(distance + 8 * offset, "rax");
+                    }
+                    self.assembler.mov_reg_reg("rax", "rsp");
+                    if distance != 0 {
+                        self.assembler.add_imm("rax", distance);
+                    }
+                } else {
+                    self.assembler.xor_zero("rax");
+                }
+                temp_consumed += slots as i64;
+            } else {
+                self.emit_expression(argument, homes);
+            }
             self.assembler.push("rax");
             self.depth += 8;
         }
@@ -10148,10 +10299,10 @@ Some((*slot, *index_slot))
         let import_name = name.rsplit("::").next().unwrap_or("");
         let dll = self.extern_dlls.get(name).map(|dll| dll.as_str()).unwrap_or(crate::image::IMPORT_DLL);
         self.assembler.call_indirect_iat_for(dll, import_name);
-        // Release the outgoing area and the parked arguments together; leaving
-        // the parked words behind corrupts the epilogue's stack.
-        self.assembler.add_rsp(area + 8 * count);
-        self.depth -= area + 8 * count;
+        // Release the outgoing area, the parked arguments and the struct
+        // copies together; leaving any behind corrupts the epilogue's stack.
+        self.assembler.add_rsp(area + 8 * count + 8 * temp_words);
+        self.depth -= area + 8 * count + 8 * temp_words;
         for home in self.extra_homes.iter().rev() {
             self.assembler.pop(home);
             self.depth -= 8;
@@ -21947,6 +22098,121 @@ Some((*slot, *index_slot))
         self.load_slot(slot, "rax", homes);
         self.load_slot(slot + 1, "rdx", homes);
     }
+    /// A call whose callee returns a wide aggregate (ADR-732): the hidden
+    /// destination pointer is argument word 0 (rcx), so every user argument
+    /// word sits one position later (rdx, r8, r9, then the stack). `Slots`
+    /// points at the stack temporary the caller allocated around this call;
+    /// `PointerSlot` passes on the pointer held in that slot.
+    fn emit_sret_call(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)],
+                      callee_index: usize, destination: SretDestination) {
+        let registers = crate::codegen::ARGUMENT_REGISTERS;
+        let user_words: i64 = (0..arguments.len())
+            .map(|index| self.call_parameter_width(Some(callee_index), index).1)
+            .sum();
+        let total_words = 1 + user_words;
+        let stack_count = (total_words - 4).max(0);
+        for home in &self.extra_homes {
+            self.assembler.push(home);
+            self.depth += 8;
+        }
+        let mut area = 8 * stack_count;
+        if (self.depth + area) % 16 != 0 {
+            area += 8;
+        }
+        if area > 0 {
+            self.assembler.sub_rsp(area);
+            self.depth += area;
+        }
+        // The caller's temporary sits just above the extra homes this call
+        // parked and this call's own outgoing area.
+        match destination {
+            SretDestination::Slots(_) => {
+                // lea_imm refuses rsp as a base; a register move plus add is
+                // the same address without the SIB corner.
+                self.assembler.mov_reg_reg("rax", "rsp");
+                let offset = area + 8 * self.extra_homes.len() as i64;
+                if offset != 0 {
+                    self.assembler.add_imm("rax", offset);
+                }
+            }
+            SretDestination::PointerSlot(slot) => self.load_slot(slot, "rax", homes),
+        }
+        let mut parked = 0i64;
+        self.park_word(0, &mut parked);
+        let mut word = 1i64;
+        for (index, argument) in arguments.iter().enumerate() {
+            let (is_slice, width) = self.call_parameter_width(Some(callee_index), index);
+            if width > 1 && !is_slice {
+                for offset in 0..width {
+                    self.emit_aggregate_word(argument, offset, homes);
+                    self.park_word(word + offset, &mut parked);
+                }
+                word += width;
+                continue;
+            }
+            if self.call_parameter_is_float(Some(callee_index), index) {
+                self.emit_float_expr(argument, homes);
+                self.assembler.movq_to_reg("rax", "xmm0");
+            } else {
+                self.emit_call_argument(argument, homes);
+            }
+            self.park_word(word, &mut parked);
+            if is_slice {
+                if matches!(crate::optimize::peel_parens(Some(argument)).unwrap(), Expr::Call { .. }) {
+                    self.assembler.mov_reg_reg("rax", "rdx");
+                } else {
+                    self.emit_slice_length(argument, homes);
+                }
+                self.park_word(word + 1, &mut parked);
+            }
+            word += width;
+        }
+        for word_index in (0..total_words.min(4)).rev() {
+            self.assembler.pop(registers[word_index as usize]);
+            self.depth -= 8;
+        }
+        // A float argument keeps its positional xmm register; the hidden
+        // pointer takes word 0, so positions start at one.
+        let mut float_word = 1i64;
+        for index in 0..arguments.len() {
+            let (_, width) = self.call_parameter_width(Some(callee_index), index);
+            if self.call_parameter_is_float(Some(callee_index), index) && float_word < 4 {
+                self.assembler.movq_from_reg(
+                    ["xmm0", "xmm1", "xmm2", "xmm3"][float_word as usize],
+                    registers[float_word as usize]);
+            }
+            float_word += width;
+        }
+        let label = self.call_target(name, Some(callee_index));
+        self.assembler.call(&label);
+        if area > 0 {
+            self.assembler.add_rsp(area);
+            self.depth -= area;
+        }
+        for home in self.extra_homes.iter().rev() {
+            self.assembler.pop(home);
+            self.depth -= 8;
+        }
+    }
+
+    /// Emit an sret call whose result lands in `slots`: the caller owns the
+    /// stack temporary (so the copy runs after the extra homes are restored).
+    fn emit_sret_call_to_slots(&mut self, name: &str, arguments: &[Expr],
+                               homes: &[(i64, &str)], callee_index: usize, slots: i64,
+                               destination: i64) {
+        let temp = 8 * slots;
+        self.assembler.sub_rsp(temp);
+        self.depth += temp;
+        self.emit_sret_call(name, arguments, homes, callee_index,
+                            SretDestination::Slots(destination));
+        for index in 0..slots {
+            self.assembler.mov_load_rsp_disp(8 * index, "rax");
+            self.store_slot(destination + index, "rax", homes);
+        }
+        self.assembler.add_rsp(temp);
+        self.depth -= temp;
+    }
+
     /// arguments wait on the stack until all are known; stack arguments 4.. are stored
     /// into an outgoing area at `[rsp + 8(k-4)]`, where the callee reads them at
     /// `[rbp + 16 + 8(k-4)]` (SPEC Â§12).
@@ -25265,6 +25531,18 @@ Some((*slot, *index_slot))
         self.extern_dlls = program.externs.iter()
             .map(|declared| (declared.name.to_string(),
                              declared.dll.clone().unwrap_or_else(|| crate::image::IMPORT_DLL.to_string())))
+            .collect();
+        self.extern_struct_args = program.externs.iter()
+            .map(|declared| {
+                let args: Vec<Option<usize>> = declared.parameters.iter()
+                    .map(|parameter| {
+                        parameter.type_name.strip_prefix('*')
+                            .filter(|name| *name != "u8")
+                            .and_then(|name| self.struct_slots.get(name).copied())
+                    })
+                    .collect();
+                (declared.name.to_string(), args)
+            })
             .collect();
         self.pure_functions = pure_functions(&program.functions);
         self.emit_entry();

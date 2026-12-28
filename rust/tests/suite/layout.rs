@@ -283,3 +283,233 @@ fn float_struct_fields_and_payloads_still_check_their_types() {
         "E3020"
     );
 }
+
+fn run_source_raw(name: &str, source: &str, extra: &[&str]) -> String {
+    let folder = scratch(name);
+    let path = folder.join("program.crn");
+    std::fs::write(&path, source).unwrap();
+    let mut command = std::process::Command::new(binary());
+    command.arg("run").arg(&path).args(extra);
+    let output = command.output().expect("build the Rust binary before running this test");
+    let _ = std::fs::remove_dir_all(&folder);
+    let (code, stdout, stderr) = (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    );
+    assert_eq!(code, Some(0), "stderr: {stderr}");
+    stdout
+}
+
+// ADR-732: an aggregate wider than four slots no longer uses return
+// registers; the caller passes a hidden destination pointer as argument
+// word 0 and the callee writes its slots through it.
+#[test]
+fn a_six_field_struct_returns_through_the_hidden_pointer() {
+    let source = "struct Huge { a: i64, b: i64, c: i64, d: i64, e: i64, f: i64 }\n\
+        fn make(base: i64) -> Huge {\n\
+            let h: Huge = Huge(base, base + 1, base + 2, base + 3, base + 4, base + 5);\n\
+            return h;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let h: Huge = make(10);\n\
+            print(h.a);\n\
+            print(h.b);\n\
+            print(h.c);\n\
+            print(h.d);\n\
+            print(h.e);\n\
+            print(h.f);\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("sret-six", source), "10\n11\n12\n13\n14\n15\n");
+    assert_eq!(run_source_raw("sret-six-raw", source, &["--no-optimize"]), "10\n11\n12\n13\n14\n15\n");
+}
+
+#[test]
+fn a_wide_return_passes_through_a_call_and_an_assignment() {
+    let source = "struct Huge { a: i64, b: i64, c: i64, d: i64, e: i64, f: i64 }\n\
+        fn make(base: i64) -> Huge {\n\
+            let h: Huge = Huge(base, 2, 3, 4, 5, base * 10);\n\
+            return h;\n\
+        }\n\
+        fn relay(base: i64) -> Huge {\n\
+            return make(base + 1);\n\
+        }\n\
+        fn main() -> i64 {\n\
+            var h: Huge = make(1);\n\
+            print(h.f);\n\
+            h = relay(4);\n\
+            print(h.a);\n\
+            print(h.f);\n\
+            let r: Huge = relay(9);\n\
+            print(r.a);\n\
+            print(r.e);\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("sret-relay", source), "10\n5\n50\n10\n5\n");
+    assert_eq!(run_source_raw("sret-relay-raw", source, &["--no-optimize"]), "10\n5\n50\n10\n5\n");
+}
+
+#[test]
+fn a_wide_struct_with_a_float_field_returns_intact() {
+    let source = "struct Reading { id: i64, weight: f64, lo: i64, hi: i64, extra: i64 }\n\
+        fn make(id: i64) -> Reading {\n\
+            let r: Reading = Reading(id, 2.5, 4, 9, id * 3);\n\
+            return r;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let r: Reading = make(6);\n\
+            print(r.id);\n\
+            print_float(r.weight);\n\
+            print(r.lo);\n\
+            print(r.hi);\n\
+            print(r.extra);\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("sret-float", source), "6\n2.500000\n4\n9\n18\n");
+    assert_eq!(run_source_raw("sret-float-raw", source, &["--no-optimize"]), "6\n2.500000\n4\n9\n18\n");
+}
+
+#[test]
+fn a_wide_enum_returns_direct_variants_and_matches() {
+    let source = "enum Big { Small(i64), Large(i64, i64, i64, i64, i64) }\n\
+        fn make(kind: i64) -> Big {\n\
+            if kind == 0 { return Small(7); }\n\
+            return Large(1, 2, 3, 4, 5);\n\
+        }\n\
+        fn relay(kind: i64) -> Big {\n\
+            return make(kind);\n\
+        }\n\
+        fn show(value: Big) -> i64 {\n\
+            match value {\n\
+                Small(v) => { print(v); }\n\
+                Large(p, q, r, s, t) => { print(p * 100000 + q * 1000 + r * 10 + s + t); }\n\
+            }\n\
+            return 0;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let a: Big = make(0);\n\
+            show(a);\n\
+            let b: Big = make(1);\n\
+            show(b);\n\
+            let c: Big = relay(1);\n\
+            show(c);\n\
+            var d: Big = Small(3);\n\
+            d = make(1);\n\
+            show(d);\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("sret-enum", source), "7\n102039\n102039\n102039\n");
+    assert_eq!(run_source_raw("sret-enum-raw", source, &["--no-optimize"]), "7\n102039\n102039\n102039\n");
+}
+
+#[test]
+fn a_wide_struct_round_trips_through_a_parameter_too() {
+    // Parameters were already word-per-slot; the wide return must compose
+    // with a wide argument and a scalar function in the same program.
+    let source = "struct Huge { a: i64, b: i64, c: i64, d: i64, e: i64, f: i64 }\n\
+        fn make(base: i64) -> Huge {\n\
+            let h: Huge = Huge(base, base, base, base, base, base);\n\
+            return h;\n\
+        }\n\
+        fn total(h: Huge) -> i64 {\n\
+            return h.a + h.b + h.c + h.d + h.e + h.f;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let h: Huge = make(3);\n\
+            print(total(h));\n\
+            let k: Huge = make(5);\n\
+            print(total(k));\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("sret-param", source), "18\n30\n");
+    assert_eq!(run_source_raw("sret-param-raw", source, &["--no-optimize"]), "18\n30\n");
+}
+
+#[test]
+fn a_wide_return_composes_with_float_slice_stack_and_wide_arguments() {
+    // The hidden destination pointer shifts every user argument word by one:
+    // a float keeps its positional xmm register, a slice spans two words, a
+    // fourth scalar word goes to the stack and a wide binding still travels
+    // one word per slot.
+    let source = "struct Huge { a: i64, b: i64, c: i64, d: i64, e: i64, f: i64 }\n\
+        fn make(weight: f64, id: i64) -> Huge {\n\
+            let h: Huge = Huge(id, 2, 3, 4, 5, id + 10);\n\
+            return h;\n\
+        }\n\
+        fn from_slice(text: []u8, n: i64) -> Huge {\n\
+            let h: Huge = Huge(slice_len(text), n, 3, 4, 5, 6);\n\
+            return h;\n\
+        }\n\
+        fn four(a: i64, b: i64, c: i64, d: i64) -> Huge {\n\
+            let h: Huge = Huge(a, b, c, d, 5, 6);\n\
+            return h;\n\
+        }\n\
+        fn echo(h: Huge, n: i64) -> Huge {\n\
+            let r: Huge = Huge(h.a + n, h.b, h.c, h.d, h.e, h.f);\n\
+            return r;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let a: Huge = make(2.5, 7);\n\
+            print(a.a);\n\
+            print(a.f);\n\
+            let s: []u8 = b\"abcd\";\n\
+            let b: Huge = from_slice(s, 9);\n\
+            print(b.a);\n\
+            print(b.b);\n\
+            let c: Huge = four(1, 2, 3, 4);\n\
+            print(c.d);\n\
+            let d: Huge = echo(c, 100);\n\
+            print(d.a);\n\
+            print(d.f);\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("sret-combo", source), "7\n17\n4\n9\n4\n101\n6\n");
+    assert_eq!(run_source_raw("sret-combo-raw", source, &["--no-optimize"]), "7\n17\n4\n9\n4\n101\n6\n");
+}
+
+#[test]
+fn a_wide_enum_returns_a_float_payload_directly() {
+    let source = "enum Reading { One(f64), Big(f64, i64, i64, i64, i64) }\n\
+        fn make(kind: i64) -> Reading {\n\
+            if kind == 0 { return One(1.5); }\n\
+            return Big(2.5, 1, 2, 3, 4);\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let a: Reading = make(1);\n\
+            match a { One(x) => { print_float(x); } Big(w, p, q, r, s) => { print_float(w); print(p + q + r + s); } }\n\
+            let b: Reading = make(0);\n\
+            match b { One(x) => { print_float(x); } Big(w, p, q, r, s) => { print_float(w); } }\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("sret-enum-float", source), "2.500000\n10\n1.500000\n");
+    assert_eq!(run_source_raw("sret-enum-float-raw", source, &["--no-optimize"]), "2.500000\n10\n1.500000\n");
+}
+
+#[test]
+fn a_parenthesized_aggregate_call_initializer_binds_its_value() {
+    // Matching through parentheses: `(call())` used to fall into the `_` arm
+    // of the aggregate initializer match and emit nothing.
+    let source = "struct Small { a: i64, b: i64 }\n\
+        struct Huge { a: i64, b: i64, c: i64, d: i64, e: i64, f: i64 }\n\
+        fn small(base: i64) -> Small {\n\
+            let s: Small = Small(base, 2);\n\
+            return s;\n\
+        }\n\
+        fn huge(base: i64) -> Huge {\n\
+            let h: Huge = Huge(base, 2, 3, 4, 5, 6);\n\
+            return h;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let s: Small = (small(22));\n\
+            var t: Small = Small(1, 1);\n\
+            t = (small(33));\n\
+            let h: Huge = (huge(44));\n\
+            print(s.a);\n\
+            print(t.a);\n\
+            print(h.a);\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("paren-aggregate", source), "22\n33\n44\n");
+    assert_eq!(run_source_raw("paren-aggregate-raw", source, &["--no-optimize"]), "22\n33\n44\n");
+}

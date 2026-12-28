@@ -656,6 +656,13 @@ impl Assembler {
         self.memory_base(0x89, register(source), base, displacement, false);
     }
 
+    /// Store `source` as a 64-bit word at `[base + disp]`. The base may be any
+    /// register except one whose low three bits are 4 (rsp and r12, which need
+    /// a SIB byte).
+    pub fn mov_store_disp(&mut self, base: &str, displacement: i64, source: &str) {
+        self.memory_base(0x89, register(source), base, displacement, true);
+    }
+
     fn memory_base(&mut self, opcode: u8, reg: u8, base: &str, displacement: i64, rex_w: bool) {
         let base_code = register(base);
         let wide = !(-128..=127).contains(&displacement);

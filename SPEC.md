@@ -34,7 +34,8 @@ task re-verifies every claim below against those sources.
 3. One scope: flat and function-wide. A name declared in any block is visible after it.
 4. One function form: `fn name(a: T, ...) -> R`, where a type is a scalar (`i64`,
    `f64`, `usize`, `u8`, `u32` or `u64`), an array `[N]T`, a slice `[]T`, a struct or
-   an enum. At most sixteen parameters; an aggregate return is capped at four words.
+   an enum. At most sixteen parameters; aggregate returns of up to four slots ride the
+   return registers, wider ones write through a hidden destination pointer (ADR-732).
 5. One effect family: the builtins published by `capabilities.builtins` (§10). They
    cover printers, input, strings and bytes, slices, files, processes, clocks, hashing,
    encoding, floats and the arena; printers write to stdout. Each returns its argument
@@ -111,8 +112,11 @@ fn name(a: i64, b: f64) -> f64 { block }   // or usize in any position
   `usize`, `u8`, `u32` or `u64`), an array `[N]T`, a slice `[]T`, a struct or an enum.
 - Every function declares a return type (`-> T`), and every path through its body ends in
   `return expr;` of that declared type, else `E3009`, `E3020`, `E3022` or `E3023`. An
-  aggregate return moves one word per slot and is capped at four words (`E3037`); it must
-  be a binding or a call returning that type (`E3038`).
+  aggregate return of up to four slots moves one word per slot in the return registers;
+  a wider aggregate return (more than four slots) passes a hidden destination pointer as
+  argument word 0 and writes its slots through it (ADR-732, which retires `E3037`). The
+  returned value must be a binding, a call returning that type, or (for an enum) a
+  variant constructor (`E3038`).
 - At most sixteen parameters (`E3010`); the first four ride their positional register
   (`rcx`, `rdx`, `r8`, `r9` for integers; `xmm0`..`xmm3` for floats at the same position)
   and the rest in the caller's 8-byte outgoing stack slots. Parameters are mutable slots.
@@ -389,7 +393,7 @@ The entries below are the original core and the forms the manifest cannot expres
   `lib/core.crn` keeps `outcome_ok`, `outcome_err`, `outcome_value` and `outcome_is_ok`
   over the predeclared enum.
 
-An `extern fn` takes at most sixteen scalar parameters; the first four ride `rcx`, `rdx`, `r8` and `r9`, the rest are placed above a thirty-two-byte shadow space (ADR-405).
+An `extern fn` takes at most sixteen parameters: scalars, `*u8` pointers (a slice's data word, a literal or an address) or `*Struct` pointers (a declared struct binding; the pointer addresses a call-site copy in the C-facing layout below). The first four ride `rcx`, `rdx`, `r8` and `r9`; the rest are placed above a thirty-two-byte shadow space (ADR-405, ADR-732).
 
 `slice_data(s) -> usize` answers a slice's data word, so `slice_from(slice_data(text) + at, len)` names a sub-slice without copying (ADR-407).
 
@@ -403,7 +407,9 @@ Arena: one static `.bss` region with a byte cursor. `buf_push` grows a full buff
 
 Heap (ADR-729): `heap_alloc(n) -> []u8` returns a zeroed, 16-byte-aligned block of n bytes from the OS heap (Windows `GetProcessHeap` + `HeapAlloc` with `HEAP_ZERO_MEMORY`; Linux anonymous `mmap`), with a 16-byte size header before the returned pointer. A non-positive n, a length overflow or an OS refusal answers an empty slice (`data = 0, len = 0`) instead of trapping: test `slice_len(h) == 0`. `heap_free(s) -> i64` releases a block returned by `heap_alloc` (Linux `munmap`, Windows `HeapFree`) and answers 0; an empty slice is a no-op. Slices over heap memory obey all the usual slice rules (checked indexing, bounds-checked `mem_set`/`mem_copy`/`mem_cmp`). The ownership rule is the one unchecked part: free each block exactly once with a slice whose data word is the pointer `heap_alloc` returned; freeing a sub-slice, a foreign address or a freed block, or reading after free, is undefined behaviour. The static arena stays for compiler scratch and short-lived buffers, and `arena_reset` never touches heap blocks.
 
-Layout: the frame slot is eight bytes. A struct is one slot per field in declaration order with no padding, so its size is its field count; an enum is one tag slot plus its widest payload, the same run length for every variant. An `f64` field or payload occupies one slot holding its IEEE-754 bit pattern (ADR-731); aggregate arguments and returns move that word untyped. Aggregate arguments and returns move one word per slot and a return is capped at four. No byte-level FFI contract exists yet (ADR-398).
+Layout: the frame slot is eight bytes. A struct is one slot per field in declaration order with no padding, so its size is its field count; an enum is one tag slot plus its widest payload, the same run length for every variant. An `f64` field or payload occupies one slot holding its IEEE-754 bit pattern (ADR-731); aggregate arguments move that word untyped. Aggregate arguments move one word per slot; aggregate returns of up to four slots ride `rax`, `rdx`, `r8` and `r9` and wider ones write through the hidden destination pointer (ADR-732).
+
+C-facing layout (ADR-732, completing ADR-398): a declared struct's bytes are `n` little-endian 8-byte fields in declaration order, field `i` at byte offset `8*i` - an integer field as its 64-bit value (`u8`/`u32` zero-extended) and an `f64` field as its IEEE-754 bit pattern - the same image as a C `struct` whose fields are `int64_t` (`double` for an `f64` field). An `extern fn` parameter written `*Name` (a declared struct) takes a binding of that struct and passes a pointer to a call-site copy in this layout; the pointer is valid for the duration of the call.
 
 `const NAME: [n]T = [a, b, ...];` is a constant table emitted in `.rodata` under `cairn.const.NAME`; it is usable as an `[n]T` argument, as `NAME[i]`, or as `NAME[..]`, and never as a scalar (ADR-397).
 
@@ -411,7 +417,7 @@ Layout: the frame slot is eight bytes. A struct is one slot per field in declara
 
 A `struct Name { field: T, ... }` declares a record whose integer and `f64` fields occupy consecutive frame slots in declaration order; `Name(a, b)` constructs it, `p.x` reads a field and `p.x = v` writes one (ADR-392). An `f64` field is read into `xmm` and written from it; the construction and assignment operand must be `f64`, else `E3020` (ADR-731).
 
-Aggregate parameters travel one argument word per value slot, in slot order (the tag first for an enum), so a struct or enum binding can be passed without a pointer (ADR-394). An aggregate return writes one word per value slot into `rax`, `rdx`, `r8` and `r9`, at most four slots; the returned value must be a binding or a call that returns it (ADR-395).
+Aggregate parameters travel one argument word per value slot, in slot order (the tag first for an enum), so a struct or enum binding can be passed without a pointer (ADR-394). An aggregate return of up to four slots writes one word per value slot into `rax`, `rdx`, `r8` and `r9` (ADR-395); a wider aggregate return uses the hidden destination pointer (ADR-732): the caller passes a writable `slots * 8`-byte destination as argument word 0 (`rcx`), every user argument word shifts one position (`rdx`, `r8`, `r9`, then the stack), and the callee writes slot `i` to `[pointer + 8*i]`. The returned value must be a binding, a call that returns it, or (for an enum) a variant constructor.
 
 An `enum Name { Variant, Variant(T, ...) }` is a tagged value: one tag slot plus the payload slots of the widest variant. Each payload `T` is an integer scalar or `f64` (ADR-731). `Variant(a, b)` constructs it and `match value { Variant(x, y) => { ... } ... }` must name every variant exactly once; arm bindings are immutable aliases of the payload (ADR-393) and an `f64` payload binding is read as a float.
 

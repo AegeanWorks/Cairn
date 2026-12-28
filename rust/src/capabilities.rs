@@ -221,10 +221,11 @@ fn capabilities() -> Json {
         ("externs", object(vec![
             ("syntax", Json::string("extern fn Name(a: i64, ...) -> i64;  or  extern \"ws2_32.dll\" fn Name(a: i64, ...) -> i64;  or  extern fn Name(...);")),
             ("library", Json::string("kernel32.dll by default; a \"name.dll\" qualifier imports from that DLL instead; declared imports join that DLL's IAT group")),
-            ("arguments", Json::string("scalars only, at most sixteen; first four in rcx/rdx/r8/r9, the rest on the stack above 32 bytes of shadow space")),
+            ("arguments", Json::string("scalars and pointers, at most sixteen; first four in rcx/rdx/r8/r9, the rest on the stack above 32 bytes of shadow space")),
             ("call", Json::string("32 bytes of shadow space, rsp 16-byte aligned at the call")),
             ("result", Json::string("scalar, or none; a void result cannot initialize a binding")),
             ("pointer_arguments", Json::string("*u8 takes a []u8 (its data word), a literal (NUL-terminated copy) or an integer address; length is a separate parameter")),
+            ("struct_pointers", Json::string("*Name (Name a declared struct) takes a binding of that struct; the pointer addresses a call-site copy of its slots in the C-facing layout (see layout.ffi) for the duration of the call; any other argument is E3048")),
         ])),
         ("modules", object(vec![
             ("inline", Json::string("mod name { fn ...; const ...; struct ...; enum ...; extern ...; } registers members as name::member")),
@@ -535,8 +536,8 @@ fn capabilities() -> Json {
             ("slot", Json::string("8 bytes; the frame unit")),
             ("struct", Json::string("one slot per field, declaration order, no padding; size is the field count")),
             ("enum", Json::string("one tag slot plus the widest payload; every variant has the same run length")),
-            ("aggregate_words", Json::string("arguments and returns move one word per slot; returns are capped at four")),
-            ("ffi", Json::string("no byte-level contract yet; the FFI layout half is deferred to P5")),
+            ("aggregate_words", Json::string("arguments move one word per slot; returns of up to four slots use rax/rdx/r8/r9, wider returns write through a hidden destination pointer passed as argument word 0 (ADR-732)")),
+            ("ffi", Json::string("C-facing layout: a struct's bytes are one little-endian 8-byte field per field in declaration order (integers as 64-bit values, u8/u32 zero-extended, f64 as its IEEE-754 bits), identical to a C struct of int64_t/double fields; an extern parameter '*Name' (a declared struct) passes a pointer to a call-site copy in that layout for the call (ADR-732)")),
         ])),        ("constants", object(vec![
             ("declaration", Json::string("const NAME: T = expr;")),
             ("types", Json::string("i64, usize, u8, u32 or u64")),
@@ -571,7 +572,7 @@ fn capabilities() -> Json {
             ("match", Json::string("match value { Variant(a, b) => { ... } ... }; exhaustive, one arm per variant")),
             ("payload", Json::string("integer scalars or f64 in this wave; an f64 payload slot holds its bit pattern")),
             ("parameter", Json::string("one argument word per value slot, tag first; a binding of the same enum")),
-            ("return", Json::string("one word per value slot in rax/rdx/r8/r9, at most four; return a binding, a call or a variant constructor of that enum")),
+            ("return", Json::string("up to four slots in rax/rdx/r8/r9; a wider enum returns through the hidden destination pointer passed as argument word 0 (sret, ADR-732); return a binding, a call or a variant constructor of that enum")),
         ])),
         ("outcome", object(vec![
             ("predeclared", Json::string("Outcome, Ok and Err are predeclared in every program; the three names are reserved (ADR-730)")),
@@ -588,7 +589,7 @@ fn capabilities() -> Json {
             ("access", Json::string("p.x reads, p.x = value writes")),
             ("fields", Json::string("i64, usize, u8, f64, u32 or u64 in this wave")),
             ("parameter", Json::string("one argument word per value slot, in order; a binding of the same struct")),
-            ("return", Json::string("one word per value slot in rax/rdx/r8/r9, at most four; return a binding")),
+            ("return", Json::string("up to four slots in rax/rdx/r8/r9; a wider struct returns through the hidden destination pointer passed as argument word 0 (sret, ADR-732); return a binding, a call or an enum variant constructor")),
         ])),        ("arrays", object(vec![
             ("declaration", Json::string("[N]i64, [N]f64, [N]usize, [N]u8, [N]u32 or [N]u64")),
             ("element_type", Json::string("i64, f64, usize, u8, u32 or u64")),

@@ -341,13 +341,22 @@ fn struct_return_transfers_its_words() {
 }
 
 #[test]
-fn aggregate_return_wider_than_four_words_is_refused() {
-    let error = diagnostic_of(
-        "struct Wide { a: i64, b: i64, c: i64, d: i64, e: i64 }\n\
-        fn make() -> Wide { return 0; }\n\
-        fn main() -> i64 { return 0; }",
-    );
-    assert_eq!(error.code, "E3037");
+fn aggregate_return_wider_than_four_words_uses_the_hidden_pointer() {
+    // ADR-732 replaces the ADR-395 refusal (E3037): a five-slot struct return
+    // is no longer an error; it writes through the hidden destination pointer.
+    let source = "struct Wide { a: i64, b: i64, c: i64, d: i64, e: i64 }\n\
+        fn make(base: i64) -> Wide {\n\
+            let w: Wide = Wide(base, base + 1, base + 2, base + 3, base + 4);\n\
+            return w;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let w: Wide = make(10);\n\
+            print(w.a);\n\
+            print(w.e);\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("wide-return-sret", source), "10\n14\n");
+    assert_eq!(run_source_raw("wide-return-sret-raw", source, &["--no-optimize"]), "10\n14\n");
 }
 
 fn run_source_raw(name: &str, source: &str, extra: &[&str]) -> String {

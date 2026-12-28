@@ -73,6 +73,7 @@ pub const REGISTRY: &[Code] = &[
     Code::new("E3045", "semantics", "Propagation needs a function returning Outcome"),
     Code::new("E3046", "semantics", "Propagation operand is not an Outcome value"),
     Code::new("E3047", "semantics", "Binding initialized with propagation is not i64"),
+    Code::new("E3048", "semantics", "Struct pointer argument needs a matching struct binding"),
     Code::new("E4001", "linker", "Linker could not build the image for the target"),
 
     Code::new("V0001", "verify", "DOS or PE signature is missing"),

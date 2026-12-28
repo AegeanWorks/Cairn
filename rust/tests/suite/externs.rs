@@ -341,3 +341,138 @@ fn dll_qualified_extern_inside_a_module_keeps_its_dll() {
         "0\n1\n"
     );
 }
+
+#[test]
+fn a_struct_pointer_parameter_requires_a_matching_struct_binding() {
+    let wrong_literal = diagnostic_of(
+        "struct Sample { a: i64, b: i64 }\n\
+        extern fn twin_score(s: *Sample) -> i64;\n\
+        fn main() -> i64 { return twin_score(5); }",
+    );
+    assert_eq!(wrong_literal.code, "E3048");
+    let wrong_struct = diagnostic_of(
+        "struct Sample { a: i64, b: i64 }\n\
+        struct Other { x: i64 }\n\
+        extern fn twin_score(s: *Sample) -> i64;\n\
+        fn main() -> i64 { let o: Other = Other(1); return twin_score(o); }",
+    );
+    assert_eq!(wrong_struct.code, "E3048");
+    let wrong_scalar = diagnostic_of(
+        "struct Sample { a: i64, b: i64 }\n\
+        extern fn twin_score(s: *Sample) -> i64;\n\
+        fn main() -> i64 { let n: i64 = 3; return twin_score(n); }",
+    );
+    assert_eq!(wrong_scalar.code, "E3048");
+    let binding_ok = cairn_rs::parser::parse(
+        "struct Sample { a: i64, b: i64 }\n\
+        extern fn twin_score(s: *Sample) -> i64;\n\
+        fn main() -> i64 { let s: Sample = Sample(1, 2); return twin_score(s); }",
+        "<test>",
+    )
+    .and_then(|mut program| cairn_rs::sema::analyze(&mut program, "<test>").map(|_| program));
+    assert!(binding_ok.is_ok(), "a matching binding is accepted: {:?}", binding_ok.err());
+}
+
+#[test]
+fn a_struct_pointer_parameter_names_a_declared_struct() {
+    // `*Missing` fails in the parser (the name is not a declared type).
+    let missing = diagnostic_of(
+        "extern fn twin_score(s: *Missing) -> i64;\nfn main() -> i64 { return 0; }",
+    );
+    assert_eq!(missing.code, "E2002");
+    assert!(missing.message.contains("*Missing"), "{}", missing.message);
+    // `*EnumName`, `*Buf` and `*Map` parse as type names but are not user structs.
+    for source in [
+        "enum Kind { A, B }\nextern fn twin_score(s: *Kind) -> i64;\nfn main() -> i64 { return 0; }",
+        "extern fn twin_score(s: *Buf) -> i64;\nfn main() -> i64 { return 0; }",
+        "extern fn twin_score(s: *Map) -> i64;\nfn main() -> i64 { return 0; }",
+    ] {
+        let error = diagnostic_of(source);
+        assert_eq!(error.code, "E3042", "source: {source}");
+    }
+}
+
+#[test]
+fn a_struct_pointer_argument_matches_a_c_twin_on_windows() {
+    // ADR-732: the C-facing layout of a declared struct is one 8-byte field
+    // per field in declaration order (integers as 64-bit values, f64 as its
+    // IEEE-754 bits), so a C struct with int64_t/double fields of the same
+    // shape reads the same bytes. A gcc-built DLL and a gcc-built twin exe
+    // compute the same numbers from the same struct.
+    if std::process::Command::new("gcc").arg("--version").output().is_err() {
+        eprintln!("no gcc on this host: the C-twin struct layout test is skipped");
+        return;
+    }
+    let folder = scratch("c-twin-struct");
+    let source_c = r#"
+#include <stdint.h>
+typedef struct { int64_t tag; double weight; int64_t small; int64_t mid; int64_t extra; } Sample;
+typedef struct { int64_t a; int64_t b; } Pair;
+static int64_t score(const Sample *s) {
+    return s->tag * 10000 + (int64_t)(s->weight * 100.0) * 100 + s->small * 10 + s->mid + s->extra;
+}
+static int64_t pair_score(const Pair *p, int64_t n, const Sample *s) {
+    return p->a * 100 + p->b * 10 + n + s->tag;
+}
+#ifdef TWIN_MAIN
+#include <stdio.h>
+int main(void) {
+    Sample s;
+    s.tag = 7; s.weight = 2.5; s.small = 200; s.mid = 70000; s.extra = 5;
+    Pair p;
+    p.a = 4; p.b = 6;
+    printf("%lld\n%lld\n%lld\n", (long long)sizeof(Sample), (long long)score(&s), (long long)pair_score(&p, 3, &s));
+    return 0;
+}
+#else
+__declspec(dllexport) int64_t twin_size(void) { return (int64_t)sizeof(Sample); }
+__declspec(dllexport) int64_t twin_score(const Sample *s) { return score(s); }
+__declspec(dllexport) int64_t twin_pair(const Pair *p, int64_t n, const Sample *s) { return pair_score(p, n, s); }
+#endif
+"#;
+    let c_path = folder.join("twin.c");
+    std::fs::write(&c_path, source_c).unwrap();
+    let dll = folder.join("cairn_twin.dll");
+    let built = std::process::Command::new("gcc")
+        .arg("-shared").arg("-O2").arg("-o").arg(&dll).arg(&c_path)
+        .output().expect("gcc builds the twin DLL");
+    assert!(built.status.success(), "gcc -shared failed: {}", String::from_utf8_lossy(&built.stderr));
+    let twin_exe = folder.join("twin.exe");
+    let built = std::process::Command::new("gcc")
+        .arg("-O2").arg("-DTWIN_MAIN").arg("-o").arg(&twin_exe).arg(&c_path)
+        .output().expect("gcc builds the twin exe");
+    assert!(built.status.success(), "gcc twin exe failed: {}", String::from_utf8_lossy(&built.stderr));
+    let expected = std::process::Command::new(&twin_exe)
+        .output().expect("the C twin exe runs");
+    assert_eq!(expected.status.code(), Some(0), "C twin failed: {}", String::from_utf8_lossy(&expected.stderr));
+    // Windows stdio writes CRLF in text mode; Cairn prints LF.
+    let expected = String::from_utf8_lossy(&expected.stdout).replace("\r\n", "\n");
+    assert!(expected.starts_with("40\n"), "the C twin reports its own sizeof(Sample): {expected:?}");
+    let source = "struct Sample { tag: i64, weight: f64, small: u8, mid: u32, extra: i64 }\n\
+        struct Pair { a: i64, b: i64 }\n\
+        extern \"cairn_twin.dll\" fn twin_size() -> i64;\n\
+        extern \"cairn_twin.dll\" fn twin_score(s: *Sample) -> i64;\n\
+        extern \"cairn_twin.dll\" fn twin_pair(p: *Pair, n: i64, s: *Sample) -> i64;\n\
+        fn main() -> i64 {\n\
+            let s: Sample = Sample(7, 2.5, 200, 70000, 5);\n\
+            let p: Pair = Pair(4, 6);\n\
+            print(twin_size());\n\
+            print(twin_score(s));\n\
+            print(twin_pair(p, 3, s));\n\
+            return 0;\n\
+        }";
+    let program = folder.join("program.crn");
+    std::fs::write(&program, source).unwrap();
+    let exe = folder.join("program.exe");
+    let built = std::process::Command::new(binary())
+        .arg("build").arg(&program).arg("-o").arg(&exe)
+        .output().expect("the Cairn compiler builds the program");
+    assert!(built.status.success(), "cairn build failed: {}", String::from_utf8_lossy(&built.stderr));
+    let ran = std::process::Command::new(&exe)
+        .current_dir(&folder)
+        .output().expect("the built program runs next to the twin DLL");
+    let ran_out = String::from_utf8_lossy(&ran.stdout).into_owned();
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(ran.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&ran.stderr));
+    assert_eq!(ran_out, expected, "the Cairn program and the C twin must agree");
+}
