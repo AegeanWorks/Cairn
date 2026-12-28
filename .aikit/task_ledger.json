@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798455481.97328,
-    "completed_head": "a4aa6dfc3a7963baa054631c90a6c169e260a3cb",
-    "completed_tree": "d47ab6f5def8e0ffd584beaafd30698508725594",
+    "completed_at": 1798475920.97057,
+    "completed_head": "33db8953671b27dcb39b9a5242f26490bf770366",
+    "completed_tree": "85dfade3c6892f57f689cfc097d2de3e16e859c1",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798462635.96727,
+    "lease_until": 1798483038.20975,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-language-m2b",
-    "updated_at": 1798455435.96727,
+    "task_id": "cairn-language-m3a",
+    "updated_at": 1798475838.20975,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,86 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[3/3] Implemented path_without_ext, bytes_escape_regex, bytes_unescape_regex, bytes_trim_left_chars, bytes_trim_right_chars, bytes_count_any; 533/533 tests + 591/591 golden hashes pass; ADR-723; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "c57e3f0d6242b6f63f8d8fc43fd5a03af93953d3",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave45",
-      "timestamp": 1798383701.85049,
-      "timestamp_str": "2026-12-27 18:01:41",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-stdlib-wave45' completed successfully.",
-      "head": "c57e3f0d6242b6f63f8d8fc43fd5a03af93953d3",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-stdlib-wave45",
-      "timestamp": 1798383802.76927,
-      "timestamp_str": "2026-12-27 18:03:22"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/3] Add 6 Wave 46 builtins (bytes_is_digits, bytes_is_alpha, bytes_is_alnum, bytes_is_printable_ascii, bytes_rotate_left, bytes_rotate_right) in sema.rs, generator.rs, capabilities.rs; [2/3] Add failing-first integration tests in arena.rs and update golden hash; [3/3] Update README.md, LLM_SYSTEM.md, ADR-724, KB, and deliver",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "parity/golden.sha256",
-        "README.md",
-        "LLM_SYSTEM.md",
-        ".aikit/decisions.md"
-      ],
-      "head": "221bd155da450768e3833ccbea75327a1e03d3df",
-      "impact_assessment": {
-        "benefits": "Single-pass predicates and arena-backed rotation with zero-allocation passthrough for empty input and zero rotation; inline x86-64 with zero baseline binary overhead.",
-        "mitigation": "Verified zero collisions via git grep -w; implement emit_bytes_char_class(kind) for the four predicates, emit_bytes_rotate(right) for both rotations, register rotate builtins in uses_arena, BUILTINS, builtin_arity, builtin_return, dispatch, capabilities, README, LLM_SYSTEM; add failing-first tests with byte arrays for boundary codepoints (31/32/126/127/128) and negative/large rotation counts.",
-        "risks": "contract: new builtins must not collide with corpus/library and must not alter baseline IAT; dependency: zero new crates; concurrency: single-threaded stack/arena ops; state: rotate emitters use signed idiv (cqo + divide r9 true) for negative n, normalize remainder into [0,len), share emit_bytes_rotate(right flag), use emit_arena_bump with rcx=len (preserves rcx, clobbers rax/rdx/rsi) and stacked ptr/len/start plus saved rdi with balanced depth; predicates treat empty input as 0; preserve rdi.",
-        "why": "Add non-empty character-class predicates (digits, alpha, alnum, printable ASCII) and byte-sequence rotation helpers completing the byte-inspection toolkit."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "2e59aab88741a314ee6e18da8731c2817a5398e0acee66a468a34e793d42d2eb",
-      "status": "in_progress",
-      "task_id": "cairn-stdlib-wave46",
-      "timestamp": 1798389508.25157,
-      "timestamp_str": "2026-12-27 19:38:28",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "checklists": "passed",
@@ -542,6 +462,108 @@
       "task_id": "cairn-language-m2b",
       "timestamp": 1798455481.97328,
       "timestamp_str": "2026-12-28 13:58:01"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/4] Add failing-first tests in aggregates.rs for outcome types: predeclared Outcome with Ok/Err usable with no declaration, direct return Ok(v)/Err(c), ? propagation unwrapping Ok and early-returning Err, reserved names refused, misplaced/non-Outcome/non-i64 ? diagnostics, updated returned-literal test; [2/4] Implement: predeclare Outcome in sema (reserved Outcome/Ok/Err), rewrite variant constructors in return to EnumLiteral and emit payload+tag in emit_aggregate_return, add Expr::Try (lexer ?, parser postfix, dump, sema checks E3044-E3047, generator early-return epilogue) and audit optimizer walkers; [3/4] Remove the duplicate Outcome declaration from lib/core.crn, publish outcome in capabilities, update SPEC (incl. §9 amendment), README, LLM_SYSTEM, codes/registry, capjson golden, ADR-730 and readiness plan; [4/4] Sync KB, run cargo test, budgets, benchmark compare, all 9 gates and deliver",
+      "files_affected": [
+        "rust/src/lexer.rs",
+        "rust/src/syntax.rs",
+        "rust/src/parser.rs",
+        "rust/src/dump.rs",
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/optimize.rs",
+        "rust/src/codes.rs",
+        "rust/src/capabilities.rs",
+        "lib/core.crn",
+        "rust/tests/suite/aggregates.rs",
+        "rust/tests/suite/docs.rs",
+        "SPEC.md",
+        "README.md",
+        "LLM_SYSTEM.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "dc41b03cf8566767e2f809f074ce5f2929c8fed3",
+      "impact_assessment": {
+        "benefits": "Every program has Outcome/Ok/Err without declaration; return Ok(v)/Err(code) works directly; let x: i64 = call()?; unwraps Ok and early-returns Err through the function epilogue; agents get a standard recoverable-error vocabulary instead of sentinel -1/0 returns; lib/core.crn loses its duplicate declaration.",
+        "mitigation": "Write failing-first tests for each path; keep Ok tag 0/Err tag 1 fixed; audit every Expr match the compiler flags plus negated purity lists (substitutable, has_call, may_trap, contains_index, inlining gates); run full cargo test and check golden hashes only where behaviour truly changed; verify library-dependent gates (arena/speed budgets, c3 smoke) after removing the library enum.",
+        "risks": "contract: capabilities digest moves (E3044-E3047 codes + outcome section), new Expr::Try variant touches sema, generator, optimizer walkers and dump, lib/core.crn loses the Outcome enum declaration (expected byte-identical codegen), SPEC §9 amended; existing test returned_aggregate_literal_is_refused changes meaning (named in ADR); dependency: none, std-only; concurrency: none; state: Outcome predeclared before user enums (enum id 0) so reserved-name checks must not break existing programs; ? early return must preserve the Err tag/payload in rax/rdx and jump to the function epilogue; optimizer must treat Try as effectful (has_call/may_trap/substitutable).",
+        "why": "ADR-388 deferred recoverable errors until a concrete need showed; lib/core.crn already carries enum Outcome { Ok(i64), Err(i64) } as a library workaround (ADR-603) that every program must re-declare and cannot construct directly in return. The readiness plan M3a asks for one predeclared concrete outcome enum, direct variant construction, and one propagation form, amending SPEC §9's no-prelude axiom."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "cbf6991a79f6933917e50132ac04a7bb1c47ad8c52e0832fc08a28936fd164a5",
+      "status": "in_progress",
+      "task_id": "cairn-language-m3a",
+      "timestamp": 1798470693.149,
+      "timestamp_str": "2026-12-28 18:11:33",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[4/4] Outcome/Ok/Err are predeclared (reserved names) with direct variant returns via rewrite_enum_literal + emit_aggregate_return and ? propagation (Expr::Try: lexer ?, parser postfix, E3044-E3047, sema checks, generator early-return epilogue, optimizer walkers); fixed foreign_inline_possible/try_emit_foreign_inline drift via inline_callee_refused; lib/core.crn drops its Outcome enum and its front-end seeds Ok/Err signatures; capabilities outcome section + codes E3044-E3047, SPEC 6.5/9/10/13/14/16, README, LLM_SYSTEM, docs contract test; 570 tests pass (1 ignored), 591 golden checks pass (only capjson digest moved), 9/9 gates, budgets pass, ADR-730; checklists: passed",
+      "files_affected": [
+        "rust/src/lexer.rs",
+        "rust/src/syntax.rs",
+        "rust/src/parser.rs",
+        "rust/src/dump.rs",
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/optimize.rs",
+        "rust/src/builder.rs",
+        "rust/src/codes.rs",
+        "rust/src/capabilities.rs",
+        "lib/core.crn",
+        "rust/tests/suite/aggregates.rs",
+        "rust/tests/suite/core.rs",
+        "rust/tests/suite/docs.rs",
+        "rust/tests/suite/front_end.rs",
+        "SPEC.md",
+        "README.md",
+        "LLM_SYSTEM.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "33db8953671b27dcb39b9a5242f26490bf770366",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-language-m3a",
+      "timestamp": 1798475838.20975,
+      "timestamp_str": "2026-12-28 19:37:18",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-language-m3a' completed successfully.",
+      "head": "33db8953671b27dcb39b9a5242f26490bf770366",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-language-m3a",
+      "timestamp": 1798475920.97057,
+      "timestamp_str": "2026-12-28 19:38:40"
     }
   ],
   "version": 1
