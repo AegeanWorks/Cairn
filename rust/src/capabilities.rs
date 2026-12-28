@@ -571,8 +571,17 @@ fn capabilities() -> Json {
             ("match", Json::string("match value { Variant(a, b) => { ... } ... }; exhaustive, one arm per variant")),
             ("payload", Json::string("integer scalars in this wave")),
             ("parameter", Json::string("one argument word per value slot, tag first; a binding of the same enum")),
-            ("return", Json::string("one word per value slot in rax/rdx/r8/r9, at most four; return a binding")),
-        ])),        ("structs", object(vec![
+            ("return", Json::string("one word per value slot in rax/rdx/r8/r9, at most four; return a binding, a call or a variant constructor of that enum")),
+        ])),
+        ("outcome", object(vec![
+            ("predeclared", Json::string("Outcome, Ok and Err are predeclared in every program; the three names are reserved (ADR-730)")),
+            ("declaration", Json::string("enum Outcome { Ok(i64), Err(i64) }; two slots: tag (0 Ok, 1 Err) then the payload")),
+            ("construction", Json::string("let r: Outcome = Ok(v); let e: Outcome = Err(c); or return Ok(v); return Err(c); in a function returning Outcome")),
+            ("propagation", Json::string("let x: i64 = call(...)?; unwraps the Ok payload or returns the Err outcome from the enclosing Outcome-returning function; errors E3044-E3047")),
+            ("matching", Json::string("match value { Ok(v) => { ... } Err(c) => { ... } }")),
+            ("helpers", Json::string("lib/core.crn keeps outcome_ok, outcome_err, outcome_value and outcome_is_ok over the predeclared enum")),
+        ])),
+        ("structs", object(vec![
             ("declaration", Json::string("struct Name { field: T, ... }")),
             ("layout", Json::string("declaration order, one 8-byte slot per integer field, no padding")),
             ("construction", Json::string("Name(value, ...) in field order")),

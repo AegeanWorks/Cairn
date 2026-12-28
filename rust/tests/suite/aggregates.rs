@@ -350,12 +350,259 @@ fn aggregate_return_wider_than_four_words_is_refused() {
     assert_eq!(error.code, "E3037");
 }
 
+fn run_source_raw(name: &str, source: &str, extra: &[&str]) -> String {
+    let folder = scratch(name);
+    let path = folder.join("program.crn");
+    std::fs::write(&path, source).unwrap();
+    let mut command = std::process::Command::new(binary());
+    command.arg("run").arg(&path).args(extra);
+    let output = command.output().expect("build the Rust binary before running this test");
+    let _ = std::fs::remove_dir_all(&folder);
+    let (code, stdout, stderr) = (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    );
+    assert_eq!(code, Some(0), "stderr: {stderr}");
+    stdout
+}
+
 #[test]
-fn returned_aggregate_literal_is_refused() {
-    let error = diagnostic_of(
+fn variant_constructor_returns_directly_from_its_enum() {
+    // ADR-730: a function returning an enum may return a variant constructor
+    // directly; the payload words land in the return registers after the tag.
+    let source = "enum Value { Nil, Int(i64), Pair(i64, i64) }\n\
+        fn make(kind: i64, a: i64, b: i64) -> Value {\n\
+            if kind == 0 { return Nil(); }\n\
+            if kind == 1 { return Int(a); }\n\
+            return Pair(a, b);\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let x: Value = make(1, 7, 0);\n\
+            match x { Nil() => { print(0); } Int(n) => { print(n); } Pair(p, q) => { print(p + q); } }\n\
+            let y: Value = make(2, 3, 4);\n\
+            match y { Nil() => { print(0); } Int(n) => { print(n); } Pair(p, q) => { print(p + q); } }\n\
+            let z: Value = make(0, 0, 0);\n\
+            match z { Nil() => { print(9); } Int(n) => { print(n); } Pair(p, q) => { print(p + q); } }\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("enum-direct-return", source), "7\n7\n9\n");
+    assert_eq!(run_source_raw("enum-direct-return-raw", source, &["--no-optimize"]), "7\n7\n9\n");
+}
+
+#[test]
+fn variant_return_checks_its_arguments_and_the_returning_enum() {
+    let wrong_count = diagnostic_of(
         "enum Value { Int(i64) }\n\
-        fn make() -> Value { return Int(3); }\n\
+        fn make() -> Value { return Int(); }\n\
         fn main() -> i64 { return 0; }",
     );
-    assert_eq!(error.code, "E3038");
+    assert_eq!(wrong_count.code, "E3033");
+    assert!(wrong_count.message.contains("variant 'Int' takes 1 value(s), found 0"), "{}", wrong_count.message);
+    let foreign = diagnostic_of(
+        "enum Value { Int(i64) }\n\
+        fn make() -> Outcome { return Int(3); }\n\
+        fn main() -> i64 { return 0; }",
+    );
+    assert_eq!(foreign.code, "E3034");
+    assert!(foreign.message.contains("variant of 'Value', not of 'Outcome'"), "{}", foreign.message);
+    let scalar = diagnostic_of(
+        "fn main() -> i64 { return Ok(1); }",
+    );
+    assert_eq!(scalar.code, "E3038");
+}
+
+#[test]
+fn a_local_argument_reaches_an_aggregate_returning_callee() {
+    // Passing a local binding to a struct-returning callee used to skip the
+    // argument load when the inline gate and the inline emitter disagreed.
+    let structure = "struct P { x: i64 }\n\
+        fn make(v: i64) -> P { let p: P = P(v); return p; }\n\
+        fn caller(v: i64) -> i64 { let a: i64 = v + 10; let p: P = make(a); return p.x; }\n\
+        fn main() -> i64 { print(caller(1)); return 0; }";
+    assert_eq!(run_source("local-arg-struct", structure), "11\n");
+    assert_eq!(run_source_raw("local-arg-struct-raw", structure, &["--no-optimize"]), "11\n");
+    let outcome = "fn step(v: i64) -> Outcome { return Ok(v + 1); }\n\
+        fn chain(v: i64) -> Outcome {\n\
+            let x: i64 = v + 1;\n\
+            let b: i64 = step(x)?;\n\
+            return Ok(b * 10);\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let g: Outcome = chain(4);\n\
+            match g { Ok(x) => { print(x); } Err(c) => { print(0 - c); } }\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("local-arg-outcome", outcome), "60\n");
+    assert_eq!(run_source_raw("local-arg-outcome-raw", outcome, &["--no-optimize"]), "60\n");
+}
+
+#[test]
+fn outcome_is_predeclared_without_a_declaration() {
+    // ADR-730: Outcome, Ok and Err are predeclared; no enum declaration or
+    // import is needed.
+    let source = "fn make(v: i64) -> Outcome {\n\
+        if v < 0 { return Err(3); }\n\
+        return Ok(v * 2);\n\
+    }\n\
+    fn main() -> i64 {\n\
+        let a: Outcome = make(21);\n\
+        match a { Ok(x) => { print(x); } Err(c) => { print(0 - c); } }\n\
+        let b: Outcome = make(0 - 1);\n\
+        match b { Ok(x) => { print(x); } Err(c) => { print(0 - c); } }\n\
+        return 0;\n\
+    }";
+    assert_eq!(run_source("outcome-predeclared", source), "42\n-3\n");
+    assert_eq!(run_source_raw("outcome-predeclared-raw", source, &["--no-optimize"]), "42\n-3\n");
+}
+
+#[test]
+fn propagation_unwraps_ok_and_returns_err() {
+    let source = "fn step(v: i64) -> Outcome {\n\
+        if v < 0 { return Err(7); }\n\
+        return Ok(v + 1);\n\
+    }\n\
+    fn chain(v: i64) -> Outcome {\n\
+        let a: i64 = step(v)?;\n\
+        let b: i64 = step(a)?;\n\
+        return Ok(b * 10);\n\
+    }\n\
+    fn main() -> i64 {\n\
+        let good: Outcome = chain(4);\n\
+        match good { Ok(x) => { print(x); } Err(c) => { print(0 - c); } }\n\
+        let bad: Outcome = chain(0 - 2);\n\
+        match bad { Ok(x) => { print(x); } Err(c) => { print(0 - c); } }\n\
+        return 0;\n\
+    }";
+    assert_eq!(run_source("outcome-try", source), "60\n-7\n");
+    assert_eq!(run_source_raw("outcome-try-raw", source, &["--no-optimize"]), "60\n-7\n");
+}
+
+#[test]
+fn propagation_works_in_loops_and_from_a_binding() {
+    let source = "fn step(v: i64) -> Outcome {\n\
+        if v == 3 { return Err(5); }\n\
+        return Ok(v);\n\
+    }\n\
+    fn walk(n: i64) -> Outcome {\n\
+        var total: i64 = 0;\n\
+        for i in 0..n {\n\
+            let x: i64 = step(i)?;\n\
+            total = total + x;\n\
+        }\n\
+        return Ok(total);\n\
+    }\n\
+    fn via_binding(v: i64) -> Outcome {\n\
+        let r: Outcome = step(v);\n\
+        let x: i64 = r?;\n\
+        return Ok(x + 100);\n\
+    }\n\
+    fn main() -> i64 {\n\
+        let a: Outcome = walk(3);\n\
+        match a { Ok(x) => { print(x); } Err(c) => { print(0 - c); } }\n\
+        let b: Outcome = walk(5);\n\
+        match b { Ok(x) => { print(x); } Err(c) => { print(0 - c); } }\n\
+        let c: Outcome = via_binding(1);\n\
+        match c { Ok(x) => { print(x); } Err(k) => { print(0 - k); } }\n\
+        let d: Outcome = via_binding(3);\n\
+        match d { Ok(x) => { print(x); } Err(k) => { print(0 - k); } }\n\
+        return 0;\n\
+    }";
+    assert_eq!(run_source("outcome-try-loop", source), "3\n-5\n101\n-5\n");
+    assert_eq!(run_source_raw("outcome-try-loop-raw", source, &["--no-optimize"]), "3\n-5\n101\n-5\n");
+}
+
+#[test]
+fn an_outcome_only_program_runs_identically_with_the_optimizer() {
+    // No match, slice, struct or declared enum: only Outcome makes it an
+    // aggregate program, so the optimizer must bow out by name (ADR-730).
+    let source = "fn step(v: i64) -> Outcome {\n\
+        print(v);\n\
+        if v < 0 { return Err(7); }\n\
+        return Ok(v + 1);\n\
+    }\n\
+    fn chain(v: i64) -> Outcome {\n\
+        let a: i64 = step(v)?;\n\
+        return Ok(a * 10);\n\
+    }\n\
+    fn main() -> i64 {\n\
+        chain(4);\n\
+        return 0;\n\
+    }";
+    assert_eq!(run_source("outcome-optimizer", source), "4\n");
+    assert_eq!(run_source_raw("outcome-optimizer-raw", source, &["--no-optimize"]), "4\n");
+}
+
+#[test]
+fn outcome_names_are_reserved() {
+    let redeclared = diagnostic_of(
+        "enum Outcome { Ok(i64), Err(i64) }\nfn main() -> i64 { return 0; }",
+    );
+    assert_eq!(redeclared.code, "E3031");
+    assert!(redeclared.message.contains("predeclared"), "{}", redeclared.message);
+    let variant = diagnostic_of(
+        "enum Value { Ok(i64) }\nfn main() -> i64 { return 0; }",
+    );
+    assert_eq!(variant.code, "E3031");
+    assert!(variant.message.contains("predeclared"), "{}", variant.message);
+    let other_variant = diagnostic_of(
+        "enum Value { Err(i64) }\nfn main() -> i64 { return 0; }",
+    );
+    assert_eq!(other_variant.code, "E3031");
+    assert!(other_variant.message.contains("predeclared"), "{}", other_variant.message);
+    let structure = diagnostic_of(
+        "struct Outcome { x: i64 }\nfn main() -> i64 { return 0; }",
+    );
+    assert_eq!(structure.code, "E3025");
+}
+
+#[test]
+fn propagation_requires_an_outcome_returning_function() {
+    let error = diagnostic_of(
+        "fn parse(v: i64) -> Outcome { return Ok(v); }\n\
+        fn main() -> i64 { let x: i64 = parse(1)?; return x; }",
+    );
+    assert_eq!(error.code, "E3045");
+    assert!(error.message.contains("Outcome"), "{}", error.message);
+}
+
+#[test]
+fn propagation_requires_an_outcome_value() {
+    let from_scalar = diagnostic_of(
+        "fn twice(v: i64) -> i64 { return v * 2; }\n\
+        fn use(v: i64) -> Outcome { let x: i64 = twice(v)?; return Ok(x); }\n\
+        fn main() -> i64 { return 0; }",
+    );
+    assert_eq!(from_scalar.code, "E3046");
+    let from_literal = diagnostic_of(
+        "fn use() -> Outcome { let x: i64 = 5?; return Ok(x); }\n\
+        fn main() -> i64 { return 0; }",
+    );
+    assert_eq!(from_literal.code, "E3046");
+}
+
+#[test]
+fn propagation_is_only_valid_in_a_binding_initializer() {
+    let error = diagnostic_of(
+        "fn parse(v: i64) -> Outcome { return Ok(v); }\n\
+        fn use(v: i64) -> Outcome { let y: i64 = 1 + parse(v)?; return Ok(y); }\n\
+        fn main() -> i64 { return 0; }",
+    );
+    assert_eq!(error.code, "E3044");
+}
+
+#[test]
+fn a_binding_initialized_with_propagation_must_be_i64() {
+    let wrong_type = diagnostic_of(
+        "fn parse(v: i64) -> Outcome { return Ok(v); }\n\
+        fn use(v: i64) -> Outcome { let x: f64 = parse(v)?; return Ok(1); }\n\
+        fn main() -> i64 { return 0; }",
+    );
+    assert_eq!(wrong_type.code, "E3047");
+    let array_type = diagnostic_of(
+        "fn parse(v: i64) -> Outcome { return Ok(v); }\n\
+        fn use(v: i64) -> Outcome { let x: []u8 = parse(v)?; return Ok(1); }\n\
+        fn main() -> i64 { return 0; }",
+    );
+    assert_eq!(array_type.code, "E3047");
 }

@@ -69,6 +69,10 @@ pub const REGISTRY: &[Code] = &[
     Code::new("E3041", "semantics", "Aggregate assigned from a mismatched value"),
     Code::new("E3042", "semantics", "Extern declaration, name or call error"),
     Code::new("E3043", "semantics", "Aggregate argument passed to a pointer parameter"),
+    Code::new("E3044", "semantics", "Propagation operator outside a binding initializer"),
+    Code::new("E3045", "semantics", "Propagation needs a function returning Outcome"),
+    Code::new("E3046", "semantics", "Propagation operand is not an Outcome value"),
+    Code::new("E3047", "semantics", "Binding initialized with propagation is not i64"),
     Code::new("E4001", "linker", "Linker could not build the image for the target"),
 
     Code::new("V0001", "verify", "DOS or PE signature is missing"),

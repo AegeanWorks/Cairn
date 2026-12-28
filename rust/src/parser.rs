@@ -208,6 +208,8 @@ fn default_declared_structs() -> FastMap<Cow<'static, str>, ()> {
     let mut map = FastMap::with_capacity_and_hasher(8, Default::default());
     map.insert(Cow::Borrowed("Buf"), ());
     map.insert(Cow::Borrowed("Map"), ());
+    // ADR-730: the predeclared outcome enum, a valid type in every position.
+    map.insert(Cow::Borrowed("Outcome"), ());
     map
 }
 
@@ -1446,8 +1448,20 @@ impl Parser {
         self.parse_primary()
     }
 
-    /// An integer, a string, a name, a call, a parenthesised expression, or `true`/`false`.
+    /// A primary expression followed by any postfix `?` propagation suffixes
+    /// (ADR-730); `?` binds tighter than any operator.
     fn parse_primary(&mut self) -> Result<Expr, DiagnosticError> {
+        let mut expression = self.parse_primary_atom()?;
+        while self.peek().is_symbol("?") {
+            let mark = self.advance();
+            let span = Span::join(expression.span(), mark.span);
+            expression = Expr::Try { span, inner: Box::new(expression) };
+        }
+        Ok(expression)
+    }
+
+    /// An integer, a string, a name, a call, a parenthesised expression, or `true`/`false`.
+    fn parse_primary_atom(&mut self) -> Result<Expr, DiagnosticError> {
         // Take the token out of the cursor: its text can then move straight
         // into the AST node instead of being cloned for every name and string.
         let token = self.advance();

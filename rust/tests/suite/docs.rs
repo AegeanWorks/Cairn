@@ -239,3 +239,28 @@ fn capabilities_publish_both_targets_and_module_support() {
         expected
     );
 }
+
+#[test]
+fn capabilities_and_docs_publish_the_outcome_contract() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"outcome\": {"), "capabilities omits the outcome object");
+    assert!(json.contains("Outcome, Ok and Err are predeclared in every program; the three names are reserved (ADR-730)"));
+    assert!(json.contains("return a binding, a call or a variant constructor of that enum"));
+    assert!(json.contains("\"propagation\": \"let x: i64 = call(...)?;"));
+    for code in ["E3044", "E3045", "E3046", "E3047"] {
+        assert!(json.contains(&format!("\"code\": \"{code}\"")), "capabilities omits {code}");
+    }
+    let spec = spec();
+    assert!(spec.contains("### 6.5 Outcome and propagation"));
+    assert!(spec.contains("The one predeclared type is the enum `Outcome { Ok(i64), Err(i64) }`"));
+    assert!(spec.contains("## 9. No dependency injection, one predeclared type"));
+    assert!(spec.contains("A postfix `?` is a propagation"));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("- Outcome: `Outcome` is predeclared"));
+    assert!(card.contains("let x: i64 = call(...)?;"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("- **Outcome**: `Outcome` is predeclared"));
+    assert!(readme.contains("| E3045 | Propagation needs a function returning Outcome |"));
+}

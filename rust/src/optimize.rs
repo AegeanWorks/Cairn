@@ -697,6 +697,7 @@ fn read_slots(expression: &Expr, acc: &mut SlotSet) {
             read_slots(right, acc);
         }
         Expr::Cast { inner, .. } => read_slots(inner, acc),
+        Expr::Try { inner, .. } => read_slots(inner, acc),
         Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::FLit { .. } => {}
     }
 }
@@ -727,6 +728,7 @@ fn mentions_slot_expr(expression: &Expr, slot: i64) -> bool {
             mentions_slot_expr(left, slot) || mentions_slot_expr(right, slot)
         }
         Expr::Cast { inner, .. } => mentions_slot_expr(inner, slot),
+        Expr::Try { inner, .. } => mentions_slot_expr(inner, slot),
         Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::FLit { .. } => false,
     }
 }
@@ -790,6 +792,7 @@ fn count_reads_expr(expression: &Expr, slot: i64) -> usize {
             count_reads_expr(left, slot) + count_reads_expr(right, slot)
         }
         Expr::Cast { inner, .. } => count_reads_expr(inner, slot),
+        Expr::Try { inner, .. } => count_reads_expr(inner, slot),
         Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::FLit { .. } => 0,
     }
 }
@@ -904,6 +907,7 @@ fn add_read_counts_expr(expression: &Expr, counts: &mut ReadCounts) {
             add_read_counts_expr(right, counts);
         }
         Expr::Cast { inner, .. } => add_read_counts_expr(inner, counts),
+        Expr::Try { inner, .. } => add_read_counts_expr(inner, counts),
         Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::FLit { .. } => {}
     }
 }
@@ -1198,6 +1202,7 @@ fn replace_slot_expr(expression: &mut Expr, slot: i64, replacement: &Expr) {
             replace_slot_expr(right, slot, replacement);
         }
         Expr::Cast { inner, .. } => replace_slot_expr(inner, slot, replacement),
+        Expr::Try { inner, .. } => replace_slot_expr(inner, slot, replacement),
         Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::Name { .. }
         | Expr::FLit { .. } => {}
     }
@@ -1392,6 +1397,7 @@ fn algebraic_expression_in_place(expression: &mut Expr) -> bool {
         | Expr::ArrayLiteral { .. } | Expr::ArrayFill { .. } | Expr::Index { .. } => false,
         Expr::FLit { .. } | Expr::FBinary { .. } => false,
         Expr::Cast { inner, to_float, .. } => *to_float && algebraic_expression_in_place(inner),
+        Expr::Try { .. } => false,
         Expr::Parens { inner, .. } => algebraic_expression_in_place(inner),
         Expr::Unary { operand, .. } => algebraic_expression_in_place(operand),
         Expr::Call { arguments, .. } => {
@@ -2293,6 +2299,10 @@ fn clone_with_literal(expression: &Expr, slot: i64, value: i128) -> Expr {
             span: *span,
             inner: Box::new(clone_with_literal(inner, slot, value)),
         },
+        Expr::Try { span, inner } => Expr::Try {
+            span: *span,
+            inner: Box::new(clone_with_literal(inner, slot, value)),
+        },
         Expr::Unary { span, op, operand } => Expr::Unary {
             span: *span,
             op: op.clone(),
@@ -2706,6 +2716,7 @@ fn node_count(expression: &Expr) -> usize {
             1 + node_count(left) + node_count(right)
         }
         Expr::Cast { inner, .. } => 1 + node_count(inner),
+        Expr::Try { inner, .. } => 1 + node_count(inner),
     }
 }
 
@@ -2718,6 +2729,8 @@ fn single_return_bodies(program: &Program) -> InlineBodies {
     // alone (ADR-391, ADR-394).
     let aggregates: Vec<&str> = program.structs.iter().map(|declared| declared.name.as_ref())
         .chain(program.enums.iter().map(|declared| declared.name.as_ref()))
+        // Outcome is predeclared, not declared in the program (ADR-730).
+        .chain(std::iter::once("Outcome"))
         .collect();
     for function in &program.functions {
         if aggregates.contains(&function.return_type.as_str()) {
@@ -4206,6 +4219,7 @@ fn expression_has_multiply(expression: &Expr) -> bool {
             op == "*" || expression_has_multiply(left) || expression_has_multiply(right)
         }
         Expr::Cast { inner, .. } => expression_has_multiply(inner),
+        Expr::Try { inner, .. } => expression_has_multiply(inner),
         Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::Name { .. }
         | Expr::FLit { .. } => false,
     }

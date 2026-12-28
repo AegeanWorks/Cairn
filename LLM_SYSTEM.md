@@ -87,6 +87,12 @@ return 0;
   in `xmm0`), `[]T`, a struct or an enum (aggregate returns move one word per slot in
   rax/rdx/r8/r9, at most four). ASCII
   names, no shadowing, flat function scope, every slot zeroed on entry.
+- Outcome: `Outcome` is predeclared (`Ok(i64)`, `Err(i64)`; the three names are
+  reserved). Build it in a binding or directly: `let r: Outcome = Ok(v);`,
+  `return Ok(v);`, `return Err(c);` in an `Outcome` function; match it with
+  `match r { Ok(v) => { ... } Err(c) => { ... } }`. Propagate with
+  `let x: i64 = call(...)?;` inside an `Outcome` function: an `Ok` payload binds, an
+  `Err` returns early with its code (`E3044`-`E3047`).
 
 ## Builtins (the whole standard library)
 Printers (return their argument): `print(x)` decimal + newline; `print_char(c)` one byte,

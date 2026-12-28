@@ -557,6 +557,7 @@ impl Analyzer {
 
     /// Check the whole program; return every diagnostic at once if any was found.
     pub fn analyze(mut self, program: &mut Program, path: &str) -> Result<(), DiagnosticError> {
+        self.predeclare_outcome();
         self.collect_structs(program, path);
         self.collect_enums(program, path);
         self.collect_functions(program, path);
@@ -712,9 +713,30 @@ impl Analyzer {
         }
     }
     /// Register every `enum`: integer payloads only, unique variant names across
+    /// ADR-730: the one predeclared type. Every program has `Outcome`, `Ok`
+    /// and `Err` before its own declarations; the names are reserved and the
+    /// layout is fixed: tag 0 is Ok, tag 1 is Err, each carrying one i64.
+    fn predeclare_outcome(&mut self) {
+        self.enum_names.push(Cow::Borrowed("Outcome"));
+        self.enums.insert(Cow::Borrowed("Outcome"), Arc::new(EnumLayout {
+            variants: vec![
+                (Cow::Borrowed("Ok"), vec![(0, false)]),
+                (Cow::Borrowed("Err"), vec![(0, false)]),
+            ],
+            payload: 1,
+            slots: 2,
+        }));
+        self.variant_owners.insert(Cow::Borrowed("Ok"), (0, 0));
+        self.variant_owners.insert(Cow::Borrowed("Err"), (0, 1));
+    }
+
     /// the file because a constructor is a plain call (ADR-393).
     fn collect_enums(&mut self, program: &Program, path: &str) {
         for declared in &program.enums {
+            if declared.name == "Outcome" {
+                self.report("E3031", "enum 'Outcome' is predeclared", "Rename the enum; Outcome, Ok and Err are built in (ADR-730).", declared.span, path);
+                continue;
+            }
             if self.enums.contains_key(&declared.name) || self.structs.contains_key(&declared.name) {
                 self.report("E3031", &format!("enum '{}' is declared twice", declared.name), "Keep one definition, or rename one of them.", declared.span, path);
                 continue;
@@ -730,6 +752,8 @@ impl Analyzer {
                 if let Some(&(owner, _)) = self.variant_owners.get(variant.name.as_ref()) {
                     if owner == enum_id {
                         self.report("E3031", &format!("variant '{}' is declared twice", variant.name), "Give each variant a distinct name.", variant.span, path);
+                    } else if owner == 0 {
+                        self.report("E3031", &format!("variant '{}' is predeclared by Outcome", variant.name), "Rename the variant; Ok and Err belong to the predeclared Outcome enum (ADR-730).", variant.span, path);
                     } else {
                         self.report("E3031", &format!("variant '{}' is already used by another enum", variant.name), "Variant constructors share one namespace; rename one.", variant.span, path);
                     }
@@ -809,6 +833,15 @@ impl Analyzer {
         for declared in &program.structs {
             if self.structs.contains_key(&declared.name) {
                 self.report("E3025", &format!("struct '{}' is defined twice", declared.name), "Keep one definition, or rename one of them.", declared.span, path);
+                continue;
+            }
+            if self.enums.contains_key(&declared.name) {
+                let message = if declared.name == "Outcome" {
+                    "struct 'Outcome' collides with the predeclared enum".to_string()
+                } else {
+                    format!("'{}' is already an enum", declared.name)
+                };
+                self.report("E3025", &message, "Rename the struct.", declared.span, path);
                 continue;
             }
             if self.arities.contains_key(&declared.name) || is_builtin(&declared.name) {
@@ -1185,6 +1218,12 @@ impl Analyzer {
             }
             Stmt::For { .. } => self.check_for(statement, path),
             Stmt::Return { value, .. } => {
+                if let Some(id) = self.enum_id(&self.current_return) {
+                    // ADR-730: `return Ok(v);` and `return Err(c);` build the same
+                    // EnumLiteral a binding would; a foreign variant reports E3034.
+                    let return_type = self.current_return.clone();
+                    self.rewrite_enum_literal(value, &return_type, id, path);
+                }
                 if self.aggregate_slots(&self.current_return).is_some() {
                     let acceptable = match value.unwrap_parens() {
                         Expr::Name { name: source, .. } => self.lookup_binding(source).is_some_and(|binding| {
@@ -1193,6 +1232,7 @@ impl Analyzer {
                             binding.struct_id == struct_id.unwrap_or(NO_STRUCT)
                                 && binding.enum_id == enum_id.unwrap_or(NO_ENUM)
                         }),
+                        Expr::EnumLiteral { .. } => true,
                         Expr::Call { name: callee, .. } => self.returns.get(callee.as_ref())
                             .is_some_and(|declared| *declared == self.current_return)
                             || self.builtin_return(callee.as_ref()) == Some(self.current_return.as_str()),
@@ -1200,6 +1240,12 @@ impl Analyzer {
                     };
                     if !acceptable {
                         self.report("E3038", &format!("this function returns '{}'", self.current_return), "Return a binding of that type, or a call that returns it; a literal or scalar has no slots of its own.", value.span(), path);
+                    }
+                } else if let Expr::Call { name: callee, .. } = value.unwrap_parens() {
+                    if let Some(owner) = self.variant_owner(callee) {
+                        let owner_name = self.enum_names[owner as usize].clone();
+                        let fix = format!("Return a value of the declared type, or change the return type to '{}'.", owner_name);
+                        self.report("E3038", &format!("this function returns '{}'; '{}' builds a value of '{}'", self.current_return, callee, owner_name), &fix, value.span(), path);
                     }
                 }
                 let saved_literal_max = self.literal_max;
@@ -1384,6 +1430,7 @@ impl Analyzer {
                 self.report("E3042", &format!("'{}' returns no value", callee), "Call it as a statement, or declare a return type.", value.span(), path);
             }
         }
+        let try_binding = self.check_try_initializer(value, type_name, size.is_some(), path);
         self.check_binding_initializer(value, name, *span, size, path);
         if size.is_some() {
             // Array elements share the declared element type: an i64 array
@@ -1473,6 +1520,7 @@ impl Analyzer {
             match value.unwrap_parens() {
                 Expr::StrLiteral { bytes: true, .. } | Expr::Name { .. } => {}
                 Expr::Index { slice_all: true, .. } => {}
+                Expr::Try { .. } => {}
                 Expr::Call { name: callee, .. } => {
                     let returns_slice = self.builtin_return(callee.as_ref())
                         .is_some_and(|declared| declared.starts_with("[]"))
@@ -1499,6 +1547,7 @@ impl Analyzer {
         } else if let Some(id) = struct_id {
             match value.unwrap_parens() {
                 Expr::StructLiteral { .. } => {}
+                Expr::Try { .. } => {}
                 Expr::Call { name: callee, .. }
                     if self.returns.get(callee.as_ref()).is_some_and(|t| t == type_name)
                         || self.builtin_return(callee.as_ref()) == Some(type_name.as_str()) => {}
@@ -1514,6 +1563,7 @@ impl Analyzer {
         } else if let Some(id) = enum_id {
             match value.unwrap_parens() {
                 Expr::EnumLiteral { .. } => {}
+                Expr::Try { .. } => {}
                 Expr::Call { name: callee, .. }
                     if self.returns.get(callee.as_ref()).is_some_and(|t| t == type_name) => {}
                 Expr::Name { name: source, span: at, .. } => {
@@ -1525,7 +1575,7 @@ impl Analyzer {
                 }
                 other => self.report("E3033", &format!("the initializer of enum '{}' is not a variant", name), "Construct it as 'Variant(value, ...)'.", other.span(), path),
             }
-        } else {
+        } else if !try_binding {
             let value_float = self.float_of(value);
             if declared_float && !value_float {
                 self.report(
@@ -1622,6 +1672,48 @@ impl Analyzer {
         if let Some((span, variant, tag, arguments)) = rewrite {
             *value = Expr::EnumLiteral { span, enum_name, variant, arguments, tag, base_slot: -1 };
         }
+    }
+
+    /// `let x: i64 = expr?;` (ADR-730): `?` unwraps the Ok payload of an
+    /// Outcome value or returns the Err outcome from the enclosing function.
+    /// Answers whether `value` is a `?` expression, valid or not, so the caller
+    /// skips its ordinary initializer type checks and does not double-report.
+    fn check_try_initializer(&mut self, value: &Expr, type_name: &str, sized: bool, path: &str) -> bool {
+        let Expr::Try { span, inner } = value.unwrap_parens() else { return false };
+        if sized || type_name != "i64" {
+            self.report(
+                "E3047",
+                &format!("a binding initialized with '?' must be i64, not '{}'", type_name),
+                "Declare it 'let name: i64 = call(...)?;'.",
+                *span,
+                path,
+            );
+        }
+        if self.current_return != "Outcome" {
+            self.report(
+                "E3045",
+                "'?' needs a function returning Outcome",
+                "Return Outcome from this function, or match the outcome explicitly.",
+                *span,
+                path,
+            );
+            return true;
+        }
+        let outcome = match inner.unwrap_parens() {
+            Expr::Name { name, .. } => self.lookup_binding(name).is_some_and(|binding| binding.enum_id == 0),
+            Expr::Call { name, .. } => self.returns.get(name.as_ref()).is_some_and(|declared| declared == "Outcome"),
+            _ => false,
+        };
+        if !outcome {
+            self.report(
+                "E3046",
+                "'?' needs an Outcome value",
+                "Apply it to a call returning Outcome or to a binding of Outcome.",
+                inner.span(),
+                path,
+            );
+        }
+        true
     }
 
     /// `match value { ... }`: exhaustive, one arm per variant, payload bindings
@@ -1757,6 +1849,11 @@ impl Analyzer {
             }
             Expr::EnumLiteral { arguments, .. } => {
                 for argument in arguments.iter_mut() { self.check_expression(argument, path); }
+            }
+            Expr::Try { inner, .. } => {
+                // Valid `?` context is checked in check_binding; here the call
+                // or name inside still needs its own checks (ADR-730).
+                self.check_expression(inner, path);
             }
             Expr::ArrayLiteral { elements, .. } => {
                 for element in elements.iter_mut() {
@@ -2318,6 +2415,15 @@ impl Analyzer {
             }
             Expr::EnumLiteral { arguments, .. } => {
                 for argument in arguments.iter_mut() { self.check_expression(argument, path); }
+            }
+            Expr::Try { span, .. } => {
+                self.report(
+                    "E3044",
+                    "'?' is only valid as the whole initializer of a binding",
+                    "Write 'let name: i64 = call(...)?;' in a function returning Outcome.",
+                    *span,
+                    path,
+                );
             }
             Expr::IntLiteral { span, value } => {
                 if *value > self.literal_max {

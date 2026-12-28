@@ -105,6 +105,7 @@ fn expr(node: &Expr) -> String {
             expr(operand),
             expr(index)
         ),
+        Expr::Try { span: at, inner } => format!("TRY[{}]({})", span(*at), expr(inner)),
     }
 }
 

@@ -657,12 +657,13 @@ fn signatures_type_a_call() {
     )
     .unwrap();
     let path = file.to_string_lossy().replace('\\', "/");
-    assert_eq!(run_with_core("sig-call", &sig_probe_program(&path)), "2\n2\n0\n");
+    // Two declared functions plus the two predeclared Outcome variants (ADR-730).
+    assert_eq!(run_with_core("sig-call", &sig_probe_program(&path)), "2\n4\n0\n");
 
     let bad = folder.join("unknown.crn");
     std::fs::write(&bad, "fn bad() -> i64 { return nope(); }\n").unwrap();
     let bad_path = bad.to_string_lossy().replace('\\', "/");
-    assert_eq!(run_with_core("sig-unknown", &sig_probe_program(&bad_path)), "1\n1\n1\n");
+    assert_eq!(run_with_core("sig-unknown", &sig_probe_program(&bad_path)), "1\n3\n1\n");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -771,7 +772,7 @@ fn a_call_to_a_later_function_types() {
     )
     .unwrap();
     let path = file.to_string_lossy().replace('\\', "/");
-    assert_eq!(run_with_core("later-run", &sig_probe_program(&path)), "2\n2\n0\n");
+    assert_eq!(run_with_core("later-run", &sig_probe_program(&path)), "2\n4\n0\n");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -816,7 +817,7 @@ fn a_multi_argument_call_in_a_condition_reads_its_first_argument() {
     // The invariant is the walk: both functions are found and signed. The
     // residual diagnostic is the checker's own gap, not the argument cursor.
     let report = run_with_core("arg-run", &sig_probe_program(&path));
-    assert!(report.starts_with("2\n2\n"), "report: {report}");
+    assert!(report.starts_with("2\n4\n"), "report: {report}");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -834,7 +835,7 @@ fn a_field_access_keeps_the_statement_chain() {
     .unwrap();
     let path = file.to_string_lossy().replace('\\', "/");
     let report = run_with_core("field-run", &sig_probe_program(&path));
-    assert!(report.starts_with("2\n2\n"), "report: {report}");
+    assert!(report.starts_with("2\n4\n"), "report: {report}");
     let _ = std::fs::remove_dir_all(&folder);
 }
 

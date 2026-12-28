@@ -179,12 +179,8 @@ enum Token {
     Float(i64, i64),
 }
 
-// The outcome enum: a value or an error code, matched on by callers instead
-// of sentinel returns (ADR-603).
-enum Outcome {
-    Ok(i64),
-    Err(i64),
-}
+// Outcome, Ok and Err are predeclared by the language (ADR-730); the helpers
+// below keep the value-or-error-code convention of ADR-603.
 
 fn outcome_ok(value: i64) -> Outcome {
     let made: Outcome = Ok(value);
@@ -6791,6 +6787,10 @@ fn check_expr(text: []u8, nodes: Buf, types: Buf, sigs: Buf, errors: Buf, id: i6
 fn collect_signatures(text: []u8, tokens: []u8, sigs: Buf, count: i64) -> Buf {
     var index: i64 = 0;
     var out: Buf = sigs;
+    // ADR-730: Ok and Err are predeclared variants, so this scan finds no enum
+    // declaration for them; seed their signatures like a variant constructor.
+    out = sig_push(out, name_hash(b"Ok"), 6);
+    out = sig_push(out, name_hash(b"Err"), 6);
     var j: i64 = 0;
     var mod_pack_c: i64 = 0 - 1;
     var mod_depth_c: i64 = 0 - 1;

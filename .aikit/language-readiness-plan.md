@@ -173,6 +173,16 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
     (predeclared vs library-defined availability); no generic `Result`, no exceptions or
     unwinding; `Option` only if the ADR accepts it; add one propagation form (`?` postfix or
     a `match` helper).
+    - **Landed (2026-12-28, ADR-730)**: `Outcome` is predeclared as
+      `enum Outcome { Ok(i64), Err(i64) }` (reserved names; tag 0 Ok, tag 1 Err);
+      `return Ok(v);` / `return Err(c);` work in any function whose enum is returned;
+      `let x: i64 = call(...)?;` propagates from a call or binding in an
+      `Outcome`-returning function (E3044-E3047). `Option` and a generic `Result` remain
+      non-goals. `lib/core.crn` now uses the predeclared enum (its own front-end seeds
+      Ok/Err signatures). Also fixed the `foreign_inline_possible` /
+      `try_emit_foreign_inline` drift that skipped an argument load for aggregate-returning
+      callees. Shared-struct/enum aggregate return already existed for user enums; no GC.
+      Remaining: 3b (general aggregate fields) and 3c (sret return cap, extern layout).
   - **3b - general aggregates**: allow `f64`, slices, nested structs and enums as struct
     fields and enum payload data; define their slot layout and update
     `rust/tests/suite/layout.rs`, `capabilities.layout` and SPEC §7. Verified: `layout.rs`

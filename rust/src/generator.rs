@@ -2634,6 +2634,7 @@ impl<'a> CodeGenerator<'a> {
                     || Self::reads_slot_in_home(right, destination, homes)
             }
             Expr::Cast { inner, .. } => Self::reads_slot_in_home(inner, destination, homes),
+            Expr::Try { inner, .. } => Self::reads_slot_in_home(inner, destination, homes),
             Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::FLit { .. } => false,
         }
     }
@@ -3171,6 +3172,22 @@ impl<'a> CodeGenerator<'a> {
                 for word in 0..self.current_return_aggregate {
                     let register = crate::codegen::RETURN_REGISTERS[word as usize];
                     self.load_slot(*slot + word, register, homes);
+                }
+            }
+            // `return Variant(a, b);` (ADR-730): the payload words are evaluated
+            // and parked, then the tag lands in the first word and the payload
+            // words pop into the remaining return registers in order.
+            Expr::EnumLiteral { tag, arguments, .. } => {
+                for argument in arguments {
+                    self.emit_expression(argument, homes);
+                    self.assembler.push("rax");
+                    self.depth += 8;
+                }
+                self.assembler.mov_imm64("rax", *tag as i64);
+                for index in (0..arguments.len()).rev() {
+                    let register = crate::codegen::RETURN_REGISTERS[index + 1];
+                    self.assembler.pop(register);
+                    self.depth -= 8;
                 }
             }
             // A call already leaves its words in the return registers, so it must
@@ -4983,6 +5000,25 @@ Some((*slot, *index_slot))
             // semantic analysis rejects it.
             Expr::StructLiteral { .. } => self.assembler.xor_zero("rax"),
             Expr::EnumLiteral { .. } => self.assembler.xor_zero("rax"),
+            // `let x: i64 = call()?;` (ADR-730): the call or Outcome binding
+            // leaves the tag in rax and the payload in rdx. Ok is tag 0, so the
+            // payload becomes the value; any other tag returns that outcome
+            // from the enclosing function through the epilogue.
+            Expr::Try { inner, .. } => {
+                match crate::optimize::peel_parens(Some(inner)).unwrap() {
+                    Expr::Name { slot, .. } => {
+                        self.load_slot(*slot, "rax", homes);
+                        self.load_slot(*slot + 1, "rdx", homes);
+                    }
+                    other => self.emit_expression(other, homes),
+                }
+                let ok = self.fresh("try.ok");
+                self.assembler.test("rax");
+                self.assembler.jcc("z", &ok);
+                self.assembler.jmp(&self.epilogue);
+                self.assembler.label(&ok);
+                self.assembler.mov_reg_reg("rax", "rdx");
+            }
             Expr::Call { name, arguments, .. } => self.emit_call(name, arguments, homes),
             Expr::Binary { op, children, .. }
                 if { let crate::syntax::ExprPair { left, right } = &**children;
@@ -6340,6 +6376,35 @@ Some((*slot, *index_slot))
     /// The caller-side argument binding skips an aliased parameter only when
     /// this answers true, so a refused inline can never leave an argument
     /// register holding garbage.
+    /// Callee shape refusals shared by `foreign_inline_possible` (which decides
+    /// whether the alias and shift skips may drop an argument load) and
+    /// `try_emit_foreign_inline` (which must then emit the inline). The two
+    /// cannot drift: when the gate says yes and the emitter says no, the real
+    /// call runs with the skipped argument register unloaded.
+    fn inline_callee_refused(&self, callee: &crate::syntax::Function) -> bool {
+        // An `[N]i64` parameter receives an address, not a value: the copy
+        // machinery moves argument values only, so such callees are not inlined.
+        if callee.parameters.iter().any(|p| p.array_size.is_some()) {
+            return true;
+        }
+        // A slice parameter or return is two words; an aggregate return or
+        // parameter is one word per slot; the copy machinery moves one scalar
+        // word per parameter, so these callees always take the real call
+        // (ADR-391, ADR-394, ADR-730).
+        callee.return_type.starts_with("[]")
+            || (self.struct_first.allows(&callee.return_type)
+                && self.struct_slots.contains_key(&callee.return_type))
+            || (self.enum_first.allows(&callee.return_type)
+                && self.enum_slots.contains_key(&callee.return_type))
+            || callee.parameters.iter().any(|p| {
+                p.type_name.starts_with("[]")
+                    || (self.struct_first.allows(&p.type_name)
+                        && self.struct_slots.contains_key(&p.type_name))
+                    || (self.enum_first.allows(&p.type_name)
+                        && self.enum_slots.contains_key(&p.type_name))
+            })
+    }
+
     fn foreign_inline_possible(&self, name: &str, arguments: &[Expr],
                                homes: &[(i64, &str)]) -> bool {
         if self.returns_float(name) { return false; }
@@ -6348,6 +6413,9 @@ Some((*slot, *index_slot))
         }
         let Some(callee) = self.function_index.get(name).map(|index| &self.functions[*index])
             else { return false };
+        if self.inline_callee_refused(callee) {
+            return false;
+        }
         let parameters = callee.parameters.len();
         if parameters == 0 || parameters > 4
             || callee.slots > crate::codegen::HOME_REGISTERS.len() {
@@ -6425,26 +6493,7 @@ Some((*slot, *index_slot))
         let Some(index) = self.function_index.get(name).copied()
             else { return false };
         let callee = &functions[index];
-        // An `[N]i64` parameter receives an address, not a value: the copy
-        // machinery moves argument values only, so such callees are not inlined.
-        if callee.parameters.iter().any(|p| p.array_size.is_some()) {
-            return false;
-        }
-        // A slice parameter or return is two words; the copy machinery moves one
-        // word per parameter, so slice callees always take the real call (ADR-391).
-        if callee.return_type.starts_with("[]")
-            || (self.struct_first.allows(&callee.return_type)
-                && self.struct_slots.contains_key(&callee.return_type))
-            || (self.enum_first.allows(&callee.return_type)
-                && self.enum_slots.contains_key(&callee.return_type))
-            || callee.parameters.iter().any(|p| {
-                p.type_name.starts_with("[]")
-                    || (self.struct_first.allows(&p.type_name)
-                        && self.struct_slots.contains_key(&p.type_name))
-                    || (self.enum_first.allows(&p.type_name)
-                        && self.enum_slots.contains_key(&p.type_name))
-            })
-        {
+        if self.inline_callee_refused(callee) {
             return false;
         }
         let parameters = callee.parameters.len();
@@ -25104,6 +25153,9 @@ Some((*slot, *index_slot))
         for declared in &program.enums {
             self.enum_first.insert(&declared.name);
         }
+        // `Outcome` is predeclared (ADR-730): one tag slot plus one i64 payload.
+        self.enum_slots.insert("Outcome".to_string(), 2);
+        self.enum_first.insert("Outcome");
         // The library's `Token`: Number, Bytes, Word, Punct, Operator, End,
         // Float, the two-word payloads exactly as the library declares them.
         self.library_token_enum = program.enums.iter().any(|declared| {

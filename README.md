@@ -18,8 +18,7 @@ diagnostics that carry stable codes and a fix.
 ## Core values, each with the command that proves it
 
 Six values decide every trade-off here. Each is a record in `rust/src/values.rs` with its proving
-command and the test that fails when it stops being true, published by
-`rust/target/release/cairn-rs.exe capabilities` and asserted by the Rust test suite.
+command and test, published by `capabilities` and asserted by the Rust test suite.
 
 | Value | What it means here | Prove it with |
 |---|---|---|
@@ -122,8 +121,11 @@ fn main() -> i64 {
   elements, and the argument must be an array of exactly `N` elements of the same type. `main` is
   the entry point, and its return value is the exit code.
 - **Statements**: `let`, `var`, assignment, `if`/`else`, `while`, `for i in a..b` (or `a..=b`;
-  the loop variable is scoped to the loop and `continue` still steps it), `return`, `break`,
+  the loop variable is scoped to the loop and `continue` still steps it), `match`, `return`, `break`,
   `continue`.
+- **Outcome**: `Outcome` is predeclared (`Ok(i64)` and `Err(i64)`); construct it in a binding or
+  with `return Ok(v);` / `return Err(c);` from an `Outcome` function, match it exhaustively, and
+  propagate with `let x: i64 = call(...)?;` (an `Err` returns early). The three names are reserved.
 - **Operators**, C precedence: `|| && | ^ & == != < <= > >= << >> + - * / %`, unary `- ! ~`.
 - **Builtins**: `print(x)` writes the decimal form and a newline, and returns `x`;
   `print_char(c)` writes the low byte of `c` (no newline), `print_hex(x)` writes `x` in
@@ -270,6 +272,10 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3041 | Aggregate assigned from a mismatched value |
 | E3042 | Extern declaration, name or call error |
 | E3043 | Aggregate argument passed to a pointer parameter |
+| E3044 | Propagation operator outside a binding initializer |
+| E3045 | Propagation needs a function returning Outcome |
+| E3046 | Propagation operand is not an Outcome value |
+| E3047 | Binding initialized with propagation is not i64 |
 | E4001 | Linker could not build the image for the target |
 
 `E1002` and `E3002` are reserved and must not be reused.
@@ -351,10 +357,9 @@ design: a rewrite happens only when the result is byte-for-byte what the machine
 | `while 0 { ... }` | Removed: the body never runs |
 | Statements after `return`/`break`/`continue` | Removed: they are unreachable |
 
-`--no-optimize` skips the pass on `build` and `run`; the benchmark harness accepts the
-same flag, so both code paths are compared against the same C twins with
-`python benchmarks/run_benchmarks.py --no-optimize`. `check --json` reports
-how many rewrites the pipeline's own folding performed in the `folded` field.
+`--no-optimize` skips the pass on `build`, `run` and the benchmark harness
+(`python benchmarks/run_benchmarks.py --no-optimize`). `check --json` reports the
+folding rewrite count in `folded`.
 
 Measured effect on the constant-heavy benchmark, same source, nine runs each:
 
@@ -402,12 +407,11 @@ generated code is one instruction per operation; the first six slots stay in reg
 adding baseline columns when a C, C++ or Rust compiler is on `PATH`
 (`baseline: unavailable` otherwise).
 
-Measured on Windows x86-64 with the Rust release build of the compiler, against MinGW
-GCC/G++ 16.2.0 (`-O2`, WinLibs UCRT) and rustc 1.100.0 (pc-windows-gnu). The numbers come from the
-newest clean record in `.aikit/benchmark_history.jsonl`, captured at `86b54cd` (pre-ADR-362), pinned to one CPU (nine rounds per case, best kept; runs drain to
-the null device — pipe capture made the C hex_io twin swing 3.4x). Runs drift about 10 percent: a smaller gap is a tie, not a
-standing, and each case's history lives in its `.aikit/decisions.md` entry. A 10 ms case is mostly
-process spawn, so short rows are noisier than the band implies:
+Measured on Windows x86-64 with the Rust release compiler against MinGW GCC/G++ 16.2.0 (`-O2`)
+and rustc 1.100.0 (pc-windows-gnu). Numbers are the newest clean `.aikit/benchmark_history.jsonl`
+record (`86b54cd`, pre-ADR-362), pinned to one CPU: nine rounds, best kept, drained to the null
+device. Runs drift about 10 percent, so a smaller gap is a tie, not a standing; a 10 ms case is
+mostly process spawn:
 
 | Case | Work | Cairn | C | C++ | Rust | Cairn image |
 |---|---|---|---|---|---|---|
@@ -449,9 +453,8 @@ process spawn, so short rows are noisier than the band implies:
 | rotr | 10,000,000 right-rotate rounds with a masked accumulator | 15.12 ms | 15.56 ms | 15.57 ms | 14.18 ms | 136,704 bytes |
 
 The size column is the historical 86b54cd image size; current images are mostly 4,096-4,608
-bytes (hello and char_stream are 4,096), while recursion emits more (fib30 14,336; farray is
-4,608 after the fill loop). Every program still carries the runtime and the 8 MiB stack
-reserve (ADR-068).
+bytes, while recursion emits more (fib30 14,336). Every program still carries the runtime and
+the 8 MiB stack reserve (ADR-068).
 
 `mulhi` is one IMUL plus a move; it led all three baselines in pinned best-of-9 runs.
 

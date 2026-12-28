@@ -23,12 +23,16 @@ pub struct Build {
     pub folded: usize,
 }
 
-/// True when a program uses a slice, an enum or a `match`; the optimizer does
-/// not yet understand those slot shapes, so the frame path runs instead.
+/// True when a program uses a slice, an enum, a `match` or the predeclared
+/// `Outcome`; the optimizer does not yet understand those slot shapes, so the
+/// frame path runs instead. `Outcome` is not in `program.enums`, so its uses
+/// (return, parameter, binding, variant return, `?`) are matched by name.
 pub fn has_aggregates(program: &Program) -> bool {
     fn walk(block: &crate::syntax::Block) -> bool {
         block.statements.iter().any(|statement| match statement {
-            crate::syntax::Stmt::Let { type_name, .. } => type_name.starts_with("[]"),
+            crate::syntax::Stmt::Let { type_name, .. } => {
+                type_name.starts_with("[]") || type_name == "Outcome"
+            }
             crate::syntax::Stmt::Match { .. } => true,
             crate::syntax::Stmt::If { then_block, else_block, .. } => walk(then_block) || else_block.as_ref().is_some_and(|b| walk(b)),
             crate::syntax::Stmt::While { body, .. } | crate::syntax::Stmt::For { body, .. } => walk(body),
@@ -39,8 +43,11 @@ pub fn has_aggregates(program: &Program) -> bool {
     !program.enums.is_empty()
         || !program.structs.is_empty()
         || program.functions.iter().any(|function| {
-        function.return_type.starts_with("[]")
-            || function.parameters.iter().any(|p| p.type_name.starts_with("[]"))
+        function.return_type == "Outcome"
+            || function.return_type.starts_with("[]")
+            || function.parameters.iter().any(|p| {
+                p.type_name.starts_with("[]") || p.type_name == "Outcome"
+            })
             || walk(&function.body)
     })
 }

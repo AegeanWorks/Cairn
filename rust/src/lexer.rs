@@ -21,7 +21,7 @@ pub const MULTI_CHAR_SYMBOLS: &[&str] = &[
 ];
 
 /// Single-character punctuation and operators.
-pub const SINGLE_CHAR_SYMBOLS: &str = "(){}:,;=+-*/%<>!&|^~[].";
+pub const SINGLE_CHAR_SYMBOLS: &str = "(){}:,;=+-*/%<>!&|^~[].?";
 
 /// The largest literal the scanner admits. `2**63` is allowed so unary minus can fold i64::MIN.
 pub const INT64_MAX: i128 = 9_223_372_036_854_775_807;
@@ -208,6 +208,7 @@ impl Lexer {
             b'~' => "~",
             b'[' => "[",
             b']' => "]",
+            b'?' => "?",
             b'.' => match next {
                 Some(b'.') if bytes.get(self.offset + 2) == Some(&b'=') => "..=",
                 Some(b'.') => "..",

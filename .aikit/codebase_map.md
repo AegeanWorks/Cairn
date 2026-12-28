@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `1932`
 - **Total Rust Types**: `47`
 - **Total Rust Public Functions**: `338`
-- **Total Rust Source Lines**: `45169`
+- **Total Rust Source Lines**: `45382`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`8` module(s)), rust (`79` module(s))
@@ -247,7 +247,7 @@
 
 ### `benchmarks/xorshift.rs` (13 lines)
 
-### `rust/src/builder.rs` (231 lines)
+### `rust/src/builder.rs` (238 lines)
 > Build pipeline: source text to executable bytes.
 - **Types**: `Build`
 - **Functions**: `has_aggregates`, `compile_source`, `expand_imports_owned`, `compile_source_for`, `compile_source_for_owned`, `output_path`, `write_executable`
@@ -256,7 +256,7 @@
 > The incremental build cache (ADR-424).
 - **Functions**: `key`, `entry`, `lookup`, `store`
 
-### `rust/src/capabilities.rs` (663 lines)
+### `rust/src/capabilities.rs` (672 lines)
 > The machine-readable description of the compiler surface.
 - **Functions**: `capabilities_json`
 
@@ -273,7 +273,7 @@
 > Code generation helpers: the pure layer before the `CodeGenerator` class.
 - **Functions**: `function_label`, `slot_offset`, `array_element_base`, `align16`, `slot_of`, `is_leaf`, `has_lowering_call`, `shape_equal`, `rotate_count`, `is_plus_step`, `magic_division_parameters`
 
-### `rust/src/codes.rs` (136 lines)
+### `rust/src/codes.rs` (140 lines)
 > The diagnostic code registry: one record per code the compiler can emit.
 - **Types**: `Code`
 - **Functions**: `by_code`, `codes_by_stage`, `codes_in_source`
@@ -283,7 +283,7 @@
 - **Types**: `Span`, `Diagnostic`, `DiagnosticError`
 - **Functions**: `new`, `point`, `join`, `new`, `to_json`, `render`, `json_string`, `write_json_string`, `message`, `render`, `fail`
 
-### `rust/src/dump.rs` (289 lines)
+### `rust/src/dump.rs` (290 lines)
 > A canonical text dump of the front end, used by `parity.py` to prove that the Rust compiler
 - **Functions**: `program_dump`, `token_dump`, `dump_source`
 
@@ -295,7 +295,7 @@
 > The canonical formatter (ADR-390, ADR-414): one layout, no options.
 - **Functions**: `format_source`, `normalize`
 
-### `rust/src/generator.rs` (25195 lines)
+### `rust/src/generator.rs` (25247 lines)
 > Code generation, first slice: the entry stub and frameless functions with simple expressions.
 - **Types**: `CodeGenerator`
 - **Functions**: `for_target`, `new`, `generate_size`, `generate`
@@ -305,7 +305,7 @@
 - **Types**: `FnvHasher`, `Import`, `ReadOnlyData`, `WritableData`, `Artifact`
 - **Functions**: `new`, `kernel32`, `iat_label`, `iat_label_for`, `label`, `add`, `align`, `len`, `is_empty`, `label`, `reserve`, `align`, `writable_file_len`, `writable_len`
 
-### `rust/src/lexer.rs` (498 lines)
+### `rust/src/lexer.rs` (499 lines)
 > Lexer: source text to a flat token list.
 - **Types**: `Token`, `Lexer`
 - **Functions**: `is_symbol`, `is_keyword`, `new`, `eof_token`, `next_token_result`, `tokenize`, `tokenize`
@@ -325,7 +325,7 @@
 ### `rust/src/main.rs` (1334 lines)
 > Entry point for the Rust compiler: the user-facing commands and the canonical
 
-### `rust/src/optimize.rs` (4644 lines)
+### `rust/src/optimize.rs` (4658 lines)
 > Optimiser core: constant folding and provably safe algebraic identities.
 - **Types**: `Optimizer`
 - **Functions**: `wrap`, `truncate_division`, `constant`, `peel_parens`, `fold_constant`, `fold_unary`, `has_call`, `contains_index`, `may_trap`, `flatten`, `reachable`, `new`, `fold_program`, `fold_program_mut`, `fold`, `lower_for_loops`, `lower_for_loops_mut`, `apply_copy_propagation`, `apply_algebraic_simplification`, `apply_countdown_latches`, `apply_counted_loop_duplication`, `apply_constant_loop_unrolling`, `apply_shift_loop_unrolling`, `apply_pure_inlining`, `apply_odd_pair_fusion`, `apply_bottom_test_rotation`, `apply_loop_invariant_hoisting`, `apply_induction_strength_reduction`, `apply_float_pair_rotation`
@@ -335,7 +335,7 @@
 - **Types**: `Job`, `Outcome`
 - **Functions**: `run`
 
-### `rust/src/parser.rs` (1758 lines)
+### `rust/src/parser.rs` (1772 lines)
 > Parser: recursive descent over the token list.
 - **Types**: `Parser`
 - **Functions**: `new`, `from_source`, `parse_program`, `parse`, `parse_owned`
@@ -354,7 +354,7 @@
 > Runtime helpers emitted into every executable.
 - **Functions**: `emit_arg_fill`, `emit_argc`, `emit_arg_byte`, `emit_read_char`, `emit_out_flush`, `emit_out_append`, `emit_out_flush_work_linux`, `emit_div_zero_linux`, `emit_linux_stubs`, `emit_argc_linux`, `emit_arg_byte_linux`, `emit_read_char_linux`, `emit_out_flush_work`, `emit_print_i64`, `emit_print_char`, `emit_print_hex`, `emit_popcount`, `emit_clz`, `emit_print_str`, `emit_str_len`, `emit_str_byte`, `emit_div_zero`, `emit_print_float`, `emit_runtime`, `emit_all`
 
-### `rust/src/sema.rs` (3079 lines)
+### `rust/src/sema.rs` (3185 lines)
 > Semantic analysis: names, arity, mutability and return-path checks.
 - **Types**: `Analyzer`
 - **Functions**: `builtin_arity`, `new`, `analyze`, `emitted_return`, `analyze`, `analyze_source`
@@ -363,7 +363,7 @@
 > A tiny artifact spec used by the byte-level parity check. Both implementations read the same
 - **Functions**: `load`, `dump`
 
-### `rust/src/syntax.rs` (361 lines)
+### `rust/src/syntax.rs` (366 lines)
 > Syntax tree: one variant per construct, each carrying its source span.
 - **Types**: `Op`, `ExprPair`, `Expr`, `Block`, `Stmt`, `Parameter`, `Function`, `FieldDecl`, `StructDecl`, `VariantDecl`, `EnumDecl`, `MatchArm`, `ConstDecl`, `ExternDecl`, `Program`
 - **Functions**: `new`, `as_str`, `span`, `as_int`, `as_name`, `unwrap_parens`, `unwrap_parens_mut`, `span`

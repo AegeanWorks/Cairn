@@ -58,7 +58,7 @@ keyword      ::= fn | let | var | if | else | while | for | in | as | return | b
                | struct | enum | match | const | extern | mod
 symbol       ::= "..=" | ".." | "=>" | "->" | "==" | "!=" | "<=" | ">=" | "&&" | "||" | "<<" | ">>"
                | "(" | ")" | "{" | "}" | "," | ":" | ";" | "=" | "+" | "-" | "*" | "/" | "%"
-               | "<" | ">" | "!" | "&" | "|" | "^" | "~" | "."
+               | "<" | ">" | "!" | "&" | "|" | "^" | "~" | "." | "?"
 ```
 
 Whitespace separates tokens. Anything else is `E1001`. An integer above
@@ -88,7 +88,9 @@ unsigned value) and `u64` (64-bit unsigned value). Any other scalar type name is
 `E2002`. Besides the scalars the type surface is: arrays `[N]T` (homogeneous,
 `T` one of the six scalar types, §5.2), checked slices `[]T`, structs
 `struct Name { field: T, ... }` and enums `enum Name { Variant, Variant(T, ...) }`
-(§10). There are no strings-as-values (a string literal is a NUL-terminated `i64`
+(§10). The one predeclared type is the enum `Outcome { Ok(i64), Err(i64) }` (§6.5):
+`Outcome`, `Ok` and `Err` are reserved names (`E3031` or `E3025` if declared). There
+are no strings-as-values (a string literal is a NUL-terminated `i64`
 handle and byte slices `b"..."` cover byte data), no classes, interfaces, pointers,
 generics, function types, closures, or `Result`. `i64` and `f64` never mix implicitly: an `i64` where `f64` is
 expected, or the reverse, is `E3020`; an operator with no form for the operand type is
@@ -250,6 +252,23 @@ a[i] = expr;   store into element i
   in a frame scratch slot so the value's own calls and register use cannot clobber it.
   Evaluation order is index, then value.
 
+### 6.5 Outcome and propagation
+
+`Outcome`, `Ok` and `Err` are predeclared (§4). An `Outcome` is a two-slot enum value
+(tag `0` Ok, tag `1` Err) whose payload is one `i64`. `Ok(v)` and `Err(c)` construct it
+in a binding (`let r: Outcome = Ok(v);`) or directly in a `return` of a function whose
+return type is that enum (`return Ok(v);`, `return Err(c);`); a variant of another enum
+is `E3034`, a variant returned where its enum is not the return type is `E3038`, and a
+wrong payload count or type is `E3033` or `E3020`.
+
+`expr?` propagates. It is valid only as the whole initializer of an `i64` binding in a
+function returning `Outcome` (`let x: i64 = call(...)?;`). The operand must be a call
+returning `Outcome` or a binding of `Outcome` (`E3046`). When the tag is Ok the binding
+takes the payload; otherwise the enclosing function returns that same `Err` outcome at
+once, preserving its code. A misplaced `?` is `E3044`, a function that does not return
+`Outcome` is `E3045`, and a binding of another type is `E3047`. `?` is postfix and binds
+tighter than every operator, `as` included.
+
 ## 7. Defined semantics
 
 | Question | Answer (no undefined behaviour here) |
@@ -345,11 +364,14 @@ an `i64` or an `f64`. A float return is in `xmm0`. There is no Microsoft 32-byte
 store: no foreign code is called, so the private contract only has to satisfy itself;
 a debugger sees rbp-chained frames either way.
 
-## 9. No dependency injection, no prelude
+## 9. No dependency injection, one predeclared type
 
 There is no container, no interface, no `use`, no standard library beyond
-§10. A program that needs a service takes an `i64`/`f64`, returns one, or prints
-one. (Divergence from Alloy SPEC §§9–10, recorded deliberately.)
+§10. The single exception to "no prelude" is `Outcome` with its variants `Ok(i64)` and
+`Err(i64)` (ADR-730), the one type predeclared in every program; every other type a
+program uses it declares or imports. A program that needs a service takes an
+`i64`/`f64`, returns one, or prints one. (Divergence from Alloy SPEC §§9–10, recorded
+deliberately.)
 
 ## 10. Standard surface
 
@@ -361,6 +383,11 @@ The entries below are the original core and the forms the manifest cannot expres
   (including a non-negative `usize`, `u8`, `u32` or `u64`); float (`1.5`, `2.0e-2`, `1e3`, finite only);
   `true`/`false`; read-only string literals (`"bytes"`, double-quoted, NUL-terminated,
   strengthened to an `i64` handle). Casts: `expr as i64|f64|usize|u8|u32|u64`. A `*u8` extern parameter takes a `[]u8` (its data word), a literal (a NUL-terminated copy) or an integer address; the length is a separate parameter and a slice is not automatically terminated (ADR-404).
+- Outcome (ADR-730): `Outcome` is predeclared as `enum Outcome { Ok(i64), Err(i64) }`.
+  Construct it in a binding or with `return Ok(v);` / `return Err(c);` from an `Outcome`
+  function, `match` it exhaustively, and propagate with `let x: i64 = call(...)?;` (§6.5).
+  `lib/core.crn` keeps `outcome_ok`, `outcome_err`, `outcome_value` and `outcome_is_ok`
+  over the predeclared enum.
 
 An `extern fn` takes at most sixteen scalar parameters; the first four ride `rcx`, `rdx`, `r8` and `r9`, the rest are placed above a thirty-two-byte shadow space (ADR-405).
 
@@ -515,7 +542,7 @@ expr         ::= binary-expr
 cast-expr    ::= unary-expr { "as" scalar-type }
 binary-expr  ::= cast-expr { binop cast-expr }
 unary-expr   ::= ("-" | "!" | "~") unary-expr | postfix
-postfix      ::= primary { "[" expr "]" | "." ident }
+postfix      ::= primary { "[" expr "]" | "." ident | "?" }
 primary      ::= int | float | "true" | "false" | string | byte-string | ident
                | call | "(" expr ")" | array-literal
 call         ::= ident "(" [ expr { "," expr } ] ")"
@@ -524,7 +551,9 @@ call         ::= ident "(" [ expr { "," expr } ] ")"
 A float literal needs digits on both sides of its dot; `0..10` stays an integer
 range because the dot is followed by another dot. An `expr-stmt` is valid only when `expr` is an assignment to a name
 (`E2003` otherwise), a struct-field assignment or a call, optionally parenthesised (`E2004` otherwise).
-A `match` is a statement, never an expression. Operator precedence and associativity follow the tiers in §6.1; `-x`, `!x`
+A `match` is a statement, never an expression. A postfix `?` is a propagation and is
+legal only as the whole initializer of an `i64` binding in an `Outcome` function (§6.5).
+Operator precedence and associativity follow the tiers in §6.1; `-x`, `!x`
 and `~x` bind tightest and nest right-associatively.
 
 ## 14. Style rules for generated code
@@ -538,8 +567,10 @@ An LLM writing Cairn MUST:
 5. Put `main` as `fn main() -> i64` with no parameters.
 6. Name files `*.crn`; import other files with top-level `import "relative/path.crn";`.
 7. Never invent string variables, file-based modules, packages, `use`, generics, closures, classes,
-   traits, lifetimes, `unsafe`, or exceptions. Inline `mod` blocks and the builtins
-   `capabilities` publishes are the whole surface; a builtin beyond it does not exist.
+   traits, lifetimes, `unsafe`, or exceptions. Inline `mod` blocks, the predeclared
+   `Outcome`/`Ok`/`Err` and the builtins `capabilities` publishes are the whole surface;
+   a builtin beyond it does not exist. Use `return Ok(v);`/`return Err(c);` and
+   `let x: i64 = call(...)?;` only in functions returning `Outcome`.
 
 Illegal (do not emit):
 
@@ -579,6 +610,7 @@ A source file is valid Cairn 0.2 if every box ticks:
       `var name: [N]T = [v; N];` / `var name: [N]T = [e0, e1, ...];`, or a struct, enum or slice
       initializer, with `T` a declared type, never redeclared
 - [ ] No scalar type name besides `i64`, `f64`, `usize`, `u8`, `u32` and `u64` appears (`[N]T` array annotations excepted)
+- [ ] `Outcome`, `Ok` and `Err` are used as predeclared (never declared); `?` sits only as the whole initializer of an `i64` binding in a function returning `Outcome` (§6.5)
 - [ ] Every `i64`/`f64` crossing is an explicit `as` cast; no implicit mix (`E3019`/`E3020`)
 - [ ] Every `usize`/`u8`/`u32`/`u64` value is non-negative and within its range (`E3022`/`E3023`/`E1003`)
 - [ ] Float literals are finite and use digits on both sides of the dot
@@ -592,7 +624,7 @@ A source file is valid Cairn 0.2 if every box ticks:
 
 Non-goals for 0.2.0 (explicit): `u64` operator typing (the `u*` builtins carry the
 unsigned comparison, division, remainder and logical shift), classes, interfaces,
-pointers, generics, function types, closures, `Result` and exceptions, threads, GC,
+pointers, generics, function types, closures, a generic `Result` or `Option`, exceptions, threads, GC,
 conditional compilation, package manifests, file-based modules, a `pub` visibility
 keyword, `use` imports, dynamic libraries, Linux `extern` imports, and any standard
 library beyond the builtins `capabilities` publishes. `f64`, `usize`, `u8`, `u32`,
