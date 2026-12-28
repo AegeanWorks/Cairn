@@ -112,9 +112,10 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
       indices introduced by the optimizer are checked       statically at codegen. The remaining gap in the self-hosted emitter
       (`lib/core.crn`) is benign for now: it has no array-index shape among its matched
       C1 functions, and its byte-equality tests all still pass.
-      **Perf**: bounds checks cost about +12-20% on tight array microbenchmarks and +30-40%
-      on data-dependent sorting (`sort`, `quicksort`); check elision by loop-range proof is
-      the follow-up optimization (M2a-opt) and is not part of this wave.
+      **Perf**: clean-window G-004 compare shows `sort` +32.8%, `quicksort` +25.0% and
+      `farray` +20.9% beyond noise (`array_sum` +5.8% and `sieve` +2.9% within noise);
+      check elision by loop-range proof is the follow-up optimization (M2a-opt) and is not
+      part of this wave.
   - **2b - allocation model**: ADR deciding the heap over the arena: `alloc(n)`/`free(p)`
     builtins (or a heap-backed `Buf`), Windows `HeapAlloc`/`VirtualAlloc` and Linux `mmap`
     integrated into the existing per-target branches (`generator.rs` has ~20
