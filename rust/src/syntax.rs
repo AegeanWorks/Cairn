@@ -321,6 +321,8 @@ pub struct EnumDecl {
 
 /// One `Variant(a, b) => { ... }` arm; `tag` and `offsets` are filled by
 /// semantic analysis (the variant's index and each binding's payload slot).
+/// `source_offsets` is each binding's offset inside the variant's payload run
+/// and `binding_widths` its slot count (1, or 2 for a slice binding, ADR-735).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MatchArm {
     pub span: Span,
@@ -329,6 +331,8 @@ pub struct MatchArm {
     pub body: Block,
     pub tag: u16,
     pub offsets: Vec<i64>,
+    pub source_offsets: Vec<i64>,
+    pub binding_widths: Vec<u8>,
 }
 
 /// A top-level `const NAME: T = expr;` folded at compile time (ADR-396).

@@ -1163,6 +1163,9 @@ pub struct CodeGenerator<'a> {
     /// Per declared enum, per variant (in declaration order), which payload
     /// positions hold f64 (ADR-731).
     enum_float_payloads: FastMap<String, Vec<Vec<bool>>>,
+    /// Per declared enum, per variant, which payload positions are slices
+    /// (ADR-735): a slice payload occupies two slots (data, length).
+    enum_slice_fields: FastMap<String, Vec<Vec<bool>>>,
     /// The program declares the library's own `Token` shape (seven variants in
     /// the library's order). The native `token_at` lowering (ADR-625) needs it:
     /// a user enum that happens to be named `Token` must keep its own body.
@@ -1595,6 +1598,7 @@ impl<'a> CodeGenerator<'a> {
             enum_slots: FastMap::default(),
             enum_first: FirstByteFilter::default(),
             enum_float_payloads: FastMap::default(),
+            enum_slice_fields: FastMap::default(),
             library_token_enum: false,
             const_tables: FastMap::default(),
             const_first: FirstByteFilter::default(),
@@ -3319,9 +3323,24 @@ impl<'a> CodeGenerator<'a> {
             // `return Variant(a, b);` (ADR-730): the payload words are evaluated
             // and parked, then the tag lands in the first word and the payload
             // words pop into the remaining return registers in order. A float
-            // payload rides xmm into rax as its bit pattern (ADR-731).
+            // payload rides xmm into rax as its bit pattern (ADR-731); a slice
+            // payload parks its data word then its length (ADR-735).
             Expr::EnumLiteral { enum_name, tag, arguments, .. } => {
+                let mut words = 0usize;
                 for (index, argument) in arguments.iter().enumerate() {
+                    let is_slice = self.enum_slice_fields.get(enum_name.as_ref())
+                        .and_then(|variants| variants.get(*tag as usize))
+                        .and_then(|mask| mask.get(index).copied())
+                        .unwrap_or(false);
+                    if is_slice {
+                        self.emit_slice_value(argument, homes);
+                        self.assembler.push("rax");
+                        self.depth += 8;
+                        self.assembler.push("rdx");
+                        self.depth += 8;
+                        words += 2;
+                        continue;
+                    }
                     let is_float = self.enum_float_payloads.get(enum_name.as_ref())
                         .and_then(|variants| variants.get(*tag as usize))
                         .and_then(|mask| mask.get(index).copied())
@@ -3334,9 +3353,10 @@ impl<'a> CodeGenerator<'a> {
                     }
                     self.assembler.push("rax");
                     self.depth += 8;
+                    words += 1;
                 }
                 self.assembler.mov_imm64("rax", *tag as i64);
-                for index in (0..arguments.len()).rev() {
+                for index in (0..words).rev() {
                     let register = crate::codegen::RETURN_REGISTERS[index + 1];
                     self.assembler.pop(register);
                     self.depth -= 8;
@@ -3364,7 +3384,23 @@ impl<'a> CodeGenerator<'a> {
                 self.load_slot(0, "rcx", homes);
                 self.assembler.mov_imm64("rax", *tag as i64);
                 self.assembler.mov_store_disp("rcx", 0, "rax");
+                // Payload offsets vary: a slice payload writes two slots
+                // (data word, length), every other payload one (ADR-735).
+                let mut offset = 0i64;
                 for (index, argument) in arguments.iter().enumerate() {
+                    let is_slice = self.enum_slice_fields.get(enum_name.as_ref())
+                        .and_then(|variants| variants.get(*tag as usize))
+                        .and_then(|mask| mask.get(index).copied())
+                        .unwrap_or(false);
+                    if is_slice {
+                        self.emit_slice_value(argument, homes);
+                        // Evaluating the argument may clobber rcx; reload the pointer.
+                        self.load_slot(0, "rcx", homes);
+                        self.assembler.mov_store_disp("rcx", 8 * (1 + offset), "rax");
+                        self.assembler.mov_store_disp("rcx", 8 * (2 + offset), "rdx");
+                        offset += 2;
+                        continue;
+                    }
                     let is_float = self.enum_float_payloads.get(enum_name.as_ref())
                         .and_then(|variants| variants.get(*tag as usize))
                         .and_then(|mask| mask.get(index).copied())
@@ -3377,7 +3413,8 @@ impl<'a> CodeGenerator<'a> {
                     }
                     // Evaluating an argument may clobber rcx; reload the pointer.
                     self.load_slot(0, "rcx", homes);
-                    self.assembler.mov_store_disp("rcx", 8 * (index as i64 + 1), "rax");
+                    self.assembler.mov_store_disp("rcx", 8 * (1 + offset), "rax");
+                    offset += 1;
                 }
             }
             Expr::Call { name, arguments, .. } => {
@@ -3715,7 +3752,19 @@ impl<'a> CodeGenerator<'a> {
                     Expr::EnumLiteral { tag, arguments, .. } => {
                         self.assembler.mov_imm64("rax", *tag as i64);
                         self.store_slot(*slot, "rax", homes);
+                        // Payload offsets vary: a slice payload takes two slots
+                        // (ADR-735), every other payload one.
+                        let mut offset = 0i64;
                         for (index, argument) in arguments.iter().enumerate() {
+                            let is_slice = self.enum_slice_fields.get(type_name)
+                                .and_then(|variants| variants.get(*tag as usize))
+                                .and_then(|mask| mask.get(index).copied())
+                                .unwrap_or(false);
+                            if is_slice {
+                                self.emit_slice_store(*slot + 1 + offset, argument, homes);
+                                offset += 2;
+                                continue;
+                            }
                             let is_float = self.enum_float_payloads.get(type_name)
                                 .and_then(|variants| variants.get(*tag as usize))
                                 .and_then(|mask| mask.get(index).copied())
@@ -3726,7 +3775,8 @@ impl<'a> CodeGenerator<'a> {
                             } else {
                                 self.emit_expression(argument, homes);
                             }
-                            self.store_slot(*slot + 1 + index as i64, "rax", homes);
+                            self.store_slot(*slot + 1 + offset, "rax", homes);
+                            offset += 1;
                         }
                     }
                     Expr::Name { slot: source, .. } => {
@@ -3768,10 +3818,16 @@ impl<'a> CodeGenerator<'a> {
                 for (index, arm) in arms.iter().enumerate() {
                     self.assembler.label(&labels[index]);
                     // Payload bindings are copies, so an arm may reassign the
-                    // scrutinee without changing what its names mean.
+                    // scrutinee without changing what its names mean. A slice
+                    // binding copies two words (ADR-735).
                     for (position, binding_slot) in arm.offsets.iter().enumerate() {
-                        self.load_slot(*tag_slot + 1 + position as i64, "rax", homes);
-                        self.store_slot(*binding_slot, "rax", homes);
+                        let source = *tag_slot + 1
+                            + arm.source_offsets.get(position).copied().unwrap_or(position as i64);
+                        let width = arm.binding_widths.get(position).copied().unwrap_or(1);
+                        for word in 0..width as i64 {
+                            self.load_slot(source + word, "rax", homes);
+                            self.store_slot(*binding_slot + word, "rax", homes);
+                        }
                     }
                     self.emit_block(&arm.body, false, homes);
                     self.assembler.jmp(&end);
@@ -25796,9 +25852,15 @@ Some((*slot, *index_slot))
                 }
             }
         }
+        // A slice payload occupies two slots (data pointer then length, ADR-735).
         self.enum_slots = program.enums.iter()
             .map(|declared| {
-                let payload = declared.variants.iter().map(|variant| variant.payload.len()).max().unwrap_or(0);
+                let payload = declared.variants.iter()
+                    .map(|variant| variant.payload.iter()
+                        .map(|t| if t.starts_with("[]") { 2usize } else { 1 })
+                        .sum::<usize>())
+                    .max()
+                    .unwrap_or(0);
                 (declared.name.to_string(), 1 + payload)
             })
             .collect();
@@ -25817,6 +25879,18 @@ Some((*slot, *index_slot))
             })
             .collect();
         self.enum_float_payloads.insert(
+            "Outcome".to_string(),
+            vec![vec![false], vec![false]],
+        );
+        self.enum_slice_fields = program.enums.iter()
+            .map(|declared| {
+                let variants: Vec<Vec<bool>> = declared.variants.iter()
+                    .map(|variant| variant.payload.iter().map(|t| t.starts_with("[]")).collect::<Vec<bool>>())
+                    .collect();
+                (declared.name.to_string(), variants)
+            })
+            .collect();
+        self.enum_slice_fields.insert(
             "Outcome".to_string(),
             vec![vec![false], vec![false]],
         );

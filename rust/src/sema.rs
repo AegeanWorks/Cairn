@@ -452,8 +452,9 @@ struct StructLayout {
 
 #[derive(Debug)]
 struct EnumLayout {
-    /// Variant name and its payload fields, each (byte width, is f64).
-    variants: Vec<(Cow<'static, str>, Vec<(u8, bool)>)>,
+    /// Variant name and its payload fields, each (byte width, is f64, slice
+    /// stride); a slice payload occupies two slots (ADR-735).
+    variants: Vec<(Cow<'static, str>, Vec<(u8, bool, Option<u8>)>)>,
     /// The widest payload, in slots.
     payload: i64,
     /// The whole value: one tag slot plus the widest payload (ADR-393).
@@ -732,8 +733,8 @@ impl Analyzer {
         self.enum_names.push(Cow::Borrowed("Outcome"));
         self.enums.insert(Cow::Borrowed("Outcome"), Arc::new(EnumLayout {
             variants: vec![
-                (Cow::Borrowed("Ok"), vec![(0, false)]),
-                (Cow::Borrowed("Err"), vec![(0, false)]),
+                (Cow::Borrowed("Ok"), vec![(0, false, None)]),
+                (Cow::Borrowed("Err"), vec![(0, false, None)]),
             ],
             payload: 1,
             slots: 2,
@@ -757,7 +758,7 @@ impl Analyzer {
                 self.report("E3031", &format!("'{}' is already a function or builtin", declared.name), "Rename the enum.", declared.span, path);
                 continue;
             }
-            let mut variants: Vec<(Cow<'static, str>, Vec<(u8, bool)>)> = Vec::new();
+            let mut variants: Vec<(Cow<'static, str>, Vec<(u8, bool, Option<u8>)>)> = Vec::new();
             let enum_id = self.enum_names.len();
             let mut payload = 0i64;
             for variant in &declared.variants {
@@ -777,16 +778,25 @@ impl Analyzer {
                 }
                 let mut fields = Vec::new();
                 let mut bad = false;
+                let mut payload_slots = 0i64;
                 for type_name in &variant.payload {
+                    if type_name.starts_with("[]") {
+                        // A slice payload occupies two slots (data word, length),
+                        // the slice binding layout (ADR-735).
+                        fields.push((0u8, false, Some(slice_stride(type_name))));
+                        payload_slots += 2;
+                        continue;
+                    }
                     if !matches!(type_name.as_str(), "i64" | "usize" | "u8" | "u32" | "u64" | "f64") {
-                        self.report("E3031", &format!("variant '{}' has payload type '{}'", variant.name, type_name), "A payload is one integer scalar or f64 in this wave.", variant.span, path);
+                        self.report("E3031", &format!("variant '{}' has payload type '{}'", variant.name, type_name), "A payload is one integer scalar, f64 or a []T slice in this wave.", variant.span, path);
                         bad = true;
                         continue;
                     }
-                    fields.push((width_of_type(type_name), type_name == "f64"));
+                    fields.push((width_of_type(type_name), type_name == "f64", None));
+                    payload_slots += 1;
                 }
                 if bad { continue; }
-                payload = payload.max(fields.len() as i64);
+                payload = payload.max(payload_slots);
                 self.variant_owners.insert(variant.name.clone(), (enum_id, variants.len()));
                 variants.push((variant.name.clone(), fields));
             }
@@ -1700,8 +1710,12 @@ impl Analyzer {
                 }
                 for (position, argument) in arguments.iter_mut().enumerate() {
                     self.check_expression(argument, path);
-                    if let Some((_, is_float)) = payload.get(position) {
-                        if self.float_of(argument) != *is_float {
+                    if let Some((_, is_float, is_slice)) = payload.get(position) {
+                        if is_slice.is_some() {
+                            if !self.slice_expression(argument) {
+                                self.report("E3020", &format!("payload {} of '{}' is a slice", position + 1, callee), "Pass a slice: a byte literal, a slice binding or a call that returns a slice.", argument.span(), path);
+                            }
+                        } else if self.float_of(argument) != *is_float {
                             self.report("E3020", &format!("payload {} of '{}' is not the declared type", position + 1, callee), "Pass a value of the payload's type.", argument.span(), path);
                         }
                     }
@@ -1807,25 +1821,41 @@ impl Analyzer {
                 self.report("E3033", &format!("variant '{}' has {} payload field(s), the arm binds {}", arm.variant, payload.len(), arm.bindings.len()), "Bind every payload field, or none.", arm.span, path);
             }
             let mut binding_slots = Vec::with_capacity(payload.len());
-            for _ in 0..payload.len() {
-                binding_slots.push(self.new_slot());
+            let mut source_offsets = Vec::with_capacity(payload.len());
+            let mut binding_widths = Vec::with_capacity(payload.len());
+            let mut source_offset = 0i64;
+            for (_, _, is_slice) in payload.iter() {
+                source_offsets.push(source_offset);
+                if is_slice.is_some() {
+                    // A slice payload binding is a two-slot slice run (ADR-735).
+                    binding_slots.push(self.new_array_slots(2, 8));
+                    binding_widths.push(2);
+                    source_offset += 2;
+                } else {
+                    binding_slots.push(self.new_slot());
+                    binding_widths.push(1);
+                    source_offset += 1;
+                }
             }
             arm.offsets = binding_slots.clone();
+            arm.source_offsets = source_offsets;
+            arm.binding_widths = binding_widths;
             for (position, name) in arm.bindings.iter().enumerate() {
                 if self.bindings.contains_key(name) {
                     self.report("E3006", &format!("'{}' is already declared in this function", name), "Use a new name; Cairn has no shadowing.", arm.span, path);
                     continue;
                 }
-                let (width, float) = payload.get(position).copied().unwrap_or((0, false));
+                let (width, float, is_slice) = payload.get(position).copied().unwrap_or((0, false, None));
+                let slice = is_slice.is_some();
                 self.bindings.insert(name.clone(), Binding {
                     slot: binding_slots[position],
                     mutable: false,
                     array_size: None,
-                    float,
-                    unsigned: width == 3,
-                    width,
-                    slice: false,
-                    slice_width: 0,
+                    float: float && !slice,
+                    unsigned: !slice && width == 3,
+                    width: if slice { 0 } else { width },
+                    slice,
+                    slice_width: is_slice.unwrap_or(0),
                     struct_id: NO_STRUCT,
                     enum_id: NO_ENUM,
                 });

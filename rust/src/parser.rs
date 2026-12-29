@@ -651,7 +651,8 @@ impl Parser {
             if self.peek().is_symbol("(") {
                 self.advance();
                 while !self.peek().is_symbol(")") && !self.at_end() {
-                    let (_size, type_name) = self.parse_type(false, false)?;
+                    // A payload may be a scalar, f64 or a slice `[]T` (ADR-735).
+                    let (_size, type_name) = self.parse_type(false, true)?;
                     payload.push(type_name);
                     if self.peek().is_symbol(",") { self.advance(); } else { break; }
                 }
@@ -715,6 +716,8 @@ impl Parser {
                 body,
                 tag: 0,
                 offsets: Vec::new(),
+                source_offsets: Vec::new(),
+                binding_widths: Vec::new(),
             });
         }
         let close = self.expect_symbol("}")?;

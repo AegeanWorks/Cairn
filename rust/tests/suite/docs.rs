@@ -268,20 +268,35 @@ fn capabilities_and_docs_publish_the_outcome_contract() {
 #[test]
 fn capabilities_and_docs_publish_float_fields_and_payloads() {
     let json = cairn_rs::capabilities::capabilities_json();
-    assert!(json.contains("\"payload\": \"integer scalars or f64 in this wave; an f64 payload slot holds its bit pattern\""));
+    assert!(json.contains("\"payload\": \"integer scalars, f64 or a []T slice in this wave; an f64 payload slot holds its bit pattern\""));
     assert!(json.contains("\"fields\": \"i64, usize, u8, f64, u32, u64 or a []T slice in this wave\""));
     assert!(json.contains("\"layout\": \"declaration order, one 8-byte slot per scalar or f64 field, two slots (data, length) per []T slice field, no padding\""));
     assert!(json.contains("\"summary\": \"Struct field type is not an integer scalar, f64 or slice\""));
     let spec = spec();
     assert!(spec.contains("An `f64` field or payload occupies one slot holding its IEEE-754 bit pattern (ADR-731)"));
-    assert!(spec.contains("Each payload `T` is an integer scalar or `f64` (ADR-731)"));
+    assert!(spec.contains("Each payload `T` is an integer scalar, `f64` (ADR-731) or a `[]T` slice (ADR-735)"));
     let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
         .expect("LLM_SYSTEM.md is the agent card");
-    assert!(card.contains("each payload `T` is an integer scalar or `f64`"));
+    assert!(card.contains("each payload `T` is an integer scalar, `f64` or a `[]T` slice"));
     assert!(card.contains("record with integer, `f64` or `[]T` slice fields"));
     let readme = std::fs::read_to_string(project_root().join("README.md"))
         .expect("README.md is part of the contract");
     assert!(readme.contains("| E3027 | Struct field type is not an integer scalar, f64 or slice |"));
+}
+
+#[test]
+fn capabilities_and_docs_publish_slice_enum_payloads() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"payload\": \"integer scalars, f64 or a []T slice in this wave; an f64 payload slot holds its bit pattern\""));
+    assert!(json.contains("\"slice_payloads\": \"a []T payload occupies two slots (data word, length) like a slice binding after the tag:"));
+    assert!(json.contains("a match arm binding is a slice value (ADR-735)\""));
+    let spec = spec();
+    assert!(spec.contains("Each payload `T` is an integer scalar, `f64` (ADR-731) or a `[]T` slice (ADR-735)"));
+    assert!(spec.contains("(two slots per `[]T` slice payload, ADR-735)"));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("each payload `T` is an integer scalar, `f64` or a `[]T` slice"));
+    assert!(card.contains("the match binding is a slice value"));
 }
 
 #[test]

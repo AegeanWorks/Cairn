@@ -634,3 +634,129 @@ fn slice_fields_refuse_scalar_initializers_and_values() {
         "E3024"
     );
 }
+
+// ADR-735: a slice enum payload occupies two slots (data word, length)
+// after the tag, like a slice binding; match arm bindings are slice values.
+#[test]
+fn slice_enum_payloads_hold_a_data_word_and_a_length() {
+    let source = "enum Msg { Text([]u8), Num(i64) }\n\
+        fn first(s: []u8) -> i64 { return s[0] as i64; }\n\
+        fn show(m: Msg) -> i64 {\n\
+            match m {\n\
+                Text(s) => { print(slice_len(s)); print(first(s)); }\n\
+                Num(n) => { print(n); }\n\
+            }\n\
+            return 0;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let a: Msg = Text(b\"cairn\");\n\
+            show(a);\n\
+            let b: Msg = Num(42);\n\
+            show(b);\n\
+            match a { Text(t) => { let copy: []u8 = t; print(slice_len(copy)); } Num(n) => { print(n); } }\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("slice-enum-basic", source), "5\n99\n42\n5\n");
+    assert_eq!(run_source_raw("slice-enum-basic-raw", source, &["--no-optimize"]), "5\n99\n42\n5\n");
+}
+
+#[test]
+fn slice_enum_payloads_build_from_slice_bindings_and_calls() {
+    let source = "enum Msg { Text([]u8), Num(i64) }\n\
+        fn make() -> []u8 { return b\"abcd\"; }\n\
+        fn len_of(m: Msg) -> i64 {\n\
+            var n: i64 = 0;\n\
+            match m { Text(s) => { n = slice_len(s); } Num(k) => { n = k; } }\n\
+            return n;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let src: []u8 = b\"hi\";\n\
+            let a: Msg = Text(src);\n\
+            let b: Msg = Text(make());\n\
+            let c: Msg = Num(7);\n\
+            print(len_of(a));\n\
+            print(len_of(b));\n\
+            print(len_of(c));\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("slice-enum-sources", source), "2\n4\n7\n");
+    assert_eq!(run_source_raw("slice-enum-sources-raw", source, &["--no-optimize"]), "2\n4\n7\n");
+}
+
+#[test]
+fn slice_enum_payloads_return_directly_from_functions() {
+    let source = "enum Msg { Text([]u8), Num(i64) }\n\
+        fn make(kind: i64) -> Msg {\n\
+            if kind == 0 { return Num(9); }\n\
+            return Text(b\"hello\");\n\
+        }\n\
+        fn len_of(m: Msg) -> i64 {\n\
+            var n: i64 = 0;\n\
+            match m { Text(s) => { n = slice_len(s); } Num(k) => { n = k; } }\n\
+            return n;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let a: Msg = make(0);\n\
+            let b: Msg = make(1);\n\
+            print(len_of(a));\n\
+            print(len_of(b));\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("slice-enum-return", source), "9\n5\n");
+    assert_eq!(run_source_raw("slice-enum-return-raw", source, &["--no-optimize"]), "9\n5\n");
+}
+
+#[test]
+fn wide_slice_enum_payload_returns_through_the_hidden_pointer() {
+    // Blob's payload is 2+1+1+2 = 6 slots plus the tag = 7 slots, so the
+    // return goes through the hidden destination pointer (ADR-732).
+    let source = "enum Big { Small(i64), Blob([]u8, i64, i64, []u8) }\n\
+        fn make(kind: i64) -> Big {\n\
+            if kind == 0 { return Small(4); }\n\
+            return Blob(b\"ab\", 6, 7, b\"wxyz\");\n\
+        }\n\
+        fn show(v: Big) -> i64 {\n\
+            match v {\n\
+                Small(n) => { print(n); }\n\
+                Blob(a, x, y, b) => { print(slice_len(a)); print(x + y); print(slice_len(b)); }\n\
+            }\n\
+            return 0;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let p: Big = make(0);\n\
+            show(p);\n\
+            let q: Big = make(1);\n\
+            show(q);\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("slice-enum-sret", source), "4\n2\n13\n4\n");
+    assert_eq!(run_source_raw("slice-enum-sret-raw", source, &["--no-optimize"]), "4\n2\n13\n4\n");
+}
+
+#[test]
+fn slice_enum_payloads_refuse_non_slice_arguments() {
+    assert_eq!(
+        first_error_code(
+            "enum Msg { Text([]u8) }\nfn main() -> i64 { let m: Msg = Text(5); return 0; }"
+        ),
+        "E3020"
+    );
+    assert_eq!(
+        first_error_code(
+            "enum Msg { Text([]u8) }\nfn main() -> i64 { let m: Msg = Text(\"x\"); return 0; }"
+        ),
+        "E3020"
+    );
+    assert_eq!(
+        first_error_code(
+            "enum Msg { Num(i64) }\nfn main() -> i64 { let m: Msg = Num(1.5); return 0; }"
+        ),
+        "E3020"
+    );
+    assert_eq!(
+        first_error_code(
+            "enum Msg { Text([]u8), Num(i64) }\nfn main() -> i64 { let m: Msg = Text(b\"a\"); match m { Text(s) => { print(1); } } return 0; }"
+        ),
+        "E3033"
+    );
+}
