@@ -442,11 +442,12 @@ struct Binding {
 }
 
 /// The resolved layout of one `struct`: its total frame slots and, per field,
-/// the name, slot offset inside the run, byte width and whether it is f64.
+/// the name, slot offset inside the run, byte width, whether it is f64 and,
+/// for a slice field, its element byte stride (ADR-734; two slots: data, length).
 #[derive(Debug)]
 struct StructLayout {
     slots: i64,
-    fields: Vec<(Cow<'static, str>, i64, u8, bool)>,
+    fields: Vec<(Cow<'static, str>, i64, u8, bool, Option<u8>)>,
 }
 
 #[derive(Debug)]
@@ -859,7 +860,7 @@ impl Analyzer {
                 self.report("E3025", &format!("'{}' is already a function or builtin", declared.name), "Rename the struct.", declared.span, path);
                 continue;
             }
-            let mut fields: Vec<(Cow<'static, str>, i64, u8, bool)> = Vec::new();
+            let mut fields: Vec<(Cow<'static, str>, i64, u8, bool, Option<u8>)> = Vec::new();
             // Small layouts are cheap to scan; index wider ones to avoid
             // comparing each field with every preceding field.
             let mut field_names = (declared.fields.len() > 32).then(HashSet::new);
@@ -879,17 +880,24 @@ impl Analyzer {
                 }
                 let width = width_of_type(&field.type_name);
                 let float = field.type_name == "f64";
+                let slice = field.type_name.starts_with("[]");
                 let scalar = matches!(field.type_name.as_str(), "i64" | "usize" | "u8" | "u32" | "u64" | "f64");
-                if !scalar {
-                    self.report("E3027", &format!("field '{}' has type '{}'", field.name, field.type_name), "A field is one integer scalar or f64 in this wave; slices and nested aggregates arrive later.", field.span, path);
+                if !scalar && !slice {
+                    self.report("E3027", &format!("field '{}' has type '{}'", field.name, field.type_name), "A field is one integer scalar, f64 or a []T slice in this wave; nested aggregates arrive later.", field.span, path);
                     continue;
                 }
                 let _ = width;
                 if let Some(names) = &mut field_names {
                     names.insert(field.name.as_ref());
                 }
-                fields.push((field.name.clone(), slots, 1, float));
-                slots += 1;
+                if slice {
+                    // Two slots: data pointer then length, the slice binding layout.
+                    fields.push((field.name.clone(), slots, 0, false, Some(slice_stride(&field.type_name))));
+                    slots += 2;
+                } else {
+                    fields.push((field.name.clone(), slots, 1, float, None));
+                    slots += 1;
+                }
             }
             self.struct_names.push(declared.name.clone());
             self.structs.insert(declared.name.clone(), Arc::new(StructLayout { slots, fields }));
@@ -900,9 +908,9 @@ impl Analyzer {
             self.structs.insert(Cow::Borrowed("Buf"), Arc::new(StructLayout {
                 slots: 3,
                 fields: vec![
-                    (Cow::Borrowed("data"), 0, 3, false),
-                    (Cow::Borrowed("len"), 1, 3, false),
-                    (Cow::Borrowed("cap"), 2, 3, false),
+                    (Cow::Borrowed("data"), 0, 3, false, None),
+                    (Cow::Borrowed("len"), 1, 3, false, None),
+                    (Cow::Borrowed("cap"), 2, 3, false, None),
                 ],
             }));
         }
@@ -913,10 +921,10 @@ impl Analyzer {
             self.structs.insert(Cow::Borrowed("Map"), Arc::new(StructLayout {
                 slots: 4,
                 fields: vec![
-                    (Cow::Borrowed("keys"), 0, 3, false),
-                    (Cow::Borrowed("values"), 1, 3, false),
-                    (Cow::Borrowed("len"), 2, 3, false),
-                    (Cow::Borrowed("cap"), 3, 3, false),
+                    (Cow::Borrowed("keys"), 0, 3, false, None),
+                    (Cow::Borrowed("values"), 1, 3, false, None),
+                    (Cow::Borrowed("len"), 2, 3, false, None),
+                    (Cow::Borrowed("cap"), 3, 3, false, None),
                 ],
             }));
         }
@@ -1555,6 +1563,7 @@ impl Analyzer {
                 Expr::StrLiteral { bytes: true, .. } | Expr::Name { .. } => {}
                 Expr::Index { slice_all: true, .. } => {}
                 Expr::Try { .. } => {}
+                Expr::Field { slice: true, .. } => {}
                 Expr::Call { name: callee, .. } => {
                     let returns_slice = self.builtin_return(callee.as_ref())
                         .is_some_and(|declared| declared.starts_with("[]"))
@@ -1849,8 +1858,12 @@ impl Analyzer {
                 }
                 for (index, argument) in arguments.iter_mut().enumerate() {
                     self.check_expression(argument, path);
-                    if let Some((field_name, _, _, field_float)) = layout.fields.get(index) {
-                        if self.float_of(argument) != *field_float {
+                    if let Some((field_name, _, _, field_float, field_slice)) = layout.fields.get(index) {
+                        if field_slice.is_some() {
+                            if !self.slice_expression(argument) {
+                                self.report("E3020", &format!("field '{}' of '{}' is a slice", field_name, type_name), "Pass a slice: a byte literal, a slice binding or a call that returns a slice.", argument.span(), path);
+                            }
+                        } else if self.float_of(argument) != *field_float {
                             let want = if *field_float { "f64" } else { "i64" };
                             self.report("E3020", &format!("field '{}' of '{}' is {}", field_name, type_name, want), "Pass a value of the field's type, casting if needed.", argument.span(), path);
                         }
@@ -1874,6 +1887,16 @@ impl Analyzer {
         size: Option<usize>,
         path: &str,
     ) {
+        // A field initializer is resolved first: a slice field (ADR-734) is a
+        // valid slice initializer, while every other field keeps E3024.
+        if matches!(value.unwrap_parens(), Expr::Field { .. }) {
+            self.check_expression(value, path);
+            if let Expr::Field { span: at, slice: false, .. } = value.unwrap_parens() {
+                let at = *at;
+                self.report("E3024", "a struct field initializes only a struct binding", "Bind the struct first and assign the field.", at, path);
+            }
+            return;
+        }
         match value.unwrap_parens_mut() {
             Expr::Field { span: at, .. } => {
                 self.report("E3024", "a struct field initializes only a struct binding", "Bind the struct first and assign the field.", *at, path);
@@ -2040,9 +2063,20 @@ impl Analyzer {
                 Some(binding) => {
                     let found = self.binding_struct(binding).and_then(|layout| layout.fields.iter()
                         .find(|(field, ..)| *field == field_name.0)
-                        .map(|(_, offset, _, field_float)| (*offset, *field_float)));
+                        .map(|(_, offset, _, field_float, field_slice)| (*offset, *field_float, *field_slice)));
                     match found {
-                        Some((offset, field_float)) => {
+                        Some((offset, _, Some(_))) => {
+                            // A slice field store copies two words (ADR-734).
+                            *slot = binding.slot + offset;
+                            *float = false;
+                            *elem_size = 8;
+                            self.check_expression(value, path);
+                            if !self.slice_expression(value) {
+                                self.report("E3020", &format!("a non-slice value is stored into slice field '{}'", field_name.0), "Assign a slice: a byte literal, a slice binding or a call that returns a slice.", *span, path);
+                            }
+                            *aggregate = 2;
+                        }
+                        Some((offset, field_float, None)) => {
                             *slot = binding.slot + offset;
                             *float = field_float;
                             *elem_size = 8;
@@ -2359,6 +2393,24 @@ impl Analyzer {
             );
         }
     }
+    /// Whether an expression denotes a slice value (ADR-734): a byte literal,
+    /// a slice binding, an `a[..]` whole-array slice, a slice field, or a call
+    /// that returns a slice. Used to validate slice field initializers and
+    /// stores; the element stride is not cross-checked, matching slice bindings.
+    fn slice_expression(&mut self, expression: &Expr) -> bool {
+        match expression.unwrap_parens() {
+            Expr::StrLiteral { bytes: true, .. } => true,
+            Expr::Name { name, .. } => self.lookup_binding(name).is_some_and(|binding| binding.slice),
+            Expr::Index { slice_all: true, .. } => true,
+            Expr::Field { slice: true, .. } => true,
+            Expr::Call { name, .. } => {
+                self.builtin_return(name.as_ref()).is_some_and(|declared| declared.starts_with("[]"))
+                    || self.returns.get(name.as_ref()).is_some_and(|declared| declared.starts_with("[]"))
+            }
+            _ => false,
+        }
+    }
+
     /// An aggregate parameter takes a binding of the same struct or enum; a
     /// literal has no run of its own to pass in this wave (ADR-394).
     fn check_aggregate_argument(&mut self, argument: &Expr, callee: &str, index: usize, declared: &str, path: &str) {
@@ -2424,17 +2476,25 @@ impl Analyzer {
             *expression = Expr::IntLiteral { span, value };
             return;
         }
-        if let Expr::Field { operand, name, slot, width, float, span } = expression {
+        if let Expr::Field { operand, name, slot, width, float, slice, span } = expression {
             self.check_expression(operand, path);
             let resolved = match operand.as_ref() {
                 Expr::Name { name: base, .. } => match self.lookup_binding(base) {
                     Some(binding) if binding.struct_id != NO_STRUCT => {
                         match self.binding_struct(binding).and_then(|layout| layout.fields.iter()
                             .find(|(field, ..)| field == name)
-                            .map(|(_, offset, field_width, field_float)| (*offset, *field_width, *field_float)))
+                            .map(|(_, offset, field_width, field_float, field_slice)| (*offset, *field_width, *field_float, *field_slice)))
                         {
-                            Some((offset, field_width, field_float)) =>
-                                Some((binding.slot + offset, field_width, field_float)),
+                            Some((offset, field_width, field_float, field_slice)) => {
+                                // A slice field (ADR-734) is a slice value: its
+                                // data word is the field slot, its length follows,
+                                // and `width` carries the element stride.
+                                let (width, slice) = match field_slice {
+                                    Some(stride) => (stride, true),
+                                    None => (field_width, false),
+                                };
+                                Some((binding.slot + offset, width, field_float, slice))
+                            }
                             None => {
                                 self.report("E3029", &format!("this struct has no field '{}'", name), "Use a field declared in the struct.", *span, path);
                                 None
@@ -2455,10 +2515,11 @@ impl Analyzer {
                     None
                 }
             };
-            if let Some((found, field_width, field_float)) = resolved {
+            if let Some((found, field_width, field_float, field_slice)) = resolved {
                 *slot = found;
                 *width = field_width;
                 *float = field_float;
+                *slice = field_slice;
             }
             return;
         }

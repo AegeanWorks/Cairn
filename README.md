@@ -10,7 +10,7 @@ An agent-first systems language with its own x86-64 backend. Cairn compiles stra
 Windows PE executable: no C compiler, no assembler, no linker, no libc, no runtime library.
 
 The design target is not "a language that looks friendly in a demo". It is a language an agent
-can read, repair and predict without holding a language reference in context: six scalar types
+can read, repair and predict without a reference in context: six scalar types
 (`i64`, `f64`, `usize`, `u8`, `u32` and `u64`) with exactly one explicit bridge, one statement form per idea, a flat scope,
 no implicit conversions, no undefined behaviour in the numeric semantics it does define, and
 diagnostics that carry stable codes and a fix.
@@ -258,7 +258,7 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3024 | A struct field cannot initialize a binding |
 | E3025 | Struct name collides with a type, function or builtin |
 | E3026 | Duplicate struct field |
-| E3027 | Struct field type is not an integer scalar or f64 |
+| E3027 | Struct field type is not an integer scalar, f64 or slice |
 | E3028 | Struct initializer or constructor does not match a struct |
 | E3029 | Field access or assignment needs a struct binding and field |
 | E3031 | Enum name, variant name or payload type conflict |

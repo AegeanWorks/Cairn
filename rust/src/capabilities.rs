@@ -584,10 +584,11 @@ fn capabilities() -> Json {
         ])),
         ("structs", object(vec![
             ("declaration", Json::string("struct Name { field: T, ... }")),
-            ("layout", Json::string("declaration order, one 8-byte slot per field (integers, or an f64 bit pattern), no padding")),
+            ("layout", Json::string("declaration order, one 8-byte slot per scalar or f64 field, two slots (data, length) per []T slice field, no padding")),
             ("construction", Json::string("Name(value, ...) in field order")),
             ("access", Json::string("p.x reads, p.x = value writes")),
-            ("fields", Json::string("i64, usize, u8, f64, u32 or u64 in this wave")),
+            ("fields", Json::string("i64, usize, u8, f64, u32, u64 or a []T slice in this wave")),
+            ("slice_fields", Json::string("a []T field occupies two slots (data word, length) like a slice binding: construct it from a byte literal, slice binding, call returning a slice or slice field; read it through slice builtins and []T parameters or into a slice binding; assign and copy it as two words (ADR-734)")),
             ("parameter", Json::string("one argument word per value slot, in order; a binding of the same struct")),
             ("return", Json::string("up to four slots in rax/rdx/r8/r9; a wider struct returns through the hidden destination pointer passed as argument word 0 (sret, ADR-732); return a binding, a call or an enum variant constructor")),
         ])),        ("arrays", object(vec![

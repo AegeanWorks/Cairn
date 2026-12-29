@@ -513,3 +513,124 @@ fn a_parenthesized_aggregate_call_initializer_binds_its_value() {
     assert_eq!(run_source("paren-aggregate", source), "22\n33\n44\n");
     assert_eq!(run_source_raw("paren-aggregate-raw", source, &["--no-optimize"]), "22\n33\n44\n");
 }
+
+// ADR-734: a slice field occupies two slots (data pointer, then length),
+// exactly like a slice binding, so reads ride the existing slice paths.
+#[test]
+fn slice_fields_hold_a_data_word_and_a_length() {
+    let source = "struct Label { name: []u8, count: i64 }\n\
+        fn first(s: []u8) -> i64 { return s[0] as i64; }\n\
+        fn measure(s: []u8) -> i64 { return slice_len(s); }\n\
+        fn main() -> i64 {\n\
+            let l: Label = Label(b\"cairn\", 7);\n\
+            print(slice_len(l.name));\n\
+            print(l.count);\n\
+            print(measure(l.name));\n\
+            print(first(l.name));\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("slice-field-basic", source), "5\n7\n5\n99\n");
+    assert_eq!(run_source_raw("slice-field-basic-raw", source, &["--no-optimize"]), "5\n7\n5\n99\n");
+}
+
+#[test]
+fn slice_fields_accept_slice_bindings_and_calls() {
+    let source = "struct Pack { head: []u8, tail: []u8, flag: i64 }\n\
+        fn make() -> []u8 { return b\"abcdef\"; }\n\
+        fn first(s: []u8) -> i64 { return s[0] as i64; }\n\
+        fn main() -> i64 {\n\
+            let src: []u8 = b\"hi\";\n\
+            let p: Pack = Pack(src, make(), 5);\n\
+            print(slice_len(p.head));\n\
+            print(slice_len(p.tail));\n\
+            print(p.flag);\n\
+            print(first(p.tail));\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("slice-field-sources", source), "2\n6\n5\n97\n");
+    assert_eq!(run_source_raw("slice-field-sources-raw", source, &["--no-optimize"]), "2\n6\n5\n97\n");
+}
+
+#[test]
+fn slice_field_assignment_copies_both_words() {
+    let source = "struct Held { name: []u8, n: i64 }\n\
+        fn main() -> i64 {\n\
+            var h: Held = Held(b\"one\", 1);\n\
+            h.name = b\"three\";\n\
+            print(slice_len(h.name));\n\
+            let other: []u8 = b\"longer\";\n\
+            h.name = other;\n\
+            print(slice_len(h.name));\n\
+            let copy: Held = h;\n\
+            print(slice_len(copy.name));\n\
+            h.name = copy.name;\n\
+            print(slice_len(h.name));\n\
+            print(copy.n);\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("slice-field-assign", source), "5\n6\n6\n6\n1\n");
+    assert_eq!(run_source_raw("slice-field-assign-raw", source, &["--no-optimize"]), "5\n6\n6\n6\n1\n");
+}
+
+#[test]
+fn slice_field_reads_into_slice_bindings() {
+    let source = "struct Held { name: []u8, n: i64 }\n\
+        fn main() -> i64 {\n\
+            let h: Held = Held(b\"hello\", 2);\n\
+            let t: []u8 = h.name;\n\
+            print(slice_len(t));\n\
+            print(t[0] as i64);\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("slice-field-binding", source), "5\n104\n");
+    assert_eq!(run_source_raw("slice-field-binding-raw", source, &["--no-optimize"]), "5\n104\n");
+}
+
+#[test]
+fn wide_slice_field_struct_returns_through_the_hidden_pointer() {
+    // Three slice fields (six slots) plus one scalar make seven slots, so the
+    // return goes through the hidden destination pointer (ADR-732).
+    let source = "struct Wide { a: []u8, b: []u8, c: []u8, n: i64 }\n\
+        fn make() -> Wide {\n\
+            let w: Wide = Wide(b\"aa\", b\"bbbb\", b\"cccccc\", 9);\n\
+            return w;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let w: Wide = make();\n\
+            print(slice_len(w.a));\n\
+            print(slice_len(w.b));\n\
+            print(slice_len(w.c));\n\
+            print(w.n);\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("slice-field-sret", source), "2\n4\n6\n9\n");
+    assert_eq!(run_source_raw("slice-field-sret-raw", source, &["--no-optimize"]), "2\n4\n6\n9\n");
+}
+
+#[test]
+fn slice_fields_refuse_scalar_initializers_and_values() {
+    assert_eq!(
+        first_error_code(
+            "struct P { s: []u8, n: i64 }\nfn main() -> i64 { let p: P = P(5, 1); return 0; }"
+        ),
+        "E3020"
+    );
+    assert_eq!(
+        first_error_code(
+            "struct P { s: []u8, n: i64 }\nfn main() -> i64 { let p: P = P(\"x\", 1); return 0; }"
+        ),
+        "E3020"
+    );
+    assert_eq!(
+        first_error_code(
+            "struct P { s: []u8, n: i64 }\nfn main() -> i64 { var p: P = P(b\"a\", 1); p.s = 7; return 0; }"
+        ),
+        "E3020"
+    );
+    assert_eq!(
+        first_error_code(
+            "struct P { s: []u8, n: i64 }\nfn main() -> i64 { let p: P = P(b\"a\", 1); let t: []u8 = p.n; return 0; }"
+        ),
+        "E3024"
+    );
+}

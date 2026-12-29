@@ -203,6 +203,13 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
       variant returns handle float arguments, E3020 still guards the operand type).
       Slices and nested aggregates as fields/payloads remain; they need the sret/return-cap
       decision in 3c first.
+    - **Slice struct fields landed (2026-12-29, ADR-734)**: a struct field may be `[]T`,
+      occupying two slots (data word, length) like a slice binding; construct from a byte
+      literal, slice binding, slice-returning call or slice field; read through slice
+      builtins (`slice_len`, `mem_set`, ...), `[]T` parameters and slice bindings; assign
+      and copy as two words; wide slice-field structs return via sret. E3020/E3024 guard
+      operand shapes. Remaining in 3b: slice enum payloads and nested aggregate fields
+      (E3027); direct indexing of a slice field (`p.s[i]`) does not parse yet.
   - **3c - returns and FFI layout**: decide the four-word return cap with a hidden sret
     pointer in both ABIs (or keep the cap and document the workaround); add a C-facing byte
     layout rule for structs passed to `extern` and a C-twin test. Verified coupling: a

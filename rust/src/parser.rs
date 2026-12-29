@@ -735,7 +735,8 @@ impl Parser {
         while !self.peek().is_symbol("}") && !self.at_end() {
             let field = self.expect_ident("a field name")?;
             self.expect_symbol(":")?;
-            let (_size, type_name) = self.parse_type(false, false)?;
+            // A field may be a scalar, f64 or a slice `[]T` (ADR-734).
+            let (_size, type_name) = self.parse_type(false, true)?;
             let previous = self.last_span;
             fields.push(FieldDecl {
                 span: Span::join(field.span, previous),
@@ -1559,6 +1560,7 @@ impl Parser {
                         slot: -1,
                         width: 0,
                         float: false,
+                        slice: false,
                     };
                 }
                 Ok(primary)

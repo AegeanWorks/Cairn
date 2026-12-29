@@ -71,8 +71,10 @@ pub enum Expr {
     /// `a[i]`; `slot`, `size` and `float` (an f64 element) are filled in by semantic analysis.
     Index { span: Span, operand: Box<Expr>, index: Box<Expr>, slot: i64, size: usize, float: bool, width: u8, slice: bool, slice_all: bool },
     /// `p.x`: a struct field. `slot` is filled in by semantic analysis with
-    /// the field's absolute frame slot; `width` and `float` describe it.
-    Field { span: Span, operand: Box<Expr>, name: Cow<'static, str>, slot: i64, width: u8, float: bool },
+    /// the field's absolute frame slot; `width` and `float` describe it. A
+    /// slice field (ADR-734) has `slice = true`, `slot` at its data word,
+    /// `width` the element stride, and length at `slot + 1`.
+    Field { span: Span, operand: Box<Expr>, name: Cow<'static, str>, slot: i64, width: u8, float: bool, slice: bool },
     /// `Point(1, 2)` rewritten from a call by semantic analysis: a struct
     /// literal is valid only as a binding initializer in this wave.
     StructLiteral { span: Span, name: Cow<'static, str>, arguments: Vec<Expr>, base_slot: i64 },

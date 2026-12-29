@@ -1154,6 +1154,9 @@ pub struct CodeGenerator<'a> {
     /// Per declared struct, which fields hold f64 (ADR-731): field reads and
     /// literal arguments for those slots ride xmm instead of rax.
     struct_float_fields: FastMap<String, Vec<bool>>,
+    /// Per declared struct, which fields are slice fields (ADR-734): a slice
+    /// field occupies two slots (data, length) and is stored as two words.
+    struct_slice_fields: FastMap<String, Vec<bool>>,
     /// Whole-value slots of every declared enum, by name (ADR-393).
     enum_slots: FastMap<String, usize>,
     enum_first: FirstByteFilter,
@@ -1588,6 +1591,7 @@ impl<'a> CodeGenerator<'a> {
             struct_slots: FastMap::default(),
             struct_first: FirstByteFilter::default(),
             struct_float_fields: FastMap::default(),
+            struct_slice_fields: FastMap::default(),
             enum_slots: FastMap::default(),
             enum_first: FirstByteFilter::default(),
             enum_float_payloads: FastMap::default(),
@@ -3411,6 +3415,8 @@ impl<'a> CodeGenerator<'a> {
     fn emit_slice_length(&mut self, argument: &Expr, homes: &[(i64, &str)]) {
         match crate::optimize::peel_parens(Some(argument)).unwrap() {
             Expr::Name { slot, .. } => self.load_slot(*slot + 1, "rax", homes),
+            // A slice field (ADR-734): data word at the field slot, length after it.
+            Expr::Field { slot, slice: true, .. } => self.load_slot(*slot + 1, "rax", homes),
             Expr::StrLiteral { bytes: true, text, .. } => {
                 self.assembler.mov_imm64("rax", text.len() as i64)
             }
@@ -3424,6 +3430,10 @@ impl<'a> CodeGenerator<'a> {
     fn emit_slice_value(&mut self, value: &Expr, homes: &[(i64, &str)]) {
         match crate::optimize::peel_parens(Some(value)).unwrap() {
             Expr::Name { slot, .. } => {
+                self.load_slot(*slot, "rax", homes);
+                self.load_slot(*slot + 1, "rdx", homes);
+            }
+            Expr::Field { slot, slice: true, .. } => {
                 self.load_slot(*slot, "rax", homes);
                 self.load_slot(*slot + 1, "rdx", homes);
             }
@@ -3441,6 +3451,57 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.mov_imm64("rdx", *size as i64);
             }
             other => self.emit_expression(other, homes),
+        }
+    }
+
+    /// Store a slice value into the two-slot run at `slot` (data word, then
+    /// length). Shared by slice bindings and slice field stores (ADR-734); the
+    /// instruction order matches the original slice-binding arm so existing
+    /// programs keep byte-identical images.
+    fn emit_slice_store(&mut self, slot: i64, value: &Expr, homes: &[(i64, &str)]) {
+        match crate::optimize::peel_parens(Some(value)).unwrap() {
+            Expr::StrLiteral { bytes: true, text, .. } => {
+                let label = self.bytes_label(text);
+                self.assembler.lea_rip("rax", &label);
+                self.store_slot(slot, "rax", homes);
+                self.assembler.mov_imm64("rcx", text.len() as i64);
+                self.store_slot(slot + 1, "rcx", homes);
+            }
+            Expr::Name { slot: source, .. } => {
+                self.load_slot(*source, "rax", homes);
+                self.store_slot(slot, "rax", homes);
+                self.load_slot(*source + 1, "rcx", homes);
+                self.store_slot(slot + 1, "rcx", homes);
+            }
+            Expr::Call { .. } => {
+                self.emit_expression(value, homes);
+                self.store_slot(slot, "rax", homes);
+                self.store_slot(slot + 1, "rdx", homes);
+            }
+            Expr::Index { operand, slice_all: true, slot: source, size, .. } => {
+                if *source < 0 {
+                    // A constant table lives in `.rodata`; its address is
+                    // the slice's data word (ADR-397).
+                    if let Expr::Name { name, .. } = operand.as_ref() {
+                        let label = self.table_label(name);
+                        self.assembler.lea_rip("rax", &label);
+                    }
+                } else if self.ref_arrays.iter().any(|(base, _)| base == source) {
+                    self.load_slot(*source, "rax", homes);
+                } else {
+                    self.assembler.lea_rbp("rax", self.array_base_disp(*source, *size));
+                }
+                self.store_slot(slot, "rax", homes);
+                self.assembler.mov_imm64("rcx", *size as i64);
+                self.store_slot(slot + 1, "rcx", homes);
+            }
+            Expr::Field { slot: source, slice: true, .. } => {
+                self.load_slot(*source, "rax", homes);
+                self.store_slot(slot, "rax", homes);
+                self.load_slot(*source + 1, "rcx", homes);
+                self.store_slot(slot + 1, "rcx", homes);
+            }
+            _ => {}
         }
     }
 
@@ -3724,7 +3785,18 @@ impl<'a> CodeGenerator<'a> {
                 let count = self.struct_slots[type_name];
                 match value.unwrap_parens() {
                     Expr::StructLiteral { arguments, .. } => {
+                        // Field offsets vary: a slice field takes two slots
+                        // (ADR-734), every other field one.
+                        let mut offset = 0i64;
                         for (index, argument) in arguments.iter().enumerate() {
+                            let is_slice = self.struct_slice_fields.get(type_name)
+                                .and_then(|mask| mask.get(index).copied())
+                                .unwrap_or(false);
+                            if is_slice {
+                                self.emit_slice_store(*slot + offset, argument, homes);
+                                offset += 2;
+                                continue;
+                            }
                             let is_float = self.struct_float_fields.get(type_name)
                                 .and_then(|mask| mask.get(index).copied())
                                 .unwrap_or(false);
@@ -3734,7 +3806,8 @@ impl<'a> CodeGenerator<'a> {
                             } else {
                                 self.emit_expression(argument, homes);
                             }
-                            self.store_slot(*slot + index as i64, "rax", homes);
+                            self.store_slot(*slot + offset, "rax", homes);
+                            offset += 1;
                         }
                     }
                     Expr::Name { slot: source, .. } => {
@@ -3780,7 +3853,9 @@ impl<'a> CodeGenerator<'a> {
                             self.store_slot(*slot + index, "rax", homes);
                         }
                     }
-                    _ => {}
+                    // A slice field store (aggregate = 2, ADR-734): byte
+                    // literal, whole-array slice or another slice field.
+                    _ => self.emit_slice_store(*slot, value, homes),
                 }
             }            // A field store resolves to the field's absolute slot in sema.
             // An f64 field store (ADR-731) rides xmm like a float binding.
@@ -3790,44 +3865,7 @@ impl<'a> CodeGenerator<'a> {
             Stmt::Assign { slot, field: Some(_), value, .. } => {
                 self.emit_value(*slot, value, homes);
             }            Stmt::Let { slot, type_name, value, .. } if type_name.starts_with("[]") => {
-                match value {
-                    Expr::StrLiteral { bytes: true, text, .. } => {
-                        let label = self.bytes_label(text);
-                        self.assembler.lea_rip("rax", &label);
-                        self.store_slot(*slot, "rax", homes);
-                        self.assembler.mov_imm64("rcx", text.len() as i64);
-                        self.store_slot(*slot + 1, "rcx", homes);
-                    }
-                    Expr::Name { slot: source, .. } => {
-                        self.load_slot(*source, "rax", homes);
-                        self.store_slot(*slot, "rax", homes);
-                        self.load_slot(*source + 1, "rcx", homes);
-                        self.store_slot(*slot + 1, "rcx", homes);
-                    }
-                    Expr::Call { .. } => {
-                        self.emit_expression(value, homes);
-                        self.store_slot(*slot, "rax", homes);
-                        self.store_slot(*slot + 1, "rdx", homes);
-                    }
-                    Expr::Index { operand, slice_all: true, slot: source, size, .. } => {
-                        if *source < 0 {
-                            // A constant table lives in `.rodata`; its address is
-                            // the slice's data word (ADR-397).
-                            if let Expr::Name { name, .. } = operand.as_ref() {
-                                let label = self.table_label(name);
-                                self.assembler.lea_rip("rax", &label);
-                            }
-                        } else if self.ref_arrays.iter().any(|(base, _)| base == source) {
-                            self.load_slot(*source, "rax", homes);
-                        } else {
-                            self.assembler.lea_rbp("rax", self.array_base_disp(*source, *size));
-                        }
-                        self.store_slot(*slot, "rax", homes);
-                        self.assembler.mov_imm64("rcx", *size as i64);
-                        self.store_slot(*slot + 1, "rcx", homes);
-                    }
-                    _ => {}
-                }
+                self.emit_slice_store(*slot, value, homes);
             }
             Stmt::Let { slot, value, array_size: Some(size), type_name, .. }
                 if compact_width(type_name) > 0 =>
@@ -8808,6 +8846,10 @@ Some((*slot, *index_slot))
                     Expr::StrLiteral { text, .. } => {
                         self.assembler.mov_imm64("rax", text.len() as i64);
                     }
+                    // A slice field (ADR-734): length sits right after its data word.
+                    Expr::Field { slot, slice: true, .. } => {
+                        self.load_slot(*slot + 1, "rax", homes);
+                    }
                     _ => self.assembler.xor_zero("rax"),
                 }
                 }
@@ -10974,6 +11016,10 @@ Some((*slot, *index_slot))
                     self.load_slot(*slot, "rax", homes);
                     self.load_slot(*slot + 1, "rdx", homes);
                 }
+            }
+            Expr::Field { slot, slice: true, .. } => {
+                self.load_slot(*slot, "rax", homes);
+                self.load_slot(*slot + 1, "rdx", homes);
             }
             Expr::StrLiteral { text, bytes, .. } => {
                 let label = if *bytes { self.bytes_label(text) } else { self.string_label(text) };
@@ -25784,13 +25830,27 @@ Some((*slot, *index_slot))
                 && declared.variants.iter().map(|variant| variant.payload.len()).collect::<Vec<_>>()
                     == [2usize, 2, 2, 2, 2, 1, 2]
         });
+        // A slice field occupies two slots: data pointer then length (ADR-734).
         self.struct_slots = program.structs.iter()
-            .map(|declared| (declared.name.to_string(), declared.fields.len()))
+            .map(|declared| {
+                let slots: usize = declared.fields.iter()
+                    .map(|field| if field.type_name.starts_with("[]") { 2 } else { 1 })
+                    .sum();
+                (declared.name.to_string(), slots)
+            })
             .collect();
         self.struct_float_fields = program.structs.iter()
             .map(|declared| {
                 let mask: Vec<bool> = declared.fields.iter()
                     .map(|field| field.type_name == "f64")
+                    .collect();
+                (declared.name.to_string(), mask)
+            })
+            .collect();
+        self.struct_slice_fields = program.structs.iter()
+            .map(|declared| {
+                let mask: Vec<bool> = declared.fields.iter()
+                    .map(|field| field.type_name.starts_with("[]"))
                     .collect();
                 (declared.name.to_string(), mask)
             })

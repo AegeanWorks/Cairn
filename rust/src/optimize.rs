@@ -2272,9 +2272,9 @@ fn jumps(statements: &[Stmt]) -> bool {
 
 fn clone_with_literal(expression: &Expr, slot: i64, value: i128) -> Expr {
     match expression {
-        Expr::Field { span, operand, name, slot: found, width, float } => Expr::Field {
+        Expr::Field { span, operand, name, slot: found, width, float, slice } => Expr::Field {
             span: *span, operand: Box::new(clone_with_literal(operand, slot, value)),
-            name: name.clone(), slot: *found, width: *width, float: *float,
+            name: name.clone(), slot: *found, width: *width, float: *float, slice: *slice,
         },
         Expr::StructLiteral { span, name, arguments, base_slot } => Expr::StructLiteral {
             span: *span, name: name.clone(), base_slot: *base_slot,
