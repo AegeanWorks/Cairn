@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798529076.73892,
-    "completed_head": "fabe998b7da5902ca7f1965ace94e239d2537661",
-    "completed_tree": "0177d7b5b7246b47a8c22826514d74f243c7fe46",
+    "completed_at": 1798535036.01002,
+    "completed_head": "89a4c5361f533191263a435f4cb0325efe309a94",
+    "completed_tree": "995a6d315f3720cc0fb1456be03bb2ada36bd4a3",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798536208.73654,
+    "lease_until": 1798542184.27181,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-language-m3b3",
-    "updated_at": 1798529008.73654,
+    "task_id": "cairn-language-m3b4",
+    "updated_at": 1798534984.27181,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,99 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[4/4] Added heap_alloc(n) -> []u8 and heap_free(s) -> i64 builtins: Windows GetProcessHeap+HeapAlloc(HEAP_ZERO_MEMORY)+HeapFree imported only when used, Linux mmap/munmap syscalls, 16-byte size header, 16-byte-aligned zeroed blocks, empty-slice failure convention (n <= 0, overflow, OS refusal) and no-op free on empty; capabilities publishes a heap section and qualifies the no-UB guarantee with the ownership rule; SPEC §10, README, LLM_SYSTEM and docs contract test updated; 7 failing-first tests (20 MiB round-trip, refusal, reuse, 2000-cycle, import gating, WSL Linux); 558 tests pass (1 ignored), 591 golden checks pass (only capjson digest moved), speed 30/33 ms and arena 0.67 MiB budgets pass, 9/9 gates, ADR-729; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "rust/tests/suite/elf.rs",
-        "rust/tests/suite/docs.rs",
-        "SPEC.md",
-        "README.md",
-        "LLM_SYSTEM.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "a4aa6dfc3a7963baa054631c90a6c169e260a3cb",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-language-m2b",
-      "timestamp": 1798455435.96727,
-      "timestamp_str": "2026-12-28 13:57:15",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-language-m2b' completed successfully.",
-      "head": "a4aa6dfc3a7963baa054631c90a6c169e260a3cb",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-language-m2b",
-      "timestamp": 1798455481.97328,
-      "timestamp_str": "2026-12-28 13:58:01"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/4] Add failing-first tests in aggregates.rs for outcome types: predeclared Outcome with Ok/Err usable with no declaration, direct return Ok(v)/Err(c), ? propagation unwrapping Ok and early-returning Err, reserved names refused, misplaced/non-Outcome/non-i64 ? diagnostics, updated returned-literal test; [2/4] Implement: predeclare Outcome in sema (reserved Outcome/Ok/Err), rewrite variant constructors in return to EnumLiteral and emit payload+tag in emit_aggregate_return, add Expr::Try (lexer ?, parser postfix, dump, sema checks E3044-E3047, generator early-return epilogue) and audit optimizer walkers; [3/4] Remove the duplicate Outcome declaration from lib/core.crn, publish outcome in capabilities, update SPEC (incl. §9 amendment), README, LLM_SYSTEM, codes/registry, capjson golden, ADR-730 and readiness plan; [4/4] Sync KB, run cargo test, budgets, benchmark compare, all 9 gates and deliver",
-      "files_affected": [
-        "rust/src/lexer.rs",
-        "rust/src/syntax.rs",
-        "rust/src/parser.rs",
-        "rust/src/dump.rs",
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/optimize.rs",
-        "rust/src/codes.rs",
-        "rust/src/capabilities.rs",
-        "lib/core.crn",
-        "rust/tests/suite/aggregates.rs",
-        "rust/tests/suite/docs.rs",
-        "SPEC.md",
-        "README.md",
-        "LLM_SYSTEM.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "dc41b03cf8566767e2f809f074ce5f2929c8fed3",
-      "impact_assessment": {
-        "benefits": "Every program has Outcome/Ok/Err without declaration; return Ok(v)/Err(code) works directly; let x: i64 = call()?; unwraps Ok and early-returns Err through the function epilogue; agents get a standard recoverable-error vocabulary instead of sentinel -1/0 returns; lib/core.crn loses its duplicate declaration.",
-        "mitigation": "Write failing-first tests for each path; keep Ok tag 0/Err tag 1 fixed; audit every Expr match the compiler flags plus negated purity lists (substitutable, has_call, may_trap, contains_index, inlining gates); run full cargo test and check golden hashes only where behaviour truly changed; verify library-dependent gates (arena/speed budgets, c3 smoke) after removing the library enum.",
-        "risks": "contract: capabilities digest moves (E3044-E3047 codes + outcome section), new Expr::Try variant touches sema, generator, optimizer walkers and dump, lib/core.crn loses the Outcome enum declaration (expected byte-identical codegen), SPEC §9 amended; existing test returned_aggregate_literal_is_refused changes meaning (named in ADR); dependency: none, std-only; concurrency: none; state: Outcome predeclared before user enums (enum id 0) so reserved-name checks must not break existing programs; ? early return must preserve the Err tag/payload in rax/rdx and jump to the function epilogue; optimizer must treat Try as effectful (has_call/may_trap/substitutable).",
-        "why": "ADR-388 deferred recoverable errors until a concrete need showed; lib/core.crn already carries enum Outcome { Ok(i64), Err(i64) } as a library workaround (ADR-603) that every program must re-declare and cannot construct directly in return. The readiness plan M3a asks for one predeclared concrete outcome enum, direct variant construction, and one propagation form, amending SPEC §9's no-prelude axiom."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "cbf6991a79f6933917e50132ac04a7bb1c47ad8c52e0832fc08a28936fd164a5",
-      "status": "in_progress",
-      "task_id": "cairn-language-m3a",
-      "timestamp": 1798470693.149,
-      "timestamp_str": "2026-12-28 18:11:33",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "checklists": "passed",
@@ -620,6 +527,92 @@
       "task_id": "cairn-language-m3b3",
       "timestamp": 1798529076.73892,
       "timestamp_str": "2026-12-29 10:24:36"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/6] Add failing-first nested aggregate tests in layout.rs: nested struct field copy/chained read/assignment/whole copy, struct payload enum values, enum field values, forward and deep nesting, wide nested struct via sret, E3020/E3024 operand checks, recursive struct/enum refusal; [2/6] Sema: replace field/payload tuples with FieldInfo (offset, width, float, slice stride, aggregate kind+id, slots) and AggregateKind; two-phase aggregate collection (register struct and enum names and variant names first, resolve layouts recursively with cycle detection so forward references work); update rewrite_struct_literal, rewrite_enum_literal, check_match, check_assign, check_binding_initializer, check_expression field resolution (chained o.inner.x), expr_aggregate_type helper; [3/6] Generator: resolve struct/enum slots to fixpoint, struct_aggregate_fields and enum_aggregate_payloads masks, copy aggregate field/payload runs in struct and enum literal init, Field initializers, direct variant returns and sret returns; [4/6] Capabilities structs.fields/aggregate_fields and enums.payload/aggregate_payloads, SPEC 10, LLM_SYSTEM, codes E3027/E3031 wording, docs test, capjson digest, ADR-736 and plan 3b note; [5/6] Sync KB and run cargo test; [6/6] Run budgets, all 9 gates and deliver",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/codes.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/layout.rs",
+        "rust/tests/suite/docs.rs",
+        "SPEC.md",
+        "LLM_SYSTEM.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "c213230e7a0a31aedff59d07ff12c7d00c4e591d",
+      "impact_assessment": {
+        "benefits": "A struct field or enum payload may name a user-declared struct or enum: its slots nest inline, construction and assignment copy the run from a binding, o.inner.x resolves the absolute slot, match arm bindings of aggregate payloads are ordinary struct/enum bindings, forward declarations resolve, and recursive aggregates are refused with a clear diagnostic; existing programs keep byte-identical images.",
+        "mitigation": "Keep the field-level duplicate/builtin/type checks in declaration order during resolution; add recursion visiting stacks for struct and enum; run the full test suite to catch diagnostic-order drift; use fixpoint slot resolution in the generator; verify 591 golden hashes stay unchanged.",
+        "risks": "contract: capabilities fields/layout/payload texts, E3027/E3031/E3020 wording and capjson digest move; no golden codegen/image hash should move; dependency: std-only; concurrency: none; state: StructLayout.fields and EnumLayout.variants change from tuples to FieldInfo; collection order changes (names registered before layouts resolved) which can reorder diagnostics for programs mixing enum and field errors; aggregate fields reject Buf/Map; cycles must terminate; aggregate copies cast to u8 slot counts.",
+        "why": "Struct fields and enum payloads accept scalars, f64 and slices only; a record cannot contain another record or a tagged value (E3027/E3031), so nested data must be flattened by hand into parallel bindings and the remaining 3b plan item cannot be delivered."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "fd419be49c9573e1e25554e9915aa99a003255d6d8e363691a79cc480482056f",
+      "status": "in_progress",
+      "task_id": "cairn-language-m3b4",
+      "timestamp": 1798532197.08752,
+      "timestamp_str": "2026-12-29 11:16:37",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[6/6] Nested aggregate fields and payloads landed: FieldInfo/AggregateKind replace the field/payload tuples; two-phase aggregate collection (register struct and enum names first, variants/payload validation in declaration order, recursive resolve_aggregates with cycle refusal E3027/E3031); sema rewrite_struct_literal/rewrite_enum_literal/check_assign/check_match/check_binding_initializer/check_expression handle aggregate members and chained o.inner.x via expr_aggregate_type; generator fixpoint slot resolution, struct_aggregate_fields/enum_aggregate_payloads masks, run copies in struct/enum literal init, Field initializers, non-sret and sret aggregate returns; capabilities layout/enums/structs text, E3027 summary, SPEC 10, LLM_SYSTEM, README row, docs test, capjson digest, ADR-736; 8 new layout tests; 618 tests pass (1 ignored), 591 golden checks pass (only capjson digest moved), budgets pass, 9/9 gates; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/codes.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/layout.rs",
+        "rust/tests/suite/docs.rs",
+        "SPEC.md",
+        "LLM_SYSTEM.md",
+        "README.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "89a4c5361f533191263a435f4cb0325efe309a94",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-language-m3b4",
+      "timestamp": 1798534984.27181,
+      "timestamp_str": "2026-12-29 12:03:04",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-language-m3b4' completed successfully.",
+      "head": "89a4c5361f533191263a435f4cb0325efe309a94",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-language-m3b4",
+      "timestamp": 1798535036.01002,
+      "timestamp_str": "2026-12-29 12:03:56"
     }
   ],
   "version": 1
