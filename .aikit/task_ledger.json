@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798520906.2477,
-    "completed_head": "fc76377f5a44f3a9b4d94aa70a59155229db2b79",
-    "completed_tree": "0a1ea6739c5a51082edb7e881366a150a084b1e7",
+    "completed_at": 1798529076.73892,
+    "completed_head": "fabe998b7da5902ca7f1965ace94e239d2537661",
+    "completed_tree": "0177d7b5b7246b47a8c22826514d74f243c7fe46",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798528055.97713,
+    "lease_until": 1798536208.73654,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-language-m3b2",
-    "updated_at": 1798520855.97713,
+    "task_id": "cairn-language-m3b3",
+    "updated_at": 1798529008.73654,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,90 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[4/4] Dynamic fixed-array indices are bounds-checked (unsigned below N, exit-3 trap shared with slices) across every load/store/compare/compact/float/reference/const-table path; packed f64 pair and vector RMW peepholes carry their own in-bounds guards; folded literal indices are decided statically; SPEC 6.4/7, capabilities arrays/semantics/guarantees, README and LLM_SYSTEM updated; 8 failing-first trap tests + docs contract test; 12 golden hashes + capjson refreshed; 550 tests pass (1 ignored), 591 golden checks pass, speed/arena budgets pass, 9/9 gates, G-004 regressions justified in ADR-728; checklists: passed",
-      "files_affected": [
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/array_store.rs",
-        "rust/tests/suite/docs.rs",
-        "SPEC.md",
-        "README.md",
-        "LLM_SYSTEM.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "f24e651663b943d0bd28f6058c6a9fee415f79f6",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-language-m2a",
-      "timestamp": 1798447273.60518,
-      "timestamp_str": "2026-12-28 11:41:13",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-language-m2a' completed successfully.",
-      "head": "f24e651663b943d0bd28f6058c6a9fee415f79f6",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-language-m2a",
-      "timestamp": 1798447335.42448,
-      "timestamp_str": "2026-12-28 11:42:15"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/4] Add failing-first heap tests in arena.rs and elf.rs: heap_alloc returns a zeroed checked slice, round-trips 20 MiB (> 16 MiB arena), refuses n <= 0 and impossible sizes with an empty slice, heap_free returns 0 and is a no-op on empty, independent blocks, repeated alloc/free cycles, HeapAlloc/HeapFree/GetProcessHeap imports appear only when used, Linux ELF works under WSL; [2/4] Implement heap_alloc(n) -> []u8 and heap_free(s) -> i64 in sema (BUILTINS/arity/return) and generator (Windows GetProcessHeap+HeapAlloc+HeapFree, Linux mmap/munmap syscalls, 16-byte header storing allocation size, 16-byte aligned returned pointer, empty-slice failure convention); [3/4] Publish the heap contract in capabilities (heap section, guarantees caveat) and update SPEC, README, LLM_SYSTEM, capjson golden hash, ADR-729 and the readiness plan; [4/4] Sync KB, run cargo test, budgets, benchmark compare, all 9 gates and deliver",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/arena.rs",
-        "rust/tests/suite/elf.rs",
-        "SPEC.md",
-        "README.md",
-        "LLM_SYSTEM.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "3c6b02d7b991656d055e7e960d23dd54f702fe30",
-      "impact_assessment": {
-        "benefits": "Programs get a heap: heap_alloc(n) returns a zeroed checked []u8 from the OS heap (HeapAlloc on Windows, mmap on Linux), heap_free returns memory; allocations larger than the arena round-trip; the OS failure convention is an empty slice instead of a trap; unused programs keep identical images.",
-        "mitigation": "Write failing-first tests for each path, implement the two builtins in sema and generator following fs_*/arena_* emitter patterns (push_extra_homes, rdi save/restore, 32-byte shadow space), verify Windows and WSL Linux runs, refresh only the capjson hash, run cargo test, arena/speed budgets and 9 gates.",
-        "risks": "contract: capabilities.builtins and a new heap section change the capjson digest only, Windows imports grow only for programs calling heap builtins, no runtime/code layout change for existing programs; dependency: std-only, syscalls are raw as elsewhere; concurrency: none, single-threaded; state: 16-byte header before the returned pointer, heap_free must receive the pointer heap_alloc returned (freeing sub-slices or foreign addresses is documented UB), freeing empty is a no-op, blocks are 16-byte aligned and zeroed, n+16 overflow and OS failures return empty.",
-        "why": "The language has only a 16 MiB static bump arena with no free: any workload above 16 MiB or with repeated allocation cannot run, and the readiness plan's M2b requires a heap allocation model backed by the OS on both targets."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "d0679b6cfd7295e729a485d2a96851a5dd226fca26840876f9a2047deece773a",
-      "status": "in_progress",
-      "task_id": "cairn-language-m2b",
-      "timestamp": 1798453720.62568,
-      "timestamp_str": "2026-12-28 13:28:40",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "checklists": "passed",
@@ -617,6 +533,93 @@
       "task_id": "cairn-language-m3b2",
       "timestamp": 1798520906.2477,
       "timestamp_str": "2026-12-29 08:08:26"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/5] Add failing-first slice enum payload tests in layout.rs (two-slot data/length, slice bindings and calls, direct variant returns, wide sret enum payload, E3020/E3033 refusals); [2/5] Parser: allow []T in parse_enum payloads, add source_offsets/binding_widths to MatchArm; sema: EnumLayout payload entries gain Option<u8> slice stride, collect_enums counts two slots per slice payload, rewrite_enum_literal validates slice arguments via slice_expression, check_match allocates a two-slot slice binding and records offsets/widths; [3/5] Generator: enum_slots counts two slots per slice payload, enum_slice_fields mask, enum Let literal walks variable offsets via emit_slice_store, match arm copies binding_widths words from source_offsets, emit_aggregate_return and emit_sret_return park/write slice payload data+length; [4/5] Publish enums.payload/slice_payloads in capabilities, update SPEC 10, LLM_SYSTEM, docs contract tests, capjson digest, record ADR-735 and the plan 3b note; [5/5] Sync KB, run cargo test, budgets, all 9 gates and deliver",
+      "files_affected": [
+        "rust/src/syntax.rs",
+        "rust/src/parser.rs",
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/layout.rs",
+        "rust/tests/suite/docs.rs",
+        "SPEC.md",
+        "LLM_SYSTEM.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "fabe998b7da5902ca7f1965ace94e239d2537661",
+      "impact_assessment": {
+        "benefits": "An enum payload may be []T: two slots (data word, length) after the tag, constructed from byte literals, slice bindings, slice-returning calls or slice fields, read in match arms as slice values, returned directly and through sret when wide; existing programs keep byte-identical images.",
+        "mitigation": "Add explicit slice arms to enum Let literal, match arm copy, aggregate return and sret return; route slice construction through emit_slice_store/emit_slice_value; verify golden hashes stay unchanged and run full cargo test, budgets and gates.",
+        "risks": "contract: capabilities enums.payload/slice_payloads and capjson digest move, no codegen golden hash should change; dependency: std-only; concurrency: none; state: EnumLayout variants payload tuples gain a third Option<u8> (slice stride), MatchArm gains source_offsets and binding_widths filled by sema and defaulted by the parser, payload slot math (payload = max slot count) flows into binding sizes, parameter/return word counts and the predeclared Outcome entries.",
+        "why": "Enum payloads accept only integer scalars and f64 (E3031), so tagged values cannot carry text or byte data; the readiness plan 3b asks for slices in aggregate data and slice enum payloads are the remaining slice half after struct slice fields (ADR-734)."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "a0e31f4926e2257546c20f435cfb0a86e2e9da28f32cb01686435f7bf8e5b111",
+      "status": "in_progress",
+      "task_id": "cairn-language-m3b3",
+      "timestamp": 1798528979.18275,
+      "timestamp_str": "2026-12-29 10:22:59",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[5/5] Slice-typed enum payloads landed: parser accepts []T in parse_enum and MatchArm gains source_offsets/binding_widths; EnumLayout payload entries carry Option<u8> slice stride, collect_enums counts 2 slots per slice payload, rewrite_enum_literal validates slice arguments via slice_expression (E3020), check_match allocates two-slot slice bindings; generator enum_slots counts 2 per slice payload, enum_slice_fields mask, enum Let literal and match arm and aggregate/sret return arms walk variable payload offsets using emit_slice_store/emit_slice_value; capabilities enums.payload/slice_payloads, SPEC 10, LLM_SYSTEM, docs contract tests, capjson digest, ADR-735; 5 new layout tests (608 -> 609 total with docs test); 609 tests pass (1 ignored), 591 golden checks pass (only capjson digest moved), budgets pass, 9/9 gates; checklists: passed",
+      "files_affected": [
+        "rust/src/syntax.rs",
+        "rust/src/parser.rs",
+        "rust/src/sema.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/layout.rs",
+        "rust/tests/suite/docs.rs",
+        "SPEC.md",
+        "LLM_SYSTEM.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "fabe998b7da5902ca7f1965ace94e239d2537661",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-language-m3b3",
+      "timestamp": 1798529008.73654,
+      "timestamp_str": "2026-12-29 10:23:28",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-language-m3b3' completed successfully.",
+      "head": "fabe998b7da5902ca7f1965ace94e239d2537661",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-language-m3b3",
+      "timestamp": 1798529076.73892,
+      "timestamp_str": "2026-12-29 10:24:36"
     }
   ],
   "version": 1
