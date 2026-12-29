@@ -215,6 +215,16 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
       byte literal, slice binding, slice-returning call or slice field (E3020 otherwise);
       its match arm binding is a slice value; direct variant returns and wide sret
       returns carry the two words. Remaining in 3b: nested aggregate fields/payloads.
+    - **Nested aggregate fields and payloads landed (2026-12-29, ADR-736)**: a struct
+      field or enum payload may name a user-declared struct or enum; its slots nest
+      inline, construction/assignment copy the run from a binding of the inner type,
+      `let i: Inner = o.inner;` and chained `o.inner.x` reads resolve, match arm bindings
+      of aggregate payloads are inner bindings, forward declarations resolve via a
+      two-phase collection + recursive layout pass, and recursive aggregates are refused
+      (E3027/E3031). Buf/Map stay non-field builtins. M3 (3a, 3b, 3c) is complete;
+      remaining minor gaps: chained field assignment (`o.inner.x = v`) does not parse,
+      `o.inner` cannot be passed directly as a call argument, and the C-facing layout of
+      nested/slice fields is specified but not C-twin tested.
   - **3c - returns and FFI layout**: decide the four-word return cap with a hidden sret
     pointer in both ABIs (or keep the cap and document the workaround); add a C-facing byte
     layout rule for structs passed to `extern` and a C-twin test. Verified coupling: a

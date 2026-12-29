@@ -441,24 +441,69 @@ struct Binding {
     enum_id: u16,
 }
 
+/// What kind of declared aggregate a field or payload names (ADR-736).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AggregateKind {
+    Struct,
+    Enum,
+}
+
+/// One struct field or enum payload position (ADR-392, ADR-731, ADR-734,
+/// ADR-735, ADR-736).
+#[derive(Debug, Clone)]
+struct FieldInfo {
+    /// Field name; empty for an enum payload position.
+    name: Cow<'static, str>,
+    /// Slot offset inside the struct run or the enum payload run (after the tag).
+    offset: i64,
+    /// Scalar byte width: 0 = i64/usize identity, 1 = u8, 2 = u32 (width_of_type).
+    width: u8,
+    /// The field holds an f64.
+    float: bool,
+    /// Slice element stride when the field is `[]T` (two slots: data, length).
+    slice: Option<u8>,
+    /// The inner aggregate type when the field is a declared struct or enum.
+    aggregate: Option<(AggregateKind, u16)>,
+    /// Slots occupied: 1, 2 for a slice, or the inner aggregate's slots.
+    slots: i64,
+}
+
+impl FieldInfo {
+    fn scalar(name: Cow<'static, str>, offset: i64, width: u8, float: bool) -> Self {
+        Self { name, offset, width, float, slice: None, aggregate: None, slots: 1 }
+    }
+
+    fn slice(name: Cow<'static, str>, offset: i64, stride: u8) -> Self {
+        Self { name, offset, width: 0, float: false, slice: Some(stride), aggregate: None, slots: 2 }
+    }
+
+    fn aggregate(name: Cow<'static, str>, offset: i64, kind: AggregateKind, id: u16, slots: i64) -> Self {
+        Self { name, offset, width: 0, float: false, slice: None, aggregate: Some((kind, id)), slots }
+    }
+}
+
 /// The resolved layout of one `struct`: its total frame slots and, per field,
-/// the name, slot offset inside the run, byte width, whether it is f64 and,
-/// for a slice field, its element byte stride (ADR-734; two slots: data, length).
+/// ADR-392 with f64 (ADR-731), slice (ADR-734) and nested aggregate (ADR-736) fields.
 #[derive(Debug)]
 struct StructLayout {
     slots: i64,
-    fields: Vec<(Cow<'static, str>, i64, u8, bool, Option<u8>)>,
+    fields: Vec<FieldInfo>,
+    /// True for the builtin `Buf` and `Map` layouts: not field types.
+    builtin: bool,
+    /// True once the fields have been resolved (placeholders are false).
+    resolved: bool,
 }
 
 #[derive(Debug)]
 struct EnumLayout {
-    /// Variant name and its payload fields, each (byte width, is f64, slice
-    /// stride); a slice payload occupies two slots (ADR-735).
-    variants: Vec<(Cow<'static, str>, Vec<(u8, bool, Option<u8>)>)>,
+    /// Variant name and its payload positions (ADR-393, ADR-735, ADR-736).
+    variants: Vec<(Cow<'static, str>, Vec<FieldInfo>)>,
     /// The widest payload, in slots.
     payload: i64,
     /// The whole value: one tag slot plus the widest payload (ADR-393).
     slots: i64,
+    /// True once nested aggregate payloads have been resolved.
+    resolved: bool,
 }
 
 /// One `const NAME: [n]T = [...]` table: its element count, byte width and
@@ -573,6 +618,7 @@ impl Analyzer {
         self.predeclare_outcome();
         self.collect_structs(program, path);
         self.collect_enums(program, path);
+        self.resolve_aggregates(program, path);
         self.collect_functions(program, path);
         self.collect_externs(program, path);
         self.collect_consts(program, path);
@@ -733,19 +779,24 @@ impl Analyzer {
         self.enum_names.push(Cow::Borrowed("Outcome"));
         self.enums.insert(Cow::Borrowed("Outcome"), Arc::new(EnumLayout {
             variants: vec![
-                (Cow::Borrowed("Ok"), vec![(0, false, None)]),
-                (Cow::Borrowed("Err"), vec![(0, false, None)]),
+                (Cow::Borrowed("Ok"), vec![FieldInfo::scalar(Cow::Borrowed(""), 0, 0, false)]),
+                (Cow::Borrowed("Err"), vec![FieldInfo::scalar(Cow::Borrowed(""), 0, 0, false)]),
             ],
             payload: 1,
             slots: 2,
+            resolved: true,
         }));
         self.variant_owners.insert(Cow::Borrowed("Ok"), (0, 0));
         self.variant_owners.insert(Cow::Borrowed("Err"), (0, 1));
     }
 
-    /// the file because a constructor is a plain call (ADR-393).
+    /// Register every `enum`: names first so a payload may name an enum
+    /// declared later (ADR-736), then variants and payload types in declaration
+    /// order, then aggregate payload layouts in `resolve_aggregates`.
     fn collect_enums(&mut self, program: &Program, path: &str) {
-        for declared in &program.enums {
+        // Phase 1: enum names, ids in declaration order.
+        let mut accepted: Vec<Option<usize>> = vec![None; program.enums.len()];
+        for (index, declared) in program.enums.iter().enumerate() {
             if declared.name == "Outcome" {
                 self.report("E3031", "enum 'Outcome' is predeclared", "Rename the enum; Outcome, Ok and Err are built in (ADR-730).", declared.span, path);
                 continue;
@@ -758,8 +809,21 @@ impl Analyzer {
                 self.report("E3031", &format!("'{}' is already a function or builtin", declared.name), "Rename the enum.", declared.span, path);
                 continue;
             }
-            let mut variants: Vec<(Cow<'static, str>, Vec<(u8, bool, Option<u8>)>)> = Vec::new();
             let enum_id = self.enum_names.len();
+            self.enum_names.push(declared.name.clone());
+            self.enums.insert(declared.name.clone(), Arc::new(EnumLayout {
+                variants: Vec::new(),
+                payload: 0,
+                slots: 0,
+                resolved: false,
+            }));
+            accepted[index] = Some(enum_id);
+        }
+        // Phase 2: variants in declaration order; a variant name is only
+        // reserved when every payload type is a valid declared type.
+        for (index, declared) in program.enums.iter().enumerate() {
+            let Some(enum_id) = accepted[index] else { continue };
+            let mut variants: Vec<(Cow<'static, str>, Vec<FieldInfo>)> = Vec::new();
             let mut payload = 0i64;
             for variant in &declared.variants {
                 if let Some(&(owner, _)) = self.variant_owners.get(variant.name.as_ref()) {
@@ -780,33 +844,260 @@ impl Analyzer {
                 let mut bad = false;
                 let mut payload_slots = 0i64;
                 for type_name in &variant.payload {
-                    if type_name.starts_with("[]") {
-                        // A slice payload occupies two slots (data word, length),
-                        // the slice binding layout (ADR-735).
-                        fields.push((0u8, false, Some(slice_stride(type_name))));
-                        payload_slots += 2;
-                        continue;
+                    match self.payload_member(type_name, payload_slots) {
+                        Some(field) => {
+                            payload_slots += field.slots;
+                            fields.push(field);
+                        }
+                        None => {
+                            self.report("E3031", &format!("variant '{}' has payload type '{}'", variant.name, type_name), "A payload is one integer scalar, f64, a []T slice or a declared struct or enum (ADR-736).", variant.span, path);
+                            bad = true;
+                        }
                     }
-                    if !matches!(type_name.as_str(), "i64" | "usize" | "u8" | "u32" | "u64" | "f64") {
-                        self.report("E3031", &format!("variant '{}' has payload type '{}'", variant.name, type_name), "A payload is one integer scalar, f64 or a []T slice in this wave.", variant.span, path);
-                        bad = true;
-                        continue;
-                    }
-                    fields.push((width_of_type(type_name), type_name == "f64", None));
-                    payload_slots += 1;
                 }
                 if bad { continue; }
                 payload = payload.max(payload_slots);
                 self.variant_owners.insert(variant.name.clone(), (enum_id, variants.len()));
                 variants.push((variant.name.clone(), fields));
             }
-            self.enum_names.push(declared.name.clone());
-            self.enums.insert(declared.name.clone(), Arc::new(EnumLayout { variants, payload, slots: 1 + payload }));
+            self.enums.insert(declared.name.clone(), Arc::new(EnumLayout {
+                variants,
+                payload,
+                slots: 1 + payload,
+                resolved: false,
+            }));
         }
+    }
+
+    /// Classify one payload type at `offset` (ADR-736): a scalar, f64, `[]T`
+    /// slice, or a declared struct or enum (aggregate `slots` stay 0 until
+    /// `resolve_aggregates` sizes them).
+    fn payload_member(&self, type_name: &str, offset: i64) -> Option<FieldInfo> {
+        let empty = Cow::Borrowed("");
+        if type_name.starts_with("[]") {
+            return Some(FieldInfo::slice(empty, offset, slice_stride(type_name)));
+        }
+        if matches!(type_name, "i64" | "usize" | "u8" | "u32" | "u64" | "f64") {
+            return Some(FieldInfo::scalar(empty, offset, width_of_type(type_name), type_name == "f64"));
+        }
+        if let Some(id) = self.struct_id(type_name) {
+            if self.structs.get(type_name).is_some_and(|layout| !layout.builtin) {
+                return Some(FieldInfo::aggregate(empty, offset, AggregateKind::Struct, id, 0));
+            }
+            // Buf and Map are builtin handles, not field or payload types.
+            return None;
+        }
+        if let Some(id) = self.enum_id(type_name) {
+            return Some(FieldInfo::aggregate(empty, offset, AggregateKind::Enum, id, 0));
+        }
+        None
+    }
+
+    /// The aggregate a type name refers to when it is a user-declared struct
+    /// or any declared enum (ADR-736); Buf and Map are excluded. Answers
+    /// `(kind, id, name)`.
+    fn field_aggregate(&self, type_name: &str) -> Option<(AggregateKind, u16, Cow<'static, str>)> {
+        if let Some(id) = self.struct_id(type_name) {
+            if !self.structs.get(type_name).is_some_and(|layout| layout.builtin) {
+                return Some((AggregateKind::Struct, id, self.struct_names[id as usize].clone()));
+            }
+            return None;
+        }
+        if let Some(id) = self.enum_id(type_name) {
+            return Some((AggregateKind::Enum, id, self.enum_names[id as usize].clone()));
+        }
+        None
+    }
+
+    /// Resolve every aggregate layout (ADR-736): a field or payload may name
+    /// any accepted struct or enum, declared before or after it. Recursive
+    /// aggregates are refused with E3027 (struct field) or E3031 (payload).
+    fn resolve_aggregates(&mut self, program: &Program, path: &str) {
+        let mut resolving: Vec<(AggregateKind, String)> = Vec::new();
+        for declared in &program.structs {
+            self.resolve_struct(&declared.name, program, path, &mut resolving);
+        }
+        for declared in &program.enums {
+            self.resolve_enum(&declared.name, program, path, &mut resolving);
+        }
+    }
+
+    fn resolve_struct(&mut self, name: &Cow<'static, str>, program: &Program, path: &str,
+                      resolving: &mut Vec<(AggregateKind, String)>) {
+        match self.structs.get(name) {
+            Some(layout) if layout.resolved || layout.builtin => return,
+            Some(_) => {}
+            None => return,
+        }
+        let Some(declared) = program.structs.iter().find(|declared| declared.name == *name) else { return };
+        resolving.push((AggregateKind::Struct, name.to_string()));
+        let mut fields: Vec<FieldInfo> = Vec::new();
+        let mut slots = 0i64;
+        // Small layouts are cheap to scan; index wider ones to avoid
+        // comparing each field with every preceding field.
+        let mut field_names = (declared.fields.len() > 32).then(HashSet::new);
+        for field in &declared.fields {
+            if is_builtin(&field.name) {
+                self.report("E3025", &format!("field '{}' is a builtin name", field.name), "Rename the field.", field.span, path);
+                continue;
+            }
+            let duplicate = match &field_names {
+                Some(names) => names.contains(field.name.as_ref()),
+                None => fields.iter().any(|known| known.name == field.name),
+            };
+            if duplicate {
+                self.report("E3026", &format!("field '{}' is declared twice", field.name), "Give each field a distinct name.", field.span, path);
+                continue;
+            }
+            let type_name = field.type_name.as_str();
+            if matches!(type_name, "i64" | "usize" | "u8" | "u32" | "u64" | "f64") {
+                if let Some(names) = &mut field_names {
+                    names.insert(field.name.as_ref());
+                }
+                // Scalar field width stays 1 (the historical field record).
+                fields.push(FieldInfo::scalar(field.name.clone(), slots, 1, type_name == "f64"));
+                slots += 1;
+                continue;
+            }
+            if type_name.starts_with("[]") {
+                if let Some(names) = &mut field_names {
+                    names.insert(field.name.as_ref());
+                }
+                // Two slots: data pointer then length, the slice binding layout.
+                fields.push(FieldInfo::slice(field.name.clone(), slots, slice_stride(type_name)));
+                slots += 2;
+                continue;
+            }
+            if let Some((kind, id, inner_name)) = self.field_aggregate(type_name) {
+                if resolving.contains(&(kind, inner_name.to_string())) {
+                    self.report("E3027", &format!("field '{}' has recursive type '{}'", field.name, type_name), "A struct cannot contain itself, directly or through another aggregate.", field.span, path);
+                    continue;
+                }
+                let inner_slots = match kind {
+                    AggregateKind::Struct => {
+                        self.resolve_struct(&inner_name, program, path, resolving);
+                        self.structs.get(&inner_name).map(|layout| layout.slots).unwrap_or(0)
+                    }
+                    AggregateKind::Enum => {
+                        self.resolve_enum(&inner_name, program, path, resolving);
+                        self.enums.get(&inner_name).map(|layout| layout.slots).unwrap_or(0)
+                    }
+                };
+                if let Some(names) = &mut field_names {
+                    names.insert(field.name.as_ref());
+                }
+                fields.push(FieldInfo::aggregate(field.name.clone(), slots, kind, id, inner_slots));
+                slots += inner_slots;
+                continue;
+            }
+            self.report("E3027", &format!("field '{}' has type '{}'", field.name, type_name), "A field is one integer scalar, f64, a []T slice, or a declared struct or enum (ADR-736).", field.span, path);
+        }
+        resolving.pop();
+        self.structs.insert(name.clone(), Arc::new(StructLayout {
+            slots,
+            fields,
+            builtin: false,
+            resolved: true,
+        }));
+    }
+
+    fn resolve_enum(&mut self, name: &Cow<'static, str>, program: &Program, path: &str,
+                    resolving: &mut Vec<(AggregateKind, String)>) {
+        match self.enums.get(name) {
+            Some(layout) if layout.resolved => return,
+            Some(_) => {}
+            None => return,
+        }
+        let Some(declared) = program.enums.iter().find(|declared| declared.name == *name) else { return };
+        let Some(provisional) = self.enums.get(name).cloned() else { return };
+        resolving.push((AggregateKind::Enum, name.to_string()));
+        let mut variants: Vec<(Cow<'static, str>, Vec<FieldInfo>)> =
+            Vec::with_capacity(provisional.variants.len());
+        let mut payload = 0i64;
+        for (variant_name, payload_infos) in &provisional.variants {
+            let mut infos = Vec::with_capacity(payload_infos.len());
+            let mut offset = 0i64;
+            for info in payload_infos {
+                let mut info = info.clone();
+                info.offset = offset;
+                if let Some((kind, id)) = info.aggregate {
+                    let inner_name = match kind {
+                        AggregateKind::Struct => self.struct_names.get(id as usize).cloned(),
+                        AggregateKind::Enum => self.enum_names.get(id as usize).cloned(),
+                    };
+                    if let Some(inner_name) = inner_name {
+                        if resolving.contains(&(kind, inner_name.to_string())) {
+                            self.report("E3031", &format!("variant '{}' has recursive payload type '{}'", variant_name, inner_name), "An enum cannot contain itself in its payload.", declared.span, path);
+                            info.aggregate = None;
+                            info.slots = 0;
+                        } else {
+                            let inner_slots = match kind {
+                                AggregateKind::Struct => {
+                                    self.resolve_struct(&inner_name, program, path, resolving);
+                                    self.structs.get(&inner_name).map(|layout| layout.slots).unwrap_or(0)
+                                }
+                                AggregateKind::Enum => {
+                                    self.resolve_enum(&inner_name, program, path, resolving);
+                                    self.enums.get(&inner_name).map(|layout| layout.slots).unwrap_or(0)
+                                }
+                            };
+                            info.slots = inner_slots;
+                        }
+                    }
+                }
+                offset += info.slots;
+                infos.push(info);
+            }
+            payload = payload.max(offset);
+            variants.push((variant_name.clone(), infos));
+        }
+        resolving.pop();
+        self.enums.insert(name.clone(), Arc::new(EnumLayout {
+            variants,
+            payload,
+            slots: 1 + payload,
+            resolved: true,
+        }));
     }
     /// The struct id a declared type name refers to, if any.
     fn struct_id(&self, type_name: &str) -> Option<u16> {
         self.struct_names.iter().position(|name| name == type_name).map(|id| id as u16)
+    }
+
+    /// The declared type name of an aggregate id (ADR-736).
+    fn aggregate_type_name(&self, kind: AggregateKind, id: u16) -> Option<Cow<'static, str>> {
+        match kind {
+            AggregateKind::Struct => self.struct_names.get(id as usize).cloned(),
+            AggregateKind::Enum => self.enum_names.get(id as usize).cloned(),
+        }
+    }
+
+    /// The declared aggregate a value expression carries (ADR-736): a binding's
+    /// struct or enum type, or a struct-typed field's inner aggregate.
+    fn expr_aggregate_type(&self, expression: &Expr) -> Option<(AggregateKind, u16)> {
+        match expression.unwrap_parens() {
+            Expr::Name { name, .. } => {
+                let binding = self.bindings.get(name)?;
+                if binding.struct_id != NO_STRUCT {
+                    return Some((AggregateKind::Struct, binding.struct_id));
+                }
+                if binding.enum_id != NO_ENUM {
+                    return Some((AggregateKind::Enum, binding.enum_id));
+                }
+                None
+            }
+            Expr::Field { operand, name, .. } => {
+                match self.expr_aggregate_type(operand)? {
+                    (AggregateKind::Struct, id) => {
+                        let layout = self.structs.get(self.struct_names.get(id as usize)?)?;
+                        layout.fields.iter().find(|field| field.name == *name)
+                            .and_then(|field| field.aggregate)
+                    }
+                    (AggregateKind::Enum, _) => None,
+                }
+            }
+            _ => None,
+        }
     }
 
     /// The declared result type of a builtin that produces a value, if any.
@@ -849,8 +1140,10 @@ impl Analyzer {
         let name = self.struct_names.get(binding.struct_id as usize)?;
         self.structs.get(name).map(Arc::as_ref)
     }
-    /// Register every `struct`, rejecting duplicate fields and a name that
-    /// collides with a type or a function (ADR-392).
+    /// Register every `struct` name, rejecting duplicates and names that
+    /// collide with a type or a function (ADR-392). Field layouts resolve in
+    /// `resolve_aggregates` (ADR-736), so a field may name any declared
+    /// struct or enum, declared before or after it.
     fn collect_structs(&mut self, program: &Program, path: &str) {
         for declared in &program.structs {
             if self.structs.contains_key(&declared.name) {
@@ -870,47 +1163,13 @@ impl Analyzer {
                 self.report("E3025", &format!("'{}' is already a function or builtin", declared.name), "Rename the struct.", declared.span, path);
                 continue;
             }
-            let mut fields: Vec<(Cow<'static, str>, i64, u8, bool, Option<u8>)> = Vec::new();
-            // Small layouts are cheap to scan; index wider ones to avoid
-            // comparing each field with every preceding field.
-            let mut field_names = (declared.fields.len() > 32).then(HashSet::new);
-            let mut slots = 0i64;
-            for field in &declared.fields {
-                if is_builtin(&field.name) {
-                    self.report("E3025", &format!("field '{}' is a builtin name", field.name), "Rename the field.", field.span, path);
-                    continue;
-                }
-                let duplicate = match &field_names {
-                    Some(names) => names.contains(field.name.as_ref()),
-                    None => fields.iter().any(|(name, ..)| name == &field.name),
-                };
-                if duplicate {
-                    self.report("E3026", &format!("field '{}' is declared twice", field.name), "Give each field a distinct name.", field.span, path);
-                    continue;
-                }
-                let width = width_of_type(&field.type_name);
-                let float = field.type_name == "f64";
-                let slice = field.type_name.starts_with("[]");
-                let scalar = matches!(field.type_name.as_str(), "i64" | "usize" | "u8" | "u32" | "u64" | "f64");
-                if !scalar && !slice {
-                    self.report("E3027", &format!("field '{}' has type '{}'", field.name, field.type_name), "A field is one integer scalar, f64 or a []T slice in this wave; nested aggregates arrive later.", field.span, path);
-                    continue;
-                }
-                let _ = width;
-                if let Some(names) = &mut field_names {
-                    names.insert(field.name.as_ref());
-                }
-                if slice {
-                    // Two slots: data pointer then length, the slice binding layout.
-                    fields.push((field.name.clone(), slots, 0, false, Some(slice_stride(&field.type_name))));
-                    slots += 2;
-                } else {
-                    fields.push((field.name.clone(), slots, 1, float, None));
-                    slots += 1;
-                }
-            }
             self.struct_names.push(declared.name.clone());
-            self.structs.insert(declared.name.clone(), Arc::new(StructLayout { slots, fields }));
+            self.structs.insert(declared.name.clone(), Arc::new(StructLayout {
+                slots: 0,
+                fields: Vec::new(),
+                builtin: false,
+                resolved: false,
+            }));
         }
         // `Buf` is built in: three integer slots, no AST declaration (ADR-399).
         if !self.structs.contains_key("Buf") {
@@ -918,10 +1177,12 @@ impl Analyzer {
             self.structs.insert(Cow::Borrowed("Buf"), Arc::new(StructLayout {
                 slots: 3,
                 fields: vec![
-                    (Cow::Borrowed("data"), 0, 3, false, None),
-                    (Cow::Borrowed("len"), 1, 3, false, None),
-                    (Cow::Borrowed("cap"), 2, 3, false, None),
+                    FieldInfo::scalar(Cow::Borrowed("data"), 0, 3, false),
+                    FieldInfo::scalar(Cow::Borrowed("len"), 1, 3, false),
+                    FieldInfo::scalar(Cow::Borrowed("cap"), 2, 3, false),
                 ],
+                builtin: true,
+                resolved: true,
             }));
         }
         // `Map` is built in: parallel key and value arrays, {keys, values, len, cap}.
@@ -931,11 +1192,13 @@ impl Analyzer {
             self.structs.insert(Cow::Borrowed("Map"), Arc::new(StructLayout {
                 slots: 4,
                 fields: vec![
-                    (Cow::Borrowed("keys"), 0, 3, false, None),
-                    (Cow::Borrowed("values"), 1, 3, false, None),
-                    (Cow::Borrowed("len"), 2, 3, false, None),
-                    (Cow::Borrowed("cap"), 3, 3, false, None),
+                    FieldInfo::scalar(Cow::Borrowed("keys"), 0, 3, false),
+                    FieldInfo::scalar(Cow::Borrowed("values"), 1, 3, false),
+                    FieldInfo::scalar(Cow::Borrowed("len"), 2, 3, false),
+                    FieldInfo::scalar(Cow::Borrowed("cap"), 3, 3, false),
                 ],
+                builtin: true,
+                resolved: true,
             }));
         }
         // A function and a struct cannot share a name: `Point(...)` would be ambiguous.
@@ -1440,7 +1703,7 @@ impl Analyzer {
                 *span,
                 path,
             );
-            self.check_binding_initializer(value, name, *span, None, path);
+            self.check_binding_initializer(value, name, type_name, *span, None, path);
             self.literal_max = saved_literal_max;
             return;
         }
@@ -1452,7 +1715,7 @@ impl Analyzer {
                 *span,
                 path,
             );
-            self.check_binding_initializer(value, name, *span, None, path);
+            self.check_binding_initializer(value, name, type_name, *span, None, path);
             self.literal_max = saved_literal_max;
             return;
         }
@@ -1483,7 +1746,7 @@ impl Analyzer {
             }
         }
         let try_binding = self.check_try_initializer(value, type_name, size.is_some(), path);
-        self.check_binding_initializer(value, name, *span, size, path);
+        self.check_binding_initializer(value, name, type_name, *span, size, path);
         if size.is_some() {
             // Array elements share the declared element type: an i64 array
             // rejects float elements, an f64 array rejects i64 elements.
@@ -1601,6 +1864,9 @@ impl Analyzer {
             match value.unwrap_parens() {
                 Expr::StructLiteral { .. } => {}
                 Expr::Try { .. } => {}
+                // A matching aggregate field initializer (ADR-736) was already
+                // validated in check_binding_initializer.
+                Expr::Field { .. } => {}
                 Expr::Call { name: callee, .. }
                     if self.returns.get(callee.as_ref()).is_some_and(|t| t == type_name)
                         || self.builtin_return(callee.as_ref()) == Some(type_name.as_str()) => {}
@@ -1617,6 +1883,9 @@ impl Analyzer {
             match value.unwrap_parens() {
                 Expr::EnumLiteral { .. } => {}
                 Expr::Try { .. } => {}
+                // A matching aggregate field initializer (ADR-736) was already
+                // validated in check_binding_initializer.
+                Expr::Field { .. } => {}
                 Expr::Call { name: callee, .. }
                     if self.returns.get(callee.as_ref()).is_some_and(|t| t == type_name) => {}
                 Expr::Name { name: source, span: at, .. } => {
@@ -1710,12 +1979,24 @@ impl Analyzer {
                 }
                 for (position, argument) in arguments.iter_mut().enumerate() {
                     self.check_expression(argument, path);
-                    if let Some((_, is_float, is_slice)) = payload.get(position) {
-                        if is_slice.is_some() {
+                    if let Some(info) = payload.get(position) {
+                        if let Some((kind, id)) = info.aggregate {
+                            let inner_name = self.aggregate_type_name(kind, id).unwrap_or_default();
+                            let matches = match argument.unwrap_parens() {
+                                Expr::Name { name, .. } => self.lookup_binding(name).is_some_and(|binding| match kind {
+                                    AggregateKind::Struct => binding.struct_id == id,
+                                    AggregateKind::Enum => binding.enum_id == id,
+                                }),
+                                _ => false,
+                            };
+                            if !matches {
+                                self.report("E3020", &format!("payload {} of '{}' must be a '{}' binding", position + 1, callee, inner_name), "Bind the inner struct or enum first and pass the binding.", argument.span(), path);
+                            }
+                        } else if info.slice.is_some() {
                             if !self.slice_expression(argument) {
                                 self.report("E3020", &format!("payload {} of '{}' is a slice", position + 1, callee), "Pass a slice: a byte literal, a slice binding or a call that returns a slice.", argument.span(), path);
                             }
-                        } else if self.float_of(argument) != *is_float {
+                        } else if self.float_of(argument) != info.float {
                             self.report("E3020", &format!("payload {} of '{}' is not the declared type", position + 1, callee), "Pass a value of the payload's type.", argument.span(), path);
                         }
                     }
@@ -1823,18 +2104,16 @@ impl Analyzer {
             let mut binding_slots = Vec::with_capacity(payload.len());
             let mut source_offsets = Vec::with_capacity(payload.len());
             let mut binding_widths = Vec::with_capacity(payload.len());
-            let mut source_offset = 0i64;
-            for (_, _, is_slice) in payload.iter() {
-                source_offsets.push(source_offset);
-                if is_slice.is_some() {
-                    // A slice payload binding is a two-slot slice run (ADR-735).
-                    binding_slots.push(self.new_array_slots(2, 8));
-                    binding_widths.push(2);
-                    source_offset += 2;
+            for info in payload.iter() {
+                source_offsets.push(info.offset);
+                if info.slots > 1 {
+                    // A slice or nested aggregate payload binding is a
+                    // multi-slot run (ADR-735, ADR-736).
+                    binding_slots.push(self.new_array_slots(info.slots as usize, 8));
+                    binding_widths.push(info.slots.min(255) as u8);
                 } else {
                     binding_slots.push(self.new_slot());
                     binding_widths.push(1);
-                    source_offset += 1;
                 }
             }
             arm.offsets = binding_slots.clone();
@@ -1845,8 +2124,15 @@ impl Analyzer {
                     self.report("E3006", &format!("'{}' is already declared in this function", name), "Use a new name; Cairn has no shadowing.", arm.span, path);
                     continue;
                 }
-                let (width, float, is_slice) = payload.get(position).copied().unwrap_or((0, false, None));
-                let slice = is_slice.is_some();
+                let info = payload.get(position);
+                let slice = info.is_some_and(|field| field.slice.is_some());
+                let width = info.map_or(0, |field| field.width);
+                let float = info.is_some_and(|field| field.float);
+                let (struct_id, enum_id) = match info.and_then(|field| field.aggregate) {
+                    Some((AggregateKind::Struct, id)) => (id, NO_ENUM),
+                    Some((AggregateKind::Enum, id)) => (NO_STRUCT, id),
+                    None => (NO_STRUCT, NO_ENUM),
+                };
                 self.bindings.insert(name.clone(), Binding {
                     slot: binding_slots[position],
                     mutable: false,
@@ -1855,9 +2141,9 @@ impl Analyzer {
                     unsigned: !slice && width == 3,
                     width: if slice { 0 } else { width },
                     slice,
-                    slice_width: is_slice.unwrap_or(0),
-                    struct_id: NO_STRUCT,
-                    enum_id: NO_ENUM,
+                    slice_width: info.and_then(|field| field.slice).unwrap_or(0),
+                    struct_id,
+                    enum_id,
                 });
                 self.forget_binding_cache();
             }
@@ -1888,14 +2174,26 @@ impl Analyzer {
                 }
                 for (index, argument) in arguments.iter_mut().enumerate() {
                     self.check_expression(argument, path);
-                    if let Some((field_name, _, _, field_float, field_slice)) = layout.fields.get(index) {
-                        if field_slice.is_some() {
-                            if !self.slice_expression(argument) {
-                                self.report("E3020", &format!("field '{}' of '{}' is a slice", field_name, type_name), "Pass a slice: a byte literal, a slice binding or a call that returns a slice.", argument.span(), path);
+                    if let Some(field) = layout.fields.get(index) {
+                        if let Some((kind, id)) = field.aggregate {
+                            let inner_name = self.aggregate_type_name(kind, id).unwrap_or_default();
+                            let matches = match argument.unwrap_parens() {
+                                Expr::Name { name, .. } => self.lookup_binding(name).is_some_and(|binding| match kind {
+                                    AggregateKind::Struct => binding.struct_id == id,
+                                    AggregateKind::Enum => binding.enum_id == id,
+                                }),
+                                _ => false,
+                            };
+                            if !matches {
+                                self.report("E3020", &format!("field '{}' of '{}' must be a '{}' binding", field.name, type_name, inner_name), "Bind the inner struct or enum first and pass the binding.", argument.span(), path);
                             }
-                        } else if self.float_of(argument) != *field_float {
-                            let want = if *field_float { "f64" } else { "i64" };
-                            self.report("E3020", &format!("field '{}' of '{}' is {}", field_name, type_name, want), "Pass a value of the field's type, casting if needed.", argument.span(), path);
+                        } else if field.slice.is_some() {
+                            if !self.slice_expression(argument) {
+                                self.report("E3020", &format!("field '{}' of '{}' is a slice", field.name, type_name), "Pass a slice: a byte literal, a slice binding or a call that returns a slice.", argument.span(), path);
+                            }
+                        } else if self.float_of(argument) != field.float {
+                            let want = if field.float { "f64" } else { "i64" };
+                            self.report("E3020", &format!("field '{}' of '{}' is {}", field.name, type_name, want), "Pass a value of the field's type, casting if needed.", argument.span(), path);
                         }
                     }
                 }
@@ -1913,16 +2211,34 @@ impl Analyzer {
         &mut self,
         value: &mut Expr,
         name: &str,
+        type_name: &str,
         span: Span,
         size: Option<usize>,
         path: &str,
     ) {
-        // A field initializer is resolved first: a slice field (ADR-734) is a
-        // valid slice initializer, while every other field keeps E3024.
+        // A field initializer is resolved first: a slice field (ADR-734) or an
+        // aggregate field of the same aggregate type (ADR-736) is a valid
+        // initializer, while every other field keeps E3024.
         if matches!(value.unwrap_parens(), Expr::Field { .. }) {
             self.check_expression(value, path);
-            if let Expr::Field { span: at, slice: false, .. } = value.unwrap_parens() {
+            if let Expr::Field { span: at, .. } = value.unwrap_parens() {
                 let at = *at;
+                if matches!(value.unwrap_parens(), Expr::Field { slice: true, .. }) {
+                    return;
+                }
+                let field_aggregate = self.expr_aggregate_type(value);
+                let declared_aggregate = if type_name.starts_with("[]") {
+                    None
+                } else if let Some(id) = self.struct_id(type_name) {
+                    Some((AggregateKind::Struct, id))
+                } else if let Some(id) = self.enum_id(type_name) {
+                    Some((AggregateKind::Enum, id))
+                } else {
+                    None
+                };
+                if field_aggregate.is_some() && field_aggregate == declared_aggregate {
+                    return;
+                }
                 self.report("E3024", "a struct field initializes only a struct binding", "Bind the struct first and assign the field.", at, path);
             }
             return;
@@ -2092,12 +2408,33 @@ impl Analyzer {
                 }
                 Some(binding) => {
                     let found = self.binding_struct(binding).and_then(|layout| layout.fields.iter()
-                        .find(|(field, ..)| *field == field_name.0)
-                        .map(|(_, offset, _, field_float, field_slice)| (*offset, *field_float, *field_slice)));
+                        .find(|field| field.name == field_name.0)
+                        .cloned());
                     match found {
-                        Some((offset, _, Some(_))) => {
+                        Some(field) if field.aggregate.is_some() => {
+                            // A nested aggregate field store copies the inner
+                            // run from a binding of the same aggregate (ADR-736).
+                            let (kind, id) = field.aggregate.unwrap();
+                            let inner_name = self.aggregate_type_name(kind, id).unwrap_or_default();
+                            *slot = binding.slot + field.offset;
+                            *float = false;
+                            *elem_size = 8;
+                            *aggregate = field.slots.min(255) as u8;
+                            self.check_expression(value, path);
+                            let matches = match value.unwrap_parens() {
+                                Expr::Name { name, .. } => self.lookup_binding(name).is_some_and(|other| match kind {
+                                    AggregateKind::Struct => other.struct_id == id,
+                                    AggregateKind::Enum => other.enum_id == id,
+                                }),
+                                _ => false,
+                            };
+                            if !matches {
+                                self.report("E3020", &format!("a non-'{}' value is stored into field '{}'", inner_name, field_name.0), "Assign a binding of the field's aggregate type.", *span, path);
+                            }
+                        }
+                        Some(field) if field.slice.is_some() => {
                             // A slice field store copies two words (ADR-734).
-                            *slot = binding.slot + offset;
+                            *slot = binding.slot + field.offset;
                             *float = false;
                             *elem_size = 8;
                             self.check_expression(value, path);
@@ -2106,16 +2443,16 @@ impl Analyzer {
                             }
                             *aggregate = 2;
                         }
-                        Some((offset, field_float, None)) => {
-                            *slot = binding.slot + offset;
-                            *float = field_float;
+                        Some(field) => {
+                            *slot = binding.slot + field.offset;
+                            *float = field.float;
                             *elem_size = 8;
                             self.check_expression(value, path);
                             let value_float = self.float_of(value);
-                            if field_float && !value_float {
+                            if field.float && !value_float {
                                 self.report("E3020", &format!("an i64 value is stored into f64 field '{}'", field_name.0), "Cast it: 'p.x = expr as f64;'.", *span, path);
                             }
-                            if !field_float && value_float {
+                            if !field.float && value_float {
                                 self.report("E3020", &format!("an f64 value is stored into i64 field '{}'", field_name.0), "Cast it: 'p.x = expr as i64;'.", *span, path);
                             }
                         }
@@ -2508,22 +2845,26 @@ impl Analyzer {
         }
         if let Expr::Field { operand, name, slot, width, float, slice, span } = expression {
             self.check_expression(operand, path);
+            // A slice field (ADR-734) is a slice value: the data word is the
+            // field slot, `width` the element stride; a scalar or f64 field
+            // carries its width and float flag; an aggregate field (ADR-736) is
+            // read only through a binding initializer.
+            let project = |field: &FieldInfo| -> (i64, u8, bool, bool) {
+                match field.slice {
+                    Some(stride) => (field.offset, stride, false, true),
+                    None => (field.offset, field.width, field.float, false),
+                }
+            };
             let resolved = match operand.as_ref() {
                 Expr::Name { name: base, .. } => match self.lookup_binding(base) {
                     Some(binding) if binding.struct_id != NO_STRUCT => {
-                        match self.binding_struct(binding).and_then(|layout| layout.fields.iter()
-                            .find(|(field, ..)| field == name)
-                            .map(|(_, offset, field_width, field_float, field_slice)| (*offset, *field_width, *field_float, *field_slice)))
-                        {
-                            Some((offset, field_width, field_float, field_slice)) => {
-                                // A slice field (ADR-734) is a slice value: its
-                                // data word is the field slot, its length follows,
-                                // and `width` carries the element stride.
-                                let (width, slice) = match field_slice {
-                                    Some(stride) => (stride, true),
-                                    None => (field_width, false),
-                                };
-                                Some((binding.slot + offset, width, field_float, slice))
+                        let found = self.binding_struct(binding).and_then(|layout| {
+                            layout.fields.iter().find(|field| field.name == *name).cloned()
+                        });
+                        match found {
+                            Some(field) => {
+                                let (offset, field_width, field_float, field_slice) = project(&field);
+                                Some((binding.slot + offset, field_width, field_float, field_slice))
                             }
                             None => {
                                 self.report("E3029", &format!("this struct has no field '{}'", name), "Use a field declared in the struct.", *span, path);
@@ -2540,6 +2881,36 @@ impl Analyzer {
                         None
                     }
                 },
+                Expr::Field { slot: base_slot, .. } => {
+                    // A chained access `o.inner.x` (ADR-736): the operand is a
+                    // struct-typed field and the inner field sits relative to it.
+                    match self.expr_aggregate_type(operand) {
+                        Some((AggregateKind::Struct, id)) => {
+                            let found = self.struct_names.get(id as usize)
+                                .and_then(|struct_name| self.structs.get(struct_name))
+                                .and_then(|layout| layout.fields.iter()
+                                    .find(|field| field.name == *name).cloned());
+                            match found {
+                                Some(field) => {
+                                    let (offset, field_width, field_float, field_slice) = project(&field);
+                                    Some((*base_slot + offset, field_width, field_float, field_slice))
+                                }
+                                None => {
+                                    self.report("E3029", &format!("this struct has no field '{}'", name), "Use a field declared in the struct.", *span, path);
+                                    None
+                                }
+                            }
+                        }
+                        Some((AggregateKind::Enum, _)) => {
+                            self.report("E3029", "an enum has no fields", "Field access needs a struct binding or field.", *span, path);
+                            None
+                        }
+                        None => {
+                            self.report("E3029", "only a struct name or struct field can be followed by a field", "Write 'p.x' or 'p.inner.x'.", *span, path);
+                            None
+                        }
+                    }
+                }
                 other => {
                     self.report("E3029", "only a struct name can be followed by a field", "Write 'p.x'.", other.span(), path);
                     None

@@ -152,10 +152,14 @@ fn aggregate_return_words_equal_the_field_count() {
 }
 
 fn first_error_code(source: &str) -> String {
+    first_error(source).code
+}
+
+fn first_error(source: &str) -> cairn_rs::diagnostics::Diagnostic {
     let mut program = cairn_rs::parser::parse(source, "<test>").unwrap();
     match cairn_rs::sema::analyze(&mut program, "<test>") {
         Ok(_) => panic!("expected a diagnostic error"),
-        Err(error) => error.diagnostics[0].code.clone(),
+        Err(error) => error.diagnostics[0].clone(),
     }
 }
 
@@ -759,4 +763,191 @@ fn slice_enum_payloads_refuse_non_slice_arguments() {
         ),
         "E3033"
     );
+}
+
+// ADR-736: a struct-typed field occupies the inner struct's slots inline, so
+// `o.inner` copies the run and `o.inner.x` reads the inner field's slot.
+#[test]
+fn nested_struct_fields_copy_and_read_their_fields() {
+    let source = "struct Inner { x: i64, y: i64 }\n\
+        struct Outer { inner: Inner, tag: i64 }\n\
+        fn main() -> i64 {\n\
+            let i: Inner = Inner(3, 4);\n\
+            let o: Outer = Outer(i, 9);\n\
+            print(o.tag);\n\
+            print(o.inner.x);\n\
+            print(o.inner.y);\n\
+            let j: Inner = o.inner;\n\
+            print(j.x + j.y);\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("nested-read", source), "9\n3\n4\n7\n");
+    assert_eq!(run_source_raw("nested-read-raw", source, &["--no-optimize"]), "9\n3\n4\n7\n");
+}
+
+#[test]
+fn nested_struct_field_assignment_and_whole_copy_work() {
+    let source = "struct Inner { x: i64, y: i64 }\n\
+        struct Outer { inner: Inner, tag: i64 }\n\
+        fn main() -> i64 {\n\
+            let a: Inner = Inner(1, 2);\n\
+            var o: Outer = Outer(a, 0);\n\
+            let b: Inner = Inner(5, 6);\n\
+            o.inner = b;\n\
+            print(o.inner.x);\n\
+            print(o.inner.y);\n\
+            let p: Outer = o;\n\
+            print(p.inner.x);\n\
+            print(p.inner.y);\n\
+            print(p.tag);\n\
+            let c: Inner = p.inner;\n\
+            print(c.x + c.y);\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("nested-assign", source), "5\n6\n5\n6\n0\n11\n");
+    assert_eq!(run_source_raw("nested-assign-raw", source, &["--no-optimize"]), "5\n6\n5\n6\n0\n11\n");
+}
+
+#[test]
+fn enum_payloads_carry_struct_values() {
+    let source = "struct Inner { x: i64, y: i64 }\n\
+        enum Wrap { Empty, Has(Inner) }\n\
+        fn show(w: Wrap) -> i64 {\n\
+            match w {\n\
+                Empty() => { print(0 - 1); }\n\
+                Has(i) => { print(i.x); print(i.y); }\n\
+            }\n\
+            return 0;\n\
+        }\n\
+        fn make(k: i64) -> Wrap {\n\
+            if k == 0 { return Empty(); }\n\
+            let i: Inner = Inner(7, 8);\n\
+            return Has(i);\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let a: Inner = Inner(1, 2);\n\
+            let w: Wrap = Has(a);\n\
+            show(w);\n\
+            let m: Wrap = make(1);\n\
+            show(m);\n\
+            let e: Wrap = make(0);\n\
+            show(e);\n\
+            let t: Wrap = Has(a);\n\
+            match t { Empty() => { print(0); } Has(v) => { print(v.x + v.y); } }\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("nested-enum-payload", source), "1\n2\n7\n8\n-1\n3\n");
+    assert_eq!(run_source_raw("nested-enum-payload-raw", source, &["--no-optimize"]), "1\n2\n7\n8\n-1\n3\n");
+}
+
+#[test]
+fn struct_fields_carry_enum_values() {
+    let source = "enum Color { Red, Green, Blue }\n\
+        struct Dot { c: Color, x: i64 }\n\
+        fn main() -> i64 {\n\
+            let col: Color = Green();\n\
+            var d: Dot = Dot(col, 5);\n\
+            print(d.x);\n\
+            let copy: Color = d.c;\n\
+            match copy { Red() => { print(1); } Green() => { print(2); } Blue() => { print(3); } }\n\
+            let col2: Color = Blue();\n\
+            d.c = col2;\n\
+            let copy2: Color = d.c;\n\
+            match copy2 { Red() => { print(4); } Green() => { print(5); } Blue() => { print(6); } }\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("nested-enum-field", source), "5\n2\n6\n");
+    assert_eq!(run_source_raw("nested-enum-field-raw", source, &["--no-optimize"]), "5\n2\n6\n");
+}
+
+#[test]
+fn nested_aggregates_resolve_forward_and_deep() {
+    // Root is declared before Branch, which is declared before Leaf, and the
+    // read chain `root.branch.leaf.v` resolves through all three layouts.
+    let source = "struct Root { branch: Branch }\n\
+        struct Branch { leaf: Leaf, n: i64 }\n\
+        struct Leaf { v: i64 }\n\
+        fn main() -> i64 {\n\
+            let leaf: Leaf = Leaf(11);\n\
+            let branch: Branch = Branch(leaf, 2);\n\
+            let root: Root = Root(branch);\n\
+            print(root.branch.leaf.v);\n\
+            print(root.branch.n);\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("nested-forward", source), "11\n2\n");
+    assert_eq!(run_source_raw("nested-forward-raw", source, &["--no-optimize"]), "11\n2\n");
+}
+
+#[test]
+fn wide_nested_structs_return_through_the_hidden_pointer() {
+    // Pair is three slots, Wide two Pairs is six slots: the return uses sret.
+    let source = "struct Pair { a: i64, b: i64, c: i64 }\n\
+        struct Wide { p: Pair, q: Pair }\n\
+        fn make(base: i64) -> Wide {\n\
+            let a: Pair = Pair(base, base + 1, base + 2);\n\
+            let b: Pair = Pair(base + 10, base + 11, base + 12);\n\
+            let w: Wide = Wide(a, b);\n\
+            return w;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let w: Wide = make(1);\n\
+            print(w.p.a);\n\
+            print(w.p.c);\n\
+            print(w.q.a);\n\
+            print(w.q.c);\n\
+            print(w.p.b + w.q.b);\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("nested-sret", source), "1\n3\n11\n13\n14\n");
+    assert_eq!(run_source_raw("nested-sret-raw", source, &["--no-optimize"]), "1\n3\n11\n13\n14\n");
+}
+
+#[test]
+fn nested_aggregate_operands_are_type_checked() {
+    assert_eq!(
+        first_error_code(
+            "struct Inner { x: i64 }\nstruct Outer { inner: Inner }\nfn main() -> i64 { let o: Outer = Outer(5); return 0; }"
+        ),
+        "E3020"
+    );
+    assert_eq!(
+        first_error_code(
+            "struct Inner { x: i64 }\nenum W { Has(Inner) }\nfn main() -> i64 { let w: W = Has(5); return 0; }"
+        ),
+        "E3020"
+    );
+    assert_eq!(
+        first_error_code(
+            "struct Inner { x: i64 }\nstruct Outer { inner: Inner }\nfn main() -> i64 { let i: Inner = Inner(1); let o: Outer = Outer(i); let n: i64 = o.inner; return 0; }"
+        ),
+        "E3024"
+    );
+    assert_eq!(
+        first_error_code(
+            "struct Inner { x: i64 }\nstruct Outer { inner: Inner }\nfn main() -> i64 { let i: Inner = Inner(1); var o: Outer = Outer(i); let n: i64 = 2; o.inner = n; return 0; }"
+        ),
+        "E3020"
+    );
+    assert_eq!(
+        first_error_code(
+            "struct Inner { x: i64 }\nstruct Other { y: i64 }\nstruct Outer { inner: Inner }\nfn main() -> i64 { let i: Inner = Inner(1); var o: Outer = Outer(i); let z: Other = Other(2); o.inner = z; return 0; }"
+        ),
+        "E3020"
+    );
+}
+
+#[test]
+fn recursive_aggregates_are_refused() {
+    let direct = first_error("struct Loop { next: Loop }\nfn main() -> i64 { return 0; }");
+    assert_eq!(direct.code, "E3027");
+    assert!(direct.message.contains("recursive"), "{}", direct.message);
+    let mutual = first_error(
+        "struct A { b: B }\nstruct B { a: A }\nfn main() -> i64 { return 0; }"
+    );
+    assert_eq!(mutual.code, "E3027");
+    assert!(mutual.message.contains("recursive"), "{}", mutual.message);
+    let tagged = first_error("enum Loop { V(Loop) }\nfn main() -> i64 { return 0; }");
+    assert_eq!(tagged.code, "E3031");
+    assert!(tagged.message.contains("recursive"), "{}", tagged.message);
 }

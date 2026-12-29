@@ -924,6 +924,22 @@ fn immediate_store<'a>(index: &Expr, value: &Expr, homes: &'a [(i64, &'a str)])
     Some((home_for(*index_slot, homes)?, *number as i64))
 }
 
+/// Slots one struct field or enum payload type occupies inside its aggregate
+/// (ADR-736): two for a slice, the inner aggregate's slots for a declared
+/// struct or enum, one otherwise.
+fn aggregate_member_slots(type_name: &str, struct_slots: &FastMap<String, usize>,
+                          enum_slots: &FastMap<String, usize>) -> usize {
+    if type_name.starts_with("[]") {
+        2
+    } else if let Some(slots) = struct_slots.get(type_name) {
+        *slots
+    } else if let Some(slots) = enum_slots.get(type_name) {
+        *slots
+    } else {
+        1
+    }
+}
+
 /// True when `value` is `slot + k` or `k + slot` with a non-negative literal `k`.
 fn increments_slot_by_literal(value: &Expr, slot: i64) -> bool {
     let Expr::Binary { op, children, .. } =
@@ -1157,6 +1173,9 @@ pub struct CodeGenerator<'a> {
     /// Per declared struct, which fields are slice fields (ADR-734): a slice
     /// field occupies two slots (data, length) and is stored as two words.
     struct_slice_fields: FastMap<String, Vec<bool>>,
+    /// Per declared struct, per field: the inner aggregate's slot count when
+    /// the field is a nested struct or enum (ADR-736), else 0.
+    struct_aggregate_fields: FastMap<String, Vec<usize>>,
     /// Whole-value slots of every declared enum, by name (ADR-393).
     enum_slots: FastMap<String, usize>,
     enum_first: FirstByteFilter,
@@ -1166,6 +1185,9 @@ pub struct CodeGenerator<'a> {
     /// Per declared enum, per variant, which payload positions are slices
     /// (ADR-735): a slice payload occupies two slots (data, length).
     enum_slice_fields: FastMap<String, Vec<Vec<bool>>>,
+    /// Per declared enum, per variant, per payload position: the inner
+    /// aggregate's slot count for a nested payload (ADR-736), else 0.
+    enum_aggregate_payloads: FastMap<String, Vec<Vec<usize>>>,
     /// The program declares the library's own `Token` shape (seven variants in
     /// the library's order). The native `token_at` lowering (ADR-625) needs it:
     /// a user enum that happens to be named `Token` must keep its own body.
@@ -1595,10 +1617,12 @@ impl<'a> CodeGenerator<'a> {
             struct_first: FirstByteFilter::default(),
             struct_float_fields: FastMap::default(),
             struct_slice_fields: FastMap::default(),
+            struct_aggregate_fields: FastMap::default(),
             enum_slots: FastMap::default(),
             enum_first: FirstByteFilter::default(),
             enum_float_payloads: FastMap::default(),
             enum_slice_fields: FastMap::default(),
+            enum_aggregate_payloads: FastMap::default(),
             library_token_enum: false,
             const_tables: FastMap::default(),
             const_first: FirstByteFilter::default(),
@@ -3328,6 +3352,22 @@ impl<'a> CodeGenerator<'a> {
             Expr::EnumLiteral { enum_name, tag, arguments, .. } => {
                 let mut words = 0usize;
                 for (index, argument) in arguments.iter().enumerate() {
+                    // A nested aggregate payload (ADR-736) parks its whole slot run.
+                    let aggregate = self.enum_aggregate_payloads.get(enum_name.as_ref())
+                        .and_then(|variants| variants.get(*tag as usize))
+                        .and_then(|widths| widths.get(index).copied())
+                        .unwrap_or(0);
+                    if aggregate > 0 {
+                        if let Expr::Name { slot: source, .. } = argument.unwrap_parens() {
+                            for word in 0..aggregate as i64 {
+                                self.load_slot(*source + word, "rax", homes);
+                                self.assembler.push("rax");
+                                self.depth += 8;
+                                words += 1;
+                            }
+                        }
+                        continue;
+                    }
                     let is_slice = self.enum_slice_fields.get(enum_name.as_ref())
                         .and_then(|variants| variants.get(*tag as usize))
                         .and_then(|mask| mask.get(index).copied())
@@ -3385,9 +3425,25 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.mov_imm64("rax", *tag as i64);
                 self.assembler.mov_store_disp("rcx", 0, "rax");
                 // Payload offsets vary: a slice payload writes two slots
-                // (data word, length), every other payload one (ADR-735).
+                // (data word, length) (ADR-735), a nested aggregate payload
+                // writes its slot run (ADR-736), every other payload one.
                 let mut offset = 0i64;
                 for (index, argument) in arguments.iter().enumerate() {
+                    let aggregate = self.enum_aggregate_payloads.get(enum_name.as_ref())
+                        .and_then(|variants| variants.get(*tag as usize))
+                        .and_then(|widths| widths.get(index).copied())
+                        .unwrap_or(0);
+                    if aggregate > 0 {
+                        if let Expr::Name { slot: source, .. } = argument.unwrap_parens() {
+                            for word in 0..aggregate as i64 {
+                                self.load_slot(*source + word, "rax", homes);
+                                self.load_slot(0, "rcx", homes);
+                                self.assembler.mov_store_disp("rcx", 8 * (1 + offset + word), "rax");
+                            }
+                        }
+                        offset += aggregate as i64;
+                        continue;
+                    }
                     let is_slice = self.enum_slice_fields.get(enum_name.as_ref())
                         .and_then(|variants| variants.get(*tag as usize))
                         .and_then(|mask| mask.get(index).copied())
@@ -3753,9 +3809,24 @@ impl<'a> CodeGenerator<'a> {
                         self.assembler.mov_imm64("rax", *tag as i64);
                         self.store_slot(*slot, "rax", homes);
                         // Payload offsets vary: a slice payload takes two slots
-                        // (ADR-735), every other payload one.
+                        // (ADR-735), a nested aggregate payload takes the inner
+                        // aggregate's slots (ADR-736), every other payload one.
                         let mut offset = 0i64;
                         for (index, argument) in arguments.iter().enumerate() {
+                            let aggregate = self.enum_aggregate_payloads.get(type_name)
+                                .and_then(|variants| variants.get(*tag as usize))
+                                .and_then(|widths| widths.get(index).copied())
+                                .unwrap_or(0);
+                            if aggregate > 0 {
+                                if let Expr::Name { slot: source, .. } = argument.unwrap_parens() {
+                                    for word in 0..aggregate as i64 {
+                                        self.load_slot(*source + word, "rax", homes);
+                                        self.store_slot(*slot + 1 + offset + word, "rax", homes);
+                                    }
+                                }
+                                offset += aggregate as i64;
+                                continue;
+                            }
                             let is_slice = self.enum_slice_fields.get(type_name)
                                 .and_then(|variants| variants.get(*tag as usize))
                                 .and_then(|mask| mask.get(index).copied())
@@ -3780,6 +3851,13 @@ impl<'a> CodeGenerator<'a> {
                         }
                     }
                     Expr::Name { slot: source, .. } => {
+                        for index in 0..slots as i64 {
+                            self.load_slot(*source + index, "rax", homes);
+                            self.store_slot(*slot + index, "rax", homes);
+                        }
+                    }
+                    // An enum-typed field initializer (ADR-736) copies the run.
+                    Expr::Field { slot: source, .. } => {
                         for index in 0..slots as i64 {
                             self.load_slot(*source + index, "rax", homes);
                             self.store_slot(*slot + index, "rax", homes);
@@ -3842,9 +3920,23 @@ impl<'a> CodeGenerator<'a> {
                 match value.unwrap_parens() {
                     Expr::StructLiteral { arguments, .. } => {
                         // Field offsets vary: a slice field takes two slots
-                        // (ADR-734), every other field one.
+                        // (ADR-734), a nested aggregate field takes the inner
+                        // aggregate's slots (ADR-736), every other field one.
                         let mut offset = 0i64;
                         for (index, argument) in arguments.iter().enumerate() {
+                            let aggregate = self.struct_aggregate_fields.get(type_name)
+                                .and_then(|widths| widths.get(index).copied())
+                                .unwrap_or(0);
+                            if aggregate > 0 {
+                                if let Expr::Name { slot: source, .. } = argument.unwrap_parens() {
+                                    for word in 0..aggregate as i64 {
+                                        self.load_slot(*source + word, "rax", homes);
+                                        self.store_slot(*slot + offset + word, "rax", homes);
+                                    }
+                                }
+                                offset += aggregate as i64;
+                                continue;
+                            }
                             let is_slice = self.struct_slice_fields.get(type_name)
                                 .and_then(|mask| mask.get(index).copied())
                                 .unwrap_or(false);
@@ -3867,6 +3959,14 @@ impl<'a> CodeGenerator<'a> {
                         }
                     }
                     Expr::Name { slot: source, .. } => {
+                        for index in 0..count as i64 {
+                            self.load_slot(*source + index, "rax", homes);
+                            self.store_slot(*slot + index, "rax", homes);
+                        }
+                    }
+                    // A struct-typed field initializer (ADR-736) copies the
+                    // inner run into the binding's slots.
+                    Expr::Field { slot: source, .. } => {
                         for index in 0..count as i64 {
                             self.load_slot(*source + index, "rax", homes);
                             self.store_slot(*slot + index, "rax", homes);
@@ -25852,23 +25952,56 @@ Some((*slot, *index_slot))
                 }
             }
         }
-        // A slice payload occupies two slots (data pointer then length, ADR-735).
-        self.enum_slots = program.enums.iter()
-            .map(|declared| {
+        // Aggregate slot sizes with nested aggregates summed inline (ADR-736):
+        // a struct field or enum payload naming a declared struct or enum takes
+        // that aggregate's slots, a slice takes two, a scalar one. The fixpoint
+        // loop settles forward references (sema already refused cycles, so it
+        // converges within the nesting depth).
+        let mut resolved_struct_slots: FastMap<String, usize> = program.structs.iter()
+            .map(|declared| (declared.name.to_string(), 0usize))
+            .collect();
+        let mut resolved_enum_slots: FastMap<String, usize> = program.enums.iter()
+            .map(|declared| (declared.name.to_string(), 1usize))
+            .collect();
+        resolved_enum_slots.insert("Outcome".to_string(), 2);
+        for _ in 0..(program.structs.len() + program.enums.len() + 1) {
+            let mut changed = false;
+            for declared in &program.structs {
+                let slots: usize = declared.fields.iter()
+                    .map(|field| aggregate_member_slots(
+                        &field.type_name, &resolved_struct_slots, &resolved_enum_slots))
+                    .sum();
+                let entry = resolved_struct_slots.entry(declared.name.to_string()).or_insert(0);
+                if *entry != slots {
+                    *entry = slots;
+                    changed = true;
+                }
+            }
+            for declared in &program.enums {
                 let payload = declared.variants.iter()
                     .map(|variant| variant.payload.iter()
-                        .map(|t| if t.starts_with("[]") { 2usize } else { 1 })
+                        .map(|t| aggregate_member_slots(t, &resolved_struct_slots, &resolved_enum_slots))
                         .sum::<usize>())
                     .max()
                     .unwrap_or(0);
-                (declared.name.to_string(), 1 + payload)
-            })
-            .collect();
+                let slots = 1 + payload;
+                let entry = resolved_enum_slots.entry(declared.name.to_string()).or_insert(1);
+                if *entry != slots {
+                    *entry = slots;
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        let is_member_scalar = |type_name: &str| {
+            matches!(type_name, "i64" | "f64" | "usize" | "u8" | "u32" | "u64")
+        };
+        self.enum_slots = resolved_enum_slots.clone();
         for declared in &program.enums {
             self.enum_first.insert(&declared.name);
         }
-        // `Outcome` is predeclared (ADR-730): one tag slot plus one i64 payload.
-        self.enum_slots.insert("Outcome".to_string(), 2);
         self.enum_first.insert("Outcome");
         self.enum_float_payloads = program.enums.iter()
             .map(|declared| {
@@ -25894,6 +26027,26 @@ Some((*slot, *index_slot))
             "Outcome".to_string(),
             vec![vec![false], vec![false]],
         );
+        let enum_aggregate_payloads: FastMap<String, Vec<Vec<usize>>> = program.enums.iter()
+            .map(|declared| {
+                let variants: Vec<Vec<usize>> = declared.variants.iter()
+                    .map(|variant| variant.payload.iter()
+                        .map(|t| {
+                            if t.starts_with("[]") || is_member_scalar(t.as_str()) {
+                                0
+                            } else {
+                                resolved_struct_slots.get(t.as_str())
+                                    .or_else(|| resolved_enum_slots.get(t.as_str()))
+                                    .copied()
+                                    .unwrap_or(0)
+                            }
+                        })
+                        .collect())
+                    .collect();
+                (declared.name.to_string(), variants)
+            })
+            .collect();
+        self.enum_aggregate_payloads = enum_aggregate_payloads;
         // The library's `Token`: Number, Bytes, Word, Punct, Operator, End,
         // Float, the two-word payloads exactly as the library declares them.
         self.library_token_enum = program.enums.iter().any(|declared| {
@@ -25904,15 +26057,28 @@ Some((*slot, *index_slot))
                 && declared.variants.iter().map(|variant| variant.payload.len()).collect::<Vec<_>>()
                     == [2usize, 2, 2, 2, 2, 1, 2]
         });
-        // A slice field occupies two slots: data pointer then length (ADR-734).
-        self.struct_slots = program.structs.iter()
+        // A slice field occupies two slots (ADR-734); a nested aggregate field
+        // takes the inner aggregate's slots (ADR-736).
+        let struct_aggregate_fields: FastMap<String, Vec<usize>> = program.structs.iter()
             .map(|declared| {
-                let slots: usize = declared.fields.iter()
-                    .map(|field| if field.type_name.starts_with("[]") { 2 } else { 1 })
-                    .sum();
-                (declared.name.to_string(), slots)
+                let widths: Vec<usize> = declared.fields.iter()
+                    .map(|field| {
+                        let t = field.type_name.as_str();
+                        if t.starts_with("[]") || is_member_scalar(t) {
+                            0
+                        } else {
+                            resolved_struct_slots.get(t)
+                                .or_else(|| resolved_enum_slots.get(t))
+                                .copied()
+                                .unwrap_or(0)
+                        }
+                    })
+                    .collect();
+                (declared.name.to_string(), widths)
             })
             .collect();
+        self.struct_aggregate_fields = struct_aggregate_fields;
+        self.struct_slots = resolved_struct_slots;
         self.struct_float_fields = program.structs.iter()
             .map(|declared| {
                 let mask: Vec<bool> = declared.fields.iter()
