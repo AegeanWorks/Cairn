@@ -1,6 +1,7 @@
 # AIKit transient state
 .aikit/*.lock
 .aikit/*.bak
+.aikit/*.jsonl.1
 .aikit/*.tmp_*
 .aikit/*.corrupt_*
 __pycache__/
