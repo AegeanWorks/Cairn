@@ -316,9 +316,9 @@ aikit check cairn --strict   # every project gate on a clean tree
 
 - `capabilities.rs` builds its object from the constants the parser, sema, optimiser and
   image use, so tests catch drift.
-- `codes.rs` is the diagnostic registry. Tests assert every crate code literal is registered,
+- `codes.rs` is the diagnostic registry. Tests assert every code literal is registered,
   and every registered code is published here and by `capabilities`.
-- `verify.rs` is pure over bytes and reports `V####` codes. Corruption tests in `rust/tests/suite/backend.rs` show broken signatures and sections named by code.
+- `verify.rs` is pure over bytes and reports `V####` codes. Corruption tests in `rust/tests/suite/backend.rs` show broken signatures and sections by code.
 - `listing.rs` prints the `.text` bytes grouped by owning label.
 - `rust/Cargo.toml` declares no dependencies; `rust/tests/suite/values.rs` enforces it.
 
@@ -395,9 +395,9 @@ Three rewrites then remove the copies those homes would otherwise need:
 
 These are backend rewrites, not language changes. `--no-optimize` still skips only the folding
 pass; the differential end-to-end test runs both build modes against the same expected output.
-`rust/tests/suite/float_ops.rs` pins the f64 surface: literals, arithmetic, comparisons in value
-and branch positions, casts, positional xmm arguments, float returns, `print_float`, and every
-refused mixing shape, in both build modes.
+`rust/tests/suite/float_ops.rs` pins the f64 surface: literals, arithmetic, comparisons, casts,
+positional xmm arguments, float returns, `print_float`, and every refused mixing shape, in both
+build modes.
 `differential.rs` generates seeded random programs, computes what SPEC §7 says they print with
 an in-test evaluator, and reduces a mismatch to a small failing program;
 `cargo test ... --test differential -- --ignored` runs a 1,000-program sweep (ADR-223).
@@ -857,6 +857,7 @@ cairn/
 │   │       ├── float_ops.rs
 │   │       ├── format.rs
 │   │       ├── front_end.rs
+│   │       ├── functions.rs
 │   │       ├── golden_parity.rs
 │   │       ├── hoist_direct.rs
 │   │       ├── leaf_pad.rs
