@@ -258,6 +258,14 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
     trampoline/prologue that saves and restores xmm6-xmm15 and respects the Microsoft
     shadow space: SPEC.md:316-318 states the private ABI has no 32-byte shadow store
     because no foreign code is called, and `generator.rs` has no xmm6/xmm15 save path.
+    - **Landed in the Rust seed (2026-12-30, ADR-737)**: `fn(T, ...) -> R` (0-4 scalar
+      parameters, scalar return) in local/parameter/return type positions; a named
+      function in value position is its address (`FnRef`), a fn-typed binding is called
+      with `f(args)` (`IndirectCall` via `call r10`), passed, returned and compared;
+      mismatches are E3049, arity E3004, float mismatches E3020. Insertion sort with a
+      comparator passes. Not yet: extern callbacks / Win64 trampoline, closures,
+      fn-typed fields/payloads, and the self-hosted `lib/core.crn` compiler core (C3
+      shape-recognition parity remains a tracked gap).
   - **4b - one abstraction mechanism**: ADR picks monomorphised generic functions or
     interface dispatch (not both in one wave), adds syntax, semantic checks, error codes
     and codegen. Verified caveat: `lib/core.crn` is a shape-recognising Cairn-written

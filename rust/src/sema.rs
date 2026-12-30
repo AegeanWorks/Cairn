@@ -439,6 +439,8 @@ struct Binding {
     struct_id: u16,
     /// Index into the declared-enum table, or `NO_ENUM`.
     enum_id: u16,
+    /// Index into the interned function-signature table, or `NO_FN` (ADR-737).
+    fn_sig: u16,
 }
 
 /// What kind of declared aggregate a field or payload names (ADR-736).
@@ -528,6 +530,8 @@ pub fn return_uses_sret(slots: i64) -> bool {
 const NO_STRUCT: u16 = u16::MAX;
 /// No enum: the binding is not a tagged value.
 const NO_ENUM: u16 = u16::MAX;
+/// No function signature: the binding is not a function value (ADR-737).
+const NO_FN: u16 = u16::MAX;
 
 /// One function's parameter facts, aligned with its parameter list.
 #[derive(Clone)]
@@ -575,6 +579,9 @@ pub struct Analyzer {
     extern_struct_pointers: FastMap<Cow<'static, str>, Vec<Option<Cow<'static, str>>>>,
     /// The return type of the function being checked.
     current_return: String,
+    /// Interned canonical function signatures `fn(a,b)->r` for fn-typed
+    /// bindings and parameters (ADR-737).
+    fn_sigs: Vec<String>,
     bindings: FastMap<Cow<'static, str>, Binding>,
     binding_cache: [Option<(Cow<'static, str>, Binding)>; 4],
     binding_cache_slot: usize,
@@ -604,6 +611,7 @@ impl Analyzer {
             extern_pointer_first: [0; 4],
             extern_struct_pointers: FastMap::default(),
             current_return: "i64".to_string(),
+            fn_sigs: Vec::new(),
             bindings: FastMap::default(),
             binding_cache: [None, None, None, None],
             binding_cache_slot: 0,
@@ -653,6 +661,123 @@ impl Analyzer {
     /// The enum id a declared type name refers to, if any.
     fn enum_id(&self, type_name: &str) -> Option<u16> {
         self.enum_names.iter().position(|name| name == type_name).map(|id| id as u16)
+    }
+
+    /// Intern a canonical `fn(a,b)->r` signature string for fn-typed bindings
+    /// and parameters (ADR-737).
+    fn intern_fn_sig(&mut self, signature: &str) -> u16 {
+        if let Some(id) = self.fn_sigs.iter().position(|known| known == signature) {
+            return id as u16;
+        }
+        self.fn_sigs.push(signature.to_string());
+        (self.fn_sigs.len() - 1) as u16
+    }
+
+    /// The function-value type `fn(p1,...)->r` of a declared function, when it
+    /// is representable as a function value: a user function (not an extern or
+    /// builtin) of at most four scalar parameters returning a scalar (ADR-737).
+    fn function_value_type(&self, name: &str) -> Option<String> {
+        let params = self.params.get(name)?;
+        let types = params.types.as_deref()?;
+        if types.len() > 4 || !types.iter().all(|t| is_scalar_type_name(t)) {
+            return None;
+        }
+        let ret = self.returns.get(name)?;
+        if !is_scalar_type_name(ret) {
+            return None;
+        }
+        Some(format!("fn({})->{}", types.join(","), ret))
+    }
+
+    /// The canonical function signature an expression carries, if any: a named
+    /// function (`FnRef`), a fn-typed binding, a call returning a fn type, or
+    /// an indirect call's own signature (ADR-737).
+    fn expression_fn_signature(&self, expression: &Expr) -> Option<String> {
+        match expression.unwrap_parens() {
+            Expr::FnRef { name, .. } => self.function_value_type(name),
+            Expr::Name { name, .. } => {
+                let binding = self.bindings.get(name.as_ref())?;
+                if binding.fn_sig == NO_FN { return None; }
+                self.fn_sigs.get(binding.fn_sig as usize).cloned()
+            }
+            Expr::Call { name, .. } => self.returns.get(name.as_ref())
+                .filter(|declared| declared.starts_with("fn("))
+                .cloned(),
+            Expr::IndirectCall { signature, .. } => Some(signature.to_string()),
+            _ => None,
+        }
+    }
+
+    /// `f(args)` where `f` is a fn-typed binding: check the arguments against
+    /// the stored signature and rewrite the call into an `IndirectCall`
+    /// (ADR-737).
+    fn rewrite_indirect_call(&mut self, expression: &mut Expr, binding: Binding, path: &str) {
+        let signature = self.fn_signature_text(binding.fn_sig).unwrap_or_default();
+        let (params, _) = fn_signature_parts(&signature).unwrap_or((Vec::new(), "i64"));
+        let (span, mut arguments) = {
+            let Expr::Call { span, arguments, .. } = expression else { return };
+            (*span, std::mem::take(arguments))
+        };
+        for argument in arguments.iter_mut() {
+            self.check_expression(argument, path);
+        }
+        if arguments.len() != params.len() {
+            self.report(
+                "E3004",
+                &format!("this function value takes {} argument(s), not {}", params.len(), arguments.len()),
+                &format!("Pass exactly {} argument(s).", params.len()),
+                span,
+                path,
+            );
+        }
+        for (index, argument) in arguments.iter().enumerate() {
+            let Some(param) = params.get(index) else { continue };
+            let wants_float = *param == "f64";
+            let got_float = self.float_of(argument);
+            if wants_float && !got_float {
+                self.report(
+                    "E3020",
+                    &format!("argument {} of the function value must be f64", index + 1),
+                    "Cast it: 'expr as f64'.",
+                    argument.span(),
+                    path,
+                );
+            }
+            if !wants_float && got_float {
+                self.report(
+                    "E3020",
+                    &format!("argument {} of the function value is f64 but the parameter is i64", index + 1),
+                    "Cast it: 'expr as i64'.",
+                    argument.span(),
+                    path,
+                );
+            }
+        }
+        *expression = Expr::IndirectCall {
+            span,
+            slot: binding.slot,
+            arguments,
+            signature: Cow::Owned(signature),
+        };
+    }
+
+    fn fn_signature_text(&self, id: u16) -> Option<String> {
+        self.fn_sigs.get(id as usize).cloned()
+    }
+
+    /// A fn-typed parameter takes a function value of exactly its signature
+    /// (ADR-737).
+    fn check_function_argument(&mut self, argument: &Expr, callee: &str, index: usize, declared: &str, path: &str) {
+        let got = self.expression_fn_signature(argument);
+        if got.as_deref() != Some(declared) {
+            self.report(
+                "E3049",
+                &format!("argument {} of '{}' must be a function of type '{}'", index + 1, callee, declared),
+                "Pass a named function or a fn-typed binding with the same signature.",
+                argument.span(),
+                path,
+            );
+        }
     }
 
     /// The declared layout of an enum binding, or None.
@@ -1390,11 +1515,11 @@ impl Analyzer {
         {
             self.new_slot();
         }
-        if function.return_type != "i64" && function.return_type != "f64" && function.return_type != "usize" && width_of_type(&function.return_type) == 0 && !function.return_type.starts_with("[]") && self.aggregate_slots(&function.return_type).is_none() {
+        if function.return_type != "i64" && function.return_type != "f64" && function.return_type != "usize" && width_of_type(&function.return_type) == 0 && !function.return_type.starts_with("[]") && !function.return_type.starts_with("fn(") && self.aggregate_slots(&function.return_type).is_none() {
             self.report(
                 "E2002",
                 &format!("unknown return type '{}'", function.return_type),
-                "Return types are 'i64', 'f64', 'usize', 'u8' or 'u32'.",
+                "Return types are 'i64', 'f64', 'usize', 'u8', 'u32', a slice, 'fn(T, ...) -> R', a struct or an enum.",
                 function.span,
                 path,
             );
@@ -1439,6 +1564,11 @@ impl Analyzer {
             for _ in 0..extra_slots {
                 self.new_slot();
             }
+            let parameter_fn_sig = if parameter.type_name.starts_with("fn(") {
+                self.intern_fn_sig(&parameter.type_name)
+            } else {
+                NO_FN
+            };
             self.forget_binding_cache();
             self.bindings.insert(
                 parameter.name.clone(),
@@ -1458,6 +1588,7 @@ impl Analyzer {
                     slice_width: slice_stride(&parameter.type_name),
                     struct_id: parameter_struct.unwrap_or(NO_STRUCT),
                     enum_id: parameter_enum.unwrap_or(NO_ENUM),
+                    fn_sig: parameter_fn_sig,
                 },
             );
         }
@@ -1568,26 +1699,37 @@ impl Analyzer {
                     self.literal_max = u64::MAX as i128;
                 }
                 self.check_expression(value, path);
-                let value_float = self.float_of(value);
-                if self.current_return == "f64" && !value_float {
-                    self.report(
-                        "E3020",
-                        &format!("an i64 value returns from '{}' which returns f64",
-                                 self.current_return_name()),
-                        "Cast the value: 'return expr as f64;'.",
-                        value.span(),
-                        path,
-                    );
+                if self.current_return.starts_with("fn(") {
+                    // A function-typed return takes a function value of that
+                    // exact signature (ADR-737).
+                    let declared = self.current_return.clone();
+                    let got = self.expression_fn_signature(value);
+                    if got.as_deref() != Some(declared.as_str()) {
+                        self.report("E3049", &format!("this function returns '{}'", declared), "Return a function value with the declared signature.", value.span(), path);
+                    }
                 }
-                if self.current_return != "f64" && value_float {
-                    self.report(
-                        "E3020",
-                        &format!("an f64 value returns from '{}' which returns i64",
-                                 self.current_return_name()),
-                        "Cast the value: 'return expr as i64;'.",
-                        value.span(),
-                        path,
-                    );
+                let value_float = self.float_of(value);
+                if !self.current_return.starts_with("fn(") {
+                    if self.current_return == "f64" && !value_float {
+                        self.report(
+                            "E3020",
+                            &format!("an i64 value returns from '{}' which returns f64",
+                                     self.current_return_name()),
+                            "Cast the value: 'return expr as f64;'.",
+                            value.span(),
+                            path,
+                        );
+                    }
+                    if self.current_return != "f64" && value_float {
+                        self.report(
+                            "E3020",
+                            &format!("an f64 value returns from '{}' which returns i64",
+                                     self.current_return_name()),
+                            "Cast the value: 'return expr as i64;'.",
+                            value.span(),
+                            path,
+                        );
+                    }
                 }
                 let return_width = width_of_type(&self.current_return);
                 if return_width > 0 {
@@ -1645,7 +1787,7 @@ impl Analyzer {
         self.forget_binding_cache();
         self.bindings.insert(
             name.clone(),
-            Binding { slot: *slot, mutable: true, array_size: None, float: false, unsigned: false, width: 0, slice: false, slice_width: 0, struct_id: NO_STRUCT, enum_id: NO_ENUM },
+            Binding { slot: *slot, mutable: true, array_size: None, float: false, unsigned: false, width: 0, slice: false, slice_width: 0, struct_id: NO_STRUCT, enum_id: NO_ENUM, fn_sig: NO_FN },
         );
         self.check_expression(end, path);
         if self.float_of(start) || self.float_of(end) {
@@ -1682,15 +1824,22 @@ impl Analyzer {
         let known_type = matches!(type_name.as_str(),
             "i64" | "f64" | "usize" | "u8" | "u32" | "u64")
             || type_name.starts_with("[]")
+            || type_name.starts_with("fn(")
             || self.struct_id(type_name).is_some()
             || self.enum_id(type_name).is_some();
         if !known_type {
-            self.report("E2002", &format!("unknown type '{}'", type_name), "Cairn has six scalar types, '[]T' slices and declared structs.", *span, path);
+            self.report("E2002", &format!("unknown type '{}'", type_name), "Cairn has six scalar types, '[]T' slices, 'fn(T, ...) -> R' function values and declared structs.", *span, path);
         }
         let declared_float = type_name == "f64";
         let declared_usize = type_name == "usize";
         let declared_width = width_of_type(type_name);
         let declared_slice = type_name.starts_with("[]");
+        // A fn(...)->R binding holds a function pointer word (ADR-737).
+        let declared_fn_sig = if type_name.starts_with("fn(") {
+            self.intern_fn_sig(type_name)
+        } else {
+            NO_FN
+        };
         let saved_literal_max = self.literal_max;
         if declared_width == 3 {
             self.literal_max = u64::MAX as i128;
@@ -1961,6 +2110,7 @@ impl Analyzer {
             slice_width: if declared_slice { slice_stride(type_name) } else { 0 },
             struct_id: struct_id.unwrap_or(NO_STRUCT),
             enum_id: enum_id.unwrap_or(NO_ENUM),
+            fn_sig: declared_fn_sig,
         });
         self.literal_max = saved_literal_max;
     }
@@ -2144,6 +2294,7 @@ impl Analyzer {
                     slice_width: info.and_then(|field| field.slice).unwrap_or(0),
                     struct_id,
                     enum_id,
+                    fn_sig: NO_FN,
                 });
                 self.forget_binding_cache();
             }
@@ -2216,6 +2367,16 @@ impl Analyzer {
         size: Option<usize>,
         path: &str,
     ) {
+        // A fn(...)->R binding takes a named function, a fn-typed binding or a
+        // call returning one with the same signature (ADR-737).
+        if type_name.starts_with("fn(") {
+            self.check_expression(value, path);
+            let same = self.expression_fn_signature(value).as_deref() == Some(type_name);
+            if !same {
+                self.report("E3049", &format!("the initializer of '{}' must be a function of type '{}'", name, type_name), "Assign a named function, a fn-typed binding or a call returning one with the same signature.", span, path);
+            }
+            return;
+        }
         // A field initializer is resolved first: a slice field (ADR-734) or an
         // aggregate field of the same aggregate type (ADR-736) is a valid
         // initializer, while every other field keeps E3024.
@@ -2322,7 +2483,8 @@ impl Analyzer {
             }
             Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::Name { .. }
             | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Parens { .. }
-            | Expr::Call { .. } | Expr::Index { .. } => {
+            | Expr::Call { .. } | Expr::Index { .. }
+            | Expr::FnRef { .. } | Expr::IndirectCall { .. } => {
                 if let Some(count) = size {
                     self.report(
                         "E3014",
@@ -2575,6 +2737,21 @@ impl Analyzer {
         }
         if let Some(binding) = binding {
             if binding.array_size.is_none() && *slot >= 0 {
+                if binding.fn_sig != NO_FN {
+                    // A fn-typed target takes a function value of its exact
+                    // signature (ADR-737).
+                    let declared = self.fn_signature_text(binding.fn_sig).unwrap_or_default();
+                    let got = self.expression_fn_signature(value);
+                    if got.as_deref() != Some(declared.as_str()) {
+                        self.report(
+                            "E3049",
+                            &format!("'{}' holds a function of type '{}'", name, declared),
+                            "Assign a named function or a fn-typed binding with the same signature.",
+                            *span,
+                            path,
+                        );
+                    }
+                }
                 let value_float = self.float_of(value);
                 if binding.unsigned && negative_literal(value) {
                     self.report(
@@ -2942,6 +3119,10 @@ impl Analyzer {
                     path,
                 );
             }
+            // A function reference was validated when check_name made it; an
+            // indirect call had its arguments checked by check_call (ADR-737).
+            Expr::FnRef { .. } => {}
+            Expr::IndirectCall { .. } => {}
             Expr::IntLiteral { span, value } => {
                 if *value > self.literal_max {
                     self.report(
@@ -3005,6 +3186,9 @@ impl Analyzer {
                 .returns
                 .get(name)
                 .map_or(0, |type_name| width_of_type(type_name)),
+            Expr::IndirectCall { signature, .. } => {
+                fn_signature_parts(signature).map_or(0, |(_, ret)| width_of_type(ret))
+            }
             _ => 0,
         }
     }
@@ -3073,6 +3257,9 @@ impl Analyzer {
                     "sqrt" | "floor" | "ceil" | "fabs" | "ftrunc" | "fround"
                     | "fmin" | "fmax" | "f64_from_bits" | "parse_f64" | "bytes_read_f64_le" | "bytes_read_f64_be" | "bytes_read_f32_le" | "bytes_read_f32_be")
                     || self.returns.get(name).map_or(false, |t| t == "f64")
+            }
+            Expr::IndirectCall { signature, .. } => {
+                fn_signature_parts(signature).is_some_and(|(_, ret)| ret == "f64")
             }
             _ => false,
         }
@@ -3296,7 +3483,24 @@ impl Analyzer {
         };
         match self.lookup_binding(name) {
             None => {
-                if is_builtin(name) {
+                // A user function in value position is a function value
+                // (ADR-737): only a scalar signature of up to four parameters
+                // can be one.
+                if self.function_value_type(name).is_some() {
+                    let fn_name = name.clone();
+                    let fn_span = *span;
+                    *expression = Expr::FnRef { span: fn_span, name: fn_name };
+                    return;
+                }
+                if self.arities.contains_key(name) {
+                    self.report(
+                        "E3049",
+                        &format!("'{}' cannot be used as a function value", name),
+                        "Only a function of up to four scalar parameters returning a scalar can be a value (ADR-737).",
+                        *span,
+                        path,
+                    );
+                } else if is_builtin(name) {
                     self.report(
                         "E3012",
                         &format!("'{}' is a builtin function, not a value", name),
@@ -3332,6 +3536,23 @@ impl Analyzer {
     /// A call names a function (or a builtin) and passes exactly its arity of arguments. A
     /// stop-program builtin carries no value, so only a statement may walk it in directly.
     fn check_call(&mut self, expression: &mut Expr, allow_stop: bool, path: &str) {
+        // A call whose name is a binding of function type is an indirect call
+        // through the stored pointer (ADR-737).
+        let binding_call = {
+            let Expr::Call { name, .. } = expression else { return };
+            let known = is_builtin(name.as_ref()) || self.arities.contains_key(name.as_ref())
+                || self.variant_owner(name.as_ref()).is_some()
+                || self.struct_id(name.as_ref()).is_some();
+            if known {
+                None
+            } else {
+                self.lookup_binding(name).filter(|binding| binding.fn_sig != NO_FN)
+            }
+        };
+        if let Some(binding) = binding_call {
+            self.rewrite_indirect_call(expression, binding, path);
+            return;
+        }
         let Expr::Call { span, name, arguments } = expression else {
             return;
         };
@@ -3377,7 +3598,11 @@ impl Analyzer {
                 None => {
                     self.check_expression(argument, path);
                     if let Some(declared) = type_args.and_then(|types| types.get(index)) {
-                        self.check_aggregate_argument(argument, name, index, declared, path);
+                        if declared.starts_with("fn(") {
+                            self.check_function_argument(argument, name, index, declared, path);
+                        } else {
+                            self.check_aggregate_argument(argument, name, index, declared, path);
+                        }
                     }
                     if pointer_flags.as_ref().and_then(|flags| flags.get(index)).copied().unwrap_or(false) {
                         self.check_pointer_argument(argument, name, index, path);
@@ -3616,6 +3841,28 @@ impl Default for Analyzer {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Whether a type name is one of the six scalar types (ADR-737 uses this to
+/// decide which function signatures can be function values).
+fn is_scalar_type_name(name: &str) -> bool {
+    matches!(name, "i64" | "f64" | "usize" | "u8" | "u32" | "u64")
+}
+
+/// Split a canonical `fn(a,b)->r` signature into its parameter types and its
+/// return type. Answers None for anything that is not a well-formed function
+/// type (at most four scalar parameters, scalar return).
+fn fn_signature_parts(signature: &str) -> Option<(Vec<&str>, &str)> {
+    let rest = signature.strip_prefix("fn(")?;
+    let (params, ret) = rest.split_once(")->")?;
+    if !is_scalar_type_name(ret) {
+        return None;
+    }
+    let list: Vec<&str> = if params.is_empty() { Vec::new() } else { params.split(',').collect() };
+    if list.len() > 4 || !list.iter().all(|param| is_scalar_type_name(param)) {
+        return None;
+    }
+    Some((list, ret))
 }
 
 /// A statically known index, or None for a dynamic one; parens are unwrapped.

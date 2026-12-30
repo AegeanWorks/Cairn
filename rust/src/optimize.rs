@@ -698,6 +698,12 @@ fn read_slots(expression: &Expr, acc: &mut SlotSet) {
         }
         Expr::Cast { inner, .. } => read_slots(inner, acc),
         Expr::Try { inner, .. } => read_slots(inner, acc),
+        // A function value reads the pointer slot and every argument (ADR-737).
+        Expr::FnRef { .. } => {}
+        Expr::IndirectCall { slot, arguments, .. } => {
+            acc.insert(*slot);
+            for argument in arguments { read_slots(argument, acc); }
+        }
         Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::FLit { .. } => {}
     }
 }
@@ -729,6 +735,10 @@ fn mentions_slot_expr(expression: &Expr, slot: i64) -> bool {
         }
         Expr::Cast { inner, .. } => mentions_slot_expr(inner, slot),
         Expr::Try { inner, .. } => mentions_slot_expr(inner, slot),
+        Expr::FnRef { .. } => false,
+        Expr::IndirectCall { slot: pointer, arguments, .. } => {
+            *pointer == slot || arguments.iter().any(|argument| mentions_slot_expr(argument, slot))
+        }
         Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::FLit { .. } => false,
     }
 }
@@ -793,6 +803,11 @@ fn count_reads_expr(expression: &Expr, slot: i64) -> usize {
         }
         Expr::Cast { inner, .. } => count_reads_expr(inner, slot),
         Expr::Try { inner, .. } => count_reads_expr(inner, slot),
+        Expr::FnRef { .. } => 0,
+        Expr::IndirectCall { slot: pointer, arguments, .. } => {
+            usize::from(*pointer == slot)
+                + arguments.iter().map(|argument| count_reads_expr(argument, slot)).sum::<usize>()
+        }
         Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::FLit { .. } => 0,
     }
 }
@@ -908,6 +923,11 @@ fn add_read_counts_expr(expression: &Expr, counts: &mut ReadCounts) {
         }
         Expr::Cast { inner, .. } => add_read_counts_expr(inner, counts),
         Expr::Try { inner, .. } => add_read_counts_expr(inner, counts),
+        Expr::FnRef { .. } => {}
+        Expr::IndirectCall { slot: pointer, arguments, .. } => {
+            counts.bump(*pointer);
+            for argument in arguments { add_read_counts_expr(argument, counts); }
+        }
         Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::FLit { .. } => {}
     }
 }
@@ -1172,6 +1192,29 @@ fn substitute_once(reads: &ReadCounts, block: &mut Block) -> bool {
 
 /// Replace every read of `slot` inside `expression` with `replacement`.
 fn replace_slot_expr(expression: &mut Expr, slot: i64, replacement: &Expr) {
+    // A function-value binding read as the pointer of an indirect call
+    // (ADR-737): a named function turns the indirect call into a direct one;
+    // a binding-to-binding copy rewrites the slot reference.
+    if let Expr::IndirectCall { slot: pointer, .. } = expression {
+        if *pointer == slot {
+            match peel_parens(Some(replacement)).unwrap() {
+                Expr::FnRef { name, .. } => {
+                    let name = name.clone();
+                    let at = expression.span();
+                    let taken = std::mem::replace(
+                        expression, Expr::IntLiteral { span: at, value: 0 });
+                    if let Expr::IndirectCall { span, arguments, .. } = taken {
+                        *expression = Expr::Call { span, name, arguments };
+                    }
+                    return;
+                }
+                Expr::Name { slot: replacement_slot, .. } => {
+                    *pointer = *replacement_slot;
+                }
+                _ => {}
+            }
+        }
+    }
     match expression {
         Expr::Field { operand, .. } => replace_slot_expr(operand, slot, replacement),
         Expr::StructLiteral { arguments, .. } | Expr::EnumLiteral { arguments, .. } => {
@@ -1203,6 +1246,17 @@ fn replace_slot_expr(expression: &mut Expr, slot: i64, replacement: &Expr) {
         }
         Expr::Cast { inner, .. } => replace_slot_expr(inner, slot, replacement),
         Expr::Try { inner, .. } => replace_slot_expr(inner, slot, replacement),
+        Expr::FnRef { .. } => {}
+        Expr::IndirectCall { slot: pointer, arguments, .. } => {
+            if *pointer == slot {
+                if let Expr::Name { slot: replacement_slot, .. } = replacement {
+                    *pointer = *replacement_slot;
+                }
+            }
+            for argument in arguments.iter_mut() {
+                replace_slot_expr(argument, slot, replacement);
+            }
+        }
         Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::Name { .. }
         | Expr::FLit { .. } => {}
     }
@@ -1398,6 +1452,8 @@ fn algebraic_expression_in_place(expression: &mut Expr) -> bool {
         Expr::FLit { .. } | Expr::FBinary { .. } => false,
         Expr::Cast { inner, to_float, .. } => *to_float && algebraic_expression_in_place(inner),
         Expr::Try { .. } => false,
+        Expr::FnRef { .. } => false,
+        Expr::IndirectCall { .. } => false,
         Expr::Parens { inner, .. } => algebraic_expression_in_place(inner),
         Expr::Unary { operand, .. } => algebraic_expression_in_place(operand),
         Expr::Call { arguments, .. } => {
@@ -2303,6 +2359,16 @@ fn clone_with_literal(expression: &Expr, slot: i64, value: i128) -> Expr {
             span: *span,
             inner: Box::new(clone_with_literal(inner, slot, value)),
         },
+        // A function value (ADR-737): the reference is static and the call's
+        // pointer slot cannot hold an integer literal, so only the arguments
+        // recurse.
+        Expr::FnRef { span, name } => Expr::FnRef { span: *span, name: name.clone() },
+        Expr::IndirectCall { span, slot: pointer, arguments, signature } => Expr::IndirectCall {
+            span: *span,
+            slot: *pointer,
+            arguments: arguments.iter().map(|argument| clone_with_literal(argument, slot, value)).collect(),
+            signature: signature.clone(),
+        },
         Expr::Unary { span, op, operand } => Expr::Unary {
             span: *span,
             op: op.clone(),
@@ -2717,6 +2783,8 @@ fn node_count(expression: &Expr) -> usize {
         }
         Expr::Cast { inner, .. } => 1 + node_count(inner),
         Expr::Try { inner, .. } => 1 + node_count(inner),
+        Expr::FnRef { .. } => 1,
+        Expr::IndirectCall { arguments, .. } => 1 + arguments.iter().map(node_count).sum::<usize>(),
     }
 }
 
@@ -2801,7 +2869,74 @@ fn substitute_parameters(expression: &Expr, substitutions: &SmallMap<i64, Expr>)
             inner: Box::new(substitute_parameters(inner, substitutions)),
             to_float: *to_float, from_float: *from_float, to_width: *to_width,
         },
+        // A function-value parameter read as an indirect call's pointer
+        // (ADR-737): a named function becomes a direct call, a function
+        // binding rewrites the slot reference.
+        Expr::IndirectCall { span, slot: pointer, arguments, signature } => {
+            let arguments = arguments.iter()
+                .map(|argument| substitute_parameters(argument, substitutions))
+                .collect();
+            match substitutions.get(pointer) {
+                Some(Expr::FnRef { name, .. }) => Expr::Call {
+                    span: *span,
+                    name: name.clone(),
+                    arguments,
+                },
+                Some(Expr::Name { slot: replacement_slot, .. }) => Expr::IndirectCall {
+                    span: *span,
+                    slot: *replacement_slot,
+                    arguments,
+                    signature: signature.clone(),
+                },
+                _ => Expr::IndirectCall {
+                    span: *span,
+                    slot: *pointer,
+                    arguments,
+                    signature: signature.clone(),
+                },
+            }
+        }
+        Expr::FnRef { .. } => expression.clone(),
         other => other.clone(),
+    }
+}
+
+/// Every slot an indirect call uses as its pointer, recursively (ADR-737).
+fn indirect_pointer_slots(expression: &Expr, out: &mut Vec<i64>) {
+    match expression {
+        Expr::IndirectCall { slot, arguments, .. } => {
+            out.push(*slot);
+            for argument in arguments {
+                indirect_pointer_slots(argument, out);
+            }
+        }
+        Expr::Call { arguments, .. }
+        | Expr::StructLiteral { arguments, .. }
+        | Expr::EnumLiteral { arguments, .. } => {
+            for argument in arguments {
+                indirect_pointer_slots(argument, out);
+            }
+        }
+        Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. }
+        | Expr::Cast { inner, .. } | Expr::Try { inner, .. } => {
+            indirect_pointer_slots(inner, out);
+        }
+        Expr::Field { operand, .. } => indirect_pointer_slots(operand, out),
+        Expr::Binary { children, .. } | Expr::FBinary { children, .. } => {
+            indirect_pointer_slots(&children.left, out);
+            indirect_pointer_slots(&children.right, out);
+        }
+        Expr::Index { operand, index, .. } => {
+            indirect_pointer_slots(operand, out);
+            indirect_pointer_slots(index, out);
+        }
+        Expr::ArrayLiteral { elements, .. } => {
+            for element in elements {
+                indirect_pointer_slots(element, out);
+            }
+        }
+        Expr::ArrayFill { value, .. } => indirect_pointer_slots(value, out),
+        _ => {}
     }
 }
 
@@ -2852,6 +2987,22 @@ fn inlined_body(name: &Cow<'static, str>, arguments: &[Expr], bodies: &InlineBod
     }
     if substitutions.is_empty() {
         return None;
+    }
+    // An indirect call's pointer is a raw slot, not a Name node: when the body
+    // calls through a parameter, the argument must itself be a function value
+    // (a named function or another function binding) to substitute (ADR-737);
+    // anything else refuses the inline so the real call runs.
+    let mut pointer_slots = Vec::new();
+    indirect_pointer_slots(value, &mut pointer_slots);
+    for pointer in &pointer_slots {
+        if let Some(replacement) = substitutions.get(pointer) {
+            if !matches!(
+                peel_parens(Some(replacement)).unwrap(),
+                Expr::FnRef { .. } | Expr::Name { .. }
+            ) {
+                return None;
+            }
+        }
     }
     let substituted = substitute_parameters(value, &substitutions);
     if node_count(&substituted) > INLINE_EXPANSION_NODES * 2 {
@@ -4220,6 +4371,10 @@ fn expression_has_multiply(expression: &Expr) -> bool {
         }
         Expr::Cast { inner, .. } => expression_has_multiply(inner),
         Expr::Try { inner, .. } => expression_has_multiply(inner),
+        Expr::FnRef { .. } => false,
+        Expr::IndirectCall { arguments, .. } => {
+            arguments.iter().any(|argument| expression_has_multiply(argument))
+        }
         Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::Name { .. }
         | Expr::FLit { .. } => false,
     }

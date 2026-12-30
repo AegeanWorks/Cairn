@@ -93,7 +93,8 @@ unsigned value) and `u64` (64-bit unsigned value). Any other scalar type name is
 `Outcome`, `Ok` and `Err` are reserved names (`E3031` or `E3025` if declared). There
 are no strings-as-values (a string literal is a NUL-terminated `i64`
 handle and byte slices `b"..."` cover byte data), no classes, interfaces, pointers,
-generics, function types, closures, or `Result`. `i64` and `f64` never mix implicitly: an `i64` where `f64` is
+generics, closures, or `Result`. A function type `fn(T, ...) -> R` (§6.6) names a scalar
+function value: zero to four scalar parameters and a scalar return. `i64` and `f64` never mix implicitly: an `i64` where `f64` is
 expected, or the reverse, is `E3020`; an operator with no form for the operand type is
 `E3019`. The unsigned widths are integer types accepted where an integer is expected in
 0.2.0; arithmetic widens them to `i64`, an explicit cast truncates, and a literal out of
@@ -109,7 +110,8 @@ fn name(a: i64, b: f64) -> f64 { block }   // or usize in any position
 ```
 
 - The keyword is always `fn`. A parameter or return type names a scalar (`i64`, `f64`,
-  `usize`, `u8`, `u32` or `u64`), an array `[N]T`, a slice `[]T`, a struct or an enum.
+  `usize`, `u8`, `u32` or `u64`), an array `[N]T`, a slice `[]T`, a struct or an enum, or
+  a function value type `fn(T, ...) -> R` (§6.6).
 - Every function declares a return type (`-> T`), and every path through its body ends in
   `return expr;` of that declared type, else `E3009`, `E3020`, `E3022` or `E3023`. An
   aggregate return of up to four slots moves one word per slot in the return registers;
@@ -280,6 +282,26 @@ once, preserving its code. A misplaced `?` is `E3044`, a function that does not 
 `Outcome` is `E3045`, and a binding of another type is `E3047`. `?` is postfix and binds
 tighter than every operator, `as` included.
 
+### 6.6 Function values
+
+A function value type is written `fn(T, ...) -> R` in a local, parameter or return type
+position (ADR-737): zero to four parameters, each one of the six scalar types, and a
+scalar return. It occupies one word and holds the address of a function's code.
+
+A named user function of that shape used in value position is a function value:
+`let f: fn(i64) -> i64 = double;` stores its address, and `f` may be passed to a
+function (`apply(double, 5)` for `fn apply(f: fn(i64) -> i64, x: i64) -> i64`) or
+returned (`fn pick(k: i64) -> fn(i64) -> i64 { if k == 0 { return double; } return triple; }`).
+Calling through a `fn`-typed binding or parameter uses the ordinary call syntax `f(args)`;
+argument count is `E3004` and an `i64`/`f64` argument mismatch is `E3020`. Assigning,
+passing, returning or calling with a different signature is `E3049`, as is using any
+function that cannot be a value (a slice, aggregate, array or pointer parameter or return,
+more than four parameters, an `extern`, or a builtin). A `fn` parameter's positional
+argument register and an `f64` argument's `xmm` register follow the direct-call convention;
+the callee returns its result in `rax` or `xmm0`. There are no closures, no captures, no
+function values in struct fields or enum payloads, and no operations on a function value
+other than storing, copying, comparing (as a word address) and calling it.
+
 ## 7. Defined semantics
 
 | Question | Answer (no undefined behaviour here) |
@@ -399,6 +421,10 @@ The entries below are the original core and the forms the manifest cannot expres
   function, `match` it exhaustively, and propagate with `let x: i64 = call(...)?;` (§6.5).
   `lib/core.crn` keeps `outcome_ok`, `outcome_err`, `outcome_value` and `outcome_is_ok`
   over the predeclared enum.
+- Function values (ADR-737): a `fn(T, ...) -> R` type names a function value (up to four
+  scalar parameters, scalar return); a named function of that shape is a value (`let f:
+  fn(i64) -> i64 = double;`), passes as an argument, returns from a function, and is called
+  with `f(args)` (§6.6). A mismatched or non-representable signature is `E3049`.
 
 An `extern fn` takes at most sixteen parameters: scalars, `*u8` pointers (a slice's data word, a literal or an address) or `*Struct` pointers (a declared struct binding; the pointer addresses a call-site copy in the C-facing layout below). The first four ride `rcx`, `rdx`, `r8` and `r9`; the rest are placed above a thirty-two-byte shadow space (ADR-405, ADR-732).
 
@@ -536,7 +562,8 @@ variant      ::= ident [ "(" [ type { "," type } ] ")" ]
 const-item   ::= "const" ident ":" const-type "=" expr ";"
 extern-item  ::= "extern" [ string ] "fn" ident "(" [ params ] ")" [ "->" type ] ";"
 mod-item     ::= "mod" ident "{" { function-item | struct-item | enum-item | const-item | extern-item } "}"
-type         ::= scalar-type | "[" int "]" scalar-type | "[]" scalar-type | ident
+type         ::= scalar-type | "[" int "]" scalar-type | "[]" scalar-type
+               | "fn" "(" [ scalar-type { "," scalar-type } ] ")" "->" scalar-type | ident
 const-type   ::= scalar-type | "[" int "]" scalar-type
 scalar-type  ::= "i64" | "f64" | "usize" | "u8" | "u32" | "u64"
 block        ::= "{" { stmt } "}"
@@ -581,9 +608,10 @@ An LLM writing Cairn MUST:
 6. Name files `*.crn`; import other files with top-level `import "relative/path.crn";`.
 7. Never invent string variables, file-based modules, packages, `use`, generics, closures, classes,
    traits, lifetimes, `unsafe`, or exceptions. Inline `mod` blocks, the predeclared
-   `Outcome`/`Ok`/`Err` and the builtins `capabilities` publishes are the whole surface;
-   a builtin beyond it does not exist. Use `return Ok(v);`/`return Err(c);` and
-   `let x: i64 = call(...)?;` only in functions returning `Outcome`.
+   `Outcome`/`Ok`/`Err`, function values `fn(T, ...) -> R` (§6.6) and the builtins
+   `capabilities` publishes are the whole surface; a builtin beyond it does not exist.
+   Use `return Ok(v);`/`return Err(c);` and `let x: i64 = call(...)?;` only in functions
+   returning `Outcome`; a `fn` type takes scalar parameters only and returns a scalar.
 
 Illegal (do not emit):
 
@@ -624,6 +652,7 @@ A source file is valid Cairn 0.2 if every box ticks:
       initializer, with `T` a declared type, never redeclared
 - [ ] No scalar type name besides `i64`, `f64`, `usize`, `u8`, `u32` and `u64` appears (`[N]T` array annotations excepted)
 - [ ] `Outcome`, `Ok` and `Err` are used as predeclared (never declared); `?` sits only as the whole initializer of an `i64` binding in a function returning `Outcome` (§6.5)
+- [ ] A function value has type `fn(T, ...) -> R` (scalar parameters and return, at most four), and every binding, argument, return and call through it matches that signature (§6.6)
 - [ ] Every `i64`/`f64` crossing is an explicit `as` cast; no implicit mix (`E3019`/`E3020`)
 - [ ] Every `usize`/`u8`/`u32`/`u64` value is non-negative and within its range (`E3022`/`E3023`/`E1003`)
 - [ ] Float literals are finite and use digits on both sides of the dot
@@ -637,7 +666,7 @@ A source file is valid Cairn 0.2 if every box ticks:
 
 Non-goals for 0.2.0 (explicit): `u64` operator typing (the `u*` builtins carry the
 unsigned comparison, division, remainder and logical shift), classes, interfaces,
-pointers, generics, function types, closures, a generic `Result` or `Option`, exceptions, threads, GC,
+pointers, generics, closures, extern callbacks, a generic `Result` or `Option`, exceptions, threads, GC,
 conditional compilation, package manifests, file-based modules, a `pub` visibility
 keyword, `use` imports, dynamic libraries, Linux `extern` imports, and any standard
 library beyond the builtins `capabilities` publishes. `f64`, `usize`, `u8`, `u32`,

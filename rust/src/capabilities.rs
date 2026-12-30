@@ -584,6 +584,13 @@ fn capabilities() -> Json {
             ("matching", Json::string("match value { Ok(v) => { ... } Err(c) => { ... } }")),
             ("helpers", Json::string("lib/core.crn keeps outcome_ok, outcome_err, outcome_value and outcome_is_ok over the predeclared enum")),
         ])),
+        ("function_values", object(vec![
+            ("type", Json::string("fn(T, ...) -> R in a local, parameter or return type position: 0 to 4 scalar parameters and a scalar return, stored canonically as fn(a,b)->r (ADR-737)")),
+            ("value", Json::string("a named user function of that shape in value position is a function value: the address of its code label; let f: fn(i64) -> i64 = double; stores it in one word")),
+            ("call", Json::string("f(args) through a fn-typed binding or parameter: at most four scalar arguments in rcx/rdx/r8/r9 (f64 in xmm0..xmm3), the pointer in r10, result in rax or xmm0; argument count and f64/i64 types are checked (E3004, E3020)")),
+            ("signatures", Json::string("assigning, passing, returning or calling with a different signature is E3049; a function with a slice, aggregate, array, pointer or more than four parameters cannot be a value (E3049)")),
+            ("scope", Json::string("no closures, no captures, no extern callbacks (a later sub-wave), no function values in struct fields or enum payloads, no comparison or arithmetic on function values")),
+        ])),
         ("structs", object(vec![
             ("declaration", Json::string("struct Name { field: T, ... }")),
             ("layout", Json::string("declaration order, one 8-byte slot per scalar or f64 field, two slots (data, length) per []T slice field, the inner aggregate's slots per declared struct or enum field, no padding")),

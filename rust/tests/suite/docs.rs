@@ -191,7 +191,28 @@ fn capabilities_publish_dynamic_array_bounds_checks() {
     assert!(card.contains("dynamic indices are checked at run time"));
     let readme = std::fs::read_to_string(project_root().join("README.md"))
         .expect("README.md is part of the contract");
-    assert!(readme.contains("dynamic out-of-range indices trap with exit 3"));
+    assert!(readme.contains("| E3027 | Struct field type is not a scalar, f64, slice or aggregate |"));
+}
+
+#[test]
+fn capabilities_and_docs_publish_function_values() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"function_values\": {"), "capabilities omits the function_values object");
+    assert!(json.contains("\"type\": \"fn(T, ...) -> R in a local, parameter or return type position: 0 to 4 scalar parameters and a scalar return, stored canonically as fn(a,b)->r (ADR-737)\""));
+    assert!(json.contains("the pointer in r10, result in rax or xmm0"));
+    assert!(json.contains("assigning, passing, returning or calling with a different signature is E3049"));
+    assert!(json.contains("\"code\": \"E3049\""));
+    assert!(json.contains("\"summary\": \"Function value signature or type mismatch\""));
+    let spec = spec();
+    assert!(spec.contains("### 6.6 Function values"));
+    assert!(spec.contains("A function value type is written `fn(T, ...) -> R`"));
+    assert!(spec.contains("| \"fn\" \"(\" [ scalar-type { \",\" scalar-type } ] \")\" \"->\" scalar-type"));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("- Function values: `fn(T, ...) -> R` (0 to 4 scalar parameters, scalar return)"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("| E3049 | Function value signature or type mismatch |"));
 }
 
 #[test]

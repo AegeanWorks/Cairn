@@ -66,6 +66,7 @@ return 0;
 - `enum Name { Variant, Variant(T, ...) }` is a tagged value (tag slot plus the widest payload); each payload `T` is an integer scalar, `f64` or a `[]T` slice (two slots: data word, length; the match binding is a slice value, built from a byte literal, slice binding, slice-returning call or slice field), or a declared struct or enum (nested slots after the tag; built from a binding of the inner type, the match binding is an inner binding, recursive payloads refused); `Variant(a, b)` constructs it and `match v { ... }` is exhaustive with one arm per variant and immutable payload bindings.
 - `struct Name { field: T, ... }` is a record with integer, `f64` or `[]T` slice fields laid out in declaration order; a slice field takes two slots (data, length), is built from a byte literal, slice binding, slice-returning call or slice field, read as a slice (`slice_len(p.x)`, `f(p.x)`, `let s: []T = p.x;`) and assigned as two words; a declared struct or enum field nests the inner aggregate's slots inline (built or assigned from an inner binding, read as `let i: Inner = o.inner;`, chained as `o.inner.x`; `Buf`/`Map` and recursive aggregates are refused); `Name(a, b)` constructs, `p.x` reads, `p.x = v` writes (an `f64` field is read/written as a float); there is no field pointer and no padding.
 - `[]T` is a checked slice; `a[..]` slices an array, `b"..."` is a byte-literal slice, and `slice_len(s)` is its element count; an out-of-range index exits 3. A slice passes as two argument words (address, count) and returns address in rax, count in rdx.
+- Function values: `fn(T, ...) -> R` (0 to 4 scalar parameters, scalar return) in a local, parameter or return type; a named function of that shape in value position is its address (`let f: fn(i64) -> i64 = double;`); call through the binding with `f(args)` (arity E3004, i64/f64 mismatch E3020), pass it as an argument (`fn apply(f: fn(i64) -> i64, x: i64) -> i64`), or return it. A mismatched signature or a non-scalar/too-wide/extern/builtin function is E3049. No closures, captures, extern callbacks or fn-typed fields.
 - `expr as T` is the only explicit conversion; `T` is `i64`, `f64`, `usize`, `u8`,
   `u32` or `u64`. `i64 as f64`
   rounds to nearest, `f64 as i64` truncates toward zero (NaN or out-of-range answers
@@ -138,7 +139,7 @@ condition is `E3020`). One statement per idea; a bare expression must be a call.
 
 ## What does not exist
 String variables (use read-only string literals or `[]u8` byte slices), classes,
-interfaces, pointers, generics, function types, closures, `Result` and exceptions,
+interfaces, pointers, generics, closures, extern callbacks, `Result` and exceptions,
 `use`, packages and file-based modules, `pub` visibility, `#if target`, threads,
 GC, or any builtin beyond the list above. There is no implicit int/float conversion.
 `u64` operators remain signed/bit-pattern in 0.2.0; the `u*` builtins carry the

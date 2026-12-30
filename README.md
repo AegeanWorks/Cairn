@@ -33,14 +33,14 @@ command and test, published by `capabilities` and asserted by the Rust test suit
 
 The language law is `SPEC.md` (§-numbered, with the §16 validity checklist an LLM can walk),
 the compressed agent card is `LLM_SYSTEM.md`, and `examples/alloy_probe/` records the Alloy
-backend probe (fit and misfit with equal weight). If this README and the machine sources
+backend probe. If this README and the machine sources
 disagree, `rust/target/release/cairn-rs.exe capabilities` wins.
 
 ## ⚡ 30-Second Cold-Start Quick Reference
 
 - **Runtime Prerequisites**: Rust 1.70 or newer (the pinned `stable-x86_64-pc-windows-gnu` channel in `rust-toolchain.toml`) to build the
   compiler; no C toolchain, assembler, linker or third-party crate is needed, standard library
-  only. The produced `.exe` needs 64-bit Windows and nothing else.
+  only. The produced `.exe` needs 64-bit Windows only.
 - **Canonical Regression Shield Gate**:
   ```bash
   cargo build --release --quiet --manifest-path rust/Cargo.toml
@@ -277,6 +277,7 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3046 | Propagation operand is not an Outcome value |
 | E3047 | Binding initialized with propagation is not i64 |
 | E3048 | Struct pointer argument needs a matching struct binding |
+| E3049 | Function value signature or type mismatch |
 | E4001 | Linker could not build the image for the target |
 
 `E1002` and `E3002` are reserved and must not be reused.

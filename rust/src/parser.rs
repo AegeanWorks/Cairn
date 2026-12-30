@@ -870,7 +870,68 @@ impl Parser {
     }
 
     /// One type: `i64`, or `[N]i64` where arrays are allowed; answers `(size, name)`.
+    /// `fn(T, ...) -> R` (ADR-737): a function-value type. Parameters and the
+    /// return type are scalar type names, at most four parameters; the type is
+    /// stored canonically as `fn(a,b)->r`. Valid where `allow_slice` is: local,
+    /// parameter and return positions (fields and payloads are rejected later
+    /// by semantic analysis).
+    fn parse_function_type(&mut self, allow: bool) -> Result<(Option<usize>, String), DiagnosticError> {
+        let start = self.advance();
+        if !allow {
+            return Err(fail(
+                "E2002",
+                "a function type needs a local, parameter or return position",
+                "Write 'fn(i64) -> i64' in a declaration.",
+                start.span,
+                &self.path,
+            ));
+        }
+        self.expect_symbol("(")?;
+        let mut parameters: Vec<String> = Vec::new();
+        while !self.peek().is_symbol(")") && !self.at_end() {
+            let token = self.peek().clone();
+            if token.kind != "ident" || !TYPE_NAMES.contains(&token.text.as_ref()) {
+                return Err(fail(
+                    "E2002",
+                    "a function type takes scalar parameter types",
+                    "Use i64, f64, usize, u8, u32 or u64.",
+                    token.span,
+                    &self.path,
+                ));
+            }
+            if parameters.len() == 4 {
+                return Err(fail(
+                    "E2002",
+                    "a function type takes at most four parameters",
+                    "Move the extras into a struct or pass fewer values.",
+                    token.span,
+                    &self.path,
+                ));
+            }
+            self.advance();
+            parameters.push(token.text.into_owned());
+            if self.peek().is_symbol(",") { self.advance(); } else { break; }
+        }
+        self.expect_symbol(")")?;
+        self.expect_symbol("->")?;
+        let ret = self.peek().clone();
+        if ret.kind != "ident" || !TYPE_NAMES.contains(&ret.text.as_ref()) {
+            return Err(fail(
+                "E2002",
+                "a function type returns a scalar type",
+                "Use i64, f64, usize, u8, u32 or u64.",
+                ret.span,
+                &self.path,
+            ));
+        }
+        self.advance();
+        Ok((None, format!("fn({})->{}", parameters.join(","), ret.text)))
+    }
+
     fn parse_type(&mut self, allow_array: bool, allow_slice: bool) -> Result<(Option<usize>, String), DiagnosticError> {
+        if self.peek().kind == "keyword" && self.peek().text == "fn" {
+            return self.parse_function_type(allow_slice);
+        }
         if self.peek().is_symbol("[") {
             let open_bracket = self.advance();
             if self.peek().is_symbol("]") {

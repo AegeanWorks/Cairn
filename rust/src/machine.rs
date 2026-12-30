@@ -313,6 +313,17 @@ impl Assembler {
         self.emit_with_rel32(&[0xFF, 0x15], text, interned);
     }
 
+    /// Call the code address held in a register (ADR-737): `FF /2` with the
+    /// register in the ModRM r/m field; r8-r15 need a REX.B prefix.
+    pub fn call_reg(&mut self, target: &str) {
+        let code = register(target);
+        if code >= 8 {
+            self.emit([0x41, 0xFF, 0xD0 + (code & 7)]);
+        } else {
+            self.emit([0xFF, 0xD0 + code]);
+        }
+    }
+
     /// Call through the IAT slot for an import. In size-only mode the fixup
     /// target is never stored, so the name need not be formatted at all.
     pub fn call_indirect_iat(&mut self, import: &str) {

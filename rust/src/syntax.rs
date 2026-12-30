@@ -94,6 +94,14 @@ pub enum Expr {
     /// whole initializer of an i64 binding in a function returning Outcome
     /// (ADR-730); codegen unwraps an Ok payload or returns the Err outcome.
     Try { span: Span, inner: Box<Expr> },
+    /// A named function used as a value (ADR-737): semantic analysis rewrites
+    /// a user function name in value position into this node; codegen loads
+    /// the address of the function's code label.
+    FnRef { span: Span, name: Cow<'static, str> },
+    /// `f(args)`: a call through a function-value binding, rewritten from a
+    /// plain call by semantic analysis (ADR-737). `slot` is the binding's slot
+    /// and `signature` its canonical fn(...)->R type string.
+    IndirectCall { span: Span, slot: i64, arguments: Vec<Expr>, signature: Cow<'static, str> },
 }
 
 impl AsRef<Expr> for Expr {
@@ -120,7 +128,9 @@ impl Expr {
             | Self::FLit { span, .. }
             | Self::FBinary { span, .. }
             | Self::Cast { span, .. }
-            | Self::Try { span, .. } => *span,
+            | Self::Try { span, .. }
+            | Self::FnRef { span, .. }
+            | Self::IndirectCall { span, .. } => *span,
         }
     }
 

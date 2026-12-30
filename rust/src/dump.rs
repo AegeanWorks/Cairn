@@ -106,6 +106,18 @@ fn expr(node: &Expr) -> String {
             expr(index)
         ),
         Expr::Try { span: at, inner } => format!("TRY[{}]({})", span(*at), expr(inner)),
+        Expr::FnRef { span: at, name } => format!(
+            "FNREF[{}][{}]",
+            crate::diagnostics::json_string(name),
+            span(*at)
+        ),
+        Expr::IndirectCall { span: at, slot, arguments, signature } => format!(
+            "CALLPTR[{},{}][{}]({})",
+            slot,
+            crate::diagnostics::json_string(signature),
+            span(*at),
+            arguments.iter().map(expr).collect::<Vec<_>>().join(",")
+        ),
     }
 }
 

@@ -924,6 +924,14 @@ fn immediate_store<'a>(index: &Expr, value: &Expr, homes: &'a [(i64, &'a str)])
     Some((home_for(*index_slot, homes)?, *number as i64))
 }
 
+/// The parameter type names of a canonical `fn(a,b)->r` signature (ADR-737);
+/// empty for anything malformed, which sema never emits.
+fn fn_signature_params(signature: &str) -> Vec<&str> {
+    let Some(rest) = signature.strip_prefix("fn(") else { return Vec::new() };
+    let Some((params, _ret)) = rest.split_once(")->") else { return Vec::new() };
+    if params.is_empty() { Vec::new() } else { params.split(',').collect() }
+}
+
 /// Slots one struct field or enum payload type occupies inside its aggregate
 /// (ADR-736): two for a slice, the inner aggregate's slots for a declared
 /// struct or enum, one otherwise.
@@ -2790,6 +2798,15 @@ impl<'a> CodeGenerator<'a> {
             Expr::Call { arguments, .. } => arguments
                 .iter()
                 .any(|argument| Self::reads_slot_in_home(argument, destination, homes)),
+            // A function value (ADR-737) reads the pointer slot and every
+            // argument before the call.
+            Expr::FnRef { .. } => false,
+            Expr::IndirectCall { slot, arguments, .. } => {
+                home_for(*slot, homes) == Some(destination)
+                    || arguments
+                        .iter()
+                        .any(|argument| Self::reads_slot_in_home(argument, destination, homes))
+            }
             Expr::ArrayLiteral { elements, .. } => elements
                 .iter()
                 .any(|element| Self::reads_slot_in_home(element, destination, homes)),
@@ -5468,6 +5485,16 @@ Some((*slot, *index_slot))
             }
             Expr::Name { slot, .. } => self.load_slot(*slot, "rax", homes),
             Expr::Field { slot, .. } => self.load_slot(*slot, "rax", homes),
+            // A function value is the address of the function's code label
+            // (ADR-737); a fn-typed binding holds that address as a word.
+            Expr::FnRef { name, .. } => {
+                let index = self.function_index.get(name.as_ref()).copied();
+                let label = self.call_target(name, index);
+                self.assembler.lea_rip("rax", &label);
+            }
+            Expr::IndirectCall { slot, arguments, signature, .. } => {
+                self.emit_indirect_call(*slot, arguments, signature, homes);
+            }
             // A struct literal is handled by the binding initializer; elsewhere
             // semantic analysis rejects it.
             Expr::StructLiteral { .. } => self.assembler.xor_zero("rax"),
@@ -5961,6 +5988,13 @@ Some((*slot, *index_slot))
                         "integer call '{name}' reached float code generation; \
                          semantic analysis missed the context"
                     );
+                }
+            }
+            // A function value returning f64 leaves its result in xmm0 (ADR-737).
+            Expr::IndirectCall { slot, arguments, signature, .. } => {
+                self.emit_indirect_call(*slot, arguments, signature, homes);
+                if destination != "xmm0" {
+                    self.assembler.movapd_reg(destination, "xmm0");
                 }
             }
             other => panic!(
@@ -22674,6 +22708,74 @@ Some((*slot, *index_slot))
             self.assembler.pop(home);
             self.depth -= 8;
         }
+    }
+
+    /// `f(args)` through a function-value binding (ADR-737): the stored
+    /// address is parked first, each scalar argument is parked after it, and
+    /// the words pop into the argument registers in order; the address rides
+    /// r10 for an indirect `call`. At most four scalar parameters (sema
+    /// rejects wider signatures), so no outgoing stack area is needed. The
+    /// callee returns its result in rax or xmm0 exactly like a direct call.
+    fn emit_indirect_call(&mut self, slot: i64, arguments: &[Expr],
+                          signature: &str, homes: &[(i64, &str)]) {
+        let parameters: Vec<bool> = fn_signature_params(signature)
+            .iter()
+            .map(|param| *param == "f64")
+            .collect();
+        let registers = crate::codegen::ARGUMENT_REGISTERS;
+        // Park the function pointer first; argument evaluation may clobber
+        // the caller-saved registers that could have held it.
+        self.load_slot(slot, "rax", homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        for (index, argument) in arguments.iter().enumerate() {
+            if parameters.get(index).copied().unwrap_or(false) {
+                self.emit_float_expr(argument, homes);
+                self.assembler.movq_to_reg("rax", "xmm0");
+            } else {
+                self.emit_call_argument(argument, homes);
+            }
+            self.assembler.push("rax");
+            self.depth += 8;
+        }
+        // Pop the arguments in reverse into positional registers; the pointer
+        // stays parked below them.
+        for index in (0..arguments.len().min(4)).rev() {
+            self.assembler.pop(registers[index]);
+            self.depth -= 8;
+        }
+        // A float argument keeps its positional xmm register, moved from the
+        // general register it was parked in (a move, so the bits survive).
+        for index in 0..arguments.len().min(4) {
+            if parameters.get(index).copied().unwrap_or(false) {
+                self.assembler.movq_from_reg(
+                    ["xmm0", "xmm1", "xmm2", "xmm3"][index], registers[index]);
+            }
+        }
+        // Save extra homes (r10/r11 may hold live slot values in large
+        // functions) above the parked pointer, load the pointer into r10, and
+        // call through it with the usual alignment padding.
+        let homes_count = self.extra_homes.len() as i64;
+        for home in &self.extra_homes {
+            self.assembler.push(home);
+            self.depth += 8;
+        }
+        self.assembler.mov_load_rsp_disp(8 * homes_count, "r10");
+        let padding = if self.depth % 16 != 0 { 8 } else { 0 };
+        if padding > 0 {
+            self.assembler.sub_rsp(padding);
+        }
+        self.assembler.call_reg("r10");
+        if padding > 0 {
+            self.assembler.add_rsp(padding);
+        }
+        for home in self.extra_homes.iter().rev() {
+            self.assembler.pop(home);
+            self.depth -= 8;
+        }
+        // Drop the parked pointer word.
+        self.assembler.add_rsp(8);
+        self.depth -= 8;
     }
 
     /// Emit an sret call whose result lands in `slots`: the caller owns the
