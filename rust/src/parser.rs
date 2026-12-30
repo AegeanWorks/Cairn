@@ -93,6 +93,9 @@ pub struct Parser {
     /// Struct names declared anywhere in the file, collected before parsing so
     /// a struct is a valid type name in every position.
     declared_structs: FastMap<Cow<'static, str>, ()>,
+    /// Type parameters of the generic function being parsed (ADR-738): valid
+    /// type names inside its signature and body only.
+    type_params: FastMap<Cow<'static, str>, ()>,
     /// True while parsing without a prescan: type names not yet declared are
     /// recorded in `pending_types` instead of failing at once.
     deferred_types: bool,
@@ -347,6 +350,7 @@ impl Parser {
             last_span: Span::point(0, 1, 1),
             depth: 0,
             declared_structs: default_declared_structs(),
+            type_params: FastMap::default(),
             deferred_types: false,
             pending_types: Vec::new(),
         }
@@ -396,6 +400,7 @@ impl Parser {
             last_span: Span::point(0, 1, 1),
             depth: 0,
             declared_structs,
+            type_params: FastMap::default(),
             deferred_types,
             pending_types: Vec::new(),
         };
@@ -829,6 +834,62 @@ impl Parser {
     fn parse_function(&mut self) -> Result<Function, DiagnosticError> {
         let start = self.expect_keyword("fn")?;
         let name = self.expect_ident("a function name")?;
+        // `fn name<T, ...>` declares a generic function template (ADR-738):
+        // the type parameters are valid type names in its signature and body.
+        let mut type_params: Vec<Cow<'static, str>> = Vec::new();
+        let mut local_params: FastMap<Cow<'static, str>, ()> = FastMap::default();
+        if self.peek().is_symbol("<") {
+            self.advance();
+            loop {
+                let token = self.peek().clone();
+                if token.kind != "ident" {
+                    return Err(fail(
+                        "E2002",
+                        "expected a type parameter name",
+                        "Write 'fn name<T>(...)' with an identifier such as T.",
+                        token.span,
+                        &self.path,
+                    ));
+                }
+                if TYPE_NAMES.contains(&token.text.as_ref()) {
+                    return Err(fail(
+                        "E2002",
+                        &format!("'{}' is a scalar type name, not a type parameter", token.text),
+                        "Use a distinct identifier such as T; the six scalar names are fixed.",
+                        token.span,
+                        &self.path,
+                    ));
+                }
+                if self.declared_structs.contains_key(token.text.as_ref()) {
+                    return Err(fail(
+                        "E2002",
+                        &format!("type parameter '{}' shadows a declared type", token.text),
+                        "Rename the type parameter.",
+                        token.span,
+                        &self.path,
+                    ));
+                }
+                if local_params.contains_key(token.text.as_ref()) {
+                    return Err(fail(
+                        "E2002",
+                        &format!("type parameter '{}' is declared twice", token.text),
+                        "Give each type parameter a distinct name.",
+                        token.span,
+                        &self.path,
+                    ));
+                }
+                self.advance();
+                local_params.insert(token.text.clone(), ());
+                type_params.push(token.text);
+                if self.peek().is_symbol(",") {
+                    self.advance();
+                } else {
+                    break;
+                }
+            }
+            self.expect_symbol(">")?;
+        }
+        let previous_params = std::mem::replace(&mut self.type_params, local_params);
         self.expect_symbol("(")?;
         let mut parameters = Vec::new();
         if !self.peek().is_symbol(")") {
@@ -842,10 +903,12 @@ impl Parser {
         self.expect_symbol("->")?;
         let (_size, return_type) = self.parse_type(false, true)?;
         let body = self.parse_block()?;
+        self.type_params = previous_params;
         let span = Span::join(start.span, body.span);
         Ok(Function {
             span,
             name: name.text,
+            type_params,
             parameters,
             return_type,
             body,
@@ -937,6 +1000,15 @@ impl Parser {
             if self.peek().is_symbol("]") {
                 self.advance();
                 let element = self.peek().clone();
+                if element.kind == "ident" && self.type_params.contains_key(element.text.as_ref()) {
+                    return Err(fail(
+                        "E2002",
+                        "a type parameter cannot be a slice element type",
+                        "Use a concrete scalar: []i64, []f64, []usize, []u8, []u32 or []u64.",
+                        element.span,
+                        &self.path,
+                    ));
+                }
                 if element.kind != "ident" || !TYPE_NAMES.contains(&element.text.as_ref()) {
                     return Err(self.expected("an element type name"));
                 }
@@ -1048,9 +1120,11 @@ impl Parser {
             self.advance();
             return Ok((None, qualified));
         }
-        // A struct name is a valid type in every position; anything else is a typo.
+        // A struct name (or a generic type parameter of the enclosing function,
+        // ADR-738) is a valid type; anything else is a typo.
         if !matches!(token.text.as_ref(), "i64" | "f64" | "usize" | "u8" | "u32" | "u64")
             && !self.declared_structs.contains_key(token.text.as_ref())
+            && !self.type_params.contains_key(token.text.as_ref())
         {
             if self.deferred_types {
                 self.pending_types.push(token.text.clone());

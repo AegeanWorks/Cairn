@@ -546,6 +546,14 @@ struct ParamSignature {
     types: Option<Arc<[String]>>,
 }
 
+/// A generic function template `fn name<T, ...>(...) -> T` (ADR-738): kept as
+/// the parsed declaration and instantiated per concrete scalar type at each
+/// call. The template itself is never emitted or checked directly.
+#[derive(Clone)]
+struct GenericTemplate {
+    function: Function,
+}
+
 /// One pass over a parsed program, mutating slots and collecting diagnostics.
 pub struct Analyzer {
     diagnostics: Vec<Diagnostic>,
@@ -582,6 +590,14 @@ pub struct Analyzer {
     /// Interned canonical function signatures `fn(a,b)->r` for fn-typed
     /// bindings and parameters (ADR-737).
     fn_sigs: Vec<String>,
+    /// Generic function templates `fn name<T, ...>` (ADR-738): never checked or
+    /// emitted themselves, only their concrete instantiations are.
+    generics: FastMap<Cow<'static, str>, GenericTemplate>,
+    /// Mangled names of the concrete instantiations already created.
+    instantiated: FastMap<String, ()>,
+    /// Concrete functions produced by generic instantiation, queued for
+    /// checking and appended to `Program::functions` after the current pass.
+    pending_instantiations: Vec<Function>,
     bindings: FastMap<Cow<'static, str>, Binding>,
     binding_cache: [Option<(Cow<'static, str>, Binding)>; 4],
     binding_cache_slot: usize,
@@ -612,6 +628,9 @@ impl Analyzer {
             extern_struct_pointers: FastMap::default(),
             current_return: "i64".to_string(),
             fn_sigs: Vec::new(),
+            generics: FastMap::default(),
+            instantiated: FastMap::default(),
+            pending_instantiations: Vec::new(),
             bindings: FastMap::default(),
             binding_cache: [None, None, None, None],
             binding_cache_slot: 0,
@@ -628,11 +647,26 @@ impl Analyzer {
         self.collect_enums(program, path);
         self.resolve_aggregates(program, path);
         self.collect_functions(program, path);
+        // Generic templates live in `self.generics` from here on (ADR-738):
+        // only their concrete instantiations are checked and emitted.
+        program.functions.retain(|function| function.type_params.is_empty());
         self.collect_externs(program, path);
         self.collect_consts(program, path);
         self.check_entry_point(program, path);
-        for function in &mut program.functions {
-            self.check_function(function, path);
+        let mut index = 0usize;
+        loop {
+            while index < program.functions.len() {
+                self.check_function(&mut program.functions[index], path);
+                index += 1;
+            }
+            // Generic instantiations discovered while checking are ordinary
+            // functions: append them and check them too until none are left
+            // (ADR-738).
+            if self.pending_instantiations.is_empty() {
+                break;
+            }
+            let mut queued = std::mem::take(&mut self.pending_instantiations);
+            program.functions.append(&mut queued);
         }
         if self.diagnostics.is_empty() {
             Ok(())
@@ -1346,7 +1380,7 @@ impl Analyzer {
                 );
                 continue;
             }
-            if self.arities.contains_key(&function.name) {
+            if self.arities.contains_key(&function.name) || self.generics.contains_key(&function.name) {
                 self.report(
                     "E3001",
                     &format!("function '{}' is defined twice", function.name),
@@ -1354,6 +1388,13 @@ impl Analyzer {
                     function.span,
                     path,
                 );
+                continue;
+            }
+            if !function.type_params.is_empty() {
+                // A generic declaration (ADR-738): registered as a template;
+                // its body is checked per instantiation, never on its own.
+                self.check_generic_template(function, path);
+                self.generics.insert(function.name.clone(), GenericTemplate { function: function.clone() });
                 continue;
             }
             if function.parameters.len() > MAX_PARAMETERS {
@@ -1372,17 +1413,73 @@ impl Analyzer {
                     path,
                 );
             }
-            self.arities.insert(function.name.clone(), function.parameters.len());
-            self.params.insert(function.name.clone(), Rc::new(ParamSignature {
-                arrays: function.parameters.iter().map(|p| p.array_size).collect(),
-                floats: function.parameters.iter().map(|p| p.type_name == "f64").collect(),
-                widths: function.parameters.iter().map(|p| width_of_type(&p.type_name)).collect(),
-                types: Some(function.parameters.iter().map(|p| p.type_name.clone()).collect()),
-            }));
-            self.returns.insert(
-                function.name.clone(),
-                function.return_type.clone(),
+            self.register_signature(function);
+        }
+    }
+
+    /// Register a concrete function's call signature so call sites check
+    /// against it (used for declared functions and generic instantiations).
+    fn register_signature(&mut self, function: &Function) {
+        self.arities.insert(function.name.clone(), function.parameters.len());
+        self.params.insert(function.name.clone(), Rc::new(ParamSignature {
+            arrays: function.parameters.iter().map(|p| p.array_size).collect(),
+            floats: function.parameters.iter().map(|p| p.type_name == "f64").collect(),
+            widths: function.parameters.iter().map(|p| width_of_type(&p.type_name)).collect(),
+            types: Some(function.parameters.iter().map(|p| p.type_name.clone()).collect()),
+        }));
+        self.returns.insert(
+            function.name.clone(),
+            function.return_type.clone(),
+        );
+    }
+
+    /// Validate a generic template's declaration (ADR-738): every parameter
+    /// and return type is a type parameter or a known concrete type, and every
+    /// type parameter appears as the whole type of at least one parameter so
+    /// that a call can infer it.
+    fn check_generic_template(&mut self, function: &Function, path: &str) {
+        let type_params = &function.type_params;
+        let is_known = |analyzer: &Self, type_name: &str| {
+            type_params.iter().any(|param| param.as_ref() == type_name)
+                || matches!(type_name, "i64" | "f64" | "usize" | "u8" | "u32" | "u64")
+                || type_name.starts_with("[]")
+                || type_name.starts_with("fn(")
+                || type_name.starts_with('*')
+                || analyzer.struct_id(type_name).is_some()
+                || analyzer.enum_id(type_name).is_some()
+        };
+        for parameter in &function.parameters {
+            if !is_known(self, &parameter.type_name) {
+                self.report(
+                    "E2002",
+                    &format!("unknown type '{}'", parameter.type_name),
+                    "Use a type parameter, a scalar name, a slice, a function type or a declared struct or enum.",
+                    parameter.span,
+                    path,
+                );
+            }
+        }
+        if !is_known(self, &function.return_type) {
+            self.report(
+                "E2002",
+                &format!("unknown return type '{}'", function.return_type),
+                "Use a type parameter, a scalar name, a slice, a function type or a declared struct or enum.",
+                function.span,
+                path,
             );
+        }
+        for type_param in type_params {
+            let inferable = function.parameters.iter()
+                .any(|parameter| parameter.type_name == type_param.as_ref());
+            if !inferable {
+                self.report(
+                    "E3050",
+                    &format!("type parameter '{}' of '{}' cannot be inferred from its parameters", type_param, function.name),
+                    "Use the type parameter as the type of at least one parameter, e.g. 'a: T'.",
+                    function.span,
+                    path,
+                );
+            }
         }
     }
 
@@ -3492,7 +3589,15 @@ impl Analyzer {
                     *expression = Expr::FnRef { span: fn_span, name: fn_name };
                     return;
                 }
-                if self.arities.contains_key(name) {
+                if self.generics.contains_key(name.as_ref()) {
+                    self.report(
+                        "E3050",
+                        &format!("'{}' is a generic function and cannot be used as a value", name),
+                        "Call it with concrete arguments; a function value needs one concrete signature (ADR-737).",
+                        *span,
+                        path,
+                    );
+                } else if self.arities.contains_key(name) {
                     self.report(
                         "E3049",
                         &format!("'{}' cannot be used as a function value", name),
@@ -3533,9 +3638,152 @@ impl Analyzer {
         }
     }
 
+    /// The concrete scalar type name of an expression for generic inference
+    /// (ADR-738): f64 when the expression is a float, the binding's exact
+    /// scalar type for a plain name, and i64 for every other integer
+    /// expression (literals, arithmetic, calls returning integers).
+    fn scalar_type_of(&self, expression: &Expr) -> Option<&'static str> {
+        if self.float_of(expression) {
+            return Some("f64");
+        }
+        match expression.unwrap_parens() {
+            Expr::Name { name, .. } => {
+                let binding = self.bindings.get(name)?;
+                Some(if binding.width == 1 {
+                    "u8"
+                } else if binding.width == 2 {
+                    "u32"
+                } else if binding.width == 3 {
+                    "u64"
+                } else if binding.unsigned {
+                    "usize"
+                } else {
+                    "i64"
+                })
+            }
+            Expr::Cast { to_width, .. } => Some(match to_width {
+                1 => "u8",
+                2 => "u32",
+                3 => "u64",
+                _ => "i64",
+            }),
+            Expr::Index { width, .. } => Some(match width {
+                1 => "u8",
+                2 => "u32",
+                3 => "u64",
+                _ => "i64",
+            }),
+            _ => Some("i64"),
+        }
+    }
+
+    /// Instantiate the generic template `name` for the concrete scalar types
+    /// inferred from `arguments` (ADR-738), answering the mangled name of the
+    /// concrete function (`name$i64`) or None when inference failed (the
+    /// diagnostic is reported). The concrete function's signature is
+    /// registered so the ordinary call checks validate the arguments, and the
+    /// body is queued for checking.
+    fn instantiate_generic(&mut self, name: &str, arguments: &[Expr], span: Span, path: &str) -> Option<String> {
+        let Some(template) = self.generics.get(name).cloned() else { return None };
+        let function = &template.function;
+        let type_params = &function.type_params;
+        if arguments.len() != function.parameters.len() {
+            self.report(
+                "E3004",
+                &format!("'{}' takes {} argument(s), found {}", name, function.parameters.len(), arguments.len()),
+                &format!("Pass exactly {} argument(s).", function.parameters.len()),
+                span,
+                path,
+            );
+            return None;
+        }
+        let mut inferred: Vec<Option<&'static str>> = vec![None; type_params.len()];
+        let mut ok = true;
+        for (index, parameter) in function.parameters.iter().enumerate() {
+            let Some(position) = type_params.iter().position(|param| param.as_ref() == parameter.type_name.as_str()) else { continue };
+            let argument = &arguments[index];
+            let Some(concrete) = self.scalar_type_of(argument) else {
+                self.report(
+                    "E3050",
+                    &format!("cannot infer type parameter '{}' of '{}' from argument {}", type_params[position], name, index + 1),
+                    "Pass a scalar binding, literal or cast expression.",
+                    argument.span(),
+                    path,
+                );
+                ok = false;
+                continue;
+            };
+            match inferred[position] {
+                Some(known) if known != concrete => {
+                    self.report(
+                        "E3050",
+                        &format!("conflicting types for type parameter '{}' of '{}': {} and {}", type_params[position], name, known, concrete),
+                        "Pass arguments of one concrete type; cast where needed.",
+                        argument.span(),
+                        path,
+                    );
+                    ok = false;
+                }
+                Some(_) => {}
+                None => inferred[position] = Some(concrete),
+            }
+        }
+        for (position, type_param) in type_params.iter().enumerate() {
+            if inferred[position].is_none() {
+                if ok {
+                    self.report(
+                        "E3050",
+                        &format!("cannot infer type parameter '{}' of '{}'", type_param, name),
+                        "Every type parameter must be the whole type of at least one parameter.",
+                        span,
+                        path,
+                    );
+                }
+                ok = false;
+            }
+        }
+        if !ok {
+            return None;
+        }
+        let concrete: Vec<&'static str> = inferred.into_iter().map(|known| known.unwrap()).collect();
+        let mangled = format!("{}${}", name, concrete.join("$"));
+        if self.instantiated.contains_key(&mangled) {
+            return Some(mangled);
+        }
+        self.instantiated.insert(mangled.clone(), ());
+        let mut concrete_function = template.function.clone();
+        concrete_function.name = Cow::Owned(mangled.clone());
+        concrete_function.type_params.clear();
+        concrete_function.slots = 0;
+        substitute_function_types(&mut concrete_function, type_params, &concrete);
+        self.register_signature(&concrete_function);
+        self.pending_instantiations.push(concrete_function);
+        Some(mangled)
+    }
+
     /// A call names a function (or a builtin) and passes exactly its arity of arguments. A
     /// stop-program builtin carries no value, so only a statement may walk it in directly.
     fn check_call(&mut self, expression: &mut Expr, allow_stop: bool, path: &str) {
+        // A call to a generic function instantiates the template for the
+        // concrete argument types and rewrites the call to the mangled
+        // instantiation name, so the ordinary checks below run against the
+        // concrete signature (ADR-738).
+        let generic_call = {
+            let Expr::Call { name, .. } = expression else { return };
+            self.generics.contains_key(name.as_ref())
+        };
+        if generic_call {
+            let instantiated = {
+                let Expr::Call { span, name, arguments } = expression else { return };
+                let template_name = name.clone();
+                let at = *span;
+                self.instantiate_generic(&template_name, arguments, at, path)
+            };
+            let Some(mangled) = instantiated else { return };
+            if let Expr::Call { name, .. } = expression {
+                *name = Cow::Owned(mangled);
+            }
+        }
         // A call whose name is a binding of function type is an indirect call
         // through the stored pointer (ADR-737).
         let binding_call = {
@@ -3863,6 +4111,48 @@ fn fn_signature_parts(signature: &str) -> Option<(Vec<&str>, &str)> {
         return None;
     }
     Some((list, ret))
+}
+
+/// Replace a type parameter name with its concrete scalar type (ADR-738).
+fn substitute_type_name(type_name: &mut String, type_params: &[Cow<'static, str>], concrete: &[&'static str]) {
+    if let Some(position) = type_params.iter().position(|param| param.as_ref() == type_name.as_str()) {
+        *type_name = concrete[position].to_string();
+    }
+}
+
+fn substitute_block_types(block: &mut Block, type_params: &[Cow<'static, str>], concrete: &[&'static str]) {
+    for statement in &mut block.statements {
+        match statement {
+            Stmt::Let { type_name, .. } => substitute_type_name(type_name, type_params, concrete),
+            Stmt::If { then_block, else_block, .. } => {
+                substitute_block_types(then_block, type_params, concrete);
+                if let Some(other) = else_block {
+                    substitute_block_types(other, type_params, concrete);
+                }
+            }
+            Stmt::While { body, .. } | Stmt::For { body, .. } => {
+                substitute_block_types(body, type_params, concrete);
+            }
+            Stmt::Block(inner) => substitute_block_types(inner, type_params, concrete),
+            Stmt::Match { arms, .. } => {
+                for arm in arms {
+                    substitute_block_types(&mut arm.body, type_params, concrete);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Substitute the concrete types of one generic instantiation throughout a
+/// function clone: parameters, return type and every local binding type
+/// (ADR-738).
+fn substitute_function_types(function: &mut Function, type_params: &[Cow<'static, str>], concrete: &[&'static str]) {
+    for parameter in &mut function.parameters {
+        substitute_type_name(&mut parameter.type_name, type_params, concrete);
+    }
+    substitute_type_name(&mut function.return_type, type_params, concrete);
+    substitute_block_types(&mut function.body, type_params, concrete);
 }
 
 /// A statically known index, or None for a dynamic one; parens are unwrapped.

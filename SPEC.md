@@ -93,8 +93,10 @@ unsigned value) and `u64` (64-bit unsigned value). Any other scalar type name is
 `Outcome`, `Ok` and `Err` are reserved names (`E3031` or `E3025` if declared). There
 are no strings-as-values (a string literal is a NUL-terminated `i64`
 handle and byte slices `b"..."` cover byte data), no classes, interfaces, pointers,
-generics, closures, or `Result`. A function type `fn(T, ...) -> R` (§6.6) names a scalar
-function value: zero to four scalar parameters and a scalar return. `i64` and `f64` never mix implicitly: an `i64` where `f64` is
+closures, or `Result`. A function type `fn(T, ...) -> R` (§6.6) names a scalar
+function value: zero to four scalar parameters and a scalar return. A generic function
+`fn name<T, ...>(...) -> T` (§6.7) is a monomorphised template over scalar type
+parameters. `i64` and `f64` never mix implicitly: an `i64` where `f64` is
 expected, or the reverse, is `E3020`; an operator with no form for the operand type is
 `E3019`. The unsigned widths are integer types accepted where an integer is expected in
 0.2.0; arithmetic widens them to `i64`, an explicit cast truncates, and a literal out of
@@ -107,11 +109,13 @@ conversion (§6.1).
 
 ```
 fn name(a: i64, b: f64) -> f64 { block }   // or usize in any position
+fn name<T>(a: T, b: T) -> T { block }      // a generic template (§6.7)
 ```
 
 - The keyword is always `fn`. A parameter or return type names a scalar (`i64`, `f64`,
-  `usize`, `u8`, `u32` or `u64`), an array `[N]T`, a slice `[]T`, a struct or an enum, or
-  a function value type `fn(T, ...) -> R` (§6.6).
+  `usize`, `u8`, `u32` or `u64`), an array `[N]T`, a slice `[]T`, a struct or an enum,
+  a function value type `fn(T, ...) -> R` (§6.6), or, inside a generic function, one of
+  its type parameters `T` (§6.7).
 - Every function declares a return type (`-> T`), and every path through its body ends in
   `return expr;` of that declared type, else `E3009`, `E3020`, `E3022` or `E3023`. An
   aggregate return of up to four slots moves one word per slot in the return registers;
@@ -302,6 +306,32 @@ the callee returns its result in `rax` or `xmm0`. There are no closures, no capt
 function values in struct fields or enum payloads, and no operations on a function value
 other than storing, copying, comparing (as a word address) and calling it.
 
+### 6.7 Generic functions
+
+A function declaration may take a non-empty type parameter list after its name:
+`fn max_of<T>(a: T, b: T) -> T { if a > b { return a; } return b; }` (ADR-738). Each
+type parameter is a plain identifier that may be used as a bare scalar type name in
+parameter types, the return type and local binding types (`let m: T = a;`). A type
+parameter cannot be a slice or array element type (`[]T` is `E2002`), a function-value
+parameter or a field or payload type; a type parameter that repeats a scalar type name,
+a declared type name or another type parameter of the same function is `E2002`.
+
+A call to a generic function instantiates it for the concrete scalar types inferred from
+the arguments: a parameter written `a: T` fixes `T` to the argument's concrete type (the
+exact scalar type of a binding, `f64` for a float expression, `i64` for any other integer
+expression, including literals and arithmetic). Every type parameter must be the whole
+type of at least one parameter and inferable from some call, else `E3050` ("cannot infer
+type parameter"); two arguments giving different types for the same `T` are `E3050`
+("conflicting types"). The call's argument count is `E3004`; a concrete (non-type-parameter)
+parameter keeps its ordinary type checks (`E3020`). Each distinct concrete signature is
+elaborated once into an ordinary function named `name$i64` (several parameters join with
+`$`: `name$i64$f64`) with every type parameter substituted; the instantiation is checked,
+optimised and emitted like a hand-written function, a recursive call inside the template
+resolves to the same instantiation, and every call with that signature shares it. A
+generic function name is not a value: using it where a function value is expected is
+`E3050`. A generic declaration that is never called is valid and emits nothing. There are
+no generic structs or enums and no explicit type arguments at call sites.
+
 ## 7. Defined semantics
 
 | Question | Answer (no undefined behaviour here) |
@@ -425,6 +455,10 @@ The entries below are the original core and the forms the manifest cannot expres
   scalar parameters, scalar return); a named function of that shape is a value (`let f:
   fn(i64) -> i64 = double;`), passes as an argument, returns from a function, and is called
   with `f(args)` (§6.6). A mismatched or non-representable signature is `E3049`.
+- Generic functions (ADR-738): `fn max_of<T>(a: T, b: T) -> T { ... }` is declared once
+  and instantiated per concrete scalar type inferred at each call
+  (`max_of(3, 7)` → `max_of$i64`, `max_of(1.5, 0.5)` → `max_of$f64`) (§6.7); an
+  uninferable, conflicting or misused type parameter is `E3050`.
 
 An `extern fn` takes at most sixteen parameters: scalars, `*u8` pointers (a slice's data word, a literal or an address) or `*Struct` pointers (a declared struct binding; the pointer addresses a call-site copy in the C-facing layout below). The first four ride `rcx`, `rdx`, `r8` and `r9`; the rest are placed above a thirty-two-byte shadow space (ADR-405, ADR-732).
 
@@ -552,7 +586,8 @@ rust/target/release/cairn-rs.exe capabilities [--json]
 program      ::= { import-item | item }
 import-item  ::= "import" string ";"
 item         ::= function-item | struct-item | enum-item | const-item | extern-item | mod-item
-function-item::= "fn" ident "(" [ params ] ")" "->" type block
+function-item::= "fn" ident [ type-params ] "(" [ params ] ")" "->" type block
+type-params  ::= "<" ident { "," ident } ">"
 params       ::= param { "," param }
 param        ::= ident ":" type
 struct-item  ::= "struct" ident "{" [ field { "," field } ] "}"
@@ -606,12 +641,13 @@ An LLM writing Cairn MUST:
 4. Keep one flat scope: never redeclare a name in the same function.
 5. Put `main` as `fn main() -> i64` with no parameters.
 6. Name files `*.crn`; import other files with top-level `import "relative/path.crn";`.
-7. Never invent string variables, file-based modules, packages, `use`, generics, closures, classes,
+7. Never invent string variables, file-based modules, packages, `use`, closures, classes,
    traits, lifetimes, `unsafe`, or exceptions. Inline `mod` blocks, the predeclared
-   `Outcome`/`Ok`/`Err`, function values `fn(T, ...) -> R` (§6.6) and the builtins
-   `capabilities` publishes are the whole surface; a builtin beyond it does not exist.
-   Use `return Ok(v);`/`return Err(c);` and `let x: i64 = call(...)?;` only in functions
-   returning `Outcome`; a `fn` type takes scalar parameters only and returns a scalar.
+   `Outcome`/`Ok`/`Err`, function values `fn(T, ...) -> R` (§6.6), monomorphised generic
+   functions `fn name<T>(...)` (§6.7) and the builtins `capabilities` publishes are the
+   whole surface; a builtin beyond it does not exist. Use `return Ok(v);`/`return Err(c);`
+   and `let x: i64 = call(...)?;` only in functions returning `Outcome`; a `fn` type takes
+   scalar parameters only and returns a scalar; a type parameter is a bare scalar type name.
 
 Illegal (do not emit):
 
@@ -653,6 +689,7 @@ A source file is valid Cairn 0.2 if every box ticks:
 - [ ] No scalar type name besides `i64`, `f64`, `usize`, `u8`, `u32` and `u64` appears (`[N]T` array annotations excepted)
 - [ ] `Outcome`, `Ok` and `Err` are used as predeclared (never declared); `?` sits only as the whole initializer of an `i64` binding in a function returning `Outcome` (§6.5)
 - [ ] A function value has type `fn(T, ...) -> R` (scalar parameters and return, at most four), and every binding, argument, return and call through it matches that signature (§6.6)
+- [ ] A generic function declares its type parameters `fn name<T, ...>` as bare scalar type names, each the whole type of at least one parameter, and every call's concrete types are inferable and consistent (§6.7)
 - [ ] Every `i64`/`f64` crossing is an explicit `as` cast; no implicit mix (`E3019`/`E3020`)
 - [ ] Every `usize`/`u8`/`u32`/`u64` value is non-negative and within its range (`E3022`/`E3023`/`E1003`)
 - [ ] Float literals are finite and use digits on both sides of the dot
@@ -666,12 +703,14 @@ A source file is valid Cairn 0.2 if every box ticks:
 
 Non-goals for 0.2.0 (explicit): `u64` operator typing (the `u*` builtins carry the
 unsigned comparison, division, remainder and logical shift), classes, interfaces,
-pointers, generics, closures, extern callbacks, a generic `Result` or `Option`, exceptions, threads, GC,
+pointers, generic structs or enums, explicit type arguments at call sites, closures, extern
+callbacks, a generic `Result` or `Option`, exceptions, threads, GC,
 conditional compilation, package manifests, file-based modules, a `pub` visibility
 keyword, `use` imports, dynamic libraries, Linux `extern` imports, and any standard
 library beyond the builtins `capabilities` publishes. `f64`, `usize`, `u8`, `u32`,
 `u64`, compact array element sizes, structs, enums, `match`, `const` tables, slices,
-`extern`, `import` and inline `mod` blocks are part of 0.2.0.
+`extern`, `import`, inline `mod` blocks, function values and monomorphised generic
+functions are part of 0.2.0.
 
 ## 17. Stability and deprecation
 

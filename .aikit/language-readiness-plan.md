@@ -272,6 +272,13 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
     codegen, so whichever mechanism lands in the Rust seed must also be implemented there
     or explicitly tracked as a self-hosted parity gap; monomorphisation multiplies emitted
     code in both.
+    - **Landed in the Rust seed (2026-12-30, ADR-738)**: monomorphised generic functions
+      `fn name<T, ...>(a: T, ...) -> T` over the six scalar types; concrete types are
+      inferred from call arguments, each distinct signature is elaborated once into an
+      ordinary function named `name$i64` (shared by all calls, recursive instantiations
+      resolve to the same copy), and E3050 covers uninferable/conflicting type parameters
+      and generic names used as values. Generic structs/enums, explicit type arguments,
+      slice/array/fn-typed type parameters and the self-hosted compiler core remain gaps.
   - **4c - generic helpers**: generic containers/sort in a user library once 4b lands;
     closures stay deferred until a capture memory model exists.
 - **Gate**: internal function-pointer callback (sort with comparator) in both compilers; a

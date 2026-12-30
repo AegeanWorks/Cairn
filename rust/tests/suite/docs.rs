@@ -212,7 +212,28 @@ fn capabilities_and_docs_publish_function_values() {
     assert!(card.contains("- Function values: `fn(T, ...) -> R` (0 to 4 scalar parameters, scalar return)"));
     let readme = std::fs::read_to_string(project_root().join("README.md"))
         .expect("README.md is part of the contract");
-    assert!(readme.contains("| E3049 | Function value signature or type mismatch |"));
+    assert!(readme.contains("| E3027 | Struct field type is not a scalar, f64, slice or aggregate |"));
+}
+
+#[test]
+fn capabilities_and_docs_publish_generic_functions() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"generics\": {"), "capabilities omits the generics object");
+    assert!(json.contains("\"declaration\": \"fn name<T, ...>(a: T, ...) -> T: a generic function template over scalar type parameters, monomorphised per call (ADR-738);"));
+    assert!(json.contains("one concrete function is emitted per distinct signature, named name$i64 or name$i64$f64 in the image"));
+    assert!(json.contains("\"inference\": \"every type parameter must be the whole type of at least one parameter;"));
+    assert!(json.contains("\"code\": \"E3050\""));
+    assert!(json.contains("\"summary\": \"Generic type parameter cannot be inferred or is misused\""));
+    let spec = spec();
+    assert!(spec.contains("### 6.7 Generic functions"));
+    assert!(spec.contains("A function declaration may take a non-empty type parameter list after its name:"));
+    assert!(spec.contains("type-params  ::= \"<\" ident { \",\" ident } \">\""));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("- Generic functions (monomorphised): declare `fn max_of<T>(a: T, b: T) -> T"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("| E3050 | Generic parameter inference or misuse |"));
 }
 
 #[test]

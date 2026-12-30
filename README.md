@@ -278,6 +278,7 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3047 | Binding initialized with propagation is not i64 |
 | E3048 | Struct pointer argument needs a matching struct binding |
 | E3049 | Function value signature or type mismatch |
+| E3050 | Generic parameter inference or misuse |
 | E4001 | Linker could not build the image for the target |
 
 `E1002` and `E3002` are reserved and must not be reused.
@@ -337,15 +338,15 @@ source.crn
 program.exe
 ```
 
-The backend is a byte emitter, not a wrapper: `machine.rs` writes the encodings, `pe.rs` writes
-the image. Imports are limited to `GetStdHandle`, `WriteFile` and `ExitProcess`, resolved through
-an import table the writer builds. Builds are deterministic: the timestamp fields are zero, so
-compiling the same source twice produces identical bytes (tested).
+The backend is a byte emitter: `machine.rs` writes the encodings, `pe.rs` the image. Imports are
+limited to `GetStdHandle`, `WriteFile` and `ExitProcess`, resolved through an import table the
+writer builds. Builds are deterministic: timestamps are zero, so identical
+sources give identical bytes (tested).
 
 ## The optimiser
 
-`optimize.rs` runs after semantic analysis and before code generation. It is conservative by
-design: a rewrite happens only when the result is byte-for-byte what the machine would compute.
+`optimize.rs` runs after semantic analysis and before code generation. It is conservative: a
+rewrite happens only when the result is byte-for-byte what the machine computes.
 
 | Rewrite | Condition |
 |---|---|
@@ -858,6 +859,7 @@ cairn/
 │   │       ├── format.rs
 │   │       ├── front_end.rs
 │   │       ├── functions.rs
+│   │       ├── generics.rs
 │   │       ├── golden_parity.rs
 │   │       ├── hoist_direct.rs
 │   │       ├── leaf_pad.rs

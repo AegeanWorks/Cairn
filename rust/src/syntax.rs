@@ -289,6 +289,9 @@ pub struct Parameter {
 pub struct Function {
     pub span: Span,
     pub name: Cow<'static, str>,
+    /// Generic type parameters (ADR-738): `fn name<T, ...>` is a template,
+    /// instantiated per concrete scalar type at each call.
+    pub type_params: Vec<Cow<'static, str>>,
     pub parameters: Vec<Parameter>,
     pub return_type: String,
     pub body: Block,

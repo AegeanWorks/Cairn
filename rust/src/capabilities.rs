@@ -591,6 +591,12 @@ fn capabilities() -> Json {
             ("signatures", Json::string("assigning, passing, returning or calling with a different signature is E3049; a function with a slice, aggregate, array, pointer or more than four parameters cannot be a value (E3049)")),
             ("scope", Json::string("no closures, no captures, no extern callbacks (a later sub-wave), no function values in struct fields or enum payloads, no comparison or arithmetic on function values")),
         ])),
+        ("generics", object(vec![
+            ("declaration", Json::string("fn name<T, ...>(a: T, ...) -> T: a generic function template over scalar type parameters, monomorphised per call (ADR-738); a type parameter is a bare scalar type name in parameter, return and local binding positions, never a slice or array element, function type or field type")),
+            ("instantiation", Json::string("at each call the concrete type of every type parameter is inferred from the arguments (a binding's exact scalar type, f64 for floats, i64 for other integer expressions); one concrete function is emitted per distinct signature, named name$i64 or name$i64$f64 in the image, shared by all calls with that signature")),
+            ("inference", Json::string("every type parameter must be the whole type of at least one parameter; conflicting inferred types or an uninferable type parameter is E3050, wrong arity E3004, a concrete parameter mismatch E3020; a generic name cannot be used as a function value (E3050)")),
+            ("scope", Json::string("generic functions only (not structs or enums); no explicit type arguments at call sites; a declared generic that is never called is valid and emits nothing")),
+        ])),
         ("structs", object(vec![
             ("declaration", Json::string("struct Name { field: T, ... }")),
             ("layout", Json::string("declaration order, one 8-byte slot per scalar or f64 field, two slots (data, length) per []T slice field, the inner aggregate's slots per declared struct or enum field, no padding")),

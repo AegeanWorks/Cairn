@@ -21,6 +21,7 @@ pub mod float_ops;
 pub mod front_end;
 pub mod format;
 pub mod functions;
+pub mod generics;
 pub mod golden_parity;
 pub mod hoist_direct;
 pub mod leaf_pad;
