@@ -4147,7 +4147,7 @@ fn the_compiler_links_module_qualified_calls_and_constants() {
     // through the same label table as top-level names.
     let report = run_with_core(
         "mod-qualified",
-        "mod math { fn add(a: i64, b: i64) -> i64 { return a + b; } fn twice(n: i64) -> i64 { return math::add(n, n); } const T: [3]i64 = [10, 20, 30]; }\nfn main() -> i64 { print(math::add(1, 2)); print(math::twice(21)); print(math::T[1]); return 0; }",
+        "mod math { pub fn add(a: i64, b: i64) -> i64 { return a + b; } pub fn twice(n: i64) -> i64 { return math::add(n, n); } pub const T: [3]i64 = [10, 20, 30]; }\nfn main() -> i64 { print(math::add(1, 2)); print(math::twice(21)); print(math::T[1]); return 0; }",
     );
     let values: Vec<i64> = report.lines().filter_map(|line| line.trim().parse().ok()).collect();
     assert_eq!(values, vec![3, 42, 20], "qualified calls and constant read");
@@ -4159,7 +4159,7 @@ fn the_compiler_links_module_qualified_struct_types() {
     // constructor - in the reference compiler.
     let report = run_with_core(
         "mod-qualified-struct",
-        "mod geo { struct Point { x: i64, y: i64 } fn sum(p: geo::Point) -> i64 { return p.x + p.y; } }\nfn main() -> i64 { let p: geo::Point = geo::Point(3, 4); print(geo::sum(p)); print(p.y); return 0; }",
+        "mod geo { pub struct Point { x: i64, y: i64 } pub fn sum(p: geo::Point) -> i64 { return p.x + p.y; } }\nfn main() -> i64 { let p: geo::Point = geo::Point(3, 4); print(geo::sum(p)); print(p.y); return 0; }",
     );
     let values: Vec<i64> = report.lines().filter_map(|line| line.trim().parse().ok()).collect();
     assert_eq!(values, vec![7, 4], "qualified struct construction, parameter and field read");
@@ -4175,7 +4175,7 @@ fn the_cairn_compiled_compiler_links_module_qualified_struct_types() {
     let folder = scratch("modstruct-c3");
     let library = root().join("lib").join("core.crn");
     let out = folder.join("modstruct.elf");
-    let driver = "mod geo { struct Point { x: i64, y: i64 } fn sum(p: geo::Point) -> i64 { return p.x + p.y; } } fn main() -> i64 { let p: geo::Point = geo::Point(3, 4); return geo::sum(p) * 10 + p.y; }";
+    let driver = "mod geo { pub struct Point { x: i64, y: i64 } pub fn sum(p: geo::Point) -> i64 { return p.x + p.y; } } fn main() -> i64 { let p: geo::Point = geo::Point(3, 4); return geo::sum(p) * 10 + p.y; }";
     cairn_driver_elf("modstruct-build", driver, &library, &out);
     let script = format!(
         "cp {} /tmp/cairn-modstruct && chmod +x /tmp/cairn-modstruct && printf BEGIN && /tmp/cairn-modstruct | od -An -tu1 -v && printf END",
@@ -4417,7 +4417,7 @@ fn the_cairn_compiled_compiler_links_module_qualified_enums() {
     // names (geo::Dot vs aux::Dot) without colliding.
     let reference = run_with_core(
         "mod-enum-ref",
-        "mod geo { enum Shape { Dot(i64), Seg(i64, i64) } fn origin() -> geo::Shape { let s: geo::Shape = geo::Dot(41); return s; } fn len2(s: geo::Shape) -> i64 { match s { geo::Dot(v) => { return v; } geo::Seg(a, b) => { return a + b; } } } } mod aux { enum Shape { Dot(i64), Seg(i64, i64) } fn val(s: aux::Shape) -> i64 { match s { aux::Dot(v) => { return v; } aux::Seg(a, b) => { return a + b; } } } } fn main() -> i64 { let s: geo::Shape = geo::Seg(20, 22); print(geo::len2(s)); let o: geo::Shape = geo::origin(); print(geo::len2(o)); let a1: aux::Shape = aux::Seg(0, 1); print(aux::val(a1)); return 0; }",
+        "mod geo { pub enum Shape { Dot(i64), Seg(i64, i64) } pub fn origin() -> geo::Shape { let s: geo::Shape = geo::Dot(41); return s; } pub fn len2(s: geo::Shape) -> i64 { match s { geo::Dot(v) => { return v; } geo::Seg(a, b) => { return a + b; } } } } mod aux { pub enum Shape { Dot(i64), Seg(i64, i64) } pub fn val(s: aux::Shape) -> i64 { match s { aux::Dot(v) => { return v; } aux::Seg(a, b) => { return a + b; } } } } fn main() -> i64 { let s: geo::Shape = geo::Seg(20, 22); print(geo::len2(s)); let o: geo::Shape = geo::origin(); print(geo::len2(o)); let a1: aux::Shape = aux::Seg(0, 1); print(aux::val(a1)); return 0; }",
     );
     assert_eq!(reference, "42\n41\n1\n", "reference qualified enums");
     if wsl_ready() == false {
@@ -4427,7 +4427,7 @@ fn the_cairn_compiled_compiler_links_module_qualified_enums() {
     let folder = scratch("mod-enum");
     let library = root().join("lib").join("core.crn");
     let out = folder.join("modenum.elf");
-    let driver = "mod geo { enum Shape { Dot(i64), Seg(i64, i64) } fn origin() -> geo::Shape { let s: geo::Shape = geo::Dot(41); return s; } fn len2(s: geo::Shape) -> i64 { match s { geo::Dot(v) => { return v; } geo::Seg(a, b) => { return a + b; } } } } mod aux { enum Shape { Dot(i64), Seg(i64, i64) } fn val(s: aux::Shape) -> i64 { match s { aux::Dot(v) => { return v; } aux::Seg(a, b) => { return a + b; } } } } fn main() -> i64 { let o: geo::Shape = geo::origin(); let a1: aux::Shape = aux::Seg(0, 1); return geo::len2(o) + aux::val(a1); }";
+    let driver = "mod geo { pub enum Shape { Dot(i64), Seg(i64, i64) } pub fn origin() -> geo::Shape { let s: geo::Shape = geo::Dot(41); return s; } pub fn len2(s: geo::Shape) -> i64 { match s { geo::Dot(v) => { return v; } geo::Seg(a, b) => { return a + b; } } } } mod aux { pub enum Shape { Dot(i64), Seg(i64, i64) } pub fn val(s: aux::Shape) -> i64 { match s { aux::Dot(v) => { return v; } aux::Seg(a, b) => { return a + b; } } } } fn main() -> i64 { let o: geo::Shape = geo::origin(); let a1: aux::Shape = aux::Seg(0, 1); return geo::len2(o) + aux::val(a1); }";
     cairn_driver_elf("mod-enum-build", driver, &library, &out);
     let script = format!(
         "cp {} /tmp/cairn-modenum && chmod +x /tmp/cairn-modenum && printf BEGIN && /tmp/cairn-modenum | od -An -tu1 -v && printf END",

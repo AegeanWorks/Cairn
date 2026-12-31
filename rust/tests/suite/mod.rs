@@ -26,6 +26,7 @@ pub mod golden_parity;
 pub mod hoist_direct;
 pub mod leaf_pad;
 pub mod machine;
+pub mod modules;
 pub mod optimize;
 pub mod parallel;
 pub mod runtime;

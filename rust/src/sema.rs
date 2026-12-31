@@ -598,6 +598,13 @@ pub struct Analyzer {
     /// Concrete functions produced by generic instantiation, queued for
     /// checking and appended to `Program::functions` after the current pass.
     pending_instantiations: Vec<Function>,
+    /// Names of non-`pub` members declared inside `mod` blocks (ADR-739):
+    /// accessible only from functions of the defining module and its nested
+    /// modules.
+    private: FastMap<Cow<'static, str>, ()>,
+    /// Module path of the function being checked ("" at top level, "a::b" for
+    /// `a::b::f`; ADR-739): unqualified member names resolve against it first.
+    current_module: String,
     bindings: FastMap<Cow<'static, str>, Binding>,
     binding_cache: [Option<(Cow<'static, str>, Binding)>; 4],
     binding_cache_slot: usize,
@@ -631,6 +638,8 @@ impl Analyzer {
             generics: FastMap::default(),
             instantiated: FastMap::default(),
             pending_instantiations: Vec::new(),
+            private: FastMap::default(),
+            current_module: String::new(),
             bindings: FastMap::default(),
             binding_cache: [None, None, None, None],
             binding_cache_slot: 0,
@@ -652,6 +661,7 @@ impl Analyzer {
         program.functions.retain(|function| function.type_params.is_empty());
         self.collect_externs(program, path);
         self.collect_consts(program, path);
+        self.collect_modules(program, path);
         self.check_entry_point(program, path);
         let mut index = 0usize;
         loop {
@@ -673,6 +683,129 @@ impl Analyzer {
         } else {
             Err(DiagnosticError { diagnostics: self.diagnostics })
         }
+    }
+
+    /// Register the module ledger (ADR-739): the private-member set, and a
+    /// diagnostic for every module path declared twice or colliding with
+    /// another top-level declaration of the same name.
+    fn collect_modules(&mut self, program: &Program, path: &str) {
+        for name in &program.private {
+            self.private.insert(name.clone(), ());
+        }
+        let mut seen: FastMap<&str, ()> = FastMap::default();
+        for (span, module) in &program.modules {
+            if seen.contains_key(module.as_ref()) {
+                self.report(
+                    "E3052",
+                    &format!("module '{}' is declared twice", module),
+                    "Keep one inline 'mod' block per module name.",
+                    *span,
+                    path,
+                );
+                continue;
+            }
+            seen.insert(module.as_ref(), ());
+            if self.arities.contains_key(module.as_ref())
+                || self.struct_id(module.as_ref()).is_some()
+                || self.enum_id(module.as_ref()).is_some()
+                || self.consts.contains_key(module.as_ref())
+                || self.externs.contains_key(module.as_ref())
+            {
+                self.report(
+                    "E3052",
+                    &format!("'{}' is both a module and another declaration", module),
+                    "Rename the module or the other declaration.",
+                    *span,
+                    path,
+                );
+            }
+        }
+    }
+
+    /// Whether a declared member name is visible from the module currently
+    /// being checked (ADR-739): a private member (or a private nested module)
+    /// is visible only inside its defining module and the modules nested in
+    /// it. A qualified path is checked at every prefix, so a public member of
+    /// a private module is hidden from outside.
+    fn member_accessible(&self, path: &str) -> bool {
+        let mut candidate = path;
+        loop {
+            if self.private.contains_key(candidate) {
+                let parent = match candidate.rfind("::") {
+                    Some(index) => &candidate[..index],
+                    None => "",
+                };
+                if parent.is_empty() {
+                    return true;
+                }
+                let current = self.current_module.as_str();
+                return current == parent
+                    || (current.len() > parent.len()
+                        && current.starts_with(parent)
+                        && current.as_bytes()[parent.len()] == b':');
+            }
+            match candidate.rfind("::") {
+                Some(index) => candidate = &candidate[..index],
+                None => return true,
+            }
+        }
+    }
+
+    /// Whether `name` is a declared member of any kind in the program's tables
+    /// (functions, generic templates, externs, structs, enums, variants,
+    /// constants and constant tables).
+    fn module_member_exists(&self, name: &str) -> bool {
+        self.arities.contains_key(name)
+            || self.generics.contains_key(name)
+            || self.externs.contains_key(name)
+            || self.variant_owners.contains_key(name)
+            || self.structs.contains_key(name)
+            || self.enums.contains_key(name)
+            || self.consts.contains_key(name)
+            || self.const_tables.contains_key(name)
+    }
+
+    /// Resolve a member name against the enclosing module scopes, innermost
+    /// first (ADR-739): inside `a::b`, `helper` resolves to `a::b::helper` and
+    /// then `a::helper` when one exists, and a relative path like `inner::f`
+    /// resolves to `a::b::inner::f`. Builtins and names shadowed by a local
+    /// binding are never rewritten; a name with no scoped member keeps its
+    /// meaning (top-level or a diagnostic).
+    fn resolve_scoped_name(&self, name: &str) -> Option<Cow<'static, str>> {
+        if is_builtin(name) || self.current_module.is_empty() {
+            return None;
+        }
+        // A local binding shadows module members in this function.
+        if !name.contains("::") && self.bindings.contains_key(name) {
+            return None;
+        }
+        let mut module = self.current_module.as_str();
+        loop {
+            let candidate = format!("{module}::{name}");
+            if self.module_member_exists(&candidate) {
+                return Some(Cow::Owned(candidate));
+            }
+            match module.rfind("::") {
+                Some(index) => module = &module[..index],
+                None => return None,
+            }
+        }
+    }
+
+    /// Report E3051 when `name` is a declared member that the module currently
+    /// being checked cannot see (ADR-739). Answers whether access is allowed.
+    fn check_member_access(&mut self, name: &str, span: Span, path: &str) -> bool {
+        if self.member_accessible(name) {
+            return true;
+        }
+        self.report(
+            "E3051",
+            &format!("'{}' is private to its module", name),
+            "Mark it 'pub' inside its 'mod' block to use it from outside.",
+            span,
+            path,
+        );
+        false
     }
 
     #[cold]
@@ -1604,6 +1737,12 @@ impl Analyzer {
         self.slots = 0;
         self.loop_depth = 0;
         self.current_return = function.return_type.clone();
+        // The module scope of this function ("a::b" for `a::b::f`, empty at
+        // top level) drives scoped member resolution and visibility (ADR-739).
+        self.current_module = match function.name.rfind("::") {
+            Some(index) => function.name[..index].to_string(),
+            None => String::new(),
+        };
         // A wide aggregate return uses a hidden destination pointer (ADR-732):
         // slot 0 is reserved for that pointer before any parameter or local,
         // so a sret function's parameter slots start at 1.
@@ -1611,6 +1750,12 @@ impl Analyzer {
             .is_some_and(return_uses_sret)
         {
             self.new_slot();
+        }
+        if (self.struct_id(&function.return_type).is_some() || self.enum_id(&function.return_type).is_some())
+            && !self.member_accessible(&function.return_type)
+        {
+            let type_name = function.return_type.clone();
+            self.check_member_access(&type_name, function.span, path);
         }
         if function.return_type != "i64" && function.return_type != "f64" && function.return_type != "usize" && width_of_type(&function.return_type) == 0 && !function.return_type.starts_with("[]") && !function.return_type.starts_with("fn(") && self.aggregate_slots(&function.return_type).is_none() {
             self.report(
@@ -1644,6 +1789,13 @@ impl Analyzer {
             }
             let parameter_struct = self.struct_id(&parameter.type_name);
             let parameter_enum = self.enum_id(&parameter.type_name);
+            if (parameter_struct.is_some() || parameter_enum.is_some())
+                && !self.member_accessible(&parameter.type_name)
+            {
+                let type_name = parameter.type_name.clone();
+                let span = parameter.span;
+                self.check_member_access(&type_name, span, path);
+            }
             // A multi-word parameter (a slice, a struct or an enum) takes one
             // slot and one argument word per value word (ADR-391, ADR-394).
             let extra_slots = if parameter.type_name.starts_with("[]") {
@@ -1968,6 +2120,13 @@ impl Analyzer {
         let mut size = *array_size;
         let struct_id = if size.is_none() && !declared_slice { self.struct_id(type_name) } else { None };
         let enum_id = if size.is_none() && !declared_slice && struct_id.is_none() { self.enum_id(type_name) } else { None };
+        // A type private to another module is refused wherever it is named
+        // (ADR-739): the binding cannot construct or hold the value.
+        if (struct_id.is_some() || enum_id.is_some()) && !self.member_accessible(type_name) {
+            let type_name_owned = type_name.to_string();
+            let at = *span;
+            self.check_member_access(&type_name_owned, at, path);
+        }
         if let Some(count) = size {
             if !(1..=MAX_ARRAY_ELEMENTS).contains(&count) {
                 self.report(
@@ -2219,7 +2378,18 @@ impl Analyzer {
         let enum_name = self.enum_names[id as usize].clone();
         let mut rewrite = None;
         if let Expr::Call { name: callee, arguments, span } = value {
-            if let Some(index) = layout.variants.iter().position(|(v, _)| v == callee) {
+            // Inside a module a variant of this enum may be written unqualified
+            // (`Dot(41)` for `geo::Dot`; ADR-739).
+            let index = layout.variants.iter().position(|(v, _)| v == callee).or_else(|| {
+                if callee.contains("::") {
+                    None
+                } else {
+                    layout.variants.iter().position(|(v, _)| v.rsplit("::").next() == Some(callee.as_ref()))
+                }
+            });
+            if let Some(index) = index {
+                let variant_name = layout.variants[index].0.clone();
+                let callee = &variant_name;
                 let payload = layout.variants[index].1.clone();
                 if arguments.len() != payload.len() {
                     self.report("E3033", &format!("variant '{}' takes {} value(s), found {}", callee, payload.len(), arguments.len()), "Pass one value per payload field.", *span, path);
@@ -2248,7 +2418,7 @@ impl Analyzer {
                         }
                     }
                 }
-                rewrite = Some((*span, callee.clone(), index as u16, std::mem::take(arguments)));
+                rewrite = Some((*span, variant_name.clone(), index as u16, std::mem::take(arguments)));
             } else if let Some(owner) = self.variant_owner(callee) {
                 let owner_name = self.enum_names[owner as usize].clone();
                 self.report("E3034", &format!("'{}' is a variant of '{}', not of '{}'", callee, owner_name, enum_name), "Construct the variant of the binding's own enum.", *span, path);
@@ -2332,12 +2502,30 @@ impl Analyzer {
         let saved = self.bindings.clone();
         let mut seen = vec![false; layout.variants.len()];
         for arm in arms.iter_mut() {
-            let index = self.variant_owners.get(arm.variant.as_ref())
+            // Inside the enum's module an arm may name the variant unqualified
+            // (`Dot(v)` for `geo::Dot`; ADR-739).
+            let mut index = self.variant_owners.get(arm.variant.as_ref())
                 .and_then(|&(owner, index)| (owner == binding.enum_id as usize).then_some(index));
+            if index.is_none() && !arm.variant.contains("::") {
+                let qualified = layout.variants.iter()
+                    .position(|(v, _)| v.rsplit("::").next() == Some(arm.variant.as_ref()))
+                    .map(|position| (position, layout.variants[position].0.clone()));
+                if let Some((position, name)) = qualified {
+                    index = Some(position);
+                    arm.variant = name;
+                }
+            }
             let Some(index) = index else {
                 self.report("E3033", &format!("'{}' is not a variant of this enum", arm.variant), "Match a declared variant.", arm.span, path);
                 continue;
             };
+            let variant_name = arm.variant.clone();
+            let arm_span = arm.span;
+            if self.private.contains_key(variant_name.as_ref())
+                && !self.check_member_access(&variant_name, arm_span, path)
+            {
+                continue;
+            }
             if seen[index] {
                 self.report("E3033", &format!("variant '{}' is matched twice", arm.variant), "Keep one arm per variant.", arm.span, path);
                 continue;
@@ -2414,7 +2602,11 @@ impl Analyzer {
     fn rewrite_struct_literal(&mut self, value: &mut Expr, type_name: &str, id: u16, path: &str) {
         let mut rewrite = None;
         if let Expr::Call { name: callee, arguments, span } = value {
-            if callee.as_ref() == type_name {
+            // Inside a module the constructor may be written unqualified
+            // (`Point(...)` for `geo::Point`; ADR-739).
+            let short_match = !callee.contains("::")
+                && type_name.rsplit("::").next() == Some(callee.as_ref());
+            if callee.as_ref() == type_name || short_match {
                 // Keep the layout shared while checking arguments mutably.
                 let Some(layout) = self.structs.get(type_name).cloned() else { return };
                 if arguments.len() != layout.fields.len() {
@@ -2445,7 +2637,7 @@ impl Analyzer {
                         }
                     }
                 }
-                rewrite = Some((*span, callee.clone(), std::mem::take(arguments)));
+                rewrite = Some((*span, Cow::Owned(type_name.to_string()), std::mem::take(arguments)));
             }
         }
         if let Some((span, name, arguments)) = rewrite {
@@ -3103,17 +3295,31 @@ impl Analyzer {
     /// The match stays in this one function so a deeply nested expression
     /// costs a single frame per level (ADR-003's 12,000-paren cap).
     fn check_expression(&mut self, expression: &mut Expr, path: &str) {
+        // Module scope (ADR-739): an unqualified member name inside a module
+        // resolves to the enclosing module first (constants, constant tables,
+        // helpers). Local bindings and builtins are never rewritten.
+        if let Expr::Name { name, .. } = expression {
+            if !self.current_module.is_empty() && !is_builtin(name.as_ref()) {
+                if let Some(resolved) = self.resolve_scoped_name(name) {
+                    *name = resolved;
+                }
+            }
+        }
         // A top-level constant is a compile-time alias: substitute its folded
         // literal so every later stage sees a plain integer (ADR-396).
         let mut constant = None;
         if !self.consts.is_empty() {
             if let Expr::Name { name, span, .. } = expression {
                 if let Some(value) = self.consts.get(name).copied() {
-                    constant = Some((*span, value));
+                    let accessible = self.member_accessible(name);
+                    constant = Some((*span, value, name.clone(), accessible));
                 }
             }
         }
-        if let Some((span, value)) = constant {
+        if let Some((span, value, name, accessible)) = constant {
+            if !accessible {
+                self.check_member_access(&name, span, path);
+            }
             *expression = Expr::IntLiteral { span, value };
             return;
         }
@@ -3487,6 +3693,23 @@ impl Analyzer {
         let Expr::Index { operand, index, slot, size, float, width, slice, slice_all, .. } = expression else {
             return;
         };
+        // Module scope (ADR-739): a constant table named unqualified inside its
+        // module resolves to the module's table; a table private to another
+        // module is refused.
+        if let Expr::Name { name, span, .. } = operand.as_mut() {
+            if !self.current_module.is_empty() && !is_builtin(name.as_ref()) {
+                if let Some(resolved) = self.resolve_scoped_name(name) {
+                    *name = resolved;
+                }
+            }
+            if self.const_table(name).is_some() {
+                let table_name = name.clone();
+                let at = *span;
+                if !self.check_member_access(&table_name, at, path) {
+                    return;
+                }
+            }
+        }
         if *slice_all {
             if let Expr::Name { name, .. } = operand.as_ref() {
                 if let Some(table) = self.const_table(name) {
@@ -3586,6 +3809,9 @@ impl Analyzer {
                 if self.function_value_type(name).is_some() {
                     let fn_name = name.clone();
                     let fn_span = *span;
+                    if !self.check_member_access(&fn_name, fn_span, path) {
+                        return;
+                    }
                     *expression = Expr::FnRef { span: fn_span, name: fn_name };
                     return;
                 }
@@ -3764,6 +3990,28 @@ impl Analyzer {
     /// A call names a function (or a builtin) and passes exactly its arity of arguments. A
     /// stop-program builtin carries no value, so only a statement may walk it in directly.
     fn check_call(&mut self, expression: &mut Expr, allow_stop: bool, path: &str) {
+        // Module scope and visibility (ADR-739): inside a module an unqualified
+        // callee name resolves to the enclosing module's member first; a
+        // private member (or a member of a private nested module) is callable
+        // only from inside its defining module.
+        {
+            let Expr::Call { name, span, .. } = expression else { return };
+            if !is_builtin(name.as_ref()) {
+                if let Some(resolved) = self.resolve_scoped_name(name) {
+                    *name = resolved;
+                }
+            }
+            let name_text = name.clone();
+            let at = *span;
+            let is_member = self.arities.contains_key(name.as_ref())
+                || self.generics.contains_key(name.as_ref())
+                || self.externs.contains_key(name.as_ref())
+                || self.variant_owner(name.as_ref()).is_some()
+                || self.struct_id(name.as_ref()).is_some();
+            if is_member && !self.check_member_access(&name_text, at, path) {
+                return;
+            }
+        }
         // A call to a generic function instantiates the template for the
         // concrete argument types and rewrites the call to the mangled
         // instantiation name, so the ordinary checks below run against the

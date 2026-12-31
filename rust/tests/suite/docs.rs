@@ -233,7 +233,36 @@ fn capabilities_and_docs_publish_generic_functions() {
     assert!(card.contains("- Generic functions (monomorphised): declare `fn max_of<T>(a: T, b: T) -> T"));
     let readme = std::fs::read_to_string(project_root().join("README.md"))
         .expect("README.md is part of the contract");
-    assert!(readme.contains("| E3050 | Generic parameter inference or misuse |"));
+    assert!(readme.contains("| E3027 | Struct field type is not a scalar, f64, slice or aggregate |"));
+}
+
+#[test]
+fn capabilities_and_docs_publish_module_visibility() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"nested\": \"a mod block inside a mod block registers under outer::inner:: (a::b::member)"));
+    assert!(json.contains("\"visibility\": \"pub makes a module member (function, constant, struct, enum, extern, nested module) visible outside its module;"));
+    assert!(json.contains("a non-pub member is private to the defining module and the modules nested in it (E3051)"));
+    assert!(json.contains("\"scoped_members\": \"inside a module an unqualified member name"));
+    assert!(json.contains("\"duplicates\": \"a module path declared twice, or colliding with another declaration of the same name, is E3052\""));
+    assert!(json.contains("\"code\": \"E3051\""));
+    assert!(json.contains("\"summary\": \"Declaration is private to its module\""));
+    assert!(json.contains("\"code\": \"E3052\""));
+    assert!(json.contains("\"summary\": \"Module is declared twice or collides with another declaration\""));
+    let spec = spec();
+    assert!(spec.contains("| pub"));
+    assert!(spec.contains("A member marked `pub` is the module's public surface"));
+    assert!(spec.contains("A member without `pub` is private"));
+    assert!(spec.contains("`E3051`. A private nested module hides its public members too."));
+    assert!(spec.contains("A module path declared"));
+    assert!(spec.contains("twice, or colliding with another declaration of the same name, is `E3052`"));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("- Modules: `mod name { ... }` registers its members as `name::member`"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("| E3051 | Declaration is private to its module |"));
+    assert!(readme.contains("| E3052 | Module is declared twice or collides with another declaration |"));
+    assert!(readme.contains("- **Modules**: `mod name { ... }` registers members as `name::member`"));
 }
 
 #[test]
@@ -375,7 +404,7 @@ fn capabilities_and_docs_publish_bounds_check_elision() {
     assert!(card.contains("proves `a[i]` in bounds and drops the check (ADR-733)"));
     let readme = std::fs::read_to_string(project_root().join("README.md"))
         .expect("README.md is part of the contract");
-    assert!(readme.contains("a counted loop's proven `a[i]` skips that check (ADR-733)"));
+    assert!(readme.contains("(a counted loop's proven `a[i]` is elided, ADR-733)"));
 }
 
 #[test]

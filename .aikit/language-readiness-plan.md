@@ -313,6 +313,14 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
     modules (`mod name;` resolved relative to the source), nested modules and `use`
     aliases, keeping current inline qualified `mod` blocks compatible; publish `mod` in
     `capabilities`; add error codes for private access and duplicate module paths.
+    - **Partly landed (2026-12-31, ADR-739)**: `pub` visibility on module members
+      (private by default inside a `mod`, top-level `pub` is a no-op; E3051 on access from
+      outside the defining module or its nested modules), nested inline modules
+      (`a::b::member`, `pub mod`), scoped unqualified member resolution inside a module
+      (calls, types, constructors, variants, match arms, consts, tables), duplicate and
+      colliding module paths (E3052), and the `capabilities.modules` publication. Six
+      existing module tests mark their public API `pub`. Still open in 5a: file-based
+      modules (`mod name;`) and `use` aliases.
   - **5b - packages**: a manifest (`cairn.toml` with name, version, dependencies), local
     path dependencies and deterministic resolution; registry/network fetching out of scope.
   - **5c - libraries**: define a real user stdlib package (new files over the builtin

@@ -328,8 +328,8 @@ fn dll_qualified_extern_inside_a_module_keeps_its_dll() {
         run_source(
             "module-second-dll",
             "mod net {\n\
-                extern \"ws2_32.dll\" fn WSAStartup(version: i64, data: *u8) -> i64;\n\
-                extern fn GetCurrentProcessId() -> i64;\n\
+                pub extern \"ws2_32.dll\" fn WSAStartup(version: i64, data: *u8) -> i64;\n\
+                pub extern fn GetCurrentProcessId() -> i64;\n\
             }\n\
             fn main() -> i64 {\n\
                 let space: []u8 = arena_alloc(512);\n\

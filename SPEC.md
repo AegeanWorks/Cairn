@@ -56,7 +56,7 @@ float        ::= [0-9]+ "." [0-9]+ [exponent] | [0-9]+ exponent
 exponent     ::= ("e" | "E") ["+" | "-"] [0-9]+
 str          ::= "\"" { char | escape } "\""       (NUL-terminated at the boundary)
 keyword      ::= fn | let | var | if | else | while | for | in | as | return | break | continue | true | false
-               | struct | enum | match | const | extern | mod
+               | struct | enum | match | const | extern | mod | pub
 symbol       ::= "..=" | ".." | "=>" | "->" | "==" | "!=" | "<=" | ">=" | "&&" | "||" | "<<" | ">>"
                | "(" | ")" | "{" | "}" | "," | ":" | ";" | "=" | "+" | "-" | "*" | "/" | "%"
                | "<" | ">" | "!" | "&" | "|" | "^" | "~" | "." | "?"
@@ -77,9 +77,20 @@ A program is one `.crn` text file holding top-level `fn`, `struct`, `enum`,
 `import "relative/path.crn";` includes that file once before parsing: includes are
 diamond-deduplicated and cycle-checked (`E2001`), and the included text shares the
 program namespace. An inline `mod name { ... }` block registers its functions,
-constants, structs, enums and externs under `name::member`, usable as
-`name::member`. There is no visibility keyword, no file-based module, no package
-manifest, no `use` and no conditional compilation.
+constants, structs, enums, externs and nested `mod` blocks under `name::member`,
+usable as `name::member` (ADR-739).
+
+A member marked `pub` is the module's public surface: `pub fn`, `pub const`,
+`pub struct`, `pub enum`, `pub extern`, `pub mod`. A member without `pub` is private
+to its defining module and the modules nested in it; using it from anywhere else is
+`E3051`. A private nested module hides its public members too. Top-level declarations
+are always visible program-wide, and `pub` there is accepted as a no-op. A `mod`
+block inside a `mod` block registers under `outer::inner::` (`a::b::member`). Inside a
+module an unqualified member name (call, type, constructor, variant, `match` arm,
+constant, constant table or a relative `inner::member` path) resolves to the enclosing
+module first, then to outer modules, then to top-level names. A module path declared
+twice, or colliding with another declaration of the same name, is `E3052`. There is no
+file-based module, no package manifest, no `use` and no conditional compilation.
 
 ## 4. Types
 
@@ -642,12 +653,14 @@ An LLM writing Cairn MUST:
 5. Put `main` as `fn main() -> i64` with no parameters.
 6. Name files `*.crn`; import other files with top-level `import "relative/path.crn";`.
 7. Never invent string variables, file-based modules, packages, `use`, closures, classes,
-   traits, lifetimes, `unsafe`, or exceptions. Inline `mod` blocks, the predeclared
-   `Outcome`/`Ok`/`Err`, function values `fn(T, ...) -> R` (§6.6), monomorphised generic
-   functions `fn name<T>(...)` (§6.7) and the builtins `capabilities` publishes are the
-   whole surface; a builtin beyond it does not exist. Use `return Ok(v);`/`return Err(c);`
-   and `let x: i64 = call(...)?;` only in functions returning `Outcome`; a `fn` type takes
-   scalar parameters only and returns a scalar; a type parameter is a bare scalar type name.
+   traits, lifetimes, `unsafe`, or exceptions. Inline `mod` blocks with `pub` visibility,
+   the predeclared `Outcome`/`Ok`/`Err`, function values `fn(T, ...) -> R` (§6.6),
+   monomorphised generic functions `fn name<T>(...)` (§6.7) and the builtins `capabilities`
+   publishes are the whole surface; a builtin beyond it does not exist. Use
+   `return Ok(v);`/`return Err(c);` and `let x: i64 = call(...)?;` only in functions
+   returning `Outcome`; a `fn` type takes scalar parameters only and returns a scalar; a
+   type parameter is a bare scalar type name; a non-`pub` module member is used only inside
+   its module.
 
 Illegal (do not emit):
 
@@ -690,6 +703,7 @@ A source file is valid Cairn 0.2 if every box ticks:
 - [ ] `Outcome`, `Ok` and `Err` are used as predeclared (never declared); `?` sits only as the whole initializer of an `i64` binding in a function returning `Outcome` (§6.5)
 - [ ] A function value has type `fn(T, ...) -> R` (scalar parameters and return, at most four), and every binding, argument, return and call through it matches that signature (§6.6)
 - [ ] A generic function declares its type parameters `fn name<T, ...>` as bare scalar type names, each the whole type of at least one parameter, and every call's concrete types are inferable and consistent (§6.7)
+- [ ] A non-`pub` module member is used only inside its defining module or a module nested in it, nested `mod` blocks name `outer::inner::member`, and no module path is declared twice or collides (`E3051`, `E3052`; §3)
 - [ ] Every `i64`/`f64` crossing is an explicit `as` cast; no implicit mix (`E3019`/`E3020`)
 - [ ] Every `usize`/`u8`/`u32`/`u64` value is non-negative and within its range (`E3022`/`E3023`/`E1003`)
 - [ ] Float literals are finite and use digits on both sides of the dot
@@ -705,12 +719,12 @@ Non-goals for 0.2.0 (explicit): `u64` operator typing (the `u*` builtins carry t
 unsigned comparison, division, remainder and logical shift), classes, interfaces,
 pointers, generic structs or enums, explicit type arguments at call sites, closures, extern
 callbacks, a generic `Result` or `Option`, exceptions, threads, GC,
-conditional compilation, package manifests, file-based modules, a `pub` visibility
-keyword, `use` imports, dynamic libraries, Linux `extern` imports, and any standard
-library beyond the builtins `capabilities` publishes. `f64`, `usize`, `u8`, `u32`,
-`u64`, compact array element sizes, structs, enums, `match`, `const` tables, slices,
-`extern`, `import`, inline `mod` blocks, function values and monomorphised generic
-functions are part of 0.2.0.
+conditional compilation, package manifests, file-based modules, `use` imports, dynamic
+libraries, Linux `extern` imports, and any standard library beyond the builtins
+`capabilities` publishes. `f64`, `usize`, `u8`, `u32`, `u64`, compact array element
+sizes, structs, enums, `match`, `const` tables, slices, `extern`, `import`, inline `mod`
+blocks with `pub` visibility and nested modules, function values and monomorphised
+generic functions are part of 0.2.0.
 
 ## 17. Stability and deprecation
 

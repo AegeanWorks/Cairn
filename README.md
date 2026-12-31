@@ -31,16 +31,15 @@ command and test, published by `capabilities` and asserted by the Rust test suit
 
 ## Specification
 
-The language law is `SPEC.md` (§-numbered, with the §16 validity checklist an LLM can walk),
-the compressed agent card is `LLM_SYSTEM.md`, and `examples/alloy_probe/` records the Alloy
-backend probe. If this README and the machine sources
-disagree, `rust/target/release/cairn-rs.exe capabilities` wins.
+The language law is `SPEC.md` (with the §16 validity checklist), the agent card is
+`LLM_SYSTEM.md`, and `examples/alloy_probe/` records the Alloy backend probe. If this README and
+the machine sources disagree, `capabilities` wins.
 
 ## ⚡ 30-Second Cold-Start Quick Reference
 
-- **Runtime Prerequisites**: Rust 1.70 or newer (the pinned `stable-x86_64-pc-windows-gnu` channel in `rust-toolchain.toml`) to build the
-  compiler; no C toolchain, assembler, linker or third-party crate is needed, standard library
-  only. The produced `.exe` needs 64-bit Windows only.
+- **Runtime Prerequisites**: Rust 1.70 or newer (pinned in `rust-toolchain.toml`) to build the
+  compiler; no C toolchain, assembler, linker or crate is needed. The produced `.exe` needs
+  64-bit Windows only.
 - **Canonical Regression Shield Gate**:
   ```bash
   cargo build --release --quiet --manifest-path rust/Cargo.toml
@@ -49,7 +48,7 @@ disagree, `rust/target/release/cairn-rs.exe capabilities` wins.
   ```
   (run from `projects/cairn`)
 - **Budget Gates**: `scripts/arena_budget.py` fails when the walk's memory passes its budget,
-  `scripts/speed_budget.py` when the walk or whole-library compile passes its time budget.
+  `scripts/speed_budget.py` when walk time or whole-library compile time does.
 - **Compile and run something now** (under 10 seconds):
   ```bash
   rust/target/release/cairn-rs.exe run examples/hello.crn
@@ -101,13 +100,12 @@ fn main() -> i64 {
   `0..9223372036854775807` and a negative literal is `E3022`; `i64 as usize` and
   `usize as i64` are the identity. `u8` and `u32` are storage widths: arithmetic widens
   to `i64`, a cast truncates, an out-of-range literal is `E3023`, and `[N]u8` uses one byte
-  per element and `[N]u32` four; the frame span rounds up to an 8-byte slot. `u64` holds the full unsigned range; its operators
-  use the i64/bit-pattern path, and `ucmp_lt/le/gt/ge`, `udiv`, `umod` and `ushr` carry
-  the unsigned comparison, division, remainder and logical shift. Float literals take `1.5`, `2.0e-2`
-  or `1e3` form; float arithmetic uses `+ - * /` and the six comparisons at C precedence.
-  The only bridge between the types is an explicit cast: `x as f64` rounds to the
-  nearest f64, `f as i64` truncates toward zero (NaN or an out-of-range magnitude answers
-  `i64.min`); mixing without a cast is a compile error (E3019).
+  per element and `[N]u32` four; the frame span rounds up to an 8-byte slot. `u64` uses the
+  i64/bit-pattern operators; `ucmp_lt/le/gt/ge`, `udiv`, `umod` and `ushr` carry unsigned
+  comparison, division, remainder and shift. Float literals take `1.5`, `2.0e-2` or `1e3`
+  form; float arithmetic and comparisons follow C precedence.
+  The only bridge is an explicit cast: `x as f64` rounds to nearest, `f as i64` truncates
+  toward zero (NaN or out-of-range answers `i64.min`); mixing without a cast is E3019.
   Floats pass in the positional xmm registers (`f(a: i64, x: f64)` takes `x` in `xmm1`).
   Arrays come in all six element types: a `[N]i64` literal like `[1, 2, 3]`, an
   `[N]f64` literal like `[1.5, 2.0]`, an `[N]usize` literal like `[1, 2]`, and
@@ -116,7 +114,7 @@ fn main() -> i64 {
   element of the declared element type, and casts bridge between them.
 - **One binding form per intent**: `let` is immutable, `var` is assignable. No shadowing.
 - **One function form**: `fn name(a: i64, b: i64) -> i64 { ... }`, up to sixteen parameters:
-  four in registers, the rest through the caller's outgoing stack area. An `[N]i64`, `[N]f64`, `[N]usize`, `[N]u8`, `[N]u32` or `[N]u64`
+  four in registers, the rest on the caller's outgoing stack. An `[N]i64`, `[N]f64`, `[N]usize`, `[N]u8`, `[N]u32` or `[N]u64`
   parameter passes the caller array by reference: the callee's `a[i]` reads and writes the caller's
   elements, and the argument must be an array of exactly `N` elements of the same type. `main` is
   the entry point, and its return value is the exit code.
@@ -126,6 +124,10 @@ fn main() -> i64 {
 - **Outcome**: `Outcome` is predeclared (`Ok(i64)` and `Err(i64)`); construct it in a binding or
   with `return Ok(v);` / `return Err(c);` from an `Outcome` function, match it exhaustively, and
   propagate with `let x: i64 = call(...)?;` (an `Err` returns early). The three names are reserved.
+- **Modules**: `mod name { ... }` registers members as `name::member`; `pub` makes a member visible
+  outside, non-`pub` members are private to the module and its nested modules (E3051). Nested
+  `mod` blocks give `a::b::member`; unqualified names resolve to the module first;
+  duplicate or colliding module names are E3052.
 - **Operators**, C precedence: `|| && | ^ & == != < <= > >= << >> + - * / %`, unary `- ! ~`.
 - **Builtins**: `print(x)` writes the decimal form and a newline, and returns `x`;
   `print_char(c)` writes the low byte of `c` (no newline), `print_hex(x)` writes `x` in
@@ -179,7 +181,7 @@ fn main() -> i64 {
 - **Comments & imports**: `//` to the end of the line; top-level `import "relative/path.crn";`
   includes sibling or library `.crn` files with diamond deduplication and cycle detection.
 
-Defined semantics a C programmer would have to look up:
+Defined semantics a C programmer would look up:
 
 | Question | Cairn's answer |
 |---|---|
@@ -279,6 +281,8 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3048 | Struct pointer argument needs a matching struct binding |
 | E3049 | Function value signature or type mismatch |
 | E3050 | Generic parameter inference or misuse |
+| E3051 | Declaration is private to its module |
+| E3052 | Module is declared twice or collides with another declaration |
 | E4001 | Linker could not build the image for the target |
 
 `E1002` and `E3002` are reserved and must not be reused.
@@ -298,7 +302,7 @@ A built executable is checked by the same contract. `verify` reads the bytes and
 | V0009 | A section has the wrong permissions |
 | V0010 | The file is shorter than its section table claims |
 
-Exit codes: `0` success, `1` the source did not compile or the program could not start, `2`
+Exit codes: `0` success, `1` compile error or program failed to start, `2`
 bad command line or unreadable input. `cairn-rs run` forwards the program's own exit code.
 
 ## Machine-checkable surface
@@ -339,9 +343,8 @@ program.exe
 ```
 
 The backend is a byte emitter: `machine.rs` writes the encodings, `pe.rs` the image. Imports are
-limited to `GetStdHandle`, `WriteFile` and `ExitProcess`, resolved through an import table the
-writer builds. Builds are deterministic: timestamps are zero, so identical
-sources give identical bytes (tested).
+limited to `GetStdHandle`, `WriteFile` and `ExitProcess` through an import table the writer builds.
+Builds are deterministic: timestamps are zero, so identical sources give identical bytes (tested).
 
 ## The optimiser
 
@@ -371,8 +374,8 @@ Measured effect on the constant-heavy benchmark, same source, nine runs each:
 | `--no-optimize` | 65.1 ms | one move and one operation per source operator |
 | default | 18.0 ms | one in-place update per source statement |
 
-On code with nothing to fold the pass is neutral, and the `xorshift` case shows that: its loop
-body is a serial chain of shifts and xors over a live value, so there is no constant to remove.
+On code with nothing to fold the pass is neutral: `xorshift`'s loop body is a serial chain of
+shifts and xors over a live value, so there is no constant to remove.
 
 ## The backend: slot homes, in-place updates, direct branches
 
@@ -394,21 +397,20 @@ Three rewrites then remove the copies those homes would otherwise need:
 | a dead-counter `while v < C` loop (ADR-023) | hoisted zero-trip guard, then one `sub` and one conditional jump at the loop's bottom — gcc's countdown latch shape |
 | a frame slot's `x = x op e` with `op` in `+ - & \| ^` and `e` a small literal or register (ADR-042) | one memory-operand instruction into the slot; no load/store pair |
 
-These are backend rewrites, not language changes. `--no-optimize` still skips only the folding
-pass; the differential end-to-end test runs both build modes against the same expected output.
-`rust/tests/suite/float_ops.rs` pins the f64 surface: literals, arithmetic, comparisons, casts,
-positional xmm arguments, float returns, `print_float`, and every refused mixing shape, in both
-build modes.
-`differential.rs` generates seeded random programs, computes what SPEC §7 says they print with
-an in-test evaluator, and reduces a mismatch to a small failing program;
-`cargo test ... --test differential -- --ignored` runs a 1,000-program sweep (ADR-223).
+These are backend rewrites, not language changes: `--no-optimize` skips only the folding pass,
+and the differential test runs both build modes against the same expected output.
+`rust/tests/suite/float_ops.rs` pins the f64 surface in both build modes: literals, arithmetic,
+comparisons, casts, xmm arguments, float returns, `print_float`, and every refused mixing shape.
+`differential.rs` generates seeded random programs, computes what SPEC §7 says they print, and
+reduces a mismatch to a small failing program; `--test differential -- --ignored` runs a
+1,000-program sweep (ADR-223).
 
 ## Performance, measured and honestly bounded
 
-Cairn emits direct machine code with no interpreter loop or GC; only dynamic fixed-array and slice indices are bounds-checked, and a counted loop's proven `a[i]` skips that check (ADR-733). The
-generated code is one instruction per operation; the first six slots stay in registers. `benchmarks/run_benchmarks.py` reproduces every number below,
-adding baseline columns when a C, C++ or Rust compiler is on `PATH`
-(`baseline: unavailable` otherwise).
+Cairn emits direct machine code with no interpreter loop or GC; only dynamic fixed-array and slice indices are bounds-checked (a counted loop's proven `a[i]` is elided, ADR-733). The
+generated code is one instruction per operation; the first six slots stay in registers.
+`benchmarks/run_benchmarks.py` reproduces every number below, adding baseline columns when a C,
+C++ or Rust compiler is on `PATH`.
 
 Measured on Windows x86-64 with the Rust release compiler against MinGW GCC/G++ 16.2.0 (`-O2`)
 and rustc 1.100.0 (pc-windows-gnu). Numbers are the newest clean `.aikit/benchmark_history.jsonl`
@@ -864,6 +866,7 @@ cairn/
 │   │       ├── hoist_direct.rs
 │   │       ├── leaf_pad.rs
 │   │       ├── machine.rs
+│   │       ├── modules.rs
 │   │       ├── optimize.rs
 │   │       ├── parallel.rs
 │   │       ├── runtime.rs

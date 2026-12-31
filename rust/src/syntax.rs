@@ -382,4 +382,10 @@ pub struct Program {
     pub enums: Vec<EnumDecl>,
     pub consts: Vec<ConstDecl>,
     pub externs: Vec<ExternDecl>,
+    /// Fully qualified names of non-`pub` members declared inside `mod` blocks
+    /// (ADR-739); top-level declarations are always visible.
+    pub private: Vec<Cow<'static, str>>,
+    /// Every inline `mod` block as `(span, qualified name)`, nested ones
+    /// included (`a`, `a::b`); sema refuses duplicate or colliding module paths.
+    pub modules: Vec<(Span, Cow<'static, str>)>,
 }

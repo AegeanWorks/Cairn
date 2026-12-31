@@ -96,6 +96,10 @@ pub struct Parser {
     /// Type parameters of the generic function being parsed (ADR-738): valid
     /// type names inside its signature and body only.
     type_params: FastMap<Cow<'static, str>, ()>,
+    /// Enclosing inline `mod` path while parsing a module body ("a::b::"),
+    /// empty at top level (ADR-739): unqualified member type names resolve
+    /// against this prefix first.
+    module_prefix: String,
     /// True while parsing without a prescan: type names not yet declared are
     /// recorded in `pending_types` instead of failing at once.
     deferred_types: bool,
@@ -220,10 +224,11 @@ fn default_declared_structs() -> FastMap<Cow<'static, str>, ()> {
 /// ordinary ASCII sources, false when the full lexer must decide.
 fn quick_prescan_struct_names(source: &str, declared: &mut FastMap<Cow<'static, str>, ()>) -> bool {
     let bytes = source.as_bytes();
-    let mut prefix: Option<String> = None;
+    // Nested `mod` blocks stack: each entry is the full prefix ("a::b::") and
+    // the brace depth of the block that owns it (ADR-739).
+    let mut prefixes: Vec<(String, usize)> = Vec::new();
     let mut pending: Option<String> = None;
     let mut depth = 0usize;
-    let mut mod_depth = 0usize;
     let mut look = match next_simple_token(bytes, 0) {
         Ok(token) => token,
         Err(()) => return false,
@@ -238,14 +243,14 @@ fn quick_prescan_struct_names(source: &str, declared: &mut FastMap<Cow<'static, 
             SimpleKind::LBrace => {
                 depth += 1;
                 if let Some(name) = pending.take() {
-                    prefix = Some(name);
-                    mod_depth = depth;
+                    let outer = prefixes.last().map(|(prefix, _)| prefix.as_str()).unwrap_or("");
+                    prefixes.push((format!("{outer}{name}::"), depth));
                 }
             }
             SimpleKind::RBrace => {
                 depth = depth.saturating_sub(1);
-                if prefix.is_some() && depth < mod_depth {
-                    prefix = None;
+                if prefixes.last().is_some_and(|(_, mod_depth)| depth < *mod_depth) {
+                    prefixes.pop();
                 }
             }
             SimpleKind::Keyword => {
@@ -260,12 +265,8 @@ fn quick_prescan_struct_names(source: &str, declared: &mut FastMap<Cow<'static, 
                 } else if let Some((SimpleKind::Ident, name_start, name_end)) = ahead {
                     let name = std::str::from_utf8(&bytes[name_start..name_end]).unwrap_or("");
                     if !crate::lexer::is_keyword(name) {
-                        let name = name.to_string();
-                        let qualified = match &prefix {
-                            Some(module) => format!("{}::{}", module, name),
-                            None => name,
-                        };
-                        declared.insert(Cow::Owned(qualified), ());
+                        let prefix = prefixes.last().map(|(prefix, _)| prefix.as_str()).unwrap_or("");
+                        declared.insert(Cow::Owned(format!("{prefix}{name}")), ());
                     }
                 }
             }
@@ -281,10 +282,11 @@ fn quick_prescan_struct_names(source: &str, declared: &mut FastMap<Cow<'static, 
 /// source has a lexical error; the caller then keeps the built-in names, which
 /// is what the old materialised-then-fallback path did.
 fn prescan_struct_names(lexer: &mut Lexer, declared: &mut FastMap<Cow<'static, str>, ()>) -> bool {
-    let mut prefix: Option<String> = None;
+    // Nested `mod` blocks stack: each entry is the full prefix ("a::b::") and
+    // the brace depth of the block that owns it (ADR-739).
+    let mut prefixes: Vec<(String, usize)> = Vec::new();
     let mut pending: Option<String> = None;
     let mut depth = 0usize;
-    let mut mod_depth = 0usize;
     let mut look = match lexer.next_token_result() {
         Ok(token) => token,
         Err(_) => return false,
@@ -298,13 +300,13 @@ fn prescan_struct_names(lexer: &mut Lexer, declared: &mut FastMap<Cow<'static, s
         if token.is_symbol("{") {
             depth += 1;
             if let Some(name) = pending.take() {
-                prefix = Some(name);
-                mod_depth = depth;
+                let outer = prefixes.last().map(|(prefix, _)| prefix.as_str()).unwrap_or("");
+                prefixes.push((format!("{outer}{name}::"), depth));
             }
         } else if token.is_symbol("}") {
             depth = depth.saturating_sub(1);
-            if prefix.is_some() && depth < mod_depth {
-                prefix = None;
+            if prefixes.last().is_some_and(|(_, mod_depth)| depth < *mod_depth) {
+                prefixes.pop();
             }
         } else if token.is_keyword("mod")
             && ahead.as_ref().is_some_and(|next| next.kind == "ident")
@@ -314,11 +316,8 @@ fn prescan_struct_names(lexer: &mut Lexer, declared: &mut FastMap<Cow<'static, s
             && ahead.as_ref().is_some_and(|next| next.kind == "ident")
         {
             let name = ahead.as_ref().unwrap().text.to_string();
-            let qualified = match &prefix {
-                Some(module) => format!("{}::{}", module, name),
-                None => name,
-            };
-            declared.insert(Cow::Owned(qualified), ());
+            let prefix = prefixes.last().map(|(prefix, _)| prefix.as_str()).unwrap_or("");
+            declared.insert(Cow::Owned(format!("{prefix}{name}")), ());
         }
         look = ahead;
     }
@@ -351,6 +350,7 @@ impl Parser {
             depth: 0,
             declared_structs: default_declared_structs(),
             type_params: FastMap::default(),
+            module_prefix: String::new(),
             deferred_types: false,
             pending_types: Vec::new(),
         }
@@ -401,6 +401,7 @@ impl Parser {
             depth: 0,
             declared_structs,
             type_params: FastMap::default(),
+            module_prefix: String::new(),
             deferred_types,
             pending_types: Vec::new(),
         };
@@ -487,9 +488,19 @@ impl Parser {
         let mut enums = Vec::new();
         let mut consts = Vec::new();
         let mut externs = Vec::new();
+        let mut private = Vec::new();
+        let mut modules = Vec::new();
         let mut first_span: Option<Span> = None;
         let mut last_span: Option<Span> = None;
         while !self.at_end() {
+            // `pub` at top level is accepted and changes nothing: every
+            // top-level declaration is visible program-wide (ADR-739).
+            if self.peek().is_keyword("pub") {
+                self.advance();
+                if !self.at_declaration_keyword() {
+                    return Err(self.expected("a declaration after 'pub'"));
+                }
+            }
             if self.peek().is_keyword("struct") {
                 let declared = self.parse_struct()?;
                 if first_span.is_none() { first_span = Some(declared.span); }
@@ -513,7 +524,7 @@ impl Parser {
                 self.declared_structs.insert(declared.name.clone(), ());
                 enums.push(declared);
             } else if self.peek().is_keyword("mod") {
-                let declared = self.parse_mod()?;
+                let mut declared = self.parse_mod(false)?;
                 if first_span.is_none() { first_span = Some(declared.span); }
                 last_span = Some(declared.span);
                 for item in &declared.structs {
@@ -527,6 +538,8 @@ impl Parser {
                 enums.extend(declared.enums);
                 consts.extend(declared.consts);
                 externs.extend(declared.externs);
+                private.extend(declared.private.drain(..));
+                modules.extend(declared.modules.drain(..));
             } else if self.peek().is_keyword("fn") {
                 let function = self.parse_function()?;
                 if first_span.is_none() { first_span = Some(function.span); }
@@ -540,32 +553,43 @@ impl Parser {
             (Some(first), Some(last)) => Span::join(first, last),
             _ => self.peek().span,
         };
-        Ok(Program { span, functions, structs, enums, consts, externs })
+        Ok(Program { span, functions, structs, enums, consts, externs, private, modules })
+    }
+
+    /// Whether the current token is a declaration keyword `pub` may introduce
+    /// (`fn`, `struct`, `enum`, `const`, `extern` or `mod`).
+    fn at_declaration_keyword(&self) -> bool {
+        self.peek().is_keyword("fn")
+            || self.peek().is_keyword("struct")
+            || self.peek().is_keyword("enum")
+            || self.peek().is_keyword("const")
+            || self.peek().is_keyword("extern")
+            || self.peek().is_keyword("mod")
     }
 
     /// Pre-scan the token list for `struct Name` so the name is a valid type
     /// before its declaration is parsed.
     fn collect_struct_names(&mut self) {
-        // A `mod` block prefixes the structs and enums it declares, so the
-        // prescan tracks brace depth and the pending module name (ADR-605).
-        let mut prefix: Option<String> = None;
+        // A `mod` block prefixes the structs and enums it declares, and nested
+        // `mod` blocks stack, so the prescan tracks brace depth per pending
+        // module name (ADR-605, ADR-739).
+        let mut prefixes: Vec<(String, usize)> = Vec::new();
         let mut pending: Option<String> = None;
         let mut depth = 0usize;
-        let mut mod_depth = 0usize;
         for index in 0..self.tokens.len().saturating_sub(1) {
             let token = &self.tokens[index];
             if token.is_symbol("{") {
                 depth += 1;
                 if let Some(name) = pending.take() {
-                    prefix = Some(name);
-                    mod_depth = depth;
+                    let outer = prefixes.last().map(|(prefix, _)| prefix.as_str()).unwrap_or("");
+                    prefixes.push((format!("{outer}{name}::"), depth));
                 }
                 continue;
             }
             if token.is_symbol("}") {
                 depth = depth.saturating_sub(1);
-                if prefix.is_some() && depth < mod_depth {
-                    prefix = None;
+                if prefixes.last().is_some_and(|(_, mod_depth)| depth < *mod_depth) {
+                    prefixes.pop();
                 }
                 continue;
             }
@@ -577,11 +601,8 @@ impl Parser {
                 && self.tokens[index + 1].kind == "ident"
             {
                 let name = self.tokens[index + 1].text.to_string();
-                let qualified = match &prefix {
-                    Some(module) => format!("{}::{}", module, name),
-                    None => name,
-                };
-                self.declared_structs.insert(Cow::Owned(qualified), ());
+                let prefix = prefixes.last().map(|(prefix, _)| prefix.as_str()).unwrap_or("");
+                self.declared_structs.insert(Cow::Owned(format!("{prefix}{name}")), ());
             }
         }
     }
@@ -689,17 +710,18 @@ impl Parser {
             let variant = self.expect_ident("a variant name")?;
             let mut variant_text = variant.text.clone();
             let mut arm_span = variant.span;
-            // A qualified `mod::Variant` pattern (ADR-610).
-            if self.peek().is_symbol(":")
-                && self.nth(1).map(|token| token.is_symbol(":")) == Some(true)
-                && self.nth(2).map(|token| token.kind == "ident") == Some(true)
-            {
-                self.advance();
-                self.advance();
-                let member = self.expect_ident("a variant name")?;
-                variant_text = std::borrow::Cow::Owned(format!("{}::{}", variant_text, member.text));
-                arm_span = Span::join(arm_span, member.span);
-            }
+               // A qualified `mod::Variant` pattern, including nested
+               // `a::b::Variant` (ADR-610, ADR-739).
+               while self.peek().is_symbol(":")
+                   && self.nth(1).map(|token| token.is_symbol(":")) == Some(true)
+                   && self.nth(2).map(|token| token.kind == "ident") == Some(true)
+               {
+                   self.advance();
+                   self.advance();
+                   let member = self.expect_ident("a variant name")?;
+                   variant_text = std::borrow::Cow::Owned(format!("{}::{}", variant_text, member.text));
+                   arm_span = Span::join(arm_span, member.span);
+               }
             let mut bindings = Vec::new();
             if self.peek().is_symbol("(") {
                 self.advance();
@@ -767,13 +789,24 @@ impl Parser {
 
     /// `mod name { ... }`: declarations inside register under `name::decl`, so a
     /// qualified call `name::decl(...)` resolves like any other function name.
-    /// Wave 1 holds functions, constants and externs; structs and enums stay
-    /// top-level until qualified types exist (ADR-602).
-    fn parse_mod(&mut self) -> Result<Program, DiagnosticError> {
+    /// A member marked `pub` is visible outside the module; every other member
+    /// (function, constant, struct, enum, extern or nested module) is private
+    /// to the module and the modules nested in it (ADR-739). A nested `mod`
+    /// block registers under `outer::inner::`. `mark_private` is true when
+    /// this module block itself is nested and not `pub`.
+    fn parse_mod(&mut self, mark_private: bool) -> Result<Program, DiagnosticError> {
         let start = self.expect_keyword("mod")?;
         let module = self.expect_ident("a module name")?;
         self.expect_symbol("{")?;
-        let prefix = format!("{}::", module.text);
+        let outer_prefix = self.module_prefix.clone();
+        let prefix = format!("{}{}::", outer_prefix, module.text);
+        self.module_prefix = prefix.clone();
+        let full_name: Cow<'static, str> = Cow::Owned(format!("{}{}", outer_prefix, module.text));
+        let mut modules: Vec<(Span, Cow<'static, str>)> = vec![(start.span, full_name.clone())];
+        let mut private: Vec<Cow<'static, str>> = Vec::new();
+        if mark_private {
+            private.push(full_name);
+        }
         let mut functions = Vec::new();
         let mut structs = Vec::new();
         let mut enums = Vec::new();
@@ -785,23 +818,34 @@ impl Parser {
             if self.at_end() {
                 return Err(self.expected("a declaration inside 'mod'"));
             }
+            let mut public = false;
+            if self.peek().is_keyword("pub") {
+                self.advance();
+                public = true;
+                if !self.at_declaration_keyword() {
+                    return Err(self.expected("a declaration after 'pub'"));
+                }
+            }
             if self.peek().is_keyword("fn") {
                 let mut function = self.parse_function()?;
                 if first_span.is_none() { first_span = Some(function.span); }
                 last_span = Some(function.span);
                 function.name = std::borrow::Cow::Owned(format!("{}{}", prefix, function.name));
+                if !public { private.push(function.name.clone()); }
                 functions.push(function);
             } else if self.peek().is_keyword("const") {
                 let mut declared = self.parse_const()?;
                 if first_span.is_none() { first_span = Some(declared.span); }
                 last_span = Some(declared.span);
                 declared.name = std::borrow::Cow::Owned(format!("{}{}", prefix, declared.name));
+                if !public { private.push(declared.name.clone()); }
                 consts.push(declared);
             } else if self.peek().is_keyword("struct") {
                 let mut declared = self.parse_struct()?;
                 if first_span.is_none() { first_span = Some(declared.span); }
                 last_span = Some(declared.span);
                 declared.name = std::borrow::Cow::Owned(format!("{}{}", prefix, declared.name));
+                if !public { private.push(declared.name.clone()); }
                 structs.push(declared);
             } else if self.peek().is_keyword("enum") {
                 let mut declared = self.parse_enum()?;
@@ -811,23 +855,51 @@ impl Parser {
                 for variant in &mut declared.variants {
                     variant.name = std::borrow::Cow::Owned(format!("{}{}", prefix, variant.name));
                 }
+                if !public {
+                    private.push(declared.name.clone());
+                    for variant in &declared.variants {
+                        private.push(variant.name.clone());
+                    }
+                }
                 enums.push(declared);
             } else if self.peek().is_keyword("extern") {
                 let mut declared = self.parse_extern()?;
                 if first_span.is_none() { first_span = Some(declared.span); }
                 last_span = Some(declared.span);
                 declared.name = std::borrow::Cow::Owned(format!("{}{}", prefix, declared.name));
+                if !public { private.push(declared.name.clone()); }
                 externs.push(declared);
+            } else if self.peek().is_keyword("mod") {
+                // A nested inline module: `mod a { mod b { ... } }` gives
+                // `a::b::member` paths (ADR-739). The nested module itself is
+                // private unless marked `pub`.
+                let mut declared = self.parse_mod(!public)?;
+                if first_span.is_none() { first_span = Some(declared.span); }
+                last_span = Some(declared.span);
+                for item in &declared.structs {
+                    self.declared_structs.insert(item.name.clone(), ());
+                }
+                for item in &declared.enums {
+                    self.declared_structs.insert(item.name.clone(), ());
+                }
+                functions.extend(declared.functions);
+                structs.extend(declared.structs);
+                enums.extend(declared.enums);
+                consts.extend(declared.consts);
+                externs.extend(declared.externs);
+                private.extend(declared.private.drain(..));
+                modules.extend(declared.modules.drain(..));
             } else {
                 return Err(self.expected("a declaration inside 'mod'"));
             }
         }
+        self.module_prefix = outer_prefix;
         let close = self.expect_symbol("}")?;
         let span = match (first_span, last_span) {
             (Some(first), Some(last)) => Span::join(Span::join(start.span, close.span), Span::join(first, last)),
             _ => Span::join(start.span, close.span),
         };
-        Ok(Program { span, functions, structs, enums, consts, externs })
+        Ok(Program { span, functions, structs, enums, consts, externs, private, modules })
     }
 
     /// `fn name(a: i64, ...) -> i64 { ... }`.
@@ -1052,16 +1124,21 @@ impl Parser {
             if element.kind != "ident" {
                 return Err(self.expected("the pointer type '*u8' or '*Struct'"));
             }
-            // `*u8`, `*Struct`, or a qualified `*mod::Struct` (ADR-732).
-            let mut target = element.text.into_owned();
+            // `*u8`, `*Struct`, or a qualified `*mod::Struct` / `*a::b::Struct`
+            // (ADR-732, ADR-739).
+            let mut target = element.text.to_string();
             let mut consumed = 1usize;
-            if self.nth(1).map(|t| t.is_symbol(":")) == Some(true)
-                && self.nth(2).map(|t| t.is_symbol(":")) == Some(true)
-                && self.nth(3).map(|t| t.kind == "ident") == Some(true)
-            {
-                let member = self.nth(3).unwrap();
-                target = format!("{}::{}", target, member.text);
-                consumed = 4;
+            loop {
+                if self.nth(consumed).map(|t| t.is_symbol(":")) == Some(true)
+                    && self.nth(consumed + 1).map(|t| t.is_symbol(":")) == Some(true)
+                    && self.nth(consumed + 2).map(|t| t.kind == "ident") == Some(true)
+                {
+                    let member = self.nth(consumed + 2).unwrap();
+                    target = format!("{}::{}", target, member.text);
+                    consumed += 3;
+                } else {
+                    break;
+                }
             }
             for _ in 0..consumed {
                 self.advance();
@@ -1076,7 +1153,9 @@ impl Parser {
                 ));
             }
             if target != "u8" && !self.declared_structs.contains_key(target.as_str()) {
-                if self.deferred_types {
+                if let Some(qualified) = self.resolve_scoped_type(&target) {
+                    target = qualified;
+                } else if self.deferred_types {
                     self.pending_types.push(Cow::Owned(target.clone()));
                 } else {
                     return Err(fail(
@@ -1094,13 +1173,26 @@ impl Parser {
         if token.kind != "ident" {
             return Err(self.expected("a type name"));
         }
-        // A qualified `mod::Type` name (ADR-605).
+        // A qualified `mod::Type` name, including nested `a::b::Type` (ADR-605,
+        // ADR-739).
         if self.nth(1).map(|t| t.is_symbol(":")) == Some(true)
             && self.nth(2).map(|t| t.is_symbol(":")) == Some(true)
             && self.nth(3).map(|t| t.kind == "ident") == Some(true)
         {
-            let member = self.nth(3).unwrap().clone();
-            let qualified = format!("{}::{}", token.text, member.text);
+            let mut qualified = token.text.to_string();
+            let mut consumed = 1usize;
+            loop {
+                if self.nth(consumed).map(|t| t.is_symbol(":")) == Some(true)
+                    && self.nth(consumed + 1).map(|t| t.is_symbol(":")) == Some(true)
+                    && self.nth(consumed + 2).map(|t| t.kind == "ident") == Some(true)
+                {
+                    let member = self.nth(consumed + 2).unwrap();
+                    qualified = format!("{}::{}", qualified, member.text);
+                    consumed += 3;
+                } else {
+                    break;
+                }
+            }
             if !self.declared_structs.contains_key(qualified.as_str()) {
                 if self.deferred_types {
                     self.pending_types.push(Cow::Owned(qualified.clone()));
@@ -1114,32 +1206,59 @@ impl Parser {
                     ));
                 }
             }
-            self.advance();
-            self.advance();
-            self.advance();
-            self.advance();
+            for _ in 0..consumed {
+                self.advance();
+            }
             return Ok((None, qualified));
         }
         // A struct name (or a generic type parameter of the enclosing function,
-        // ADR-738) is a valid type; anything else is a typo.
-        if !matches!(token.text.as_ref(), "i64" | "f64" | "usize" | "u8" | "u32" | "u64")
+        // ADR-738) is a valid type; inside a `mod` block an unqualified member
+        // type name resolves to the enclosing module first (ADR-739).
+        let scalar = matches!(token.text.as_ref(), "i64" | "f64" | "usize" | "u8" | "u32" | "u64");
+        let mut type_name = token.text.clone();
+        if !scalar
             && !self.declared_structs.contains_key(token.text.as_ref())
             && !self.type_params.contains_key(token.text.as_ref())
         {
-            if self.deferred_types {
-                self.pending_types.push(token.text.clone());
-            } else {
-                return Err(fail(
-                    "E2002",
-                    &format!("unknown type '{}'", token.text),
-                    "Cairn has six types: i64, f64, usize, u8, u32 and u64; write one of them.",
-                    token.span,
-                    &self.path,
-                ));
+            match self.resolve_scoped_type(token.text.as_ref()) {
+                Some(qualified) => type_name = Cow::Owned(qualified),
+                None => {
+                    if self.deferred_types {
+                        self.pending_types.push(token.text.clone());
+                    } else {
+                        return Err(fail(
+                            "E2002",
+                            &format!("unknown type '{}'", token.text),
+                            "Cairn has six types: i64, f64, usize, u8, u32 and u64; write one of them.",
+                            token.span,
+                            &self.path,
+                        ));
+                    }
+                }
             }
         }
         self.advance();
-        Ok((None, token.text.into_owned()))
+        Ok((None, type_name.into_owned()))
+    }
+
+    /// Resolve a bare struct or enum type name against the enclosing inline
+    /// module scopes, innermost first (`a::b::Name`, then `a::Name`); answers
+    /// None at top level or when no enclosing module declares the type
+    /// (ADR-739).
+    fn resolve_scoped_type(&self, name: &str) -> Option<String> {
+        let mut prefix = self.module_prefix.as_str();
+        while !prefix.is_empty() {
+            let candidate = format!("{prefix}{name}");
+            if self.declared_structs.contains_key(candidate.as_str()) {
+                return Some(candidate);
+            }
+            let trimmed = prefix.trim_end_matches("::");
+            prefix = match trimmed.rfind("::") {
+                Some(index) => &trimmed[..index + 2],
+                None => "",
+            };
+        }
+        None
     }
 
     /// A `[` elements `]` literal; `[v; N]` expands to N copies evaluated in element order.
@@ -1667,17 +1786,20 @@ impl Parser {
                 if next_sym != b':' && next_sym != b'(' && next_sym != b'[' && next_sym != b'.' {
                     return Ok(Expr::Name { span, name, slot: -1 });
                 }
-                let name = if next_sym == b':'
-                    && self.nth(1).is_some_and(|t| t.is_symbol(":"))
-                    && self.nth(2).is_some_and(|t| t.kind == "ident")
-                {
-                    self.advance();
-                    self.advance();
-                    let member = self.advance();
-                    std::borrow::Cow::Owned(format!("{}::{}", name, member.text))
-                } else {
-                    name
-                };
+                // `mod::member`, and nested `a::b::member` paths (ADR-605,
+                // ADR-739): absorb every `:: ident` segment.
+                let mut name = name;
+                if next_sym == b':' {
+                    while self.peek().is_symbol(":")
+                        && self.nth(1).is_some_and(|t| t.is_symbol(":"))
+                        && self.nth(2).is_some_and(|t| t.kind == "ident")
+                    {
+                        self.advance();
+                        self.advance();
+                        let member = self.advance();
+                        name = std::borrow::Cow::Owned(format!("{}::{}", name, member.text));
+                    }
+                }
                 let mut primary = if self.peek().is_symbol("(") {
                     self.parse_call(span, name)?
                 } else if self.peek().is_symbol("[") {

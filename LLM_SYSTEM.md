@@ -98,6 +98,14 @@ return 0;
   `match r { Ok(v) => { ... } Err(c) => { ... } }`. Propagate with
   `let x: i64 = call(...)?;` inside an `Outcome` function: an `Ok` payload binds, an
   `Err` returns early with its code (`E3044`-`E3047`).
+- Modules: `mod name { ... }` registers its members as `name::member`; `pub` before
+  fn/const/struct/enum/extern/mod makes a member visible outside, a non-`pub` member is
+  private to the module and its nested modules (E3051); top-level declarations are
+  always visible (`pub` there is a no-op). Nested `mod a { mod b { ... } }` gives
+  `a::b::member` paths; a nested module is private unless `pub mod`. Inside a module an
+  unqualified member name (call, type, constructor, variant, match arm, const or const
+  table) resolves to the enclosing module first. A duplicate or colliding module path
+  is E3052.
 
 ## Builtins (the whole standard library)
 Printers (return their argument): `print(x)` decimal + newline; `print_char(c)` one byte,
@@ -141,13 +149,13 @@ condition is `E3020`). One statement per idea; a bare expression must be a call.
 ## What does not exist
 String variables (use read-only string literals or `[]u8` byte slices), classes,
 interfaces, pointers, generic structs or enums, closures, extern callbacks, `Result` and exceptions,
-`use`, packages and file-based modules, `pub` visibility, `#if target`, threads,
+`use`, packages and file-based modules, `#if target`, threads,
 GC, or any builtin beyond the list above. There is no implicit int/float conversion.
 `u64` operators remain signed/bit-pattern in 0.2.0; the `u*` builtins carry the
-unsigned operations. Inline `mod name { ... }` blocks, top-level
-`import "relative/path.crn";`, `struct`, `enum`, `match`, `const` tables, slices
-and compact array element sizes (1 byte for u8, 4 for u32, 8 otherwise) are part
-of 0.2.0.
+unsigned operations. Inline `mod name { ... }` blocks with `pub` visibility and
+nested modules, top-level `import "relative/path.crn";`, `struct`, `enum`, `match`,
+`const` tables, slices and compact array element sizes (1 byte for u8, 4 for u32, 8
+otherwise) are part of 0.2.0.
 
 ## Forbidden emissions
 `function func def impl trait dyn unsafe use #if $name ->method`
