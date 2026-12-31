@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798749155.43948,
-    "completed_head": "9686188b7f212895c6a0926523a339c3c8502170",
-    "completed_tree": "b6064fc15c951c1ac1c4f4e691df9c3ab3faeca6",
+    "completed_at": 1798760747.53006,
+    "completed_head": "be74a1f04da3a79fca66dc8cd59492cdb94ebf63",
+    "completed_tree": "fd6c956eaf49db180f3f264cee8a4315e38ccf3d",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798756280.13046,
+    "lease_until": 1798767878.64003,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-language-m5c",
-    "updated_at": 1798749080.13046,
+    "task_id": "cairn-language-m6b1",
+    "updated_at": 1798760678.64003,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,100 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[6/6] Nested aggregate fields and payloads landed: FieldInfo/AggregateKind replace the field/payload tuples; two-phase aggregate collection (register struct and enum names first, variants/payload validation in declaration order, recursive resolve_aggregates with cycle refusal E3027/E3031); sema rewrite_struct_literal/rewrite_enum_literal/check_assign/check_match/check_binding_initializer/check_expression handle aggregate members and chained o.inner.x via expr_aggregate_type; generator fixpoint slot resolution, struct_aggregate_fields/enum_aggregate_payloads masks, run copies in struct/enum literal init, Field initializers, non-sret and sret aggregate returns; capabilities layout/enums/structs text, E3027 summary, SPEC 10, LLM_SYSTEM, README row, docs test, capjson digest, ADR-736; 8 new layout tests; 618 tests pass (1 ignored), 591 golden checks pass (only capjson digest moved), budgets pass, 9/9 gates; checklists: passed",
-      "files_affected": [
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/codes.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/layout.rs",
-        "rust/tests/suite/docs.rs",
-        "SPEC.md",
-        "LLM_SYSTEM.md",
-        "README.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "89a4c5361f533191263a435f4cb0325efe309a94",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-language-m3b4",
-      "timestamp": 1798534984.27181,
-      "timestamp_str": "2026-12-29 12:03:04",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-language-m3b4' completed successfully.",
-      "head": "89a4c5361f533191263a435f4cb0325efe309a94",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-language-m3b4",
-      "timestamp": 1798535036.01002,
-      "timestamp_str": "2026-12-29 12:03:56"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/5] Write failing-first function-value tests in rust/tests/suite/functions.rs: binding a named function to a fn(T, ...) -> R type and calling through it (int and float signatures, --no-optimize twins), passing a comparator to an insertion-sort function over an [N]i64 reference array, returning a function value from a function, calling through a fn-typed parameter, diagnostics E3049 (signature mismatch, non-function initializer, non-scalar source function, return mismatch), E3004 wrong arity, E3020 float mismatch; register mod functions in suite/mod.rs; [2/5] AST/parser: Expr::FnRef and Expr::IndirectCall variants, parse fn(T, ...) -> R types (<=4 scalar params, scalar return) in local/parameter/return type positions (E2002 otherwise), dump rendering; [3/5] Sema: Binding.fn_sig table, check_name rewrites user function names to FnRef (E3049 for non-scalar/too-wide functions), fn-typed bindings/params/returns/arguments validate signatures (E3049), check_call rewrites binding calls to IndirectCall with arity/float checks; float_of/width_of arms; [4/5] Generator/optimizer: FnRef lea_rip of the function label; emit_indirect_call (pointer + scalar args parked, popped into rcx/rdx/r8/r9, xmm setup, extra homes saved, call_reg r10, stack balanced); machine call_reg; optimizer walkers treat IndirectCall as a call and FnRef as a pure leaf; [5/5] Capabilities function_values section, E3049 registry/README row, SPEC/LMM updates, docs test, capjson digest, ADR-737 and plan note; sync KB, run cargo test, budgets, 9 gates and deliver",
-      "files_affected": [
-        "rust/src/syntax.rs",
-        "rust/src/parser.rs",
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/machine.rs",
-        "rust/src/optimize.rs",
-        "rust/src/dump.rs",
-        "rust/src/codes.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/functions.rs",
-        "rust/tests/suite/mod.rs",
-        "rust/tests/suite/docs.rs",
-        "rust/tests/suite/front_end.rs",
-        "SPEC.md",
-        "README.md",
-        "LLM_SYSTEM.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "7dadd17cb4b637611a3797b27c48dcfe562b503d",
-      "impact_assessment": {
-        "benefits": "A scalar-signature function can be bound (let f: fn(i64, i64) -> i64 = less;), passed to functions, returned, and called with the same call syntax; insertion sort with a comparator compiles and runs; int and float signatures work; existing programs keep byte-identical images since no existing syntax changes meaning.",
-        "mitigation": "Keep existing direct-call paths untouched (new IndirectCall node instead of overloading Call); parse fn types only where allow_slice is set and reject in fields/payloads at sema; new call_reg encoder mirrors call encoding; tests cover int/float, sort comparator, return value, and diagnostics; run full cargo test to confirm golden parity.",
-        "risks": "contract: capabilities gains a function_values section and E3049 is a new code (registry 64 -> 65) plus README row, so the capjson digest moves and the docs test asserts it; no golden codegen hash should move; dependency: std-only; concurrency: none; state: fn signatures are canonical strings fn(p1,..,pn)->R with scalar params only (<=4) and scalar return; Binding gains fn_sig u16 index into an interned table; indirect calls use at most four argument registers and never touch aggregates/slices; extern callbacks and closures stay out of scope.",
-        "why": "Cairn has no function values: functions can only be called by name, so callbacks (sort comparators, dispatch tables) and higher-order helpers cannot be written; M4a of the readiness plan requires an internal function-pointer type fn(T, ...) -> R taking a named function's address, calling through it, and passing it as an argument."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "46d092763fd6ad16ebeb3a6e4420c0b51dfaa769f592a6121bed5044ab18ab17",
-      "status": "in_progress",
-      "task_id": "cairn-language-m4a",
-      "timestamp": 1798643554.26761,
-      "timestamp_str": "2026-12-30 18:12:34",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "checklists": "passed",
@@ -643,6 +549,101 @@
       "task_id": "cairn-language-m5c",
       "timestamp": 1798749155.43948,
       "timestamp_str": "2026-12-31 23:32:35"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/4] Add named runtime traps: emit_named_trap builds cairn: runtime error at <file>:<line>: <kind> in rodata and jumps to a shared trap reporter; runtime.rs TRAP_REPORT_LABEL flushes stdout, writes stderr message and exits 3 on both targets, emitted only when used; with_source records the source base name at builder/codegen/check call sites; current_line tracked in emit_function/emit_statement/emit_expression; kinds assigned across bounds/slice/divide/arena/map/syscall sites; [2/4] Update the format image test (named in ADR-743) plus a focused formatting/line test; refresh 12 trap-program golden hashes and capjson digest; [3/4] New traps.rs suite (8 tests incl. Linux WSL), capabilities semantics runtime_traps, SPEC 6.4/7, README, LLM_SYSTEM, docs contract test, ADR-743 and plan note; [4/4] Sync KB, run cargo test, budgets, 9 gates and deliver",
+      "files_affected": [
+        "rust/src/runtime.rs",
+        "rust/src/generator.rs",
+        "rust/src/builder.rs",
+        "rust/src/cli.rs",
+        "rust/src/main.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/traps.rs",
+        "rust/tests/suite/format.rs",
+        "rust/tests/suite/docs.rs",
+        "rust/tests/suite/mod.rs",
+        "SPEC.md",
+        "README.md",
+        "LLM_SYSTEM.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "be74a1f04da3a79fca66dc8cd59492cdb94ebf63",
+      "impact_assessment": {
+        "benefits": "Every trap flushes stdout and writes cairn: runtime error at <file>:<line>: <kind> to stderr before exiting 3 on both targets; kind names the failure; trap-free programs keep byte-identical output.",
+        "mitigation": "Emit the shared reporter only when a trap site exists; derive the source name from with_source in builder/codegen/check; update format test to assert size/labels/writable invariants plus a focused text-equality test; refresh golden hashes from the golden failure list; run full suite, budgets, WSL trap test and 9 gates.",
+        "risks": "contract: 12 golden program hashes (vecrmw, array_sum, primes, sieve codegen/buildimage/listjson) and capjson digest move; format image test relaxed (named in ADR-743) because line numbers in messages change with reformatting; dependency: none, std-only; concurrency: none, single-threaded compiler; state: used_trap_report gates the runtime reporter so trap-free images are unchanged; basename only keeps builds folder-independent.",
+        "why": "Runtime traps exited 3 silently except divide-by-zero, so a failed run gave no hint where it stopped; M6b asks that a deliberate trap name file:line."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "8446b770dd47eb249d508b1361da0e8550315ff84046317d16c33e9293fe85ab",
+      "status": "in_progress",
+      "task_id": "cairn-language-m6b1",
+      "timestamp": 1798760619.45893,
+      "timestamp_str": "2027-01-01 02:43:39",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[4/4] Named runtime traps landed: emit_named_trap emits cairn: runtime error at <file>:<line>: <kind> in rodata plus a jump to the shared TRAP_REPORT_LABEL (flushes stdout, writes stderr, exits 3, emitted only when used); with_source names the source basename in builder/codegen/check; current_line tracks the trapping statement; kinds: index out of range, slice index out of range, slice out of range, divide by zero, arena exhausted, map is full, syscall is not available on the windows target, runtime error; format test updated per ADR-743 plus formatting_only_moves_the_line_numbers_in_trap_messages; 12 trap-program golden hashes + capjson digest refreshed; new traps suite (8 tests incl. WSL Linux); capabilities semantics runtime_traps, SPEC 6.4/7, README (49,962), LLM_SYSTEM, docs contract test, ADR-743, plan 6b note; 692 tests pass (1 ignored), 591 golden checks pass, budgets/parse-stmt/c3_smoke pass; commit be74a1f; checklists: passed",
+      "files_affected": [
+        "rust/src/runtime.rs",
+        "rust/src/generator.rs",
+        "rust/src/builder.rs",
+        "rust/src/cli.rs",
+        "rust/src/main.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/traps.rs",
+        "rust/tests/suite/format.rs",
+        "rust/tests/suite/docs.rs",
+        "rust/tests/suite/mod.rs",
+        "SPEC.md",
+        "README.md",
+        "LLM_SYSTEM.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "be74a1f04da3a79fca66dc8cd59492cdb94ebf63",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-language-m6b1",
+      "timestamp": 1798760678.64003,
+      "timestamp_str": "2027-01-01 02:44:38",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-language-m6b1' completed successfully.",
+      "head": "be74a1f04da3a79fca66dc8cd59492cdb94ebf63",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-language-m6b1",
+      "timestamp": 1798760747.53006,
+      "timestamp_str": "2027-01-01 02:45:47"
     }
   ],
   "version": 1
