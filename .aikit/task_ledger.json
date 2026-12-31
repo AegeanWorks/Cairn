@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798745196.7472,
-    "completed_head": "304e365306308ea0ad989c7cfa64bdbba765183b",
-    "completed_tree": "640966941862208d6a6088d2e9ca5a81e6906bc8",
+    "completed_at": 1798746890.59645,
+    "completed_head": "de7beb2e79efcd4f69a0efc7928aca3eabb11f35",
+    "completed_tree": "b2c72c106209e564887a168bb4acba79e9f9ed2d",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798752337.50638,
+    "lease_until": 1798754024.60335,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-language-m5a2",
-    "updated_at": 1798745137.50638,
+    "task_id": "cairn-language-m5b",
+    "updated_at": 1798746824.60335,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,96 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[4/4] Slice-typed struct fields landed: parser accepts []T in parse_struct; StructLayout fields carry an Option<u8> stride and take two slots per slice field; Expr::Field gains slice: bool with sema resolution (slot=offset data word, width=stride, slice=true) and a slice_expression validator; check_binding_initializer resolves field initializers (slice fields accepted in slice bindings, others E3024); check_assign marks slice field stores aggregate=2 (E3020 on non-slice values); generator sums 2 slots per slice field in struct_slots, records struct_slice_fields, stores literal and assigned slices via emit_slice_store (byte-identical for existing slice Lets), and handles Field slices in emit_slice_into_rax_rdx/emit_slice_value/emit_slice_length/slice_len; capabilities structs.fields/layout/slice_fields, E3027 summary, SPEC 10, README (trimmed to 49,987), LLM_SYSTEM, docs contract test; 6 new layout tests; 603 tests pass (1 ignored), 591 golden checks pass (only capjson digest moved), budgets pass, 9/9 gates, ADR-734; checklists: passed",
-      "files_affected": [
-        "rust/src/syntax.rs",
-        "rust/src/parser.rs",
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/optimize.rs",
-        "rust/src/codes.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/layout.rs",
-        "rust/tests/suite/docs.rs",
-        "SPEC.md",
-        "README.md",
-        "LLM_SYSTEM.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "fc76377f5a44f3a9b4d94aa70a59155229db2b79",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-language-m3b2",
-      "timestamp": 1798520855.97713,
-      "timestamp_str": "2026-12-29 08:07:35",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-language-m3b2' completed successfully.",
-      "head": "fc76377f5a44f3a9b4d94aa70a59155229db2b79",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-language-m3b2",
-      "timestamp": 1798520906.2477,
-      "timestamp_str": "2026-12-29 08:08:26"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/5] Add failing-first slice enum payload tests in layout.rs (two-slot data/length, slice bindings and calls, direct variant returns, wide sret enum payload, E3020/E3033 refusals); [2/5] Parser: allow []T in parse_enum payloads, add source_offsets/binding_widths to MatchArm; sema: EnumLayout payload entries gain Option<u8> slice stride, collect_enums counts two slots per slice payload, rewrite_enum_literal validates slice arguments via slice_expression, check_match allocates a two-slot slice binding and records offsets/widths; [3/5] Generator: enum_slots counts two slots per slice payload, enum_slice_fields mask, enum Let literal walks variable offsets via emit_slice_store, match arm copies binding_widths words from source_offsets, emit_aggregate_return and emit_sret_return park/write slice payload data+length; [4/5] Publish enums.payload/slice_payloads in capabilities, update SPEC 10, LLM_SYSTEM, docs contract tests, capjson digest, record ADR-735 and the plan 3b note; [5/5] Sync KB, run cargo test, budgets, all 9 gates and deliver",
-      "files_affected": [
-        "rust/src/syntax.rs",
-        "rust/src/parser.rs",
-        "rust/src/sema.rs",
-        "rust/src/generator.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/layout.rs",
-        "rust/tests/suite/docs.rs",
-        "SPEC.md",
-        "LLM_SYSTEM.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "fabe998b7da5902ca7f1965ace94e239d2537661",
-      "impact_assessment": {
-        "benefits": "An enum payload may be []T: two slots (data word, length) after the tag, constructed from byte literals, slice bindings, slice-returning calls or slice fields, read in match arms as slice values, returned directly and through sret when wide; existing programs keep byte-identical images.",
-        "mitigation": "Add explicit slice arms to enum Let literal, match arm copy, aggregate return and sret return; route slice construction through emit_slice_store/emit_slice_value; verify golden hashes stay unchanged and run full cargo test, budgets and gates.",
-        "risks": "contract: capabilities enums.payload/slice_payloads and capjson digest move, no codegen golden hash should change; dependency: std-only; concurrency: none; state: EnumLayout variants payload tuples gain a third Option<u8> (slice stride), MatchArm gains source_offsets and binding_widths filled by sema and defaulted by the parser, payload slot math (payload = max slot count) flows into binding sizes, parameter/return word counts and the predeclared Outcome entries.",
-        "why": "Enum payloads accept only integer scalars and f64 (E3031), so tagged values cannot carry text or byte data; the readiness plan 3b asks for slices in aggregate data and slice enum payloads are the remaining slice half after struct slice fields (ADR-734)."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "a0e31f4926e2257546c20f435cfb0a86e2e9da28f32cb01686435f7bf8e5b111",
-      "status": "in_progress",
-      "task_id": "cairn-language-m3b3",
-      "timestamp": 1798528979.18275,
-      "timestamp_str": "2026-12-29 10:22:59",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "checklists": "passed",
@@ -630,6 +540,100 @@
       "task_id": "cairn-language-m5a2",
       "timestamp": 1798745196.7472,
       "timestamp_str": "2026-12-31 22:26:36"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/6] Add failing-first package tests in rust/tests/suite/packages.rs: local path dependency as module (qualified and use alias), private member refusal E3051, transitive dependencies with module-scoped use inside a dep, file modules inside a dependency, manifest/dependency errors E2007 (missing dir/manifest/root, name and version mismatch, cycle, missing version, bad line, unknown section), dependency module name collision E3052, no-manifest and no-deps unaffected, dependency isolation, deterministic builds; [2/6] New rust/src/manifest.rs: minimal cairn.toml parser ([package] name/version, [dependencies] name = { path, version? }), deterministic resolution (deps-first order, visited by canonical dir, cycle detection); [3/6] builder.rs: expand_imports_owned consults cairn.toml beside the source, resolves dependencies and prepends pub mod dep blocks wrapping each dependency root source (name.crn beside its manifest) expanded recursively; [4/6] Codes E2007 registry and README row; capabilities packages object; [5/6] SPEC 3/14/16/non-goals, LLM_SYSTEM, README Packages bullet and tree entry, docs contract test, capjson digest, ADR-741 and plan 5b note; [6/6] Sync KB, cargo test, budgets, 9 gates and deliver",
+      "files_affected": [
+        "rust/src/manifest.rs",
+        "rust/src/lib.rs",
+        "rust/src/builder.rs",
+        "rust/src/codes.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/packages.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/tests/suite/docs.rs",
+        "rust/tests/suite/front_end.rs",
+        "SPEC.md",
+        "README.md",
+        "LLM_SYSTEM.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "72647d20600554382c6242d8e9395b6b096bae0d",
+      "impact_assessment": {
+        "benefits": "A project declares local path dependencies in cairn.toml; each dependency root source (dep dir + name.crn) becomes a top-level pub mod name block, so pub members are usable as name::member or via use aliases, private members stay private (E3051), transitive local dependencies work, cycles and malformed manifests report E2007, and builds stay deterministic.",
+        "mitigation": "Keep manifest parsing tiny and strict with explicit error messages; resolve with a visited set by canonical directory; prepend modules textually through the existing expand_recursive so imports/mod/use inside deps work unchanged; tests cover every error path and determinism via byte-identical builds.",
+        "risks": "contract: new code E2007 (registry 68 -> 69) with README row, capabilities gains a packages object, capjson digest moves; no codegen/image golden hash should change; dependency: std-only; concurrency: none; state: manifest lookup only beside the main source path, no parent-directory search; dependency modules are emitted before the main source in dependency-first order; dependency sources expand relative to their own file; dependency names must be identifiers, unique, and not collide with local modules (E3052).",
+        "why": "Cairn has modules and use aliases (ADR-739/740) but no package concept: a multi-file project has no manifest, no way to declare a named local dependency, and no deterministic dependency resolution; M5b of the readiness plan asks for a cairn.toml manifest with name, version, local path dependencies and deterministic resolution."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "f25ae798ce320fb6ec7b18c2615b1c4debcfa8669be14c6df19f7e780a9aa2a6",
+      "status": "in_progress",
+      "task_id": "cairn-language-m5b",
+      "timestamp": 1798745704.86934,
+      "timestamp_str": "2026-12-31 22:35:04",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[6/6] Packages landed: new rust/src/manifest.rs parses strict cairn.toml ([package] name/version, [dependencies] name = { path, version? } entries, # comments) and resolves local path dependencies dependency-first with canonical dedup, name/version pin checks, duplicate-path and cycle errors (E2007); builder expand_imports_owned consults cairn.toml beside the main source, expands each dependency root <name>.crn relative to itself and prepends pub mod name blocks; E2007 code (registry 69), capabilities packages object, README Packages bullet + E2007 row + manifest.rs/packages.rs tree entries (49,929), SPEC 3/14/16/non-goals, LLM_SYSTEM Packages bullet, docs contract test, capjson digest, ADR-741, plan 5b landed; collect_modules now runs before collect_functions so duplicate module paths report E3052 first; 10 new packages tests; 672 tests pass (1 ignored), 591 golden checks pass (only capjson digest moved), budgets and parse-stmt pass, 9/9 gates; checklists: passed",
+      "files_affected": [
+        "rust/src/manifest.rs",
+        "rust/src/lib.rs",
+        "rust/src/builder.rs",
+        "rust/src/codes.rs",
+        "rust/src/capabilities.rs",
+        "rust/src/sema.rs",
+        "rust/tests/suite/packages.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/tests/suite/docs.rs",
+        "rust/tests/suite/front_end.rs",
+        "SPEC.md",
+        "README.md",
+        "LLM_SYSTEM.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "de7beb2e79efcd4f69a0efc7928aca3eabb11f35",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-language-m5b",
+      "timestamp": 1798746824.60335,
+      "timestamp_str": "2026-12-31 22:53:44",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-language-m5b' completed successfully.",
+      "head": "de7beb2e79efcd4f69a0efc7928aca3eabb11f35",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-language-m5b",
+      "timestamp": 1798746890.59645,
+      "timestamp_str": "2026-12-31 22:54:50"
     }
   ],
   "version": 1
