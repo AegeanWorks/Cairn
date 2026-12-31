@@ -42,7 +42,7 @@ fn check_parsed(parsed: Result<crate::syntax::Program, crate::diagnostics::Diagn
     } else {
         Pipeline::new().run(&mut program, path).folded
     };
-    let image_bytes = match crate::pe::linked_size(&CodeGenerator::new().generate_size(&program)) {
+    let image_bytes = match crate::pe::linked_size(&CodeGenerator::new().with_source(path).generate_size(&program)) {
         Ok(size) => size,
         Err(_) => 0,
     };

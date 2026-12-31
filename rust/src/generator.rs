@@ -1263,6 +1263,15 @@ pub struct CodeGenerator<'a> {
     /// slot holds a value provably in `[lower, upper)` at this point of the
     /// emitted code. Only facts with `lower >= 0` are ever inserted.
     range_facts: Vec<(i64, i64, i64)>,
+    /// Basename of the source file, used in named runtime trap messages
+    /// (ADR-743): only the file name, never the directory, so identical
+    /// sources compile to identical bytes from any folder.
+    source_name: String,
+    /// Line of the statement or expression currently being emitted (ADR-743).
+    current_line: u32,
+    /// Whether a named trap site was emitted: the shared trap reporter is
+    /// included in the runtime only when it is actually referenced.
+    used_trap_report: bool,
     /// f64 literal bits -> the `.rodata` label that materializes them.
     float_labels: FastMap<u64, std::rc::Rc<str>>,
     /// Per-loop float hoist plans (statement pointer -> bits + xmm hoist register).
@@ -1584,6 +1593,16 @@ impl<'a> CodeGenerator<'a> {
         self
     }
 
+    /// Name the source file in runtime trap messages (ADR-743): the file's
+    /// basename, so messages stay stable across directories.
+    pub fn with_source(mut self, path: &str) -> Self {
+        self.source_name = std::path::Path::new(path)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_string());
+        self
+    }
+
     pub fn new() -> Self {
         let empty_body = std::rc::Rc::new(crate::syntax::Block {
             span: crate::diagnostics::Span::point(0, 1, 1),
@@ -1658,6 +1677,9 @@ impl<'a> CodeGenerator<'a> {
             current_return_slice: false,
             current_return_aggregate: 0,
             range_facts: Vec::new(),
+            source_name: String::from("<source>"),
+            current_line: 1,
+            used_trap_report: false,
             float_labels: FastMap::default(),
             float_hoist_plans: SmallMap::new(),
             float_hoist_imm: SmallMap::new(),
@@ -2103,6 +2125,9 @@ impl<'a> CodeGenerator<'a> {
         self.arrays = std::mem::take(&mut facts.arrays);
         self.float_slots = std::mem::take(&mut facts.float_slots);
         self.range_facts.clear();
+        // A trap in the prologue or between statements reports the function's
+        // declaration line until a statement sets its own (ADR-743).
+        self.current_line = function.span.line;
         self.current_return_float = function.return_type == "f64";
         self.current_return_slice = function.return_type.starts_with("[]");
         self.current_return_aggregate = if self.struct_first.allows(&function.return_type) {
@@ -3789,6 +3814,8 @@ impl<'a> CodeGenerator<'a> {
     }
 
     fn emit_statement(&mut self, statement: &Stmt, tail: bool, homes: &[(i64, &str)]) {
+        // Traps name the statement line being emitted (ADR-743).
+        self.current_line = statement.span().line;
         // The while body's element carry lives only for the FIRST statement:
         // anything else may clobber rax, so every statement emission takes
         // the carry and a statement that cannot use it simply drops it.
@@ -4830,7 +4857,7 @@ impl<'a> CodeGenerator<'a> {
         self.assembler.cmp_imm(index_home, bound as i64);
         self.assembler.jcc("ge", &end);
         self.assembler.jcc("b", &in_range);
-        self.emit_arena_trap();
+        self.emit_named_trap("index out of range");
         self.assembler.label(&in_range);
         self.assembler.movq_from_reg("xmm1", addend_home);
         self.assembler.punpcklqdq("xmm1", "xmm1");
@@ -5476,6 +5503,8 @@ Some((*slot, *index_slot))
     }
 
     fn emit_expression(&mut self, expression: &Expr, homes: &[(i64, &str)]) {
+        // Traps name the expression line being emitted (ADR-743).
+        self.current_line = expression.span().line;
         match expression {
             Expr::IntLiteral { value, .. } => self.emit_literal(*value, "rax"),
             Expr::Parens { inner, .. } => self.emit_expression(inner, homes),
@@ -5570,7 +5599,7 @@ Some((*slot, *index_slot))
                 self.assembler.cmp_reg_reg("rax", "rdx");
                 let ok = self.fresh("slice.ok");
                 self.assembler.jcc("b", &ok);
-                self.emit_arena_trap();
+                self.emit_named_trap("slice index out of range");
                 self.assembler.label(&ok);
                 self.load_slot(*slot, "rdx", homes);
                 // `width` is the element stride in bytes (ADR-391).
@@ -6493,7 +6522,13 @@ Some((*slot, *index_slot))
     /// On entry `rcx` holds the dividend and `rax` the divisor.
     fn emit_variable_division(&mut self, remainder: bool, nonnegative_divisor: bool) {
         self.assembler.test("rax");
-        self.assembler.jcc("z", crate::runtime::DIV_ZERO_LABEL);
+        // A zero divisor traps with a message naming the division's source
+        // line (ADR-743); the runtime's fixed-message divide label stays
+        // emitted for programs with no named trap site.
+        let nonzero = self.fresh("div.nonzero");
+        self.assembler.jcc("nz", &nonzero);
+        self.emit_named_trap("divide by zero");
+        self.assembler.label(&nonzero);
         let wide = self.fresh("div.wide");
         let done = self.fresh("div.wide.done");
         self.assembler.cmp_imm("rax", 2147483647);
@@ -6515,7 +6550,10 @@ Some((*slot, *index_slot))
             self.assembler.jcc("nz", &no_overflow);
             self.assembler.mov_imm64("rsi", i64::MIN);
             self.assembler.cmp_reg_reg("rcx", "rsi");
-            self.assembler.jcc("e", crate::runtime::DIV_ZERO_LABEL);
+            let no_trap = self.fresh("div.no_trap");
+            self.assembler.jcc("ne", &no_trap);
+            self.emit_named_trap("divide by zero");
+            self.assembler.label(&no_trap);
             self.assembler.label(&no_overflow);
         }
         self.assembler.mov_reg_reg("rsi", "rax");
@@ -10723,7 +10761,7 @@ Some((*slot, *index_slot))
         self.assembler.mov_load_indexed("rax", "rdx", "rax", 0, 0);
         self.assembler.jmp(&ok);
         self.assembler.label(&trap);
-        self.emit_arena_trap();
+        self.emit_named_trap("slice out of range");
         self.assembler.label(&ok);
     }
 
@@ -10761,7 +10799,7 @@ Some((*slot, *index_slot))
             self.assembler.mov_load_indexed("rax", "r8", "rax", 0, 0);
             self.assembler.jmp(&ok);
             self.assembler.label(&trap);
-            self.emit_arena_trap();
+            self.emit_named_trap("slice out of range");
             self.assembler.label(&ok);
             if name == "token_kind" {
                 let side = self.fresh("tk.side");
@@ -10839,20 +10877,26 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
     }
 
+    /// A named runtime trap (ADR-743): the message `cairn: runtime error at
+    /// <file>:<line>: <kind>` is placed in `.rodata` (or the read-only
+    /// segment), and the site jumps to the shared reporter that flushes
+    /// buffered stdout, writes the message to stderr and exits 3.
+    fn emit_named_trap(&mut self, kind: &str) {
+        self.used_trap_report = true;
+        let message = format!(
+            "cairn: runtime error at {}:{}: {}\n",
+            self.source_name, self.current_line, kind
+        );
+        let label = self.fresh("trap.msg");
+        self.rodata.add(&label, message.as_bytes());
+        self.assembler.lea_rip("rsi", &label);
+        self.assembler.mov_imm32("rdx", message.len() as i64);
+        self.assembler.jmp(crate::runtime::TRAP_REPORT_LABEL);
+    }
+
+    /// The generic runtime trap used by internal shape helpers.
     fn emit_arena_trap(&mut self) {
-        // The trap never returns, so aligning rsp here is free and keeps the
-        // flush call ABI-correct regardless of what is parked on the stack.
-        self.assembler.align_rsp();
-        self.assembler.call(crate::runtime::OUT_FLUSH_LABEL);
-        if self.target == crate::target::Target::Linux {
-            self.assembler.mov_imm32("rdi", 3);
-            self.assembler.mov_imm32("rax", 60);
-            self.assembler.syscall();
-        } else {
-            self.assembler.mov_imm32("rcx", 3);
-            self.assembler.call_indirect_iat("ExitProcess");
-        }
-        self.assembler.hlt();
+        self.emit_named_trap("runtime error");
     }
 
     /// Trap (exit 3) unless `register` holds an unsigned index below `size`.
@@ -10861,7 +10905,7 @@ Some((*slot, *index_slot))
         let ok = self.fresh("bounds.ok");
         self.assembler.cmp_imm(register, size as i64);
         self.assembler.jcc("b", &ok);
-        self.emit_arena_trap();
+        self.emit_named_trap("index out of range");
         self.assembler.label(&ok);
     }
 
@@ -10872,7 +10916,7 @@ Some((*slot, *index_slot))
     fn emit_index_check(&mut self, index: &Expr, register: &str, size: usize) {
         if let Some(offset) = literal_offset(index) {
             if offset < 0 || offset >= size as i64 {
-                self.emit_arena_trap();
+                self.emit_named_trap("index out of range");
             }
         } else if !self.bounds_proven_index(index, size) {
             self.emit_index_bounds(register, size);
@@ -11004,7 +11048,7 @@ Some((*slot, *index_slot))
         self.assembler.mov_imm32("rsi", crate::runtime::ARENA_SIZE);
         self.assembler.cmp_reg_reg("rdx", "rsi");
         self.assembler.jcc("be", &ok);
-        self.emit_arena_trap();
+        self.emit_named_trap("arena exhausted");
         self.assembler.label(&ok);
         self.assembler.mov_store_rip("rdx", crate::runtime::ARENA_CURSOR_LABEL);
         self.assembler.lea_rip("rdx", crate::runtime::ARENA_LABEL);
@@ -11024,7 +11068,7 @@ Some((*slot, *index_slot))
         self.assembler.mov_imm32("rcx", crate::runtime::ARENA_SIZE);
         self.assembler.cmp_reg_reg("rax", "rcx");
         self.assembler.jcc("be", &ok);
-        self.emit_arena_trap();
+        self.emit_named_trap("arena exhausted");
         self.assembler.label(&ok);
         self.assembler.mov_store_rip("rax", crate::runtime::ARENA_CURSOR_LABEL);
     }
@@ -11234,7 +11278,7 @@ Some((*slot, *index_slot))
         let ok = self.fresh("memset.ok");
         self.assembler.cmp_reg_reg("rcx", "rdx");
         self.assembler.jcc("be", &ok);
-        self.emit_arena_trap();
+        self.emit_named_trap("slice out of range");
         self.assembler.label(&ok);
         self.assembler.push("rdi");
         self.depth += 8;
@@ -11266,13 +11310,13 @@ Some((*slot, *index_slot))
         let ok1 = self.fresh("memcpy.ok1");
         self.assembler.cmp_reg_reg("rcx", "rdx");
         self.assembler.jcc("be", &ok1);
-        self.emit_arena_trap();
+        self.emit_named_trap("slice out of range");
         self.assembler.label(&ok1);
         self.assembler.mov_load_rsp("rdx");
         let ok2 = self.fresh("memcpy.ok2");
         self.assembler.cmp_reg_reg("rcx", "rdx");
         self.assembler.jcc("be", &ok2);
-        self.emit_arena_trap();
+        self.emit_named_trap("slice out of range");
         self.assembler.label(&ok2);
         self.assembler.push("rdi");
         self.depth += 8;
@@ -11304,13 +11348,13 @@ Some((*slot, *index_slot))
         let ok1 = self.fresh("memcmp.ok1");
         self.assembler.cmp_reg_reg("rcx", "rdx");
         self.assembler.jcc("be", &ok1);
-        self.emit_arena_trap();
+        self.emit_named_trap("slice out of range");
         self.assembler.label(&ok1);
         self.assembler.mov_load_rsp("rdx");
         let ok2 = self.fresh("memcmp.ok2");
         self.assembler.cmp_reg_reg("rcx", "rdx");
         self.assembler.jcc("be", &ok2);
-        self.emit_arena_trap();
+        self.emit_named_trap("slice out of range");
         self.assembler.label(&ok2);
         self.assembler.mov_load_rsp_disp(24, "r8");
         self.assembler.mov_load_rsp_disp(8, "r9");
@@ -14755,7 +14799,7 @@ Some((*slot, *index_slot))
         let ok = self.fresh("mapat.ok");
         self.assembler.cmp_reg_reg("rsi", "rdx");
         self.assembler.jcc("b", &ok);
-        self.emit_arena_trap();
+        self.emit_named_trap("index out of range");
         self.assembler.label(&ok);
         self.assembler.mov_load_indexed("rax", "rcx", "rsi", 3, 0);
     }
@@ -14778,13 +14822,13 @@ Some((*slot, *index_slot))
         let ok2 = self.fresh("bsub.ok2");
         self.assembler.cmp_reg_reg("rcx", "r8");
         self.assembler.jcc("be", &ok1);
-        self.emit_arena_trap();
+        self.emit_named_trap("slice out of range");
         self.assembler.label(&ok1);
         self.assembler.mov_reg_reg("r9", "r8");
         self.assembler.binary(0x29, "r9", "rcx"); // remaining = s.len - start
         self.assembler.cmp_reg_reg("rdx", "r9");
         self.assembler.jcc("be", &ok2);
-        self.emit_arena_trap();
+        self.emit_named_trap("slice out of range");
         self.assembler.label(&ok2);
         self.assembler.lea_scale("rax", "rax", "rcx", 0, 0);
     }
@@ -15731,7 +15775,7 @@ Some((*slot, *index_slot))
             self.assembler.mov_imm32("rcx", crate::runtime::ARENA_SIZE);
             self.assembler.cmp_reg_reg("rdx", "rcx");
             self.assembler.jcc("be", &ok);
-            self.emit_arena_trap();
+            self.emit_named_trap("arena exhausted");
             self.assembler.label(&ok);
             self.assembler.sub_rsp(frame);
             self.assembler.mov_store_rsp_disp(32, "rax"); // start cursor
@@ -22240,7 +22284,7 @@ Some((*slot, *index_slot))
         self.assembler.cmp_reg_reg("rcx", "r8");
         self.assembler.jcc("be", &ok);
         self.assembler.label(&trap);
-        self.emit_arena_trap();
+        self.emit_named_trap("slice out of range");
         self.assembler.label(&ok);
         self.assembler.lea_scale("rsi", "rdx", "rcx", 0, 0);
         if width == 2 {
@@ -22288,7 +22332,7 @@ Some((*slot, *index_slot))
         self.assembler.cmp_reg_reg("rcx", "r8");
         self.assembler.jcc("be", &ok);
         self.assembler.label(&trap);
-        self.emit_arena_trap();
+        self.emit_named_trap("slice out of range");
         self.assembler.label(&ok);
         self.assembler.lea_scale("rsi", "rdx", "rcx", 0, 0);
         if width == 2 {
@@ -22388,7 +22432,7 @@ Some((*slot, *index_slot))
         let ok = self.fresh("bufset.ok");
         self.assembler.cmp_reg_reg("rsi", "rdx");
         self.assembler.jcc("b", &ok);
-        self.emit_arena_trap();
+        self.emit_named_trap("slice out of range");
         self.assembler.label(&ok);
         self.assembler.lea_scale("rsi", "rcx", "rsi", 0, 0);
         self.assembler.mov_store8("rsi", 0, "r9");
@@ -22439,7 +22483,7 @@ Some((*slot, *index_slot))
         self.assembler.cmp_reg_reg("rsi", "rax");
         self.assembler.jcc("be", &ok);
         self.assembler.label(&trap);
-        self.emit_arena_trap();
+        self.emit_named_trap("slice out of range");
         self.assembler.label(&ok);
         self.assembler.lea_scale("rsi", "rcx", "rsi", 0, 0);
         if width == 2 {
@@ -22533,7 +22577,7 @@ Some((*slot, *index_slot))
         self.assembler.add_imm("r8", 1);
         self.assembler.jmp(&done);
         self.assembler.label(&full);
-        self.emit_arena_trap();
+        self.emit_named_trap("map is full");
         self.assembler.label(&done);
         self.assembler.pop("r9");
         self.assembler.add_rsp(16);
@@ -22593,7 +22637,7 @@ Some((*slot, *index_slot))
         // numbers are the Linux ABI; on Windows the call traps like an exhausted
         // arena - Windows programs use extern kernel32 calls instead.
         if self.target == crate::target::Target::Windows {
-            self.emit_arena_trap();
+            self.emit_named_trap("syscall is not available on the windows target");
             return;
         }
         for argument in arguments {
@@ -26232,7 +26276,8 @@ Some((*slot, *index_slot))
             self.emit_function(function, function_name);
         }
         let needs_arena = uses_arena(program);
-        emit_runtime(&mut self.assembler, &mut self.rodata, &mut self.writable, needs_arena, self.target);
+        emit_runtime(&mut self.assembler, &mut self.rodata, &mut self.writable, needs_arena,
+                     self.target, self.used_trap_report);
         // linked_size only asks whether the entry is a .text label, so on the
         // check path collecting thousands of label keys into a tree is waste.
         let text_labels = if self.size_only {

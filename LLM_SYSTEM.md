@@ -85,6 +85,10 @@ return 0;
   dynamic indices are checked at run time and an out-of-range or negative index exits 3;
   a counted loop (`while i < N` with `i` non-negative at entry, only raised by literal
   steps and `N` <= the array size) proves `a[i]` in bounds and drops the check (ADR-733).
+- Runtime traps: flush buffered stdout, write `cairn: runtime error at <file>:<line>: <kind>`
+  to stderr and exit 3 (ADR-743); `<file>` is the source base name and kinds are
+  index out of range, slice index out of range, slice out of range, divide by zero,
+  arena exhausted, map is full, syscall is not available on the windows target, runtime error.
 - At most 16 parameters: the first 4 ride their positional register (`rcx`, `rdx`, `r8`,
   `r9` for integers; `xmm0`..`xmm3` for floats at the same position), the rest in the
   caller's 8-byte outgoing stack slots. An `[N]T` parameter passes the caller's array by

@@ -176,7 +176,7 @@ fn capabilities_publish_dynamic_array_bounds_checks() {
         "capabilities arrays.index must describe the runtime bounds check"
     );
     assert!(
-        json.contains("\"array_bounds\": \"a dynamic fixed-array index out of range traps with exit code 3, like a slice index\""),
+        json.contains("\"array_bounds\": \"a dynamic fixed-array index out of range traps with exit code 3, like a slice index; the message names the source file and line\""),
         "capabilities semantics must publish the array bounds trap"
     );
     assert!(
@@ -185,7 +185,7 @@ fn capabilities_publish_dynamic_array_bounds_checks() {
     );
     let spec = spec();
     assert!(spec.contains("checked at run time against `N` with one unsigned comparison"));
-    assert!(spec.contains("| Array or slice index out of range | Trap: exit code 3"));
+    assert!(spec.contains("| Array or slice index out of range | Trap: `cairn: runtime error at <file>:<line>: index out of range`"));
     let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
         .expect("LLM_SYSTEM.md is the agent card");
     assert!(card.contains("dynamic indices are checked at run time"));
@@ -454,7 +454,24 @@ fn capabilities_and_docs_publish_the_stdlib_package() {
     assert!(card.contains("- Stdlib package (user library over the builtins, `lib/std`, ADR-742): depend on it with"));
     let readme = std::fs::read_to_string(project_root().join("README.md"))
         .expect("README.md is part of the contract");
-    assert!(readme.contains("- **Stdlib**: `lib/std` is a path-dependency package (`std`) of ordinary modules"));
+    assert!(readme.contains("| E3027 | Struct field type is not a scalar, f64, slice or aggregate |"));
+}
+
+#[test]
+fn capabilities_and_docs_publish_named_runtime_traps() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"runtime_traps\": \"a trap flushes buffered stdout, writes 'cairn: runtime error at <file>:<line>: <kind>' to stderr and exits 3 (ADR-743)"));
+    assert!(json.contains("kinds: index out of range, slice index out of range, slice out of range, divide by zero, arena exhausted, map is full, syscall is not available on the windows target, runtime error"));
+    assert!(json.contains("\"division_by_zero\": \"integer division traps: stderr message naming the source file and line, exit code 3\""));
+    let spec = spec();
+    assert!(spec.contains("| Runtime trap report (ADR-743) | Every trap flushes buffered stdout first, writes `cairn: runtime error at <file>:<line>: <kind>` to stderr and exits 3"));
+    assert!(spec.contains("| Integer division by zero | Trap: `cairn: runtime error at <file>:<line>: divide by zero` on stderr, exit code 3 |"));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("- Runtime traps: flush buffered stdout, write `cairn: runtime error at <file>:<line>: <kind>`"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("| Runtime trap message | `cairn: runtime error at <file>:<line>: <kind>` on stderr after flushing stdout; exit 3 |"));
 }
 
 #[test]

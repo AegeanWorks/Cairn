@@ -390,6 +390,15 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
   - **6b - debug information**: source line mapping in images, trap/backtrace printing
     `file:line`, and a structured crash report from `cairn-rs run`; update the verifier
     section contract (V0004) for any debug section or side-car table.
+    - **Partly landed (2026-12-31, ADR-743)**: every named trap flushes stdout, writes
+      `cairn: runtime error at <file>:<line>: <kind>` to stderr (kinds: index out of
+      range, slice index out of range, slice out of range, divide by zero, arena
+      exhausted, map is full, syscall is not available on the windows target, runtime
+      error) and exits 3 on both targets; the file is the source base name and the line
+      the trapping statement's line; the runtime's buffer-growth trap stays silent.
+      Still open: backtraces, a structured crash report from `cairn-rs run`, debug
+      sections/side-car tables (V0004 unchanged). Note: 6a's syscall intrinsic was
+      already landed by ADR-607; remaining 6a work is threads/atomics/mutex.
   - **6c - reach and tooling**: ARM64/macOS is a new backend, not a smoke test; keep it
     explicitly deferred. LSP/editor integration and a package CLI are separate
     deliverables after M5.

@@ -58,8 +58,13 @@ fn formatting_is_idempotent_across_the_corpus() {
 
 #[test]
 fn formatting_preserves_the_compiled_image() {
-    // Whitespace cannot change the image. Prove it on the first sources that
-    // compile on their own; fragments are measured by the idempotence test.
+    // Whitespace cannot change the generated code or data. Canonical layout
+    // rewrites line breaks, and a named runtime trap message records its
+    // source line (ADR-743), so reformatting may change the line numbers
+    // inside trap messages; the image keeps its size, its code size, its data
+    // label layout, its fixups and its writable state. Prove it on the first
+    // sources that compile on their own; fragments are measured by the
+    // idempotence test.
     let mut checked = 0;
     for path in corpus() {
         let source = std::fs::read_to_string(&path).unwrap();
@@ -69,13 +74,53 @@ fn formatting_preserves_the_compiled_image() {
         };
         let formatted = cairn_rs::format::format_source(&source, &shown).unwrap();
         let reformatted = cairn_rs::builder::compile_source(&formatted, &shown, true).unwrap();
-        assert_eq!(original.image, reformatted.image, "{} changed image", shown);
+        assert_eq!(original.image.len(), reformatted.image.len(),
+                   "{} changed image size", shown);
+        assert_eq!(original.artifact.text.len(), reformatted.artifact.text.len(),
+                   "{} changed code size", shown);
+        let labels = |build: &cairn_rs::builder::Build| -> Vec<String> {
+            build.artifact.rodata.labels.keys().cloned().collect()
+        };
+        assert_eq!(labels(&original), labels(&reformatted),
+                   "{} changed its data label layout", shown);
+        assert_eq!(original.artifact.writable, reformatted.artifact.writable,
+                   "{} changed writable data", shown);
+        assert_eq!(original.artifact.writable_size, reformatted.artifact.writable_size,
+                   "{} changed writable size", shown);
+        assert_eq!(original.artifact.fixups.len(), reformatted.artifact.fixups.len(),
+                   "{} changed its fixups", shown);
         checked += 1;
         if checked == 8 {
             break;
         }
     }
     assert_eq!(checked, 8, "only {} corpus programs compiled", checked);
+}
+
+#[test]
+fn formatting_only_moves_the_line_numbers_in_trap_messages() {
+    // Reformatting a one-line program into the canonical multi-line layout
+    // keeps the single-digit line count, so the named trap message (ADR-743)
+    // keeps its length: the generated code is byte-identical and both images
+    // print the same result.
+    let source = "fn main() -> i64 { var a: [3]i64 = [1, 2, 3]; var i: i64 = 1; print(a[i]); return 0; }";
+    let formatted = cairn_rs::format::format_source(source, "sample.crn").unwrap();
+    let original = cairn_rs::builder::compile_source(source, "sample.crn", true).unwrap();
+    let reformatted = cairn_rs::builder::compile_source(&formatted, "sample.crn", true).unwrap();
+    assert_eq!(original.artifact.text, reformatted.artifact.text,
+               "formatting must not change the generated code");
+    assert_eq!(original.image.len(), reformatted.image.len());
+    let mut outputs = Vec::new();
+    for (index, image) in [&original.image, &reformatted.image].iter().enumerate() {
+        let folder = scratch(&format!("traps{index}"));
+        let exe = folder.join(if cfg!(windows) { "prog.exe" } else { "prog" });
+        std::fs::write(&exe, image).unwrap();
+        let output = std::process::Command::new(&exe).output().unwrap();
+        let _ = std::fs::remove_dir_all(&folder);
+        outputs.push((output.status.code(), String::from_utf8_lossy(&output.stdout).into_owned()));
+    }
+    assert_eq!(outputs[0], outputs[1], "formatting changed program behaviour");
+    assert_eq!(outputs[0], (Some(0), String::from("2\n")));
 }
 
 #[test]

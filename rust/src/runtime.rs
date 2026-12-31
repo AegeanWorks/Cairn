@@ -24,6 +24,9 @@ pub const PRINT_HEX_LINE_LABEL: &str = "cairn.runtime.print_hex_line";
 pub const POPCOUNT_LABEL: &str = "cairn.runtime.popcount";
 pub const CLZ_LABEL: &str = "cairn.runtime.clz";
 pub const DIV_ZERO_LABEL: &str = "cairn.runtime.div_zero";
+/// Shared trap reporter (ADR-743): stderr message at rsi of length rdx, flush
+/// stdout, exit 3. Emitted only when a program has a named trap site.
+pub const TRAP_REPORT_LABEL: &str = "cairn.runtime.trap_report";
 pub const ARGC_LABEL: &str = "cairn.runtime.argc";
 pub const ARG_BYTE_LABEL: &str = "cairn.runtime.arg_byte";
 pub const READ_CHAR_LABEL: &str = "cairn.runtime.read_char";
@@ -738,6 +741,48 @@ pub fn emit_div_zero(asm: &mut Assembler) {
 
 /// Emit the trap taken when a slice index is out of bounds.
 
+/// Emit the shared trap reporter (ADR-743): `jmp` here with the message
+/// pointer in rsi and its length in rdx. Buffered stdout is flushed first,
+/// the message is written to stderr, and the process exits with code 3.
+/// Emitted only for programs that contain a named trap site.
+pub fn emit_trap_report(asm: &mut Assembler, target: crate::target::Target) {
+    asm.label(TRAP_REPORT_LABEL);
+    // The trap is entered by `jmp`, so align rsp here before the call; parking
+    // the message keeps it across OUT_FLUSH's register use.
+    asm.align_rsp();
+    asm.push("rsi");
+    asm.push("rdx");
+    asm.call(OUT_FLUSH_LABEL);
+    asm.pop("rdx");
+    asm.pop("rsi");
+    if target == crate::target::Target::Linux {
+        asm.mov_imm32("rax", 1);
+        asm.mov_imm32("rdi", 2);
+        asm.syscall();
+        asm.mov_imm32("rdi", 3);
+        asm.mov_imm32("rax", 60);
+        asm.syscall();
+    } else {
+        asm.push("rbp");
+        asm.mov_reg_reg("rbp", "rsp");
+        asm.align_rsp();
+        asm.sub_rsp(48);
+        asm.push("rsi");
+        asm.push("rdx");
+        asm.mov_imm32("rcx", -12);
+        asm.call_indirect_iat("GetStdHandle");
+        asm.mov_reg_reg("rcx", "rax");
+        asm.pop("r8");
+        asm.pop("rdx");
+        asm.lea_rbp("r9", -8);
+        asm.mov_store_rsp_imm32(32, 0);
+        asm.call_indirect_iat("WriteFile");
+        asm.mov_imm32("rcx", 3);
+        asm.call_indirect_iat("ExitProcess");
+    }
+    asm.hlt();
+}
+
 /// Emit `print_float`: write the double in xmm0 as a fixed six-decimal figure
 /// with a newline, in the shape of C's `%f`. The value is scaled by 10^6 and
 /// truncated, then the digits are laid out with the same backwards walk the
@@ -827,7 +872,9 @@ pub fn emit_print_float(asm: &mut Assembler) {
 }
 
 /// Emit every helper routine and the data they reference, in a stable order.
-pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &mut WritableData, needs_arena: bool, target: crate::target::Target) {
+/// `needs_trap_report` adds the shared reporter for programs with a named trap
+/// site (ADR-743); the runtime golden (`emit_all`) leaves it out.
+pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &mut WritableData, needs_arena: bool, target: crate::target::Target, needs_trap_report: bool) {
     rodata.add(NEWLINE_LABEL, b"\n");
     rodata.add(PRINT_FLOAT_SCALE_LABEL, &1_000_000_f64.to_bits().to_le_bytes());
     rodata.add(PRINT_FLOAT_HALF_LABEL, &0.5_f64.to_bits().to_le_bytes());
@@ -884,6 +931,9 @@ pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &m
         emit_argc(asm);
         emit_arg_byte(asm);
         emit_read_char(asm);
+    }
+    if needs_trap_report {
+        emit_trap_report(asm, target);
     }
 }
 
@@ -998,6 +1048,6 @@ pub fn emit_all() -> (Assembler, ReadOnlyData, WritableData) {
     let mut asm = Assembler::new();
     let mut rodata = ReadOnlyData::default();
     let mut writable = WritableData::default();
-    emit_runtime(&mut asm, &mut rodata, &mut writable, false, crate::target::Target::Windows);
+    emit_runtime(&mut asm, &mut rodata, &mut writable, false, crate::target::Target::Windows, false);
     (asm, rodata, writable)
 }

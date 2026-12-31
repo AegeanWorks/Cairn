@@ -330,7 +330,7 @@ fn compile_program(mut program: Program, path: &str, optimise: bool, target: cra
         optimize::lower_for_loops_mut(&mut program);
         0
     };
-    let artifact = CodeGenerator::new().for_target(target).generate(&program);
+    let artifact = CodeGenerator::new().for_target(target).with_source(path).generate(&program);
     let image = (match target {
         crate::target::Target::Windows => link(&artifact),
         crate::target::Target::Linux => crate::elf::link(&artifact),

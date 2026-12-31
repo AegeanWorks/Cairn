@@ -302,8 +302,8 @@ a[i] = expr;   store into element i
   through anything but a plain `a[i] =` statement.
 - A literal index outside `0 .. N-1` is `E3017` at analysis time. A dynamic index is
   checked at run time against `N` with one unsigned comparison: a negative value or a
-  value at least `N` traps with exit code 3 (the slice bounds trap; buffered stdout is
-  flushed first) before anything is read or written. In range, the index is scaled and
+  value at least `N` traps with exit code 3 (stderr names the file and line, §7) before
+  anything is read or written. In range, the index is scaled and
   added to the element span's lowest displacement, so element `i` sits at the same frame
   slot a static analysis would name. The check covers every fixed array, constant table
   and `[N]T` parameter, and the vectorised and packed loop rewrites either prove the
@@ -390,8 +390,9 @@ no generic structs or enums and no explicit type arguments at call sites.
 | Question | Answer (no undefined behaviour here) |
 |---|---|
 | Integer overflow | Wraps two's complement |
-| Integer division by zero | Trap: message on stderr, exit code 3 |
-| Array or slice index out of range | Trap: exit code 3 (silent, like the slice bounds trap) |
+| Integer division by zero | Trap: `cairn: runtime error at <file>:<line>: divide by zero` on stderr, exit code 3 |
+| Array or slice index out of range | Trap: `cairn: runtime error at <file>:<line>: index out of range` (or `slice index out of range` for a checked slice), exit code 3 |
+| Runtime trap report (ADR-743) | Every trap flushes buffered stdout first, writes `cairn: runtime error at <file>:<line>: <kind>` to stderr and exits 3; `<file>` is the source base name and `<line>` the line of the trapping statement or expression; kinds are `index out of range`, `slice index out of range`, `slice out of range`, `divide by zero`, `arena exhausted`, `map is full`, `syscall is not available on the windows target` and `runtime error`. The runtime buffer-growth trap inside `buf_push`/`buf_ensure` when the arena is exhausted still exits 3 silently. |
 | Integer division rounding | Truncates toward zero; `%` keeps the dividend's sign || Float literal | A finite `f64`; `1.5`, `2.0e-2` or `1e3`; malformed or out of range is `E1005` |
 | Float arithmetic | IEEE-754 double for `+ - * /`; `%`, bitwise and shifts have no `f64` form (`E3019`) |
 | Float division by zero | IEEE-754 infinity or NaN; only integer division traps |

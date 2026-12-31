@@ -642,8 +642,9 @@ fn capabilities() -> Json {
         ("semantics", object(vec![
             ("overflow", Json::string("wraps")),
             ("division", Json::string("truncates toward zero")),
-            ("division_by_zero", Json::string("integer division traps with exit code 3")),
-            ("array_bounds", Json::string("a dynamic fixed-array index out of range traps with exit code 3, like a slice index")),
+            ("division_by_zero", Json::string("integer division traps: stderr message naming the source file and line, exit code 3")),
+            ("array_bounds", Json::string("a dynamic fixed-array index out of range traps with exit code 3, like a slice index; the message names the source file and line")),
+            ("runtime_traps", Json::string("a trap flushes buffered stdout, writes 'cairn: runtime error at <file>:<line>: <kind>' to stderr and exits 3 (ADR-743); kinds: index out of range, slice index out of range, slice out of range, divide by zero, arena exhausted, map is full, syscall is not available on the windows target, runtime error; <file> is the source base name; the runtime's buffer-growth trap (buf_push/buf_ensure out of arena) still exits 3 silently")),
             ("float_division_by_zero", Json::string("IEEE-754 infinity or NaN; no trap")),
             ("float_comparison", Json::string("ordered; NaN makes ==, <, <=, > and >= false, and != true")),
             ("int_float_mix", Json::string("E3019 without an explicit cast")),

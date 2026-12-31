@@ -1029,7 +1029,8 @@ fn cli_main() {
                     });
                 match program {
                     Ok(program) => {
-                        let artifact = cairn_rs::generator::CodeGenerator::new().generate(&program);
+                        let artifact = cairn_rs::generator::CodeGenerator::new()
+                            .with_source(&arguments[2]).generate(&program);
                         let hex = hex_bytes;
                         let mut lines = vec![format!("TEXT {}", hex(&artifact.text))];
                         let mut text_labels: Vec<(&std::rc::Rc<str>, &usize)> = artifact.text_labels.iter().collect();
