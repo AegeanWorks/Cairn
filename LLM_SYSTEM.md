@@ -113,6 +113,17 @@ return 0;
   module alias qualifies paths (`use geo as g;` gives `g::Point`, `g::f()`). The target
   must be declared (E3007) and visible (E3051); a duplicate or colliding bound name is
   E3006; local bindings shadow member aliases; `pub use` is E2001.
+- Packages: a `cairn.toml` beside the main source declares `[package]` `name = "pkg"` and
+  `version = "0.1.0"`, plus an optional `[dependencies]` table with one line per
+  dependency: `name = { path = "relative/dir" }` (optional `, version = "x.y.z"` pin);
+  only those two sections and keys are accepted. Each dependency directory has its own
+  `cairn.toml` (name must equal the key, version must match a pin) and a root source
+  `<name>.crn` beside it. Dependencies resolve deterministically, dependency-first (local
+  paths only, no registry/network); each root source is wrapped as a top-level
+  `mod name { ... }` block before the main source: `pub` members are reachable as
+  `name::member` or via `use name::member;`, private ones stay private (E3051). A bad
+  manifest, missing dependency path/manifest/root, name or version mismatch or cycle is
+  E2007.
 
 ## Builtins (the whole standard library)
 Printers (return their argument): `print(x)` decimal + newline; `print_char(c)` one byte,
@@ -156,14 +167,14 @@ condition is `E3020`). One statement per idea; a bare expression must be a call.
 ## What does not exist
 String variables (use read-only string literals or `[]u8` byte slices), classes,
 interfaces, pointers, generic structs or enums, closures, extern callbacks, `Result` and exceptions,
-packages, `pub use` re-exports, wildcard `use`, `#if target`, threads,
-GC, or any builtin beyond the list above. There is no implicit int/float conversion.
-`u64` operators remain signed/bit-pattern in 0.2.0; the `u*` builtins carry the
-unsigned operations. Inline `mod name { ... }` blocks with `pub` visibility and
-nested modules, file modules (`mod name;`), `use` aliases, top-level
-`import "relative/path.crn";`, `struct`, `enum`, `match`,
-`const` tables, slices and compact array element sizes (1 byte for u8, 4 for u32, 8
-otherwise) are part of 0.2.0.
+a package registry or network dependency fetching, `pub use` re-exports, wildcard `use`,
+`#if target`, threads, GC, or any builtin beyond the list above. There is no implicit
+int/float conversion. `u64` operators remain signed/bit-pattern in 0.2.0; the `u*`
+builtins carry the unsigned operations. Inline `mod name { ... }` blocks with `pub`
+visibility and nested modules, file modules (`mod name;`), `use` aliases, local path
+packages (`cairn.toml`), top-level `import "relative/path.crn";`, `struct`, `enum`,
+`match`, `const` tables, slices and compact array element sizes (1 byte for u8, 4 for
+u32, 8 otherwise) are part of 0.2.0.
 
 ## Forbidden emissions
 `function func def impl trait dyn unsafe #if $name ->method pub use`

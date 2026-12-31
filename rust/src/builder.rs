@@ -235,19 +235,75 @@ fn expand_recursive(
     Ok(())
 }
 
+fn package_diagnostic(error: &crate::manifest::PackageError, path: &str) -> DiagnosticError {
+    DiagnosticError {
+        diagnostics: vec![crate::diagnostics::Diagnostic::new(
+            "E2007",
+            &error.message,
+            &error.fix,
+            crate::diagnostics::Span::point(0, 1, 1),
+            path,
+        )],
+    }
+}
+
 /// Expand top-level `import "path.crn";` directives with diamond deduplication
-/// and cycle detection, and `mod name;` directives into inline module blocks
-/// (ADR-740). Returns `source` untouched with zero allocation when neither
-/// directive is present.
+/// and cycle detection, `mod name;` directives into inline module blocks
+/// (ADR-740), and, when a `cairn.toml` sits beside the source, each local path
+/// dependency into a top-level `pub mod name { ... }` block wrapping the
+/// dependency's root source `<name>.crn` (ADR-741). Returns `source` untouched
+/// with zero allocation when no directive and no manifest are present.
 pub fn expand_imports_owned(source: String, path: &str) -> Result<String, DiagnosticError> {
-    if !has_import_directive(&source) && !has_module_directive(&source) {
+    let source_path = Path::new(path);
+    let manifest_path = crate::manifest::manifest_beside(source_path);
+    let has_directives = has_import_directive(&source) || has_module_directive(&source);
+    if !has_directives && manifest_path.is_none() {
         return Ok(source);
     }
     let mut active = Vec::new();
     let mut visited = Vec::new();
     let mut out = String::with_capacity(source.len());
-    expand_recursive(&source, Path::new(path), path, &mut active, &mut visited, &mut out)?;
-    Ok(out)
+    if has_directives {
+        expand_recursive(&source, source_path, path, &mut active, &mut visited, &mut out)?;
+    } else {
+        out.push_str(&source);
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+    let Some(manifest_path) = manifest_path else { return Ok(out) };
+    let manifest = crate::manifest::load_manifest(&manifest_path)
+        .map_err(|error| package_diagnostic(&error, path))?;
+    let packages = crate::manifest::resolve_dependencies(&manifest_path, &manifest)
+        .map_err(|error| package_diagnostic(&error, path))?;
+    if packages.is_empty() {
+        return Ok(out);
+    }
+    // Dependency modules go first, in dependency-first order: each is an
+    // ordinary top-level `mod name { ... }` block, so a dependency's private
+    // members stay private and its `pub` members are reachable as
+    // `name::member` (ADR-741).
+    let mut combined = String::with_capacity(out.len() + 4096);
+    for package in &packages {
+        let raw = std::fs::read_to_string(&package.root).map_err(|error| package_diagnostic(
+            &crate::manifest::PackageError {
+                message: format!("cannot read dependency '{}' root '{}': {}", package.name, package.display, error),
+                fix: "Check that the dependency's root source is readable UTF-8 text.".to_string(),
+            },
+            path,
+        ))?;
+        let cleaned = raw.trim_start_matches('\u{feff}').replace("\r\n", "\n").replace('\r', "\n");
+        let mut dep_active = Vec::new();
+        let mut dep_visited = Vec::new();
+        let mut content = String::new();
+        expand_recursive(&cleaned, &package.root, &package.display,
+                         &mut dep_active, &mut dep_visited, &mut content)?;
+        combined.push_str(&format!("pub mod {} {{\n", package.name));
+        combined.push_str(&content);
+        combined.push_str("}\n");
+    }
+    combined.push_str(&out);
+    Ok(combined)
 }
 
 /// Run every stage for one target. The parser, the analysis and the code

@@ -109,7 +109,30 @@ constant table, struct, enum, variant) is usable unqualified. The target must be
 `use`s of the same module, or colliding with a declaration of that module, is `E3006`.
 A local binding shadows a member alias in value position; a qualified path prefix cannot
 be shadowed. `use` does not propagate to parents or siblings, and `pub use` re-exports
-are not supported (`E2001`). There is no package manifest and no conditional compilation.
+are not supported (`E2001`).
+
+A package is a directory carrying `cairn.toml` beside its sources (ADR-741). The manifest
+is a strict TOML subset: `[package]` with `name = "pkg"` and `version = "0.1.0"`, and an
+optional `[dependencies]` table whose entries read `name = { path = "relative/dir" }` or
+`name = { path = "relative/dir", version = "0.1.0" }` (`#` starts a comment; no other
+section or key is accepted). A manifest beside the main source names the program's own
+package and its local path dependencies. Each dependency directory carries its own
+`cairn.toml`, whose `[package]` name must equal the dependency key (and match the
+optional version pin), and its root source `<name>.crn` beside that manifest. Dependencies
+resolve deterministically and dependency-first: a dependency's own dependencies come
+before it, declaration order breaks ties, and each directory is resolved once by canonical
+path; duplicate dependency names with different paths and dependency cycles are `E2007`.
+Before parsing, each dependency root source is expanded (its `import` and `mod name;`
+directives resolve relative to that file) and wrapped as a top-level `mod <name> { ... }`
+block placed before the main source: its `pub` members are usable as `<name>::member` or
+through `use <name>::member;`, its non-`pub` members stay private (`E3051`), and a
+dependency name colliding with a local `mod` is `E3052`. A dependency is an ordinary
+module in the program's scope chain (top-level declarations of the including package are
+visible inside it) and does not inherit the including package's `use` aliases. A
+malformed manifest, a missing dependency directory, manifest or root source, a name or
+version mismatch, an ambiguous duplicate path or a cycle is `E2007`. Local path
+dependencies only: there is no registry and no network fetching. There is no conditional
+compilation.
 
 ## 4. Types
 
@@ -684,6 +707,10 @@ An LLM writing Cairn MUST:
    type takes scalar parameters only and returns a scalar; a type parameter is a bare
    scalar type name; a non-`pub` module member is used only inside its module; a `use`
    applies only after it in its module and needs a visible target.
+8. Declare local path dependencies only in `cairn.toml` beside the main source (`[package]`
+   name and version, `[dependencies]` `name = { path = "..." }`); a dependency directory
+   has its own `cairn.toml` and a root source `<name>.crn`. Never reference a package
+   registry or network fetch, and keep manifests strict (no unknown sections or keys).
 
 Illegal (do not emit):
 
@@ -728,6 +755,7 @@ A source file is valid Cairn 0.2 if every box ticks:
 - [ ] A generic function declares its type parameters `fn name<T, ...>` as bare scalar type names, each the whole type of at least one parameter, and every call's concrete types are inferable and consistent (§6.7)
 - [ ] A non-`pub` module member is used only inside its defining module or a module nested in it, nested `mod` blocks name `outer::inner::member`, and no module path is declared twice or collides (`E3051`, `E3052`; §3)
 - [ ] Every `mod name;` has a `name.crn` or `name/mod.crn` file beside its source (no cycles), and every `use path [as alias];` names a declared visible target after the `use` and binds a fresh name in its module (`E2001`, `E3007`, `E3051`, `E3006`; §3)
+- [ ] Every `cairn.toml` names `[package]` name and version, every dependency key matches its directory's package name (and version pin when given), has a `<name>.crn` root source, and forms no cycle (`E2007`; §3)
 - [ ] Every `i64`/`f64` crossing is an explicit `as` cast; no implicit mix (`E3019`/`E3020`)
 - [ ] Every `usize`/`u8`/`u32`/`u64` value is non-negative and within its range (`E3022`/`E3023`/`E1003`)
 - [ ] Float literals are finite and use digits on both sides of the dot
@@ -743,12 +771,13 @@ Non-goals for 0.2.0 (explicit): `u64` operator typing (the `u*` builtins carry t
 unsigned comparison, division, remainder and logical shift), classes, interfaces,
 pointers, generic structs or enums, explicit type arguments at call sites, closures, extern
 callbacks, a generic `Result` or `Option`, exceptions, threads, GC,
-conditional compilation, package manifests, `pub use` re-exports, wildcard `use`,
-dynamic libraries, Linux `extern` imports, and any standard library beyond the builtins
-`capabilities` publishes. `f64`, `usize`, `u8`, `u32`, `u64`, compact array element
-sizes, structs, enums, `match`, `const` tables, slices, `extern`, `import`, inline `mod`
-blocks with `pub` visibility and nested modules, file modules (`mod name;`), `use`
-aliases, function values and monomorphised generic functions are part of 0.2.0.
+conditional compilation, a package registry or network dependency fetching, `pub use`
+re-exports, wildcard `use`, dynamic libraries, Linux `extern` imports, and any standard
+library beyond the builtins `capabilities` publishes. `f64`, `usize`, `u8`, `u32`,
+`u64`, compact array element sizes, structs, enums, `match`, `const` tables, slices,
+`extern`, `import`, inline `mod` blocks with `pub` visibility and nested modules, file
+modules (`mod name;`), `use` aliases, local path packages (`cairn.toml`), function values
+and monomorphised generic functions are part of 0.2.0.
 
 ## 17. Stability and deprecation
 

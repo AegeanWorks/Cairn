@@ -22,6 +22,7 @@ pub mod image;
 pub mod lexer;
 pub mod listing;
 pub mod machine;
+pub mod manifest;
 pub mod optimize;
 pub mod pe;
 pub mod parallel;

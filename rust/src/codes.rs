@@ -31,6 +31,7 @@ pub const REGISTRY: &[Code] = &[
     Code::new("E2004", "parser", "Expression statement with no effect"),
     Code::new("E2005", "parser", "For range missing '..' or '..='"),
     Code::new("E2006", "parser", "Expression nests too deeply"),
+    Code::new("E2007", "parser", "Package manifest or dependency error"),
     Code::new("E3001", "semantics", "Duplicate function"),
     Code::new("E3003", "semantics", "Unknown function"),
     Code::new("E3004", "semantics", "Wrong argument count"),

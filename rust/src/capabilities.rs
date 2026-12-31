@@ -238,6 +238,13 @@ fn capabilities() -> Json {
             ("imports", Json::string("top-level import \"relative/path.crn\"; includes that file once (diamond-deduplicated, cycle-checked) before parsing")),
             ("use", Json::string("'use path::to::member [as alias];' at top level or inside a mod body binds the alias (or the last path segment) to that member or module in the current module and its nested modules (ADR-740); the target must be declared (E3007) and visible from the using module (E3051); a bound name declared twice or colliding with a member of the same module is E3006; local bindings shadow aliases; a module alias qualifies paths (g::Point, g::f()) and member aliases work in calls, constants, constant tables, types, constructors, variants and match arms; the use applies only to declarations after it in the file; 'pub use' re-exports are rejected (E2001)")),
         ])),
+        ("packages", object(vec![
+            ("manifest", Json::string("cairn.toml beside the main source: [package] name = \"pkg\" and version = \"0.1.0\", optional [dependencies] with one line per dependency 'name = { path = \"relative/dir\" }' or with ', version = \"x.y.z\"' (ADR-741); only [package] and [dependencies] sections are accepted, comments start with '#'")),
+            ("dependencies", Json::string("local path dependencies only: each dependency directory carries its own cairn.toml (same name and, when pinned, the requested version) and its root source '<name>.crn' beside it; registry and network fetching do not exist")),
+            ("resolution", Json::string("deterministic dependency-first order: a dependency's own dependencies are resolved before it, declaration order breaks ties, visited directories are canonicalized; duplicate dependency names with different paths and cycles are E2007")),
+            ("exposure", Json::string("each dependency root source is expanded (imports and 'mod name;' file modules relative to that source) and wrapped as a top-level 'mod name { ... }' block before the main source: pub members are usable as name::member or through 'use name::member;', non-pub members stay private (E3051), and a dependency module name colliding with a local module is E3052")),
+            ("errors", Json::string("a malformed manifest, missing dependency directory/manifest/root source, name or version mismatch, duplicate path or cycle is E2007")),
+        ])),
         ("core", object(vec![
             ("file", Json::string("lib/core.crn")),
             ("convention", Json::string("prepend the fragment to a program; it has no main")),

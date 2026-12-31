@@ -28,6 +28,7 @@ pub mod leaf_pad;
 pub mod machine;
 pub mod modules;
 pub mod optimize;
+pub mod packages;
 pub mod parallel;
 pub mod runtime;
 pub mod sema;

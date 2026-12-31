@@ -662,13 +662,15 @@ impl Analyzer {
         self.collect_structs(program, path);
         self.collect_enums(program, path);
         self.resolve_aggregates(program, path);
+        // Modules before members: a duplicate module path (E3052) outranks
+        // duplicate function or constant names inside the two blocks.
+        self.collect_modules(program, path);
         self.collect_functions(program, path);
         // Generic templates live in `self.generics` from here on (ADR-738):
         // only their concrete instantiations are checked and emitted.
         program.functions.retain(|function| function.type_params.is_empty());
         self.collect_externs(program, path);
         self.collect_consts(program, path);
-        self.collect_modules(program, path);
         self.collect_uses(program, path);
         self.check_entry_point(program, path);
         let mut index = 0usize;
@@ -713,12 +715,17 @@ impl Analyzer {
                 continue;
             }
             seen.insert(module.as_ref(), ());
-            if self.arities.contains_key(module.as_ref())
-                || self.struct_id(module.as_ref()).is_some()
-                || self.enum_id(module.as_ref()).is_some()
-                || self.consts.contains_key(module.as_ref())
-                || self.externs.contains_key(module.as_ref())
-            {
+            // Checked against the program's own declaration lists (not the
+            // analyzer tables): collect_modules runs before functions, externs
+            // and constants are collected so a duplicate module path is
+            // reported before duplicate-member errors inside it.
+            let collides = module.as_ref() == "Outcome"
+                || program.functions.iter().any(|function| function.name == *module)
+                || program.structs.iter().any(|declared| declared.name == *module)
+                || program.enums.iter().any(|declared| declared.name == *module)
+                || program.consts.iter().any(|declared| declared.name == *module)
+                || program.externs.iter().any(|declared| declared.name == *module);
+            if collides {
                 self.report(
                     "E3052",
                     &format!("'{}' is both a module and another declaration", module),

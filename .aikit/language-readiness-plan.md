@@ -330,6 +330,15 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
       `cairn.toml`, local path dependencies) and 5c (user stdlib package).
   - **5b - packages**: a manifest (`cairn.toml` with name, version, dependencies), local
     path dependencies and deterministic resolution; registry/network fetching out of scope.
+    - **Landed (2026-12-31, ADR-741)**: `cairn.toml` beside the main source with strict
+      `[package]` name/version and `[dependencies]` `name = { path, version? }` entries;
+      local path dependencies only, resolved deterministically dependency-first with
+      canonical-directory deduplication, cycle and duplicate-path checks (E2007); each
+      dependency root `<name>.crn` is expanded (imports/file modules relative to itself)
+      and wrapped as a top-level `mod <name>` block before the main source, so `pub`
+      members are callable as `name::member` or via `use`, private members stay private
+      (E3051), and name collisions with local modules are E3052. Still open in M5: 5c
+      user stdlib package.
   - **5c - libraries**: define a real user stdlib package (new files over the builtin
     surface) and separately decide whether the compiler core in `lib/core.crn` becomes
     modular/importable. Do not move the compiler core into a user package without that

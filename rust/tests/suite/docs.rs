@@ -415,6 +415,27 @@ fn capabilities_and_docs_publish_file_modules_and_use_aliases() {
 }
 
 #[test]
+fn capabilities_and_docs_publish_packages() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"packages\": {"), "capabilities omits the packages object");
+    assert!(json.contains("\"manifest\": \"cairn.toml beside the main source: [package] name ="));
+    assert!(json.contains("local path dependencies only: each dependency directory carries its own cairn.toml"));
+    assert!(json.contains("\"errors\": \"a malformed manifest, missing dependency directory/manifest/root source, name or version mismatch, duplicate path or cycle is E2007\""));
+    assert!(json.contains("\"code\": \"E2007\""));
+    assert!(json.contains("\"summary\": \"Package manifest or dependency error\""));
+    let spec = spec();
+    assert!(spec.contains("A package is a directory carrying `cairn.toml` beside its sources (ADR-741)"));
+    assert!(spec.contains("Declare local path dependencies only in `cairn.toml` beside the main source"));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("- Packages: a `cairn.toml` beside the main source declares `[package]`"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("| E2007 | Package manifest or dependency error |"));
+    assert!(readme.contains("- **Packages**: a `cairn.toml` beside the source declares `[package]` name/version"));
+}
+
+#[test]
 fn capabilities_and_docs_publish_bounds_check_elision() {
     let json = cairn_rs::capabilities::capabilities_json();
     assert!(json.contains("\"bounds_elision\": \"a counted loop (while i < N, N positive literal;"));

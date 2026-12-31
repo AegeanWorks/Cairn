@@ -130,6 +130,10 @@ fn main() -> i64 {
   duplicate or colliding module names are E3052. `mod name;` reads `name.crn` or
   `name/mod.crn` beside the source; `use path [as alias];` binds a member or module alias
   in this module and its nested modules (E3007/E3051/E3006).
+- **Packages**: a `cairn.toml` beside the source declares `[package]` name/version and
+  `[dependencies]` `name = { path = "relative/dir" }` (optional `version` pin). Each local
+  dependency's `name.crn` (beside its own `cairn.toml`) becomes a top-level `mod name` block;
+  transitive dependencies resolve deterministically; manifest or dependency errors are E2007.
 - **Operators**, C precedence: `|| && | ^ & == != < <= > >= << >> + - * / %`, unary `- ! ~`.
 - **Builtins**: `print(x)` writes the decimal form and a newline, and returns `x`;
   `print_char(c)` writes the low byte of `c` (no newline), `print_hex(x)` writes `x` in
@@ -238,6 +242,7 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E2004 | Expression statement with no effect |
 | E2005 | For range missing `..` or `..=` |
 | E2006 | Expression nests too deeply |
+| E2007 | Package manifest or dependency error |
 | E3001 | Duplicate function |
 | E3003 | Unknown function |
 | E3004 | Wrong argument count |
@@ -484,19 +489,13 @@ the 8 MiB stack reserve (ADR-068).
 ADR-111, ADR-213): each lowers to one x86-64 instruction, with popcount emitted inline
 rather than called. In this run each beats C by 25 to 91 percent and each is inside the
 band of C++ and Rust except `popcount`, which beats them by 49 and 32 percent. `rotl`
-lowers to one ROL (ADR-114), its hot loop shrank from 18 to 13 instructions (ADR-115,
-ADR-116) and to 10 after single-read substitution (ADR-204), counted-loop duplication
-(ADR-209) took it 6.6 percent lower, ADR-224 made the masked accumulator update in its
-own register (4.2 to 5.1 percent fewer cycles), ADR-225 masks once per pair (neutral on
-rotl because the variable rotate is the bottleneck but 5.8 percent fewer cycles on
-bswap), ADR-226 and ADR-227 copy the short body eight times so the loop pays one test
-per eight iterations, and ADR-232 shares the group's `i >> 3`: 7.75 instructions per
-iteration instead of 9.5, about 19 percent fewer cycles than before ADR-232 and about 27
-percent less than the loop that produced the table row. In this record's run rotl was 4
-percent behind C and 6 percent behind Rust, both inside the band; after ADR-232 an
-interleaved same-window run put it 19 percent ahead of Rust and 28 percent ahead of
-C and C++. `binary_gcd` shifts two bits per test after ADR-207 and here beats C, C++ and
-Rust by 22, 22 and 11 percent. `mandelbrot`'s inner loop runs 19 instructions per iteration
+lowers to one ROL (ADR-114); successive loop, masking and unrolling passes (ADR-115,
+ADR-116, ADR-204, ADR-209, ADR-224 through ADR-232) brought it to 7.75 instructions per
+iteration instead of 9.5, about 27 percent fewer cycles than the table-row loop. In this
+record's run rotl was 4 percent behind C and 6 percent behind Rust (inside the band);
+after ADR-232 an interleaved run put it 19 percent ahead of Rust and 28 percent ahead of
+C and C++. `binary_gcd` shifts two bits per test after ADR-207 and beats C, C++ and Rust
+by 22, 22 and 11 percent. `mandelbrot`'s inner loop runs 19 instructions per iteration
 after the cqo division change (ADR-212), the same count GCC emits.
 
 The 86b54cd record has no loss outside the 10 percent band: C 12 wins, 12 ties; C++ 10 wins,
@@ -870,6 +869,7 @@ cairn/
 │   │       ├── machine.rs
 │   │       ├── modules.rs
 │   │       ├── optimize.rs
+│   │       ├── packages.rs
 │   │       ├── parallel.rs
 │   │       ├── runtime.rs
 │   │       ├── sema.rs

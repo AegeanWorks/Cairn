@@ -8,18 +8,18 @@
 
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `8`
-- **Total Rust Modules**: `79`
+- **Total Rust Modules**: `80`
 - **Total Python Classes**: `1`
 - **Total Python Top-Level Functions**: `51`
 - **Total Python Class Methods**: `0`
 - **Total Python Source Lines**: `1932`
-- **Total Rust Types**: `48`
-- **Total Rust Public Functions**: `341`
-- **Total Rust Source Lines**: `48727`
+- **Total Rust Types**: `52`
+- **Total Rust Public Functions**: `345`
+- **Total Rust Source Lines**: `49192`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`8` module(s)), rust (`79` module(s))
-- **Not indexed by this map**: cpp (`94` file(s)), rust test sources (`40` file(s) under `tests/`, skipped by design)
+- **Indexed**: python (`8` module(s)), rust (`80` module(s))
+- **Not indexed by this map**: cpp (`94` file(s)), rust test sources (`41` file(s) under `tests/`, skipped by design)
 
 > Only the languages listed under Indexed are catalogued. A language above is reported as not indexed, never as verified by this map.
 
@@ -247,7 +247,7 @@
 
 ### `benchmarks/xorshift.rs` (13 lines)
 
-### `rust/src/builder.rs` (334 lines)
+### `rust/src/builder.rs` (390 lines)
 > Build pipeline: source text to executable bytes.
 - **Types**: `Build`
 - **Functions**: `has_aggregates`, `compile_source`, `expand_imports_owned`, `compile_source_for`, `compile_source_for_owned`, `output_path`, `write_executable`
@@ -256,7 +256,7 @@
 > The incremental build cache (ADR-424).
 - **Functions**: `key`, `entry`, `lookup`, `store`
 
-### `rust/src/capabilities.rs` (694 lines)
+### `rust/src/capabilities.rs` (701 lines)
 > The machine-readable description of the compiler surface.
 - **Functions**: `capabilities_json`
 
@@ -273,7 +273,7 @@
 > Code generation helpers: the pure layer before the `CodeGenerator` class.
 - **Functions**: `function_label`, `slot_offset`, `array_element_base`, `align16`, `slot_of`, `is_leaf`, `has_lowering_call`, `shape_equal`, `rotate_count`, `is_plus_step`, `magic_division_parameters`
 
-### `rust/src/codes.rs` (145 lines)
+### `rust/src/codes.rs` (146 lines)
 > The diagnostic code registry: one record per code the compiler can emit.
 - **Types**: `Code`
 - **Functions**: `by_code`, `codes_by_stage`, `codes_in_source`
@@ -310,7 +310,7 @@
 - **Types**: `Token`, `Lexer`
 - **Functions**: `is_symbol`, `is_keyword`, `new`, `eof_token`, `next_token_result`, `tokenize`, `tokenize`
 
-### `rust/src/lib.rs` (38 lines)
+### `rust/src/lib.rs` (39 lines)
 > The Cairn compiler.
 
 ### `rust/src/listing.rs` (63 lines)
@@ -324,6 +324,11 @@
 
 ### `rust/src/main.rs` (1334 lines)
 > Entry point for the Rust compiler: the user-facing commands and the canonical
+
+### `rust/src/manifest.rs` (393 lines)
+> Package manifests (`cairn.toml`) and local path dependencies (ADR-741).
+- **Types**: `Manifest`, `Dependency`, `ResolvedPackage`, `PackageError`
+- **Functions**: `manifest_beside`, `parse_manifest`, `load_manifest`, `resolve_dependencies`
 
 ### `rust/src/optimize.rs` (4813 lines)
 > Optimiser core: constant folding and provably safe algebraic identities.
@@ -354,7 +359,7 @@
 > Runtime helpers emitted into every executable.
 - **Functions**: `emit_arg_fill`, `emit_argc`, `emit_arg_byte`, `emit_read_char`, `emit_out_flush`, `emit_out_append`, `emit_out_flush_work_linux`, `emit_div_zero_linux`, `emit_linux_stubs`, `emit_argc_linux`, `emit_arg_byte_linux`, `emit_read_char_linux`, `emit_out_flush_work`, `emit_print_i64`, `emit_print_char`, `emit_print_hex`, `emit_popcount`, `emit_clz`, `emit_print_str`, `emit_str_len`, `emit_str_byte`, `emit_div_zero`, `emit_print_float`, `emit_runtime`, `emit_all`
 
-### `rust/src/sema.rs` (4751 lines)
+### `rust/src/sema.rs` (4758 lines)
 > Semantic analysis: names, arity, mutability and return-path checks.
 - **Types**: `Analyzer`
 - **Functions**: `builtin_arity`, `return_uses_sret`, `new`, `analyze`, `emitted_return`, `analyze`, `analyze_source`
