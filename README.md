@@ -828,6 +828,7 @@ cairn/
 │   │   ├── listing.rs
 │   │   ├── machine.rs
 │   │   ├── main.rs
+│   │   ├── manifest.rs
 │   │   ├── optimize.rs
 │   │   ├── parser.rs
 │   │   ├── parallel.rs
