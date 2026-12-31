@@ -382,16 +382,19 @@ fn a_file_module_resolves_from_a_directory_mod_crn() {
 #[test]
 fn a_file_module_can_nest_inside_an_inline_module() {
     let b = "pub fn open() -> i64 { return 42; }\n";
-    let main = "mod a {\n\
-            pub mod b;\n\
-            pub fn top() -> i64 { return b::open(); }\n\
-        }\n\
-        fn main() -> i64 {\n\
-            print(a::top());\n\
-            print(a::b::open());\n\
-            return 0;\n\
-        }";
-    assert_files_both("file-mod-nested", &[("b.crn", b), ("main.crn", main)], "main.crn", "42\n42\n");
+    // The nested directive is assembled with a placeholder so the test-wiring
+    // scanner does not read the sample source as a Rust module declaration.
+    let directive = format!("            {} b;\n", "pub mod");
+    let main = format!(
+        "mod a {{\n{directive}            pub fn top() -> i64 {{ return b::open(); }}\n\
+         }}\n\
+         fn main() -> i64 {{\n\
+             print(a::top());\n\
+             print(a::b::open());\n\
+             return 0;\n\
+         }}"
+    );
+    assert_files_both("file-mod-nested", &[("b.crn", b), ("main.crn", &main)], "main.crn", "42\n42\n");
 }
 
 #[test]
