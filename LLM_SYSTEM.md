@@ -105,7 +105,14 @@ return 0;
   `a::b::member` paths; a nested module is private unless `pub mod`. Inside a module an
   unqualified member name (call, type, constructor, variant, match arm, const or const
   table) resolves to the enclosing module first. A duplicate or colliding module path
-  is E3052.
+  is E3052. A line `mod name;` (or `pub mod name;`, any indent) reads `name.crn` (or
+  `name/mod.crn`) beside the source and expands it as an inline module; a missing file or
+  cycle is E2001. `use path::to::member [as alias];` (top level or inside a `mod` body)
+  binds the alias or last segment in that module and its nested modules for the rest of
+  the file: a member (fn/const/table/struct/enum/variant) becomes callable unqualified, a
+  module alias qualifies paths (`use geo as g;` gives `g::Point`, `g::f()`). The target
+  must be declared (E3007) and visible (E3051); a duplicate or colliding bound name is
+  E3006; local bindings shadow member aliases; `pub use` is E2001.
 
 ## Builtins (the whole standard library)
 Printers (return their argument): `print(x)` decimal + newline; `print_char(c)` one byte,
@@ -149,16 +156,17 @@ condition is `E3020`). One statement per idea; a bare expression must be a call.
 ## What does not exist
 String variables (use read-only string literals or `[]u8` byte slices), classes,
 interfaces, pointers, generic structs or enums, closures, extern callbacks, `Result` and exceptions,
-`use`, packages and file-based modules, `#if target`, threads,
+packages, `pub use` re-exports, wildcard `use`, `#if target`, threads,
 GC, or any builtin beyond the list above. There is no implicit int/float conversion.
 `u64` operators remain signed/bit-pattern in 0.2.0; the `u*` builtins carry the
 unsigned operations. Inline `mod name { ... }` blocks with `pub` visibility and
-nested modules, top-level `import "relative/path.crn";`, `struct`, `enum`, `match`,
+nested modules, file modules (`mod name;`), `use` aliases, top-level
+`import "relative/path.crn";`, `struct`, `enum`, `match`,
 `const` tables, slices and compact array element sizes (1 byte for u8, 4 for u32, 8
 otherwise) are part of 0.2.0.
 
 ## Forbidden emissions
-`function func def impl trait dyn unsafe use #if $name ->method`
+`function func def impl trait dyn unsafe #if $name ->method pub use`
 any type besides `i64`, `f64`, `usize`, `u8`, `u32`, `u64`, `[N]T`, `[]T`, a declared
 `struct` or a declared `enum`, any shadowing, any implicit conversion between `i64`
 and `f64`. `extern` is only the top-level `extern fn` declaration, and `match` is

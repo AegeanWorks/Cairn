@@ -9,7 +9,7 @@ use crate::image::FastMap;
 use std::mem::ManuallyDrop;
 use std::borrow::Cow;
 use crate::lexer::{Lexer, Token};
-use crate::syntax::{Block, ConstDecl, EnumDecl, Expr, ExternDecl, FieldDecl, Function, MatchArm, Op, Parameter, Program, Stmt, StructDecl, VariantDecl};
+use crate::syntax::{Block, ConstDecl, EnumDecl, Expr, ExternDecl, FieldDecl, Function, MatchArm, Op, Parameter, Program, Stmt, StructDecl, UseDecl, VariantDecl};
 
 /// The smallest i64, spelled as negated `2**63` in source.
 pub const INT64_MIN: i128 = -9_223_372_036_854_775_808;
@@ -100,6 +100,9 @@ pub struct Parser {
     /// empty at top level (ADR-739): unqualified member type names resolve
     /// against this prefix first.
     module_prefix: String,
+    /// Every `use` declaration parsed so far, in source order (ADR-740): the
+    /// module alias lookup walks this list by enclosing module scope.
+    uses: Vec<UseDecl>,
     /// True while parsing without a prescan: type names not yet declared are
     /// recorded in `pending_types` instead of failing at once.
     deferred_types: bool,
@@ -351,6 +354,7 @@ impl Parser {
             declared_structs: default_declared_structs(),
             type_params: FastMap::default(),
             module_prefix: String::new(),
+            uses: Vec::new(),
             deferred_types: false,
             pending_types: Vec::new(),
         }
@@ -402,6 +406,7 @@ impl Parser {
             declared_structs,
             type_params: FastMap::default(),
             module_prefix: String::new(),
+            uses: Vec::new(),
             deferred_types,
             pending_types: Vec::new(),
         };
@@ -545,6 +550,10 @@ impl Parser {
                 if first_span.is_none() { first_span = Some(function.span); }
                 last_span = Some(function.span);
                 functions.push(function);
+            } else if self.peek().is_keyword("use") {
+                let declared = self.parse_use()?;
+                if first_span.is_none() { first_span = Some(declared.span); }
+                last_span = Some(declared.span);
             } else {
                 return Err(self.expected("a function, starting with 'fn'"));
             }
@@ -553,11 +562,13 @@ impl Parser {
             (Some(first), Some(last)) => Span::join(first, last),
             _ => self.peek().span,
         };
-        Ok(Program { span, functions, structs, enums, consts, externs, private, modules })
+        Ok(Program { span, functions, structs, enums, consts, externs, private, modules,
+                     uses: std::mem::take(&mut self.uses) })
     }
 
     /// Whether the current token is a declaration keyword `pub` may introduce
-    /// (`fn`, `struct`, `enum`, `const`, `extern` or `mod`).
+    /// (`fn`, `struct`, `enum`, `const`, `extern` or `mod`); `use` is
+    /// deliberately absent while `pub use` re-exports are unsupported.
     fn at_declaration_keyword(&self) -> bool {
         self.peek().is_keyword("fn")
             || self.peek().is_keyword("struct")
@@ -722,6 +733,9 @@ impl Parser {
                    variant_text = std::borrow::Cow::Owned(format!("{}::{}", variant_text, member.text));
                    arm_span = Span::join(arm_span, member.span);
                }
+            if variant_text.contains("::") {
+                variant_text = std::borrow::Cow::Owned(self.rewrite_use_prefix(&variant_text));
+            }
             let mut bindings = Vec::new();
             if self.peek().is_symbol("(") {
                 self.advance();
@@ -869,6 +883,16 @@ impl Parser {
                 declared.name = std::borrow::Cow::Owned(format!("{}{}", prefix, declared.name));
                 if !public { private.push(declared.name.clone()); }
                 externs.push(declared);
+            } else if self.peek().is_keyword("use") {
+                // `use` is scoped to this module and the modules nested in it;
+                // the declaration list is collected program-wide by the parser
+                // and validated in sema (ADR-740).
+                if public {
+                    return Err(self.expected("a declaration other than 'use' after 'pub'"));
+                }
+                let declared = self.parse_use()?;
+                if first_span.is_none() { first_span = Some(declared.span); }
+                last_span = Some(declared.span);
             } else if self.peek().is_keyword("mod") {
                 // A nested inline module: `mod a { mod b { ... } }` gives
                 // `a::b::member` paths (ADR-739). The nested module itself is
@@ -899,7 +923,75 @@ impl Parser {
             (Some(first), Some(last)) => Span::join(Span::join(start.span, close.span), Span::join(first, last)),
             _ => Span::join(start.span, close.span),
         };
-        Ok(Program { span, functions, structs, enums, consts, externs, private, modules })
+        Ok(Program { span, functions, structs, enums, consts, externs, private, modules, uses: Vec::new() })
+    }
+
+    /// `use path::to::member [as alias];` (ADR-740): the bound name (`alias` or
+    /// the last path segment) joins the parser's `declared_structs` so the type
+    /// position accepts it; sema validates the target and resolves the alias.
+    fn parse_use(&mut self) -> Result<UseDecl, DiagnosticError> {
+        let start = self.expect_keyword("use")?;
+        let first = self.expect_ident("a name after 'use'")?;
+        let mut path = first.text.to_string();
+        loop {
+            let colon = self.peek().is_symbol(":")
+                && self.nth(1).map(|t| t.is_symbol(":")) == Some(true)
+                && self.nth(2).map(|t| t.kind == "ident") == Some(true);
+            if !colon { break; }
+            self.advance();
+            self.advance();
+            let member = self.expect_ident("a name after '::'")?;
+            path.push_str("::");
+            path.push_str(&member.text);
+        }
+        let bound = if self.peek().is_keyword("as") {
+            self.advance();
+            self.expect_ident("an alias after 'as'")?.text
+        } else {
+            Cow::Owned(path.rsplit("::").next().unwrap_or(&path).to_string())
+        };
+        let semi = self.expect_symbol(";")?;
+        let module: Cow<'static, str> =
+            Cow::Owned(self.module_prefix.trim_end_matches("::").to_string());
+        self.declared_structs.insert(bound.clone(), ());
+        let declared = UseDecl {
+            span: Span::join(start.span, semi.span),
+            module,
+            path: Cow::Owned(path),
+            bound,
+        };
+        self.uses.push(declared.clone());
+        Ok(declared)
+    }
+
+    /// Rewrite a qualified name's leading module alias (`g::member` with
+    /// `use geo as g;`) to its canonical path using the parser's `use` list in
+    /// enclosing-module scope (ADR-740). Local bindings cannot shadow a
+    /// qualified path, so this is purely syntactic.
+    fn rewrite_use_prefix(&self, name: &str) -> String {
+        let Some((first, rest)) = name.split_once("::") else {
+            return name.to_string();
+        };
+        if self.uses.is_empty() {
+            return name.to_string();
+        }
+        let mut scope: Option<&str> = Some(self.module_prefix.trim_end_matches("::"));
+        while let Some(module) = scope {
+            if let Some(decl) = self.uses.iter().rev()
+                .find(|decl| decl.module == module && decl.bound == first)
+            {
+                return format!("{}::{}", decl.path, rest);
+            }
+            scope = if module.is_empty() {
+                None
+            } else {
+                match module.rfind("::") {
+                    Some(index) => Some(&module[..index]),
+                    None => Some(""),
+                }
+            };
+        }
+        name.to_string()
     }
 
     /// `fn name(a: i64, ...) -> i64 { ... }`.
@@ -1193,6 +1285,10 @@ impl Parser {
                     break;
                 }
             }
+            // A module alias prefix (`g::Point` with `use geo as g;`) rewrites
+            // to its canonical type name before the declared-name check
+            // (ADR-740).
+            qualified = self.rewrite_use_prefix(&qualified);
             if !self.declared_structs.contains_key(qualified.as_str()) {
                 if self.deferred_types {
                     self.pending_types.push(Cow::Owned(qualified.clone()));
@@ -1799,6 +1895,11 @@ impl Parser {
                         let member = self.advance();
                         name = std::borrow::Cow::Owned(format!("{}::{}", name, member.text));
                     }
+                }
+                // A module alias prefix (`use geo as g; g::member`) rewrites to
+                // its canonical path syntactically (ADR-740).
+                if name.contains("::") {
+                    name = std::borrow::Cow::Owned(self.rewrite_use_prefix(&name));
                 }
                 let mut primary = if self.peek().is_symbol("(") {
                     self.parse_call(span, name)?

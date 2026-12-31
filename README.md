@@ -127,7 +127,9 @@ fn main() -> i64 {
 - **Modules**: `mod name { ... }` registers members as `name::member`; `pub` makes a member visible
   outside, non-`pub` members are private to the module and its nested modules (E3051). Nested
   `mod` blocks give `a::b::member`; unqualified names resolve to the module first;
-  duplicate or colliding module names are E3052.
+  duplicate or colliding module names are E3052. `mod name;` reads `name.crn` or
+  `name/mod.crn` beside the source; `use path [as alias];` binds a member or module alias
+  in this module and its nested modules (E3007/E3051/E3006).
 - **Operators**, C precedence: `|| && | ^ & == != < <= > >= << >> + - * / %`, unary `- ! ~`.
 - **Builtins**: `print(x)` writes the decimal form and a newline, and returns `x`;
   `print_char(c)` writes the low byte of `c` (no newline), `print_hex(x)` writes `x` in
@@ -319,13 +321,13 @@ cargo test --quiet --manifest-path rust/Cargo.toml   # std-only Rust test suite
 aikit check cairn --strict   # every project gate on a clean tree
 ```
 
-- `capabilities.rs` builds its object from the constants the parser, sema, optimiser and
-  image use, so tests catch drift.
-- `codes.rs` is the diagnostic registry. Tests assert every code literal is registered,
-  and every registered code is published here and by `capabilities`.
-- `verify.rs` is pure over bytes and reports `V####` codes. Corruption tests in `rust/tests/suite/backend.rs` show broken signatures and sections by code.
+- `capabilities.rs` builds its object from compiler constants, so tests catch drift.
+- `codes.rs` is the registry: tests assert every emitted code is registered and
+  documented here and by `capabilities`.
+- `verify.rs` is pure over bytes and reports `V####` codes; `backend.rs` tests show broken
+  signatures and sections by code.
 - `listing.rs` prints the `.text` bytes grouped by owning label.
-- `rust/Cargo.toml` declares no dependencies; `rust/tests/suite/values.rs` enforces it.
+- `rust/Cargo.toml` has no dependencies; `values.rs` enforces it.
 
 ## How the compiler works
 
@@ -342,14 +344,14 @@ source.crn
 program.exe
 ```
 
-The backend is a byte emitter: `machine.rs` writes the encodings, `pe.rs` the image. Imports are
-limited to `GetStdHandle`, `WriteFile` and `ExitProcess` through an import table the writer builds.
-Builds are deterministic: timestamps are zero, so identical sources give identical bytes (tested).
+The backend is a byte emitter: `machine.rs` writes the encodings, `pe.rs` the image; imports
+are `GetStdHandle`, `WriteFile` and `ExitProcess` through a writer-built table. Timestamps are
+zero: identical sources give identical bytes (tested).
 
 ## The optimiser
 
-`optimize.rs` runs after semantic analysis and before code generation. It is conservative: a
-rewrite happens only when the result is byte-for-byte what the machine computes.
+`optimize.rs` runs after sema and before codegen. It is conservative: a rewrite happens only
+when the result is byte-for-byte what the machine computes.
 
 | Rewrite | Condition |
 |---|---|

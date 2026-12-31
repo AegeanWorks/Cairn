@@ -373,6 +373,21 @@ pub struct ExternDecl {
     pub return_type: Option<String>,
 }
 
+/// A `use path::to::member [as alias];` declaration (ADR-740): binds `bound`
+/// (the alias or the last path segment) to `path` in `module` and the modules
+/// nested in it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UseDecl {
+    pub span: Span,
+    /// Enclosing module path ("" at top level, "a::b" inside `mod a { mod b {`
+    /// or inside `mod a::b`-style nested blocks).
+    pub module: Cow<'static, str>,
+    /// The full member or module path named by the use (`math::add`, `geo`).
+    pub path: Cow<'static, str>,
+    /// The name bound in scope (`add`, or the alias after `as`).
+    pub bound: Cow<'static, str>,
+}
+
 /// A whole source file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Program {
@@ -388,4 +403,6 @@ pub struct Program {
     /// Every inline `mod` block as `(span, qualified name)`, nested ones
     /// included (`a`, `a::b`); sema refuses duplicate or colliding module paths.
     pub modules: Vec<(Span, Cow<'static, str>)>,
+    /// `use` declarations in source order (ADR-740).
+    pub uses: Vec<UseDecl>,
 }

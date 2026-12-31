@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use crate::diagnostics::{Diagnostic, DiagnosticError, Span};
 use crate::lexer::INT64_MAX;
-use crate::syntax::{Block, ConstDecl, Expr, Function, Program, Stmt};
+use crate::syntax::{Block, ConstDecl, Expr, Function, Program, Stmt, UseDecl};
 
 /// The whole standard library and each builtin's arity, in registry order.
 pub const BUILTINS: &[(&str, usize)] = &[
@@ -605,6 +605,9 @@ pub struct Analyzer {
     /// Module path of the function being checked ("" at top level, "a::b" for
     /// `a::b::f`; ADR-739): unqualified member names resolve against it first.
     current_module: String,
+    /// Validated `use` declarations (ADR-740): `bound` names `path` in
+    /// `module` and the modules nested in it.
+    uses: Vec<UseDecl>,
     bindings: FastMap<Cow<'static, str>, Binding>,
     binding_cache: [Option<(Cow<'static, str>, Binding)>; 4],
     binding_cache_slot: usize,
@@ -640,6 +643,7 @@ impl Analyzer {
             pending_instantiations: Vec::new(),
             private: FastMap::default(),
             current_module: String::new(),
+            uses: Vec::new(),
             bindings: FastMap::default(),
             binding_cache: [None, None, None, None],
             binding_cache_slot: 0,
@@ -651,6 +655,9 @@ impl Analyzer {
 
     /// Check the whole program; return every diagnostic at once if any was found.
     pub fn analyze(mut self, program: &mut Program, path: &str) -> Result<(), DiagnosticError> {
+        // `use` aliases in declaration type positions are rewritten to their
+        // canonical member paths before layouts are collected (ADR-740).
+        apply_type_uses(program);
         self.predeclare_outcome();
         self.collect_structs(program, path);
         self.collect_enums(program, path);
@@ -662,6 +669,7 @@ impl Analyzer {
         self.collect_externs(program, path);
         self.collect_consts(program, path);
         self.collect_modules(program, path);
+        self.collect_uses(program, path);
         self.check_entry_point(program, path);
         let mut index = 0usize;
         loop {
@@ -728,6 +736,13 @@ impl Analyzer {
     /// it. A qualified path is checked at every prefix, so a public member of
     /// a private module is hidden from outside.
     fn member_accessible(&self, path: &str) -> bool {
+        self.member_accessible_from(path, &self.current_module)
+    }
+
+    /// Visibility of `path` for a declaration in module `from` (ADR-739): a
+    /// private member (or private nested module) is visible only from its
+    /// parent module and the modules nested in it.
+    fn member_accessible_from(&self, path: &str, from: &str) -> bool {
         let mut candidate = path;
         loop {
             if self.private.contains_key(candidate) {
@@ -738,17 +753,114 @@ impl Analyzer {
                 if parent.is_empty() {
                     return true;
                 }
-                let current = self.current_module.as_str();
-                return current == parent
-                    || (current.len() > parent.len()
-                        && current.starts_with(parent)
-                        && current.as_bytes()[parent.len()] == b':');
+                return from == parent
+                    || (from.len() > parent.len()
+                        && from.starts_with(parent)
+                        && from.as_bytes()[parent.len()] == b':');
             }
             match candidate.rfind("::") {
                 Some(index) => candidate = &candidate[..index],
                 None => return true,
             }
         }
+    }
+
+    /// Register and validate `use` declarations (ADR-740): the path must name a
+    /// declared member or module (E3007 otherwise) visible from the module
+    /// that holds the use (E3051); a bound name may not be declared twice by
+    /// uses of the same module or collide with a declaration of that module
+    /// (E3006).
+    fn collect_uses(&mut self, program: &Program, path: &str) {
+        let mut seen: FastMap<(&str, &str), ()> = FastMap::default();
+        for declared in &program.uses {
+            let exists = self.module_member_exists(&declared.path)
+                || program.modules.iter().any(|(_, name)| name == &declared.path)
+                || program.private.iter().any(|name| name == &declared.path);
+            if !exists {
+                self.report(
+                    "E3007",
+                    &format!("'{}' is not declared", declared.path),
+                    "Name a declared module member or module, e.g. 'use math::add;'.",
+                    declared.span,
+                    path,
+                );
+                continue;
+            }
+            if !self.member_accessible_from(&declared.path, &declared.module) {
+                self.report(
+                    "E3051",
+                    &format!("'{}' is private to its module", declared.path),
+                    "Mark it 'pub' inside its 'mod' block to use it from outside.",
+                    declared.span,
+                    path,
+                );
+                continue;
+            }
+            if seen.contains_key(&(declared.module.as_ref(), declared.bound.as_ref())) {
+                self.report(
+                    "E3006",
+                    &format!("'{}' is already bound by another 'use'", declared.bound),
+                    "Give the second import an alias: 'use path::name as other;'.",
+                    declared.span,
+                    path,
+                );
+                continue;
+            }
+            let local_member = if declared.module.is_empty() {
+                declared.bound.to_string()
+            } else {
+                format!("{}::{}", declared.module, declared.bound)
+            };
+            if self.module_member_exists(&local_member)
+                || program.modules.iter().any(|(_, name)| name == &local_member)
+            {
+                self.report(
+                    "E3006",
+                    &format!("'{}' is already declared in this module", declared.bound),
+                    "Give the import an alias: 'use path::name as other;'.",
+                    declared.span,
+                    path,
+                );
+                continue;
+            }
+            seen.insert((declared.module.as_ref(), declared.bound.as_ref()), ());
+            self.uses.push(declared.clone());
+        }
+    }
+
+    /// Resolve a name through the `use` declarations in scope for the module
+    /// being checked, innermost module first (ADR-740): `add` bound by `use
+    /// math::add;` answers `math::add`; a module alias prefix `g::sum` answers
+    /// `geo::sum` (the parser already rewrote qualified prefixes; this covers
+    /// names built after parsing).
+    fn use_target(&self, name: &str) -> Option<Cow<'static, str>> {
+        if self.uses.is_empty() {
+            return None;
+        }
+        let (first, rest) = match name.split_once("::") {
+            Some((first, rest)) => (first, Some(rest)),
+            None => (name, None),
+        };
+        let mut scope: Option<&str> = Some(self.current_module.as_str());
+        while let Some(module) = scope {
+            if let Some(decl) = self.uses.iter().rev()
+                .find(|decl| decl.module == module && decl.bound == first)
+            {
+                return Some(match rest {
+                    Some(rest) => Cow::Owned(format!("{}::{}", decl.path, rest)),
+                    None => decl.path.clone(),
+                });
+            }
+            scope = if module.is_empty() {
+                None
+            } else {
+                match module.rfind("::") {
+                    Some(index) => Some(&module[..index]),
+                    None => Some(""),
+                }
+            };
+        }
+        None
     }
 
     /// Whether `name` is a declared member of any kind in the program's tables
@@ -2378,13 +2490,17 @@ impl Analyzer {
         let enum_name = self.enum_names[id as usize].clone();
         let mut rewrite = None;
         if let Expr::Call { name: callee, arguments, span } = value {
-            // Inside a module a variant of this enum may be written unqualified
-            // (`Dot(41)` for `geo::Dot`; ADR-739).
-            let index = layout.variants.iter().position(|(v, _)| v == callee).or_else(|| {
-                if callee.contains("::") {
+            // `use geo::Dot;` binds the variant constructor name to its
+            // canonical path (ADR-740); inside a module a variant of this enum
+            // may also be written unqualified (`Dot(41)` for `geo::Dot`;
+            // ADR-739).
+            let aliased = self.use_target(callee);
+            let callee_path = aliased.as_deref().unwrap_or(callee.as_ref());
+            let index = layout.variants.iter().position(|(v, _)| v == callee_path).or_else(|| {
+                if callee_path.contains("::") {
                     None
                 } else {
-                    layout.variants.iter().position(|(v, _)| v.rsplit("::").next() == Some(callee.as_ref()))
+                    layout.variants.iter().position(|(v, _)| v.rsplit("::").next() == Some(callee_path))
                 }
             });
             if let Some(index) = index {
@@ -2502,8 +2618,12 @@ impl Analyzer {
         let saved = self.bindings.clone();
         let mut seen = vec![false; layout.variants.len()];
         for arm in arms.iter_mut() {
-            // Inside the enum's module an arm may name the variant unqualified
-            // (`Dot(v)` for `geo::Dot`; ADR-739).
+            // `use geo::Dot;` lets the arm name the variant through the alias
+            // (ADR-740); inside the enum's module an arm may also name the
+            // variant unqualified (`Dot(v)` for `geo::Dot`; ADR-739).
+            if let Some(target) = self.use_target(arm.variant.as_ref()) {
+                arm.variant = target;
+            }
             let mut index = self.variant_owners.get(arm.variant.as_ref())
                 .and_then(|&(owner, index)| (owner == binding.enum_id as usize).then_some(index));
             if index.is_none() && !arm.variant.contains("::") {
@@ -2602,11 +2722,14 @@ impl Analyzer {
     fn rewrite_struct_literal(&mut self, value: &mut Expr, type_name: &str, id: u16, path: &str) {
         let mut rewrite = None;
         if let Expr::Call { name: callee, arguments, span } = value {
-            // Inside a module the constructor may be written unqualified
-            // (`Point(...)` for `geo::Point`; ADR-739).
-            let short_match = !callee.contains("::")
-                && type_name.rsplit("::").next() == Some(callee.as_ref());
-            if callee.as_ref() == type_name || short_match {
+            // `use geo::Point;` binds the constructor name to its canonical
+            // path (ADR-740); inside a module the constructor may also be
+            // written unqualified (`Point(...)` for `geo::Point`; ADR-739).
+            let aliased = self.use_target(callee);
+            let callee_path = aliased.as_deref().unwrap_or(callee.as_ref());
+            let short_match = !callee_path.contains("::")
+                && type_name.rsplit("::").next() == Some(callee_path);
+            if callee_path == type_name || short_match {
                 // Keep the layout shared while checking arguments mutably.
                 let Some(layout) = self.structs.get(type_name).cloned() else { return };
                 if arguments.len() != layout.fields.len() {
@@ -3299,8 +3422,13 @@ impl Analyzer {
         // resolves to the enclosing module first (constants, constant tables,
         // helpers). Local bindings and builtins are never rewritten.
         if let Expr::Name { name, .. } = expression {
-            if !self.current_module.is_empty() && !is_builtin(name.as_ref()) {
+            // A local binding shadows module members and `use` aliases.
+            if !is_builtin(name.as_ref()) && !self.bindings.contains_key(name.as_ref()) {
                 if let Some(resolved) = self.resolve_scoped_name(name) {
+                    *name = resolved;
+                } else if let Some(resolved) = self.use_target(name) {
+                    // `use math::K;` or a module prefix in a constant's scope
+                    // (ADR-740).
                     *name = resolved;
                 }
             }
@@ -3697,8 +3825,10 @@ impl Analyzer {
         // module resolves to the module's table; a table private to another
         // module is refused.
         if let Expr::Name { name, span, .. } = operand.as_mut() {
-            if !self.current_module.is_empty() && !is_builtin(name.as_ref()) {
+            if !is_builtin(name.as_ref()) && !self.bindings.contains_key(name.as_ref()) {
                 if let Some(resolved) = self.resolve_scoped_name(name) {
+                    *name = resolved;
+                } else if let Some(resolved) = self.use_target(name) {
                     *name = resolved;
                 }
             }
@@ -3792,6 +3922,16 @@ impl Analyzer {
 
     /// A name must be a declared local; a builtin is callable but not a value.
     fn check_name(&mut self, expression: &mut Expr, path: &str) {
+        // A `use` alias naming a function (`use math::double; let f: fn(i64) ->
+        // i64 = double;`) resolves before the value lookup; local bindings win
+        // (ADR-740).
+        if let Expr::Name { name, .. } = expression {
+            if self.lookup_binding(name).is_none() && !is_builtin(name.as_ref()) {
+                if let Some(resolved) = self.use_target(name) {
+                    *name = resolved;
+                }
+            }
+        }
         if let Expr::Name { name, span, .. } = expression {
             if self.const_table(name).is_some() {
                 self.report("E3040", &format!("'{}' is a constant table", name), "Index it, pass it to an '[N]T' parameter, or slice it with 'a[..]'.", *span, path);
@@ -3996,8 +4136,13 @@ impl Analyzer {
         // only from inside its defining module.
         {
             let Expr::Call { name, span, .. } = expression else { return };
-            if !is_builtin(name.as_ref()) {
+            // A local binding (a fn-typed value) shadows module members and
+            // `use` aliases; otherwise the enclosing module's own member wins,
+            // then a `use` alias in scope (ADR-739, ADR-740).
+            if !is_builtin(name.as_ref()) && self.lookup_binding(name).is_none() {
                 if let Some(resolved) = self.resolve_scoped_name(name) {
+                    *name = resolved;
+                } else if let Some(resolved) = self.use_target(name) {
                     *name = resolved;
                 }
             }
@@ -4336,6 +4481,111 @@ impl Analyzer {
 impl Default for Analyzer {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// The enclosing module of a declared name (`a::b::f` -> `a::b`, top-level -> "").
+fn module_of(name: &str) -> &str {
+    match name.rfind("::") {
+        Some(index) => &name[..index],
+        None => "",
+    }
+}
+
+/// Rewrite `type_name` through the `use` aliases in scope for `module`
+/// (ADR-740): unqualified `Point` bound by `use geo::Point;` becomes
+/// `geo::Point`; a qualified prefix `g::Point` with `use geo as g;` becomes
+/// `geo::Point`. Scalars, slices, function types and pointer types are left
+/// untouched; a name without an alias keeps its meaning.
+fn rewrite_type_name_with_uses(uses: &[UseDecl], module: &str, type_name: &mut String) {
+    if uses.is_empty()
+        || is_scalar_type_name(type_name)
+        || type_name.starts_with("[]")
+        || type_name.starts_with("fn(")
+        || type_name.starts_with('*')
+    {
+        return;
+    }
+    let (first, rest) = match type_name.split_once("::") {
+        Some((first, rest)) => (first, Some(rest)),
+        None => (type_name.as_str(), None),
+    };
+    let mut scope: Option<&str> = Some(module);
+    while let Some(current) = scope {
+        if let Some(decl) = uses.iter().rev()
+            .find(|decl| decl.module == current && decl.bound == first)
+        {
+            *type_name = match rest {
+                Some(rest) => format!("{}::{}", decl.path, rest),
+                None => decl.path.to_string(),
+            };
+            return;
+        }
+        scope = if current.is_empty() {
+            None
+        } else {
+            match current.rfind("::") {
+                Some(index) => Some(&current[..index]),
+                None => Some(""),
+            }
+        };
+    }
+}
+
+fn apply_block_type_uses(uses: &[UseDecl], module: &str, block: &mut Block) {
+    for statement in &mut block.statements {
+        match statement {
+            Stmt::Let { type_name, .. } => rewrite_type_name_with_uses(uses, module, type_name),
+            Stmt::If { then_block, else_block, .. } => {
+                apply_block_type_uses(uses, module, then_block);
+                if let Some(other) = else_block {
+                    apply_block_type_uses(uses, module, other);
+                }
+            }
+            Stmt::While { body, .. } | Stmt::For { body, .. } => {
+                apply_block_type_uses(uses, module, body);
+            }
+            Stmt::Block(inner) => apply_block_type_uses(uses, module, inner),
+            Stmt::Match { arms, .. } => {
+                for arm in arms {
+                    apply_block_type_uses(uses, module, &mut arm.body);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Resolve declaration type names through `use` aliases before layouts are
+/// collected (ADR-740): struct fields, enum payloads, function signatures and
+/// local binding annotations. Value-position names resolve in sema where
+/// local bindings are visible and can shadow the alias.
+fn apply_type_uses(program: &mut Program) {
+    if program.uses.is_empty() {
+        return;
+    }
+    let uses = program.uses.clone();
+    for declared in &mut program.structs {
+        let module = module_of(&declared.name).to_string();
+        for field in &mut declared.fields {
+            rewrite_type_name_with_uses(&uses, &module, &mut field.type_name);
+        }
+    }
+    for declared in &mut program.enums {
+        let module = module_of(&declared.name).to_string();
+        for variant in &mut declared.variants {
+            for type_name in &mut variant.payload {
+                rewrite_type_name_with_uses(&uses, &module, type_name);
+            }
+        }
+    }
+    for function in &mut program.functions {
+        let module = module_of(&function.name).to_string();
+        rewrite_type_name_with_uses(&uses, &module, &mut function.return_type);
+        for parameter in &mut function.parameters {
+            rewrite_type_name_with_uses(&uses, &module, &mut parameter.type_name);
+        }
+        apply_block_type_uses(&uses, &module, &mut function.body);
     }
 }
 

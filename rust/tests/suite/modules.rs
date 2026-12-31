@@ -278,3 +278,273 @@ fn pub_requires_a_declaration_after_it() {
         "E2001"
     );
 }
+
+// ---------------------------------------------------------------------------
+// M5a-2 (ADR-740): file-based modules (`mod name;`) and `use` aliases.
+// ---------------------------------------------------------------------------
+
+/// Write `files` into a scratch folder and run `main` through the compiler
+/// binary, answering `(exit code, stdout, stderr)`.
+fn run_files(name: &str, files: &[(&str, &str)], main: &str, optimize: bool) -> (Option<i32>, String, String) {
+    let folder = scratch(name);
+    for (relative, contents) in files {
+        let path = folder.join(relative);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(&path, contents).unwrap();
+    }
+    let main_path = folder.join(main);
+    let mut command = std::process::Command::new(binary());
+    command.arg("run").arg(&main_path);
+    if !optimize {
+        command.arg("--no-optimize");
+    }
+    let output = command.output().expect("build the Rust binary before running this test");
+    let _ = std::fs::remove_dir_all(&folder);
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+fn assert_files_both(name: &str, files: &[(&str, &str)], main: &str, expected: &str) {
+    let (code, stdout, stderr) = run_files(&format!("{name}-opt"), files, main, true);
+    assert_eq!(code, Some(0), "optimised stderr: {stderr}");
+    assert_eq!(stdout, expected, "{name} optimised");
+    let (code, stdout, stderr) = run_files(&format!("{name}-raw"), files, main, false);
+    assert_eq!(code, Some(0), "unoptimised stderr: {stderr}");
+    assert_eq!(stdout, expected, "{name} unoptimised");
+}
+
+/// Run `check --json` on `main` and return the first diagnostic code (or
+/// "ok" when the source compiles).
+fn check_files_code(name: &str, files: &[(&str, &str)], main: &str) -> String {
+    let folder = scratch(name);
+    for (relative, contents) in files {
+        let path = folder.join(relative);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(&path, contents).unwrap();
+    }
+    let main_path = folder.join(main);
+    let output = std::process::Command::new(binary())
+        .arg("check")
+        .arg(&main_path)
+        .arg("--json")
+        .output()
+        .expect("build the Rust binary before running this test");
+    let _ = std::fs::remove_dir_all(&folder);
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    if text.contains("\"ok\": true") {
+        return "ok".to_string();
+    }
+    match text.find("\"code\": \"") {
+        Some(start) => text[start + 9..].chars().take_while(|c| *c != '"').collect(),
+        None => format!("no-code: {text}"),
+    }
+}
+
+#[test]
+fn a_file_module_resolves_beside_its_source() {
+    let math = "pub fn add(a: i64, b: i64) -> i64 { return a + b; }\n\
+        fn helper(n: i64) -> i64 { return n * 2; }\n\
+        pub fn twice(n: i64) -> i64 { return helper(n); }\n";
+    let main = "mod math;\n\
+        fn main() -> i64 {\n\
+            print(math::add(2, 3));\n\
+            print(math::twice(4));\n\
+            return 0;\n\
+        }";
+    assert_files_both("file-mod-basic", &[("math.crn", math), ("main.crn", main)], "main.crn", "5\n8\n");
+}
+
+#[test]
+fn a_file_module_resolves_from_a_directory_mod_crn() {
+    let tools = "pub mod deep { pub fn f() -> i64 { return 7; } }\n\
+        pub fn g() -> i64 { return deep::f() + 1; }\n";
+    let main = "mod tools;\n\
+        fn main() -> i64 {\n\
+            print(tools::deep::f());\n\
+            print(tools::g());\n\
+            return 0;\n\
+        }";
+    assert_files_both(
+        "file-mod-dir",
+        &[("tools/mod.crn", tools), ("main.crn", main)],
+        "main.crn",
+        "7\n8\n",
+    );
+}
+
+#[test]
+fn a_file_module_can_nest_inside_an_inline_module() {
+    let b = "pub fn open() -> i64 { return 42; }\n";
+    let main = "mod a {\n\
+            pub mod b;\n\
+            pub fn top() -> i64 { return b::open(); }\n\
+        }\n\
+        fn main() -> i64 {\n\
+            print(a::top());\n\
+            print(a::b::open());\n\
+            return 0;\n\
+        }";
+    assert_files_both("file-mod-nested", &[("b.crn", b), ("main.crn", main)], "main.crn", "42\n42\n");
+}
+
+#[test]
+fn a_file_module_keeps_private_members_private() {
+    let math = "fn hidden() -> i64 { return 1; }\n\
+        pub fn entry() -> i64 { return hidden(); }\n";
+    let files = [("math.crn", math), ("main.crn", "mod math;\nfn main() -> i64 { print(math::hidden()); return 0; }")];
+    assert_eq!(check_files_code("file-mod-private", &files, "main.crn"), "E3051");
+    let ok_main = "mod math;\nfn main() -> i64 { print(math::entry()); return 0; }";
+    let files_ok = [("math.crn", math), ("main.crn", ok_main)];
+    assert_files_both("file-mod-private-ok", &files_ok, "main.crn", "1\n");
+}
+
+#[test]
+fn a_missing_or_circular_module_file_is_refused() {
+    let missing = [("main.crn", "mod nope;\nfn main() -> i64 { return 0; }")];
+    assert_eq!(check_files_code("file-mod-missing", &missing, "main.crn"), "E2001");
+    let a = "mod b;\npub fn f() -> i64 { return 1; }\n";
+    let b = "mod a;\npub fn g() -> i64 { return 2; }\n";
+    let cycle = [("a.crn", a), ("b.crn", b), ("main.crn", "mod a;\nfn main() -> i64 { return 0; }")];
+    assert_eq!(check_files_code("file-mod-cycle", &cycle, "main.crn"), "E2001");
+}
+
+#[test]
+fn use_brings_members_into_scope() {
+    let source = "mod math {\n\
+        pub fn add(a: i64, b: i64) -> i64 { return a + b; }\n\
+        pub const K: i64 = 5;\n\
+        pub const T: [3]i64 = [1, 2, 3];\n\
+        fn hidden() -> i64 { return 0; }\n\
+    }\n\
+    use math::add;\n\
+    use math::add as plus;\n\
+    use math::K;\n\
+    use math::T;\n\
+    fn main() -> i64 {\n\
+        print(add(1, 2));\n\
+        print(plus(2, 2));\n\
+        print(K);\n\
+        print(T[1]);\n\
+        return 0;\n\
+    }";
+    assert_both("use-basic", source, "3\n4\n5\n2\n");
+}
+
+#[test]
+fn use_aliases_types_constructors_and_variants() {
+    let source = "mod geo {\n\
+        pub struct Point { x: i64, y: i64 }\n\
+        pub enum Shape { Dot(i64) }\n\
+        pub fn sum(p: Point) -> i64 { return p.x + p.y; }\n\
+    }\n\
+    use geo::Point;\n\
+    use geo::Shape;\n\
+    use geo::Dot;\n\
+    fn main() -> i64 {\n\
+        let p: Point = Point(3, 4);\n\
+        print(geo::sum(p));\n\
+        let s: Shape = Dot(41);\n\
+        match s { Dot(v) => { print(v); } }\n\
+        return 0;\n\
+    }";
+    assert_both("use-types", source, "7\n41\n");
+}
+
+#[test]
+fn use_inside_a_module_is_inherited_by_nested_modules() {
+    let source = "mod math { pub fn add(a: i64, b: i64) -> i64 { return a + b; } }\n\
+        mod app {\n\
+            use math::add;\n\
+            pub fn run() -> i64 { return add(1, 2); }\n\
+            pub mod inner { pub fn deep() -> i64 { return add(10, 20); } }\n\
+        }\n\
+        fn main() -> i64 {\n\
+            print(app::run());\n\
+            print(app::inner::deep());\n\
+            return 0;\n\
+        }";
+    assert_both("use-module-scope", source, "3\n30\n");
+}
+
+#[test]
+fn use_module_alias_qualifies_paths() {
+    let source = "mod geo {\n\
+        pub struct Point { x: i64 }\n\
+        pub fn get(p: Point) -> i64 { return p.x; }\n\
+    }\n\
+    use geo as g;\n\
+    fn main() -> i64 {\n\
+        let p: g::Point = g::Point(9);\n\
+        print(g::get(p));\n\
+        return 0;\n\
+    }";
+    assert_both("use-module-alias", source, "9\n");
+}
+
+#[test]
+fn use_diagnostics_cover_privacy_unknown_and_collisions() {
+    let private = first_error(
+        "mod math { fn hidden() -> i64 { return 0; } pub fn add(a: i64, b: i64) -> i64 { return a + b; } }\n\
+        use math::hidden;\n\
+        fn main() -> i64 { return 0; }",
+    );
+    assert_eq!(private.code, "E3051", "{}", private.message);
+    let unknown = first_error(
+        "mod math { pub fn add(a: i64, b: i64) -> i64 { return a + b; } }\n\
+        use math::nope;\n\
+        fn main() -> i64 { return 0; }",
+    );
+    assert_eq!(unknown.code, "E3007", "{}", unknown.message);
+    assert!(unknown.message.contains("math::nope"), "{}", unknown.message);
+    let duplicate = first_error(
+        "mod math { pub fn add(a: i64, b: i64) -> i64 { return a + b; } pub fn sub(a: i64, b: i64) -> i64 { return a - b; } }\n\
+        use math::add;\n\
+        use math::sub as add;\n\
+        fn main() -> i64 { return 0; }",
+    );
+    assert_eq!(duplicate.code, "E3006", "{}", duplicate.message);
+    let collision = first_error(
+        "mod math { pub fn add(a: i64, b: i64) -> i64 { return a + b; } }\n\
+        fn add(a: i64, b: i64) -> i64 { return a + b; }\n\
+        use math::add;\n\
+        fn main() -> i64 { return 0; }",
+    );
+    assert_eq!(collision.code, "E3006", "{}", collision.message);
+}
+
+#[test]
+fn a_local_binding_shadows_a_use_alias() {
+    let source = "mod math { pub fn add(a: i64, b: i64) -> i64 { return a + b; } }\n\
+        use math::add;\n\
+        fn main() -> i64 {\n\
+            let add: i64 = 5;\n\
+            print(add);\n\
+            return 0;\n\
+        }";
+    assert_both("use-shadow", source, "5\n");
+}
+
+#[test]
+fn a_use_is_scoped_to_its_module() {
+    let error = first_error(
+        "mod math { pub fn add(a: i64, b: i64) -> i64 { return a + b; } }\n\
+        mod app { use math::add; pub fn run() -> i64 { return add(1, 2); } }\n\
+        fn main() -> i64 { print(add(1, 2)); return 0; }",
+    );
+    assert_eq!(error.code, "E3003", "{}", error.message);
+}
+
+#[test]
+fn pub_use_is_not_supported_yet() {
+    assert_eq!(
+        parse_error_code("mod m { pub use math::add; }\nfn main() -> i64 { return 0; }"),
+        "E2001"
+    );
+}

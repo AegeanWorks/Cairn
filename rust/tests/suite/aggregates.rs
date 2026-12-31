@@ -579,12 +579,12 @@ fn propagation_requires_an_outcome_returning_function() {
 fn propagation_requires_an_outcome_value() {
     let from_scalar = diagnostic_of(
         "fn twice(v: i64) -> i64 { return v * 2; }\n\
-        fn use(v: i64) -> Outcome { let x: i64 = twice(v)?; return Ok(x); }\n\
+        fn apply(v: i64) -> Outcome { let x: i64 = twice(v)?; return Ok(x); }\n\
         fn main() -> i64 { return 0; }",
     );
     assert_eq!(from_scalar.code, "E3046");
     let from_literal = diagnostic_of(
-        "fn use() -> Outcome { let x: i64 = 5?; return Ok(x); }\n\
+        "fn apply() -> Outcome { let x: i64 = 5?; return Ok(x); }\n\
         fn main() -> i64 { return 0; }",
     );
     assert_eq!(from_literal.code, "E3046");
@@ -594,7 +594,7 @@ fn propagation_requires_an_outcome_value() {
 fn propagation_is_only_valid_in_a_binding_initializer() {
     let error = diagnostic_of(
         "fn parse(v: i64) -> Outcome { return Ok(v); }\n\
-        fn use(v: i64) -> Outcome { let y: i64 = 1 + parse(v)?; return Ok(y); }\n\
+        fn apply(v: i64) -> Outcome { let y: i64 = 1 + parse(v)?; return Ok(y); }\n\
         fn main() -> i64 { return 0; }",
     );
     assert_eq!(error.code, "E3044");
@@ -604,13 +604,13 @@ fn propagation_is_only_valid_in_a_binding_initializer() {
 fn a_binding_initialized_with_propagation_must_be_i64() {
     let wrong_type = diagnostic_of(
         "fn parse(v: i64) -> Outcome { return Ok(v); }\n\
-        fn use(v: i64) -> Outcome { let x: f64 = parse(v)?; return Ok(1); }\n\
+        fn apply(v: i64) -> Outcome { let x: f64 = parse(v)?; return Ok(1); }\n\
         fn main() -> i64 { return 0; }",
     );
     assert_eq!(wrong_type.code, "E3047");
     let array_type = diagnostic_of(
         "fn parse(v: i64) -> Outcome { return Ok(v); }\n\
-        fn use(v: i64) -> Outcome { let x: []u8 = parse(v)?; return Ok(1); }\n\
+        fn apply(v: i64) -> Outcome { let x: []u8 = parse(v)?; return Ok(1); }\n\
         fn main() -> i64 { return 0; }",
     );
     assert_eq!(array_type.code, "E3047");

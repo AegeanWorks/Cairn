@@ -234,9 +234,9 @@ fn capabilities() -> Json {
             ("visibility", Json::string("pub makes a module member (function, constant, struct, enum, extern, nested module) visible outside its module; a non-pub member is private to the defining module and the modules nested in it (E3051); top-level declarations are always visible and 'pub' there is a no-op")),
             ("scoped_members", Json::string("inside a module an unqualified member name (call, type, constructor, variant, match arm, const, const table or relative a::b path) resolves to the enclosing module first, then outer modules and top-level names")),
             ("duplicates", Json::string("a module path declared twice, or colliding with another declaration of the same name, is E3052")),
-            ("file_modules", Json::string("none: mod blocks are inline only; there is no file-based module")),
+            ("file_modules", Json::string("a line 'mod name;' (or 'pub mod name;') at top level or inside a module body expands the file 'name.crn' (or 'name/mod.crn') beside the source into an inline 'mod name { ... }' block before parsing (ADR-740); a missing file or a cycle is E2001; spans inside the file report the including path, like imports")),
             ("imports", Json::string("top-level import \"relative/path.crn\"; includes that file once (diamond-deduplicated, cycle-checked) before parsing")),
-            ("use", Json::string("none")),
+            ("use", Json::string("'use path::to::member [as alias];' at top level or inside a mod body binds the alias (or the last path segment) to that member or module in the current module and its nested modules (ADR-740); the target must be declared (E3007) and visible from the using module (E3051); a bound name declared twice or colliding with a member of the same module is E3006; local bindings shadow aliases; a module alias qualifies paths (g::Point, g::f()) and member aliases work in calls, constants, constant tables, types, constructors, variants and match arms; the use applies only to declarations after it in the file; 'pub use' re-exports are rejected (E2001)")),
         ])),
         ("core", object(vec![
             ("file", Json::string("lib/core.crn")),

@@ -653,7 +653,7 @@ fn signatures_type_a_call() {
     let file = folder.join("calls.crn");
     std::fs::write(
         &file,
-        "fn value() -> i64 { return 7; }\nfn use() -> i64 { return value(); }\n",
+        "fn value() -> i64 { return 7; }\nfn apply() -> i64 { return value(); }\n",
     )
     .unwrap();
     let path = file.to_string_lossy().replace('\\', "/");
@@ -768,7 +768,7 @@ fn a_call_to_a_later_function_types() {
     let file = folder.join("later.crn");
     std::fs::write(
         &file,
-        "fn use() -> i64 { return value(); }\nfn value() -> i64 { return 7; }\n",
+        "fn apply() -> i64 { return value(); }\nfn value() -> i64 { return 7; }\n",
     )
     .unwrap();
     let path = file.to_string_lossy().replace('\\', "/");

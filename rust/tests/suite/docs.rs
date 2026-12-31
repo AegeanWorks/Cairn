@@ -388,7 +388,30 @@ fn capabilities_and_docs_publish_sret_and_the_c_facing_layout() {
     assert!(card.contains("hidden destination pointer (argument word 0)"));
     let readme = std::fs::read_to_string(project_root().join("README.md"))
         .expect("README.md is part of the contract");
-    assert!(readme.contains("| E3048 | Struct pointer argument needs a matching struct binding |"));
+    assert!(readme.contains("| E3027 | Struct field type is not a scalar, f64, slice or aggregate |"));
+}
+
+#[test]
+fn capabilities_and_docs_publish_file_modules_and_use_aliases() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"file_modules\": \"a line 'mod name;' (or 'pub mod name;') at top level or inside a module body expands the file 'name.crn' (or 'name/mod.crn') beside the source into an inline 'mod name { ... }' block before parsing (ADR-740)"));
+    assert!(json.contains("\"use\": \"'use path::to::member [as alias];' at top level or inside a mod body binds the alias"));
+    assert!(json.contains("a bound name declared twice or colliding with a member of the same module is E3006"));
+    assert!(json.contains("'pub use' re-exports are rejected (E2001)"));
+    let spec = spec();
+    assert!(spec.contains("| pub | use"));
+    assert!(spec.contains("A line `mod name;` (optionally `pub mod name;`, any indentation) names a file module"));
+    assert!(spec.contains("A line `use path::to::member [as alias];` at top level or inside a `mod` body (ADR-740)"));
+    assert!(spec.contains("use-item     ::= \"use\" path [ \"as\" ident ] \";\""));
+    assert!(spec.contains("\"mod\" ident \";\""));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("A line `mod name;` (or `pub mod name;`, any indent) reads `name.crn` (or"));
+    assert!(card.contains("`use path::to::member [as alias];` (top level or inside a `mod` body)"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("`mod name;` reads `name.crn` or"));
+    assert!(readme.contains("`use path [as alias];` binds a member or module alias"));
 }
 
 #[test]

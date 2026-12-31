@@ -83,6 +83,45 @@ fn has_import_directive(source: &str) -> bool {
     source.contains("import") && source.lines().any(|line| parse_import_line(line).is_some())
 }
 
+/// Parse a `mod name;` or `pub mod name;` directive line (any indentation, so
+/// file modules may sit inside an inline module body; ADR-740). Answers
+/// `(leading whitespace, is_pub, module name)`.
+fn parse_mod_line(line: &str) -> Option<(&str, bool, &str)> {
+    let trimmed = line.trim_start();
+    let indent = &line[..line.len() - trimmed.len()];
+    let (public, rest) = match trimmed.strip_prefix("pub") {
+        Some(after) if after.starts_with(|c: char| c == ' ' || c == '\t') => {
+            (true, after.trim_start())
+        }
+        _ => (false, trimmed),
+    };
+    let rest = rest.strip_prefix("mod")?;
+    if !rest.starts_with(|c: char| c == ' ' || c == '\t') {
+        return None;
+    }
+    let rest = rest.trim_start();
+    let semi = rest.find(';')?;
+    let name = &rest[..semi];
+    let valid = !name.is_empty()
+        && name.as_bytes()[0] != b'0'
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && !crate::lexer::is_keyword(name);
+    if !valid {
+        return None;
+    }
+    let tail = rest[semi + 1..].trim();
+    if tail.is_empty() || tail.starts_with("//") {
+        Some((indent, public, name))
+    } else {
+        None
+    }
+}
+
+fn has_module_directive(source: &str) -> bool {
+    source.contains("mod") && source.lines().any(|line| parse_mod_line(line).is_some())
+}
+
 fn expand_recursive(
     source: &str,
     current_path: &Path,
@@ -126,6 +165,62 @@ fn expand_recursive(
                 let target_display = target.to_string_lossy().to_string();
                 expand_recursive(&cleaned, &target, &target_display, active, visited, out)?;
             }
+        } else if let Some((indent, public, name)) = parse_mod_line(line) {
+            // `mod name;` reads `name.crn` (or `name/mod.crn`) beside the file
+            // that names it and expands it inline as `mod name { ... }`, so the
+            // whole module system stays one namespace of inline modules
+            // (ADR-740). Cycle detection shares the import `active` stack.
+            let base_dir = current_path.parent().unwrap_or_else(|| Path::new("."));
+            let flat = base_dir.join(format!("{name}.crn"));
+            let nested = base_dir.join(name).join("mod.crn");
+            let target = if flat.is_file() {
+                flat
+            } else if nested.is_file() {
+                nested
+            } else {
+                return Err(DiagnosticError {
+                    diagnostics: vec![crate::diagnostics::Diagnostic::new(
+                        "E2001",
+                        &format!("cannot read module file '{name}.crn'"),
+                        &format!("Create '{name}.crn' (or '{name}/mod.crn') beside the source."),
+                        crate::diagnostics::Span::point(offset, line_no, 1),
+                        display_path,
+                    )],
+                });
+            };
+            let target_canon = std::fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
+            if active.contains(&target_canon) {
+                return Err(DiagnosticError {
+                    diagnostics: vec![crate::diagnostics::Diagnostic::new(
+                        "E2001",
+                        &format!("circular module inclusion: '{name}'"),
+                        "Break the cycle between these module files.",
+                        crate::diagnostics::Span::point(offset, line_no, 1),
+                        display_path,
+                    )],
+                });
+            }
+            let raw = std::fs::read_to_string(&target).map_err(|_| DiagnosticError {
+                diagnostics: vec![crate::diagnostics::Diagnostic::new(
+                    "E2001",
+                    &format!("cannot read module file '{name}.crn'"),
+                    "Check the file permissions and encoding.",
+                    crate::diagnostics::Span::point(offset, line_no, 1),
+                    display_path,
+                )],
+            })?;
+            let cleaned = raw.trim_start_matches('\u{feff}').replace("\r\n", "\n").replace('\r', "\n");
+            let target_display = target.to_string_lossy().to_string();
+            let mut content = String::new();
+            expand_recursive(&cleaned, &target, &target_display, active, visited, &mut content)?;
+            body.push_str(indent);
+            if public {
+                body.push_str("pub ");
+            }
+            body.push_str(&format!("mod {name} {{\n"));
+            body.push_str(&content);
+            body.push_str(indent);
+            body.push_str("}\n");
         } else {
             body.push_str(line);
         }
@@ -141,10 +236,11 @@ fn expand_recursive(
 }
 
 /// Expand top-level `import "path.crn";` directives with diamond deduplication
-/// and cycle detection. Returns `source` untouched with zero allocation when no
-/// import directive is present.
+/// and cycle detection, and `mod name;` directives into inline module blocks
+/// (ADR-740). Returns `source` untouched with zero allocation when neither
+/// directive is present.
 pub fn expand_imports_owned(source: String, path: &str) -> Result<String, DiagnosticError> {
-    if !has_import_directive(&source) {
+    if !has_import_directive(&source) && !has_module_directive(&source) {
         return Ok(source);
     }
     let mut active = Vec::new();
@@ -157,7 +253,7 @@ pub fn expand_imports_owned(source: String, path: &str) -> Result<String, Diagno
 /// Run every stage for one target. The parser, the analysis and the code
 /// generator are identical; only the runtime and the linker differ.
 pub fn compile_source_for(source: &str, path: &str, optimise: bool, target: crate::target::Target) -> Result<Build, DiagnosticError> {
-    if has_import_directive(source) {
+    if has_import_directive(source) || has_module_directive(source) {
         let expanded = expand_imports_owned(source.to_string(), path)?;
         return compile_program(parse_owned(expanded, path)?, path, optimise, target);
     }

@@ -56,7 +56,7 @@ float        ::= [0-9]+ "." [0-9]+ [exponent] | [0-9]+ exponent
 exponent     ::= ("e" | "E") ["+" | "-"] [0-9]+
 str          ::= "\"" { char | escape } "\""       (NUL-terminated at the boundary)
 keyword      ::= fn | let | var | if | else | while | for | in | as | return | break | continue | true | false
-               | struct | enum | match | const | extern | mod | pub
+               | struct | enum | match | const | extern | mod | pub | use
 symbol       ::= "..=" | ".." | "=>" | "->" | "==" | "!=" | "<=" | ">=" | "&&" | "||" | "<<" | ">>"
                | "(" | ")" | "{" | "}" | "," | ":" | ";" | "=" | "+" | "-" | "*" | "/" | "%"
                | "<" | ">" | "!" | "&" | "|" | "^" | "~" | "." | "?"
@@ -89,8 +89,27 @@ block inside a `mod` block registers under `outer::inner::` (`a::b::member`). In
 module an unqualified member name (call, type, constructor, variant, `match` arm,
 constant, constant table or a relative `inner::member` path) resolves to the enclosing
 module first, then to outer modules, then to top-level names. A module path declared
-twice, or colliding with another declaration of the same name, is `E3052`. There is no
-file-based module, no package manifest, no `use` and no conditional compilation.
+twice, or colliding with another declaration of the same name, is `E3052`.
+
+A line `mod name;` (optionally `pub mod name;`, any indentation) names a file module
+(ADR-740): before parsing, the directive is replaced by an inline `mod name { ... }`
+block holding the text of `name.crn`, or `name/mod.crn` when the flat file does not
+exist, resolved beside the file that holds the directive. A file module may sit inside an
+inline `mod` body (a nested file module) and its own file may declare further `mod name;`
+directives relative to itself. A missing file or a cycle of module files is `E2001`.
+Spans inside a module file report the including path, like `import`.
+
+A line `use path::to::member [as alias];` at top level or inside a `mod` body (ADR-740)
+binds `alias` (or the last path segment) to that member or module path in the current
+module and the modules nested in it; the bound name is usable in the declarations that
+follow the `use` in the file. A module target makes `alias` a module prefix (`use geo as
+g;` allows `g::Point` and `g::sum(p)`); a member target of any kind (function, constant,
+constant table, struct, enum, variant) is usable unqualified. The target must be declared
+(`E3007`) and visible from the using module (`E3051`); a bound name declared twice by
+`use`s of the same module, or colliding with a declaration of that module, is `E3006`.
+A local binding shadows a member alias in value position; a qualified path prefix cannot
+be shadowed. `use` does not propagate to parents or siblings, and `pub use` re-exports
+are not supported (`E2001`). There is no package manifest and no conditional compilation.
 
 ## 4. Types
 
@@ -596,7 +615,9 @@ rust/target/release/cairn-rs.exe capabilities [--json]
 ```
 program      ::= { import-item | item }
 import-item  ::= "import" string ";"
-item         ::= function-item | struct-item | enum-item | const-item | extern-item | mod-item
+item         ::= function-item | struct-item | enum-item | const-item | extern-item | mod-item | use-item
+use-item     ::= "use" path [ "as" ident ] ";"
+path         ::= ident { "::" ident }
 function-item::= "fn" ident [ type-params ] "(" [ params ] ")" "->" type block
 type-params  ::= "<" ident { "," ident } ">"
 params       ::= param { "," param }
@@ -607,7 +628,8 @@ enum-item    ::= "enum" ident "{" [ variant { "," variant } ] "}"
 variant      ::= ident [ "(" [ type { "," type } ] ")" ]
 const-item   ::= "const" ident ":" const-type "=" expr ";"
 extern-item  ::= "extern" [ string ] "fn" ident "(" [ params ] ")" [ "->" type ] ";"
-mod-item     ::= "mod" ident "{" { function-item | struct-item | enum-item | const-item | extern-item } "}"
+mod-item     ::= "mod" ident "{" { [ "pub" ] ( function-item | struct-item | enum-item | const-item | extern-item | mod-item | use-item ) } "}"
+               | "mod" ident ";"
 type         ::= scalar-type | "[" int "]" scalar-type | "[]" scalar-type
                | "fn" "(" [ scalar-type { "," scalar-type } ] ")" "->" scalar-type | ident
 const-type   ::= scalar-type | "[" int "]" scalar-type
@@ -652,15 +674,16 @@ An LLM writing Cairn MUST:
 4. Keep one flat scope: never redeclare a name in the same function.
 5. Put `main` as `fn main() -> i64` with no parameters.
 6. Name files `*.crn`; import other files with top-level `import "relative/path.crn";`.
-7. Never invent string variables, file-based modules, packages, `use`, closures, classes,
-   traits, lifetimes, `unsafe`, or exceptions. Inline `mod` blocks with `pub` visibility,
-   the predeclared `Outcome`/`Ok`/`Err`, function values `fn(T, ...) -> R` (§6.6),
-   monomorphised generic functions `fn name<T>(...)` (§6.7) and the builtins `capabilities`
-   publishes are the whole surface; a builtin beyond it does not exist. Use
-   `return Ok(v);`/`return Err(c);` and `let x: i64 = call(...)?;` only in functions
-   returning `Outcome`; a `fn` type takes scalar parameters only and returns a scalar; a
-   type parameter is a bare scalar type name; a non-`pub` module member is used only inside
-   its module.
+7. Never invent string variables, packages, wildcard `use`, re-exports (`pub use`),
+   closures, classes, traits, lifetimes, `unsafe`, or exceptions. Inline `mod` blocks with
+   `pub` visibility, file modules (`mod name;`), `use path [as alias];`, the predeclared
+   `Outcome`/`Ok`/`Err`, function values `fn(T, ...) -> R` (§6.6), monomorphised generic
+   functions `fn name<T>(...)` (§6.7) and the builtins `capabilities` publishes are the
+   whole surface; a builtin beyond it does not exist. Use `return Ok(v);`/`return
+   Err(c);` and `let x: i64 = call(...)?;` only in functions returning `Outcome`; a `fn`
+   type takes scalar parameters only and returns a scalar; a type parameter is a bare
+   scalar type name; a non-`pub` module member is used only inside its module; a `use`
+   applies only after it in its module and needs a visible target.
 
 Illegal (do not emit):
 
@@ -704,6 +727,7 @@ A source file is valid Cairn 0.2 if every box ticks:
 - [ ] A function value has type `fn(T, ...) -> R` (scalar parameters and return, at most four), and every binding, argument, return and call through it matches that signature (§6.6)
 - [ ] A generic function declares its type parameters `fn name<T, ...>` as bare scalar type names, each the whole type of at least one parameter, and every call's concrete types are inferable and consistent (§6.7)
 - [ ] A non-`pub` module member is used only inside its defining module or a module nested in it, nested `mod` blocks name `outer::inner::member`, and no module path is declared twice or collides (`E3051`, `E3052`; §3)
+- [ ] Every `mod name;` has a `name.crn` or `name/mod.crn` file beside its source (no cycles), and every `use path [as alias];` names a declared visible target after the `use` and binds a fresh name in its module (`E2001`, `E3007`, `E3051`, `E3006`; §3)
 - [ ] Every `i64`/`f64` crossing is an explicit `as` cast; no implicit mix (`E3019`/`E3020`)
 - [ ] Every `usize`/`u8`/`u32`/`u64` value is non-negative and within its range (`E3022`/`E3023`/`E1003`)
 - [ ] Float literals are finite and use digits on both sides of the dot
@@ -719,12 +743,12 @@ Non-goals for 0.2.0 (explicit): `u64` operator typing (the `u*` builtins carry t
 unsigned comparison, division, remainder and logical shift), classes, interfaces,
 pointers, generic structs or enums, explicit type arguments at call sites, closures, extern
 callbacks, a generic `Result` or `Option`, exceptions, threads, GC,
-conditional compilation, package manifests, file-based modules, `use` imports, dynamic
-libraries, Linux `extern` imports, and any standard library beyond the builtins
+conditional compilation, package manifests, `pub use` re-exports, wildcard `use`,
+dynamic libraries, Linux `extern` imports, and any standard library beyond the builtins
 `capabilities` publishes. `f64`, `usize`, `u8`, `u32`, `u64`, compact array element
 sizes, structs, enums, `match`, `const` tables, slices, `extern`, `import`, inline `mod`
-blocks with `pub` visibility and nested modules, function values and monomorphised
-generic functions are part of 0.2.0.
+blocks with `pub` visibility and nested modules, file modules (`mod name;`), `use`
+aliases, function values and monomorphised generic functions are part of 0.2.0.
 
 ## 17. Stability and deprecation
 

@@ -13,9 +13,9 @@
 - **Total Python Top-Level Functions**: `51`
 - **Total Python Class Methods**: `0`
 - **Total Python Source Lines**: `1932`
-- **Total Rust Types**: `47`
+- **Total Rust Types**: `48`
 - **Total Rust Public Functions**: `341`
-- **Total Rust Source Lines**: `48263`
+- **Total Rust Source Lines**: `48727`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`8` module(s)), rust (`79` module(s))
@@ -247,7 +247,7 @@
 
 ### `benchmarks/xorshift.rs` (13 lines)
 
-### `rust/src/builder.rs` (238 lines)
+### `rust/src/builder.rs` (334 lines)
 > Build pipeline: source text to executable bytes.
 - **Types**: `Build`
 - **Functions**: `has_aggregates`, `compile_source`, `expand_imports_owned`, `compile_source_for`, `compile_source_for_owned`, `output_path`, `write_executable`
@@ -335,7 +335,7 @@
 - **Types**: `Job`, `Outcome`
 - **Functions**: `run`
 
-### `rust/src/parser.rs` (2060 lines)
+### `rust/src/parser.rs` (2161 lines)
 > Parser: recursive descent over the token list.
 - **Types**: `Parser`
 - **Functions**: `new`, `from_source`, `parse_program`, `parse`, `parse_owned`
@@ -354,7 +354,7 @@
 > Runtime helpers emitted into every executable.
 - **Functions**: `emit_arg_fill`, `emit_argc`, `emit_arg_byte`, `emit_read_char`, `emit_out_flush`, `emit_out_append`, `emit_out_flush_work_linux`, `emit_div_zero_linux`, `emit_linux_stubs`, `emit_argc_linux`, `emit_arg_byte_linux`, `emit_read_char_linux`, `emit_out_flush_work`, `emit_print_i64`, `emit_print_char`, `emit_print_hex`, `emit_popcount`, `emit_clz`, `emit_print_str`, `emit_str_len`, `emit_str_byte`, `emit_div_zero`, `emit_print_float`, `emit_runtime`, `emit_all`
 
-### `rust/src/sema.rs` (4501 lines)
+### `rust/src/sema.rs` (4751 lines)
 > Semantic analysis: names, arity, mutability and return-path checks.
 - **Types**: `Analyzer`
 - **Functions**: `builtin_arity`, `return_uses_sret`, `new`, `analyze`, `emitted_return`, `analyze`, `analyze_source`
@@ -363,9 +363,9 @@
 > A tiny artifact spec used by the byte-level parity check. Both implementations read the same
 - **Functions**: `load`, `dump`
 
-### `rust/src/syntax.rs` (391 lines)
+### `rust/src/syntax.rs` (408 lines)
 > Syntax tree: one variant per construct, each carrying its source span.
-- **Types**: `Op`, `ExprPair`, `Expr`, `Block`, `Stmt`, `Parameter`, `Function`, `FieldDecl`, `StructDecl`, `VariantDecl`, `EnumDecl`, `MatchArm`, `ConstDecl`, `ExternDecl`, `Program`
+- **Types**: `Op`, `ExprPair`, `Expr`, `Block`, `Stmt`, `Parameter`, `Function`, `FieldDecl`, `StructDecl`, `VariantDecl`, `EnumDecl`, `MatchArm`, `ConstDecl`, `ExternDecl`, `UseDecl`, `Program`
 - **Functions**: `new`, `as_str`, `span`, `as_int`, `as_name`, `unwrap_parens`, `unwrap_parens_mut`, `span`
 
 ### `rust/src/target.rs` (27 lines)

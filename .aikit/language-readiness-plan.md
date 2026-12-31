@@ -321,6 +321,13 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
       colliding module paths (E3052), and the `capabilities.modules` publication. Six
       existing module tests mark their public API `pub`. Still open in 5a: file-based
       modules (`mod name;`) and `use` aliases.
+    - **5a complete (2026-12-31, ADR-740)**: `mod name;` / `pub mod name;` lines expand
+      `name.crn` or `name/mod.crn` beside the source into an inline module before parsing
+      (nested file modules allowed; missing file or cycle E2001); `use path::to::member [as
+      alias];` binds a member or module alias in the current module and its nested modules
+      for the rest of the file (E3007 unknown, E3051 private, E3006 duplicate/collision, local
+      bindings shadow member aliases, `pub use` rejected). Remaining M5 work: 5b (packages:
+      `cairn.toml`, local path dependencies) and 5c (user stdlib package).
   - **5b - packages**: a manifest (`cairn.toml` with name, version, dependencies), local
     path dependencies and deterministic resolution; registry/network fetching out of scope.
   - **5c - libraries**: define a real user stdlib package (new files over the builtin
