@@ -1,0 +1,12 @@
+// The Cairn user standard library (ADR-742): ordinary Cairn modules written
+// over the builtin surface. Consume it as a local path dependency:
+//
+//   [dependencies]
+//   std = { path = "path/to/cairn/lib/std" }
+//
+// then call `std::num::div_ceil(...)` or `use std::scalar::max_of;` and call
+// `max_of(...)` unqualified.
+pub mod scalar;
+pub mod num;
+pub mod outcome;
+pub mod bytes;

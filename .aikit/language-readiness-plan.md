@@ -344,6 +344,14 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
     modular/importable. Do not move the compiler core into a user package without that
     split. Bootstrap C1-C3 tooling does not exist yet (`bootstrap/manifest.json` has
     `stages: []`); add it only if a fixed-point gate is actually wanted.
+    - **Landed (2026-12-31, ADR-742)**: `lib/std` is a path-dependency package `std`
+      (version 0.1.0) of ordinary Cairn modules over the builtins: `scalar`
+      (`max_of/min_of/clamp_of<T>`), `num` (`is_even`, `is_odd`, `div_floor`, `div_ceil`,
+      `mod_floor`, `median3`, `percent_of`), `outcome` (`is_ok`, `unwrap_or`, `code_or`),
+      `bytes` (`is_blank`, `trim_span_len`). Consume with `std = { path = ".../lib/std" }`
+      in `cairn.toml`. `lib/core.crn` stays the separate self-hosted compiler core and is
+      not part of the package; the C1-C3 fixed-point gate is not built (tooling absent)
+      and is marked not run.
 - **Gate**: private access test and `pub` success test; file module + nested module
   program; a package with a local path dependency builds in both compilers; stdlib import
   works; bootstrap fixed point only when the tooling exists (otherwise mark not run).

@@ -33,6 +33,7 @@ pub mod parallel;
 pub mod runtime;
 pub mod sema;
 pub mod slices;
+pub mod stdlib;
 pub mod test_runner;
 pub mod twin_parity;
 pub mod values;

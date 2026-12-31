@@ -1,0 +1,17 @@
+// Generic scalar helpers (monomorphised per concrete scalar type).
+
+pub fn max_of<T>(a: T, b: T) -> T {
+    if a > b { return a; }
+    return b;
+}
+
+pub fn min_of<T>(a: T, b: T) -> T {
+    if a < b { return a; }
+    return b;
+}
+
+pub fn clamp_of<T>(value: T, low: T, high: T) -> T {
+    if value < low { return low; }
+    if value > high { return high; }
+    return value;
+}

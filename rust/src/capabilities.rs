@@ -245,6 +245,16 @@ fn capabilities() -> Json {
             ("exposure", Json::string("each dependency root source is expanded (imports and 'mod name;' file modules relative to that source) and wrapped as a top-level 'mod name { ... }' block before the main source: pub members are usable as name::member or through 'use name::member;', non-pub members stay private (E3051), and a dependency module name colliding with a local module is E3052")),
             ("errors", Json::string("a malformed manifest, missing dependency directory/manifest/root source, name or version mismatch, duplicate path or cycle is E2007")),
         ])),
+        ("stdlib", object(vec![
+            ("package", Json::string("lib/std is a local path-dependency package named 'std' (version 0.1.0, no dependencies) of ordinary Cairn modules written over the builtin surface (ADR-742); depend on it with 'std = { path = \"path/to/cairn/lib/std\" }' in cairn.toml")),
+            ("modules", object(vec![
+                ("scalar", Json::string("generic helpers max_of<T>, min_of<T>, clamp_of<T> over any scalar type (monomorphised per concrete call)")),
+                ("num", Json::string("i64 helpers is_even, is_odd, div_floor, div_ceil, mod_floor (division by zero answers 0; i64.min / -1 still traps), median3, percent_of (truncated toward zero)")),
+                ("outcome", Json::string("helpers over the predeclared Outcome: is_ok, unwrap_or, code_or")),
+                ("bytes", Json::string("byte-slice helpers is_blank and trim_span_len over ASCII blank bytes (space, tab, LF, CR)")),
+            ])),
+            ("compiler_core", Json::string("separate from the stdlib: lib/core.crn is the Cairn-written compiler core prepended only by the self-hosting smoke diagnostic and is not part of package 'std'")),
+        ])),
         ("core", object(vec![
             ("file", Json::string("lib/core.crn")),
             ("convention", Json::string("prepend the fragment to a program; it has no main")),

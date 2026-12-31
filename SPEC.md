@@ -495,6 +495,17 @@ The canonical, complete builtin list (every name and its arity) is the `builtins
 object of `cairn-rs capabilities --json`; `README.md` gives every name and its meaning.
 The entries below are the original core and the forms the manifest cannot express.
 
+A user standard library package lives in `lib/std` (ADR-742): `cairn.toml` names it
+`std` (version `0.1.0`, no dependencies) and its root `std.crn` declares four public
+modules of ordinary Cairn functions written over the builtin surface: `std::scalar`
+(generic `max_of<T>`, `min_of<T>`, `clamp_of<T>`), `std::num` (`is_even`, `is_odd`,
+`div_floor`, `div_ceil`, `mod_floor`, `median3`, `percent_of`; division by zero answers
+`0`), `std::outcome` (`is_ok`, `unwrap_or`, `code_or`) and `std::bytes` (`is_blank`,
+`trim_span_len`). A program uses it with a local path dependency
+`std = { path = "path/to/cairn/lib/std" }` in `cairn.toml`; the compiler core
+`lib/core.crn` used by the self-hosting smoke diagnostic is separate and is not part of
+package `std`.
+
 - Types: `i64`, `f64`, `usize`, `u8`, `u32` and `u64`. Literals: decimal integer
   (including a non-negative `usize`, `u8`, `u32` or `u64`); float (`1.5`, `2.0e-2`, `1e3`, finite only);
   `true`/`false`; read-only string literals (`"bytes"`, double-quoted, NUL-terminated,

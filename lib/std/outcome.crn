@@ -1,0 +1,16 @@
+// Helpers over the predeclared Outcome enum.
+
+pub fn is_ok(r: Outcome) -> i64 {
+    match r { Ok(v) => { return 1; } Err(c) => { return 0; } }
+    return 0;
+}
+
+pub fn unwrap_or(r: Outcome, fallback: i64) -> i64 {
+    match r { Ok(v) => { return v; } Err(c) => { return fallback; } }
+    return fallback;
+}
+
+pub fn code_or(r: Outcome, fallback: i64) -> i64 {
+    match r { Ok(v) => { return fallback; } Err(c) => { return c; } }
+    return fallback;
+}

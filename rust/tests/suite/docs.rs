@@ -436,6 +436,28 @@ fn capabilities_and_docs_publish_packages() {
 }
 
 #[test]
+fn capabilities_and_docs_publish_the_stdlib_package() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"stdlib\": {"), "capabilities omits the stdlib object");
+    assert!(json.contains("\"package\": \"lib/std is a local path-dependency package named 'std' (version 0.1.0, no dependencies) of ordinary Cairn modules written over the builtin surface (ADR-742)"));
+    assert!(json.contains("\"scalar\": \"generic helpers max_of<T>, min_of<T>, clamp_of<T> over any scalar type"));
+    assert!(json.contains("\"num\": \"i64 helpers is_even, is_odd, div_floor, div_ceil, mod_floor"));
+    assert!(json.contains("\"outcome\": \"helpers over the predeclared Outcome: is_ok, unwrap_or, code_or\""));
+    assert!(json.contains("\"bytes\": \"byte-slice helpers is_blank and trim_span_len over ASCII blank bytes"));
+    assert!(json.contains("\"compiler_core\": \"separate from the stdlib: lib/core.crn is the Cairn-written compiler core"));
+    let spec = spec();
+    assert!(spec.contains("A user standard library package lives in `lib/std` (ADR-742)"));
+    assert!(spec.contains("`lib/core.crn` used by the self-hosting smoke diagnostic is separate and is not part of"));
+    assert!(spec.contains("package `std`."));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("- Stdlib package (user library over the builtins, `lib/std`, ADR-742): depend on it with"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("- **Stdlib**: `lib/std` is a path-dependency package (`std`) of ordinary modules"));
+}
+
+#[test]
 fn capabilities_and_docs_publish_bounds_check_elision() {
     let json = cairn_rs::capabilities::capabilities_json();
     assert!(json.contains("\"bounds_elision\": \"a counted loop (while i < N, N positive literal;"));

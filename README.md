@@ -134,6 +134,11 @@ fn main() -> i64 {
   `[dependencies]` `name = { path = "relative/dir" }` (optional `version` pin). Each local
   dependency's `name.crn` (beside its own `cairn.toml`) becomes a top-level `mod name` block;
   transitive dependencies resolve deterministically; manifest or dependency errors are E2007.
+- **Stdlib**: `lib/std` is a path-dependency package (`std`) of ordinary modules over the
+  builtins: `std::scalar` (`max_of/min_of/clamp_of<T>`), `std::num` (`is_even`, `is_odd`,
+  `div_floor`, `div_ceil`, `mod_floor`, `median3`, `percent_of`), `std::outcome` (`is_ok`,
+  `unwrap_or`, `code_or`), `std::bytes` (`is_blank`, `trim_span_len`). `lib/core.crn` is the
+  self-hosted compiler core, separate from the stdlib.
 - **Operators**, C precedence: `|| && | ^ & == != < <= > >= << >> + - * / %`, unary `- ! ~`.
 - **Builtins**: `print(x)` writes the decimal form and a newline, and returns `x`;
   `print_char(c)` writes the low byte of `c` (no newline), `print_hex(x)` writes `x` in
@@ -420,9 +425,9 @@ generated code is one instruction per operation; the first six slots stay in reg
 C++ or Rust compiler is on `PATH`.
 
 Measured on Windows x86-64 with the Rust release compiler against MinGW GCC/G++ 16.2.0 (`-O2`)
-and rustc 1.100.0 (pc-windows-gnu). Numbers are the newest clean `.aikit/benchmark_history.jsonl`
-record (`86b54cd`, pre-ADR-362), pinned to one CPU: nine rounds, best kept, drained to the null
-device. Runs drift about 10 percent: a smaller gap is a tie; a 10 ms case is mostly spawn:
+and rustc 1.100.0 (pc-windows-gnu): the newest clean `.aikit/benchmark_history.jsonl` record
+(`86b54cd`, pre-ADR-362), pinned to one CPU, nine rounds, best kept, null device.
+Runs drift ~10 percent: a smaller gap is a tie; a 10 ms case is mostly spawn:
 
 | Case | Work | Cairn | C | C++ | Rust | Cairn image |
 |---|---|---|---|---|---|---|
@@ -464,8 +469,7 @@ device. Runs drift about 10 percent: a smaller gap is a tie; a 10 ms case is mos
 | rotr | 10,000,000 right-rotate rounds with a masked accumulator | 15.12 ms | 15.56 ms | 15.57 ms | 14.18 ms | 136,704 bytes |
 
 The size column is the historical 86b54cd image size; current images are mostly 4,096-4,608
-bytes, while recursion emits more (fib30 14,336). Every program still carries the runtime and
-the 8 MiB stack reserve (ADR-068).
+bytes (fib30 14,336). Every program carries the runtime and the 8 MiB stack reserve (ADR-068).
 
 `mulhi` is one IMUL plus a move; it led all three baselines in pinned best-of-9 runs.
 
@@ -509,33 +513,28 @@ harness remains the C authority. `benchmarks/cycles.py` removes the window: it i
 each Cairn binary, a byte-identical copy and the C twin in one session and takes each
 child's cycle time (`QueryProcessCycleTime`), so host load cancels in the ratios. A
 current 47-case sweep put 35 cases faster than C at the median and 12 ties inside the
-control band, with no case slower at the median: the 21-round sweep flagged `str_scan`
-at 1.093x, and its isolated 31-round re-measure reads 0.990x, inside the documented
-run-to-run spread (`abs_diff` reads 1.037x, also a tie; ADR-614, ADR-623).
-`mandelbrot_f` now reads 1.026x C at the cycle median, a tie after the xmm float
-homes (ADR-362); its row above is the historical 86b54cd record. The twin-parity check
-(`cargo test ... --test twin_parity`) rebuilds every benchmark with the Rust compiler
-and compares its stdout digest with `parity/twin_expected.sha256`, each C twin's total
-frozen after all four twins printed identical text; `argv_walk` is excluded, its
-checksum folding its build path.
+control band, with no case slower: `str_scan` read 1.093x over 21 rounds and 0.990x when
+re-measured over 31 (`abs_diff` 1.037x; ADR-614, ADR-623). `mandelbrot_f` reads 1.026x C
+at the cycle median (a tie, ADR-362). The twin-parity check (`--test twin_parity`) compares
+every benchmark's stdout digest with `parity/twin_expected.sha256`; `argv_walk` is excluded,
+its checksum folding its build path.
 
-Run-to-run spread is about 10 percent: `python benchmarks/run_benchmarks.py --save --compare`
-appends one JSONL record and diffs against the newest saved one; a regression beyond the band
-exits nonzero, and a disturbed window is refused (ADR-208, ADR-215). `--pin CORE` pins the
-harness and children to one CPU; `--floors` prints a compute-adjusted diagnostic.
+Run-to-run spread is about 10 percent: `run_benchmarks.py --save --compare` appends one
+JSONL record and diffs against the newest; a regression beyond the band exits nonzero, and a
+disturbed window is refused (ADR-208, ADR-215). `--pin CORE` pins parent and children to one
+CPU; `--floors` prints a compute-adjusted diagnostic.
 
-Three user-recorded project rules: after every change to `cairn/` code, run the full benchmark
-suite and compare; every new language feature ships its own tests, and a C/C++/Rust benchmark
-twin, in the same change.
+Rules: after every `cairn/` code change run the benchmark suite and compare; every language
+feature ships tests and a C/C++/Rust twin in the same change.
 
 What is *not* claimed: that Cairn beats optimising compilers in general. It claims a zero-cost
 execution model on its subset, sub-second compiles (a generated 4,000-statement function
-optimizes and links in about 30 ms of CPU; the largest benchmark sources build in about 10 ms),
-deterministic output, and a Rust compiler with no dependency outside the standard library.
-The compile campaign (ADR-247 to ADR-302, detailed in `.aikit/decisions.md`) skips optimizer
-rebuilds when their shape is provably absent, borrows and streams instead of cloning, packs
-AST nodes tighter (Stmt: 272 to 176 bytes), and builds the one-shot CLI with thin LTO and
-panic=abort - about 81 to 88 percent off compile cycles, every golden output byte-identical.
+compiles in ~30 ms of CPU; the largest benchmark source ~10 ms), deterministic output, and a
+Rust compiler with no dependency outside the standard library. The compile campaign (ADR-247
+to ADR-302) skips optimizer rebuilds when their shape is provably absent, borrows and streams
+instead of cloning, packs AST nodes tighter (Stmt: 272 to 176 bytes), and builds the
+one-shot CLI with thin LTO and panic=abort - about 81 to 88 percent off compile cycles, every
+golden output byte-identical.
 
 ### Goal: faster than C, C++ and Rust, measured per case
 
@@ -882,6 +881,7 @@ cairn/
 │   │       ├── core.rs
 │   │       ├── layout.rs
 │   │       ├── slices.rs
+│   │       ├── stdlib.rs
 │   │       ├── test_runner.rs
 │   │       ├── twin_parity.rs
 │   │       ├── values.rs
@@ -890,6 +890,13 @@ cairn/
 │   ├── Cargo.lock
 │   └── Cargo.toml
 ├── lib/
+│   ├── std/
+│   │   ├── bytes.crn
+│   │   ├── cairn.toml
+│   │   ├── num.crn
+│   │   ├── outcome.crn
+│   │   ├── scalar.crn
+│   │   └── std.crn
 │   └── core.crn
 ├── scripts/
 │   ├── arena_budget.py

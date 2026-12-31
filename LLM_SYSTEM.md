@@ -124,6 +124,12 @@ return 0;
   `name::member` or via `use name::member;`, private ones stay private (E3051). A bad
   manifest, missing dependency path/manifest/root, name or version mismatch or cycle is
   E2007.
+- Stdlib package (user library over the builtins, `lib/std`, ADR-742): depend on it with
+  `std = { path = "path/to/cairn/lib/std" }` in `cairn.toml`, then call
+  `std::scalar::max_of/min_of/clamp_of<T>` (generic over scalars),
+  `std::num::is_even/is_odd/div_floor/div_ceil/mod_floor/median3/percent_of` (div by zero
+  answers 0), `std::outcome::is_ok/unwrap_or/code_or`, and
+  `std::bytes::is_blank/trim_span_len`, or import them with `use std::num::div_ceil;`.
 
 ## Builtins (the whole standard library)
 Printers (return their argument): `print(x)` decimal + newline; `print_char(c)` one byte,
