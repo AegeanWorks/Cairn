@@ -435,6 +435,12 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
   - **6c - reach and tooling**: ARM64/macOS is a new backend, not a smoke test; keep it
     explicitly deferred. LSP/editor integration and a package CLI are separate
     deliverables after M5.
+    - **Package CLI landed (2027-01-01, ADR-749)**: `cairn-rs package new NAME [--dir DIR]
+      [--force]` scaffolds `cairn.toml`, `NAME.crn` and `main.crn` in a buildable layout
+      (runs to 42 immediately; an existing directory refuses unless `--force`), and
+      `cairn-rs package list [PATH]` prints name, version and the dependency closure in
+      resolution order; every failure is E2007 on stderr with a fix line and exit 2.
+      Still open: LSP/editor integration; ARM64/macOS stays deferred.
 - **Gate**: thread test with a shared atomic counter passes; syscall write/read round-trip
   under WSL (not "Linux extern round-trip"); a deliberate trap names `file:line`; suite +
   smoke diagnostic + budgets green.

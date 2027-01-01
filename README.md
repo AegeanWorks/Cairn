@@ -93,10 +93,9 @@ fn main() -> i64 {
 }
 ```
 
-- **Six scalar types**: `i64`, `f64`, `usize`, `u8`, `u32` and `u64`. Every `i64` value
-  is a signed 64-bit integer, every `f64` an IEEE-754 double, `usize` the 64-bit
-  non-negative index type, `u8` an 8-bit unsigned byte, `u32` a 32-bit unsigned value and
-  `u64` a 64-bit unsigned value; comparisons yield `0` or `1`. In 0.2.0 `usize` is backed by `i64`, so its range is
+- **Six scalar types**: `i64` (signed 64-bit integer), `f64` (IEEE-754 double), `usize`
+  (64-bit non-negative index), `u8`/`u32`/`u64` (unsigned 8/32/64-bit storage); comparisons
+  yield `0` or `1`. In 0.2.0 `usize` is backed by `i64`, so its range is
   `0..9223372036854775807` and a negative literal is `E3022`; `i64 as usize` and
   `usize as i64` are the identity. `u8` and `u32` are storage widths: arithmetic widens
   to `i64`, a cast truncates, an out-of-range literal is `E3023`, `[N]u8`/`[N]u32` use 1/4
@@ -376,7 +375,8 @@ when the result is byte-for-byte what the machine computes.
 (`python benchmarks/run_benchmarks.py --no-optimize`). `check --json` reports the
 folding rewrite count in `folded`. `--debug-info` records a shadow call stack and
 prints frames on a trap; it skips folding and inlining and `build` writes a
-`<output>.cairn-debug` line map.
+`<output>.cairn-debug` line map. `package new NAME [--dir DIR] [--force]` scaffolds a
+package; `package list [PATH]` prints name, version and the dependency closure (ADR-749).
 
 Measured effect on the constant-heavy benchmark, same source, nine runs each:
 
@@ -474,19 +474,19 @@ bytes (fib30 14,336). Every program carries the runtime and the 8 MiB stack rese
 
 `abs` is one NEG plus one CMOVS: ~198M median cycles vs 200M C/C++ (wall parity), 203-204M Rust.
 
-`sign` is branchless. Pinned 41-round windows: 258-260M median cycles vs 268-271M C/C++ (4.0-4.4% fewer) and 251-254M Rust (3.0-3.3% more).
+`sign` is branchless. Pinned 41-round: 258-260M median cycles vs 268-271M C/C++ (4.0-4.4% fewer) and 251-254M Rust (3.0-3.3% more).
 
-`min`/`max` are one compare plus one CMOV each (CMOVG/CMOVL). Pinned 41-round windows: 196-200M median cycles vs 202-208M C/C++ (3.0-3.4% fewer) and 209-216M Rust (6.0-6.4% fewer), wall clock in band.
+`min`/`max` are one compare plus one CMOV each (CMOVG/CMOVL). Pinned 41-round: 196-200M median cycles vs 202-208M C/C++ (3.0-3.4% fewer) and 209-216M Rust (6.0-6.4% fewer), wall clock in band.
 
 `clamp` is `min(max(x, lo), hi)` emitted directly: a literal or register-home bound loads straight into the compare register, so the twin's call site is two `mov`-home/`cmp`/`cmov` triples, the shape gcc emits for inlined `min64(max64(x, lo), hi)` (ADR-335). A 7-round interleaved cycle run puts Cairn at 0.960x the C median (0.941x at the minimum); the Rust twin's `i64::max/min` still lowers to two unpredictable branches, which measures the std lowering, not a branch-free clamp.
 
-`pow` is exponentiation by squaring, wrapping multiply, exponent bit picked by CMOV. Pinned 41-round windows: 0.93-0.97B median cycles vs 1.78-1.81B C, 1.80-1.82B C++, 1.81-1.83B Rust (~48-49% fewer); wall clock 332.9 ms vs 784-898.
+`pow` is exponentiation by squaring, wrapping multiply, exponent bit picked by CMOV. Pinned 41-round: 0.93-0.97B median cycles vs 1.78-1.81B C, 1.80-1.82B C++, 1.81-1.83B Rust (~48-49% fewer); wall clock 332.9 ms vs 784-898.
 
 `gcd` takes the magnitudes with the SAR-mask XOR-SUB chain (ADR-319) and runs an unsigned Euclidean remainder loop. When an argument is provably non-negative (a literal, a value masked by one, or a sum of such) the abs chain drops, and operands proven under 2^32 divide in 32 bits; full-range operands narrow dynamically, probing `(x | y) >> 32` with a dead register each iteration, a remainder staying below its divisor (ADR-370). Interleaved windows put the gcd twin at 282.1 ms against 282.6 for Rust - parity, from a measured 10-12 percent deficit - and the lcm twin, which reuses the same steps and probes its single-shot quotient too, at 289.7 against 291.5, from 8.8-10.1.
 
-`isqrt` converts to double, takes SSE2 `sqrtsd`, truncates and corrects by at most one branchlessly; `PXOR xmm0, xmm0` clears the low half before `cvtsi2sd`.
+`isqrt` converts to double, takes SSE2 `sqrtsd`, truncates and corrects at most one branchlessly; `PXOR xmm0, xmm0` clears the low half before `cvtsi2sd`.
 
-`rotr` mirrors `rotl` with one ROR (same rcx-first path, same 63-bit mask). Pinned 31-round window: 17.2M median cycles vs 26.3M C/C++ (34.8% fewer) and 21.6M Rust (20.5% fewer).
+`rotr` mirrors `rotl` with one ROR (same rcx-first path, same 63-bit mask). Pinned 31-round: 17.2M cycles vs 26.3M C/C++ (34.8% fewer), 21.6M Rust (20.5% fewer).
 
 `popcount`, `clz`, `ctz` and `bswap` are the single-instruction bit cases (ADR-101 to
 ADR-111, ADR-213): each lowers to one x86-64 instruction, with popcount emitted inline
@@ -508,7 +508,7 @@ lowering tweak. The paired runs (ADR-343, re-run after ADR-347 through ADR-351) 
 `ALL WON` against C and C++, 21 wins each. Later codegen superseded the old Rust
 verdicts: the full paired run reads `str_chr` at 0.227x Rust (Cairn faster), while its
 disturbed window flags `farray` 3.497x against the cycle sweep's 0.998x, so the cycle
-harness remains the C authority. `benchmarks/cycles.py` removes the window: it interleaves
+harness is the C authority. `benchmarks/cycles.py` removes the window: it interleaves
 each Cairn binary, a byte-identical copy and the C twin in one session and takes each
 child's cycle time (`QueryProcessCycleTime`), so host load cancels in the ratios. A
 current 47-case sweep put 35 cases faster than C at the median and 12 ties inside the
@@ -531,7 +531,7 @@ execution model on its subset, sub-second compiles (a generated 4,000-statement 
 compiles in ~30 ms of CPU; the largest benchmark source ~10 ms), deterministic output, and a
 Rust compiler with no dependency outside the standard library. The compile campaign (ADR-247
 to ADR-302) skips optimizer rebuilds when their shape is provably absent, borrows and streams
-instead of cloning, packs AST nodes tighter (Stmt: 272 to 176 bytes), and builds the
+instead of cloning, packs AST nodes tighter (Stmt 272->176 B), and builds the
 one-shot CLI with thin LTO and panic=abort - about 81 to 88 percent off compile cycles, every
 golden output byte-identical.
 
@@ -829,6 +829,7 @@ cairn/
 │   │   ├── main.rs
 │   │   ├── manifest.rs
 │   │   ├── optimize.rs
+│   │   ├── package.rs
 │   │   ├── parser.rs
 │   │   ├── parallel.rs
 │   │   ├── pe.rs

@@ -395,6 +395,83 @@ fn run_report(display: &str, returncode: i64, timed_out: bool,
             trap)
 }
 
+/// Report a package failure as E2007 and exit 2 (usage or bad input).
+fn package_failure(error: &cairn_rs::manifest::PackageError) -> ! {
+    eprintln!("package: E2007: {}", error.message);
+    eprintln!("  fix: {}", error.fix);
+    std::process::exit(2);
+}
+
+fn package_command(arguments: &[String]) {
+    let Some(subcommand) = arguments.first().map(|value| value.as_str()) else {
+        eprintln!("package: missing subcommand (expected 'new' or 'list')");
+        std::process::exit(2);
+    };
+    match subcommand {
+        "new" => {
+            let mut name: Option<&str> = None;
+            let mut dir: Option<&str> = None;
+            let mut force = false;
+            let mut index = 1;
+            while index < arguments.len() {
+                match arguments[index].as_str() {
+                    "--dir" => {
+                        index += 1;
+                        match arguments.get(index) {
+                            Some(value) => dir = Some(value.as_str()),
+                            None => {
+                                eprintln!("package new: --dir needs a directory");
+                                std::process::exit(2);
+                            }
+                        }
+                    }
+                    "--force" => force = true,
+                    other if other.starts_with('-') => {
+                        eprintln!("package new: unexpected argument '{}'", other);
+                        std::process::exit(2);
+                    }
+                    other if name.is_none() => name = Some(other),
+                    other => {
+                        eprintln!("package new: unexpected argument '{}'", other);
+                        std::process::exit(2);
+                    }
+                }
+                index += 1;
+            }
+            let Some(name) = name else {
+                eprintln!("package new: missing package name");
+                std::process::exit(2);
+            };
+            let base = dir.map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
+            match cairn_rs::package::new(name, &base, force) {
+                Ok(path) => println!("created {}", path.display()),
+                Err(error) => package_failure(&error),
+            }
+        }
+        "list" => {
+            let mut target: Option<&str> = None;
+            for argument in &arguments[1..] {
+                if argument.starts_with('-') || target.is_some() {
+                    eprintln!("package list: unexpected argument '{}'", argument);
+                    std::process::exit(2);
+                }
+                target = Some(argument.as_str());
+            }
+            let path = target.map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
+            let report = cairn_rs::package::find_manifest(&path)
+                .and_then(|manifest_path| cairn_rs::package::describe(&manifest_path));
+            match report {
+                Ok(text) => print!("{}", text),
+                Err(error) => package_failure(&error),
+            }
+        }
+        other => {
+            eprintln!("package: unknown package subcommand '{}' (expected 'new' or 'list')", other);
+            std::process::exit(2);
+        }
+    }
+}
+
 /// Print the verification verdict for one image and exit with its status code.
 fn verify_and_report(display: &str, image: &[u8], kind: &str, json: bool) -> ! {
     let problems = cairn_rs::verify::verify_image(image);
@@ -570,6 +647,10 @@ fn cli_main() {
                 std::process::exit(2);
             }
         }
+        return;
+    }
+    if arguments.len() >= 2 && arguments[1] == "package" {
+        package_command(&arguments[2..]);
         return;
     }
     if arguments.len() >= 2 && arguments[1] == "capabilities" {

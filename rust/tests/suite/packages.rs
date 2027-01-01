@@ -332,3 +332,181 @@ fn a_package_build_is_deterministic() {
     let _ = std::fs::remove_dir_all(&folder);
     assert_eq!(a, b, "two builds of the same package must produce identical bytes");
 }
+
+// ADR-749: the package CLI (`cairn-rs package new NAME [--dir DIR]`,
+// `cairn-rs package list [PATH]`).
+fn run_package(name: &str, files: &[(&str, &str)], cwd: &str, args: &[&str]) -> (Option<i32>, String, String) {
+    let folder = scratch(name);
+    write_project(&folder, files);
+    let output = std::process::Command::new(binary())
+        .arg("package")
+        .args(args)
+        .current_dir(folder.join(cwd))
+        .output()
+        .expect("build the Rust binary before running this test");
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn package_new_scaffolds_a_buildable_package() {
+    let folder = scratch("pkg-new");
+    std::fs::create_dir_all(folder.join("parent")).unwrap();
+    let output = std::process::Command::new(binary())
+        .arg("package").arg("new").arg("hello_pkg")
+        .current_dir(folder.join("parent"))
+        .output()
+        .expect("build the Rust binary before running this test");
+    assert_eq!(output.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    let created = folder.join("parent").join("hello_pkg");
+    let manifest = std::fs::read_to_string(created.join("cairn.toml")).expect("cairn.toml");
+    assert_eq!(
+        manifest,
+        "[package]\nname = \"hello_pkg\"\nversion = \"0.1.0\"\n"
+    );
+    let root = std::fs::read_to_string(created.join("hello_pkg.crn")).expect("hello_pkg.crn");
+    assert_eq!(root, "pub fn greeting() -> i64 {\n    return 42;\n}\n");
+    let main = std::fs::read_to_string(created.join("main.crn")).expect("main.crn");
+    assert_eq!(
+        main,
+        "import \"hello_pkg.crn\";\n\nfn main() -> i64 {\n    print(greeting());\n    return 0;\n}\n"
+    );
+    let run = std::process::Command::new(binary())
+        .arg("run").arg("main.crn")
+        .current_dir(&created)
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "42\n");
+    let check = std::process::Command::new(binary())
+        .arg("check").arg("main.crn").arg("--json")
+        .current_dir(&created)
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&check.stdout).contains("\"ok\": true"));
+    // Running again refuses to overwrite without --force.
+    let again = std::process::Command::new(binary())
+        .arg("package").arg("new").arg("hello_pkg")
+        .current_dir(folder.join("parent"))
+        .output()
+        .unwrap();
+    assert_eq!(again.status.code(), Some(2), "a second new without --force exits 2");
+    let stderr = String::from_utf8_lossy(&again.stderr);
+    assert!(stderr.contains("already exists"), "{stderr}");
+    assert!(stderr.contains("  fix: "), "{stderr}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn package_new_honours_dir_and_force() {
+    let folder = scratch("pkg-new-force");
+    std::fs::create_dir_all(folder.join("workspace")).unwrap();
+    let first = std::process::Command::new(binary())
+        .arg("package").arg("new").arg("demo").arg("--dir").arg("workspace")
+        .current_dir(&folder)
+        .output()
+        .unwrap();
+    assert_eq!(first.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&first.stderr));
+    let created = folder.join("workspace").join("demo");
+    assert!(created.join("cairn.toml").is_file());
+    std::fs::write(created.join("notes.txt"), "keep me").unwrap();
+    let second = std::process::Command::new(binary())
+        .arg("package").arg("new").arg("demo").arg("--dir").arg("workspace").arg("--force")
+        .current_dir(&folder)
+        .output()
+        .unwrap();
+    assert_eq!(second.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&second.stderr));
+    assert_eq!(std::fs::read_to_string(created.join("notes.txt")).unwrap(), "keep me");
+    assert_eq!(std::fs::read_to_string(created.join("demo.crn")).unwrap(),
+        "pub fn greeting() -> i64 {\n    return 42;\n}\n");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn package_new_rejects_bad_names_with_usage_exit() {
+    for (name, label) in [
+        ("1bad", "digit"),
+        ("bad name", "space"),
+        ("fn", "keyword"),
+        ("", "empty"),
+        ("a-b", "hyphen"),
+    ] {
+        let folder = scratch(&format!("pkg-new-bad-{}", label));
+        let output = std::process::Command::new(binary())
+            .arg("package").arg("new").arg(name)
+            .current_dir(&folder)
+            .output()
+            .expect("build the Rust binary before running this test");
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(output.status.code(), Some(2), "{label}: {}", String::from_utf8_lossy(&output.stderr));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("E2007"), "{label}: {stderr}");
+        assert!(stderr.contains("  fix: "), "{label}: {stderr}");
+    }
+    let missing = std::process::Command::new(binary())
+        .args(["package", "new"])
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("missing package name"));
+    let unknown = std::process::Command::new(binary())
+        .args(["package", "frobnicate"])
+        .output()
+        .unwrap();
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&unknown.stderr).contains("unknown package subcommand"));
+}
+
+#[test]
+fn package_list_prints_manifest_and_dependency_closure() {
+    let base = "[package]\nname = \"base\"\nversion = \"0.2.0\"\n";
+    let mid_cargo = "[package]\nname = \"mid\"\nversion = \"0.1.0\"\n\n[dependencies]\nbase = { path = \"../base\" }\n";
+    let app_cargo = "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nmid = { path = \"../mid\" }\n";
+    let files = [
+        ("base/cairn.toml", base),
+        ("base/base.crn", "pub fn inc(v: i64) -> i64 { return v + 1; }\n"),
+        ("mid/cairn.toml", mid_cargo),
+        ("mid/mid.crn", "pub fn step(v: i64) -> i64 { return base::inc(v); }\n"),
+        ("app/cairn.toml", app_cargo),
+        ("app/main.crn", "fn main() -> i64 { return 0; }\n"),
+    ];
+    let (code, stdout, stderr) = run_package("pkg-list", &files, "app", &["list"]);
+    assert_eq!(code, Some(0), "stderr: {stderr}");
+    assert_eq!(
+        stdout,
+        "name: app\nversion: 0.1.0\ndependencies:\n  base 0.2.0\n  mid 0.1.0\n",
+        "package list prints dependency-first closure"
+    );
+    let (code, stdout, stderr) = run_package("pkg-list-dir", &files, ".", &["list", "app"]);
+    assert_eq!(code, Some(0), "stderr: {stderr}");
+    assert!(stdout.starts_with("name: app\nversion: 0.1.0\ndependencies:\n  base 0.2.0\n  mid 0.1.0\n"), "{stdout}");
+    // A directory without a manifest is a usage error.
+    let (code, _stdout, stderr) = run_package("pkg-list-none", &files, "base", &["list", ".."]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.contains("cairn.toml") && stderr.contains("  fix: "), "{stderr}");
+    let folder = scratch("pkg-list-missing");
+    let output = std::process::Command::new(binary())
+        .arg("package").arg("list").arg(&folder)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("cairn.toml") && stderr.contains("  fix: "), "{stderr}");
+}
+
+#[test]
+fn package_list_reports_a_broken_dependency_as_e2007() {
+    let app = "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nmissing = { path = \"../missing\" }\n";
+    let files = [
+        ("app/cairn.toml", app),
+        ("app/main.crn", "fn main() -> i64 { return 0; }\n"),
+    ];
+    let (code, _stdout, stderr) = run_package("pkg-list-broken", &files, "app", &["list"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    assert!(stderr.contains("E2007"), "{stderr}");
+    assert!(stderr.contains("missing") && stderr.contains("  fix: "), "{stderr}");
+}

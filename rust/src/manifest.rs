@@ -46,7 +46,7 @@ pub struct PackageError {
 }
 
 impl PackageError {
-    fn new(message: impl Into<String>, fix: impl Into<String>) -> Self {
+    pub(crate) fn new(message: impl Into<String>, fix: impl Into<String>) -> Self {
         Self { message: message.into(), fix: fix.into() }
     }
 }
@@ -62,7 +62,7 @@ pub fn manifest_beside(source: &Path) -> Option<PathBuf> {
     candidate.is_file().then_some(candidate)
 }
 
-fn is_identifier(name: &str) -> bool {
+pub(crate) fn is_identifier(name: &str) -> bool {
     let mut chars = name.chars();
     let Some(first) = chars.next() else { return false };
     (first.is_ascii_alphabetic() || first == '_')

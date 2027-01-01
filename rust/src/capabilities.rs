@@ -689,6 +689,7 @@ fn capabilities() -> Json {
             ("test", Json::string("compile the file with a generated main that runs every test_ function and exits 1 if one fails")),
             ("fmt", Json::string("print one source in the canonical layout, or rewrite it with --write")),
             ("certify", Json::string("print the build certificate: source, compiler, target, flags, output and test digests")),
+            ("package", Json::string("list or scaffold packages (ADR-749): 'package new NAME [--dir DIR] [--force]' writes cairn.toml, NAME.crn and main.crn; 'package list [PATH]' prints name, version and the dependency-first closure")),
             ("capabilities", Json::string("print this object")),
         ])),
         ("flags", object(vec![
@@ -704,6 +705,8 @@ fn capabilities() -> Json {
             ("--root", Json::string("certify: project root to digest, default the working directory")),
             ("--output", Json::string("certify: executable to digest, default the release seed")),
             ("--tests", Json::string("certify: captured cargo test log to total and digest")),
+            ("--dir", Json::string("package new: parent directory, default the working directory")),
+            ("--force", Json::string("package new: rewrite the scaffold files in an existing package directory (other files are kept)")),
         ])),
         ("exit_codes", object(vec![
             ("0", Json::string("success")),

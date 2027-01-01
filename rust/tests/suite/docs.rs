@@ -436,6 +436,26 @@ fn capabilities_and_docs_publish_packages() {
 }
 
 #[test]
+fn capabilities_and_docs_publish_the_package_cli() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"package\": \"list or scaffold packages (ADR-749): 'package new NAME [--dir DIR] [--force]' writes cairn.toml, NAME.crn and main.crn; 'package list [PATH]' prints name, version and the dependency-first closure\""));
+    assert!(json.contains("\"--dir\": \"package new: parent directory, default the working directory\""));
+    assert!(json.contains("\"--force\": \"package new: rewrite the scaffold files in an existing package directory (other files are kept)\""));
+    let spec = spec();
+    assert!(spec.contains("rust/target/release/cairn-rs.exe package new NAME [--dir DIR] [--force]"));
+    assert!(spec.contains("rust/target/release/cairn-rs.exe package list [PATH]"));
+    assert!(spec.contains("`package new NAME [--dir DIR] [--force]` scaffolds a buildable package in `DIR/NAME`"));
+    assert!(spec.contains("`package list [PATH]` (default the working directory) prints `name:`, `version:` and the dependency closure"));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("Package CLI (ADR-749): `cairn-rs package new NAME [--dir DIR] [--force]` scaffolds"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("`package new NAME [--dir DIR] [--force]` scaffolds a"));
+    assert!(readme.contains("`package list [PATH]` prints name, version and the dependency closure (ADR-749)."));
+}
+
+#[test]
 fn capabilities_and_docs_publish_the_stdlib_package() {
     let json = cairn_rs::capabilities::capabilities_json();
     assert!(json.contains("\"stdlib\": {"), "capabilities omits the stdlib object");

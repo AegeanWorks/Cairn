@@ -136,7 +136,9 @@ return 0;
   `mod name { ... }` block before the main source: `pub` members are reachable as
   `name::member` or via `use name::member;`, private ones stay private (E3051). A bad
   manifest, missing dependency path/manifest/root, name or version mismatch or cycle is
-  E2007.
+  E2007. Package CLI (ADR-749): `cairn-rs package new NAME [--dir DIR] [--force]` scaffolds
+  `cairn.toml`, `NAME.crn` and `main.crn`; `cairn-rs package list [PATH]` prints name,
+  version and the dependency-first closure (a broken manifest exits 2 with E2007).
 - Stdlib package (user library over the builtins, `lib/std`, ADR-742): depend on it with
   `std = { path = "path/to/cairn/lib/std" }` in `cairn.toml`, then call
   `std::scalar::max_of/min_of/clamp_of<T>` (generic over scalars),

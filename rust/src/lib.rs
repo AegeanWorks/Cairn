@@ -25,6 +25,7 @@ pub mod listing;
 pub mod machine;
 pub mod manifest;
 pub mod optimize;
+pub mod package;
 pub mod pe;
 pub mod parallel;
 pub mod pipeline;
