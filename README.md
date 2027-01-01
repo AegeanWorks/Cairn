@@ -377,6 +377,10 @@ folding rewrite count in `folded`. `--debug-info` records a shadow call stack an
 prints frames on a trap; it skips folding and inlining and `build` writes a
 `<output>.cairn-debug` line map. `package new NAME [--dir DIR] [--force]` scaffolds a
 package; `package list [PATH]` prints name, version and the dependency closure (ADR-749).
+`cairn-rs lsp` serves the language server protocol over stdin/stdout: full-text
+document sync, the check pipeline's diagnostics per open or changed document and a
+full-document formatting edit; `shutdown` then `exit` ends the session with exit 0
+(ADR-750).
 
 Measured effect on the constant-heavy benchmark, same source, nine runs each:
 
@@ -825,6 +829,7 @@ cairn/
 │   │   ├── lexer.rs
 │   │   ├── lib.rs
 │   │   ├── listing.rs
+│   │   ├── lsp.rs
 │   │   ├── machine.rs
 │   │   ├── main.rs
 │   │   ├── manifest.rs

@@ -441,6 +441,13 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
       `cairn-rs package list [PATH]` prints name, version and the dependency closure in
       resolution order; every failure is E2007 on stderr with a fix line and exit 2.
       Still open: LSP/editor integration; ARM64/macOS stays deferred.
+    - **Language server landed (2027-01-01, ADR-750)**: `cairn-rs lsp` serves JSON-RPC 2.0
+      over stdin/stdout with Content-Length framing; `initialize` answers textDocumentSync
+      full and documentFormattingProvider; didOpen/didChange (full-text)/didClose track the
+      buffers and republish the check-pipeline diagnostics (E codes with the fix, 0-based
+      LSP ranges); textDocument/formatting answers one full-document edit; shutdown then
+      exit ends with exit 0 (exit without shutdown answers 1); unknown requests answer
+      -32601. M6 is complete: 6a, 6b and 6c landed; ARM64/macOS stays explicitly deferred.
 - **Gate**: thread test with a shared atomic counter passes; syscall write/read round-trip
   under WSL (not "Linux extern round-trip"); a deliberate trap names `file:line`; suite +
   smoke diagnostic + budgets green.

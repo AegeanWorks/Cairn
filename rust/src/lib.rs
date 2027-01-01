@@ -22,6 +22,7 @@ pub mod generator;
 pub mod image;
 pub mod lexer;
 pub mod listing;
+pub mod lsp;
 pub mod machine;
 pub mod manifest;
 pub mod optimize;

@@ -27,6 +27,7 @@ pub mod generics;
 pub mod golden_parity;
 pub mod hoist_direct;
 pub mod leaf_pad;
+pub mod lsp;
 pub mod machine;
 pub mod modules;
 pub mod optimize;

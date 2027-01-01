@@ -456,6 +456,23 @@ fn capabilities_and_docs_publish_the_package_cli() {
 }
 
 #[test]
+fn capabilities_and_docs_publish_the_language_server() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"lsp\": \"serve the language server protocol over stdin/stdout (ADR-750)"));
+    let spec = spec();
+    assert!(spec.contains("rust/target/release/cairn-rs.exe lsp"));
+    assert!(spec.contains("`lsp` serves the language server protocol over stdin/stdout"));
+    assert!(spec.contains("an `exit` without `shutdown` answers `1`"));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("Language server (ADR-750): `cairn-rs lsp` speaks"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("`cairn-rs lsp` serves the language server protocol over stdin/stdout"));
+    assert!(readme.contains("│   │   ├── lsp.rs"));
+}
+
+#[test]
 fn capabilities_and_docs_publish_the_stdlib_package() {
     let json = cairn_rs::capabilities::capabilities_json();
     assert!(json.contains("\"stdlib\": {"), "capabilities omits the stdlib object");

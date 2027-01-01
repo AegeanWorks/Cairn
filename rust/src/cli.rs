@@ -108,6 +108,22 @@ pub fn listing_json(source: &str, path: &str) -> String {
     )
 }
 
+/// Diagnostics for one source string, computed the way `check` does: imports
+/// expanded, parsed and analysed; an empty vector means the source is clean
+/// (ADR-750, used by the language server).
+pub fn diagnose(source: &str, path: &str) -> Vec<crate::diagnostics::Diagnostic> {
+    match crate::builder::expand_imports_owned(source.to_string(), path) {
+        Ok(expanded) => match parse_owned(expanded, path) {
+            Ok(mut program) => match analyze(&mut program, path) {
+                Ok(()) => Vec::new(),
+                Err(error) => error.diagnostics,
+            },
+            Err(error) => error.diagnostics,
+        },
+        Err(error) => error.diagnostics,
+    }
+}
+
 fn compile_error(path: &str, diagnostics: &[crate::diagnostics::Diagnostic]) -> String {
     let items = diagnostics
         .iter()

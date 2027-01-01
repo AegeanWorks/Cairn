@@ -649,6 +649,18 @@ fn cli_main() {
         }
         return;
     }
+    if arguments.len() == 2 && arguments[1] == "lsp" {
+        let stdin = std::io::stdin();
+        let stdout = std::io::stdout();
+        let code = match cairn_rs::lsp::serve(std::io::BufReader::new(stdin.lock()), stdout.lock()) {
+            Ok(code) => code,
+            Err(error) => {
+                eprintln!("lsp: {}", error);
+                1
+            }
+        };
+        std::process::exit(code);
+    }
     if arguments.len() >= 2 && arguments[1] == "package" {
         package_command(&arguments[2..]);
         return;

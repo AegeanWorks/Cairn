@@ -690,6 +690,7 @@ fn capabilities() -> Json {
             ("fmt", Json::string("print one source in the canonical layout, or rewrite it with --write")),
             ("certify", Json::string("print the build certificate: source, compiler, target, flags, output and test digests")),
             ("package", Json::string("list or scaffold packages (ADR-749): 'package new NAME [--dir DIR] [--force]' writes cairn.toml, NAME.crn and main.crn; 'package list [PATH]' prints name, version and the dependency-first closure")),
+            ("lsp", Json::string("serve the language server protocol over stdin/stdout (ADR-750): tracks open documents through didOpen/didChange/didClose, publishes the check-pipeline diagnostics and answers textDocument/formatting with a full-document edit; shutdown then exit ends the session with exit code 0, an exit without shutdown answers 1")),
             ("capabilities", Json::string("print this object")),
         ])),
         ("flags", object(vec![
