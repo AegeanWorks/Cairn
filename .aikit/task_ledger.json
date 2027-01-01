@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798767960.18875,
-    "completed_head": "a16ebb9ac9a56970241857d565575f1d0d087017",
-    "completed_tree": "6b4fe63578f5673655d0042ad2bbb4098e9979ff",
+    "completed_at": 1798773305.72393,
+    "completed_head": "959f1459566bd5aad8d5e100b61fe4d338780d99",
+    "completed_tree": "7b9099f765cb03620f97e00c68003f657ea28683",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798775009.37113,
+    "lease_until": 1798780384.95412,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-language-m6a2",
-    "updated_at": 1798767809.37113,
+    "task_id": "cairn-language-m6a3",
+    "updated_at": 1798773184.95412,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,101 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[4/4] Module visibility and nested modules landed: pub keyword (top-level no-op, pub members public, non-pub private to module and descendants), nested inline mod blocks with a::b::member paths and stack-based prescans, parser-level scoped type resolution, sema scoped member resolution for calls/consts/tables/constructors/variants/match arms, member_accessible privacy enforcement E3051 and duplicate/collision E3052; six existing bootstrap/externs mod tests mark their public API pub; capabilities modules section, codes registry 68, README Modules bullet + code rows + tree entry (49,992), SPEC §2/§3/§14/§16/non-goals, LLM_SYSTEM, docs contract test, capjson digest, ADR-739, plan 5a note; 9 new modules tests; 647 tests pass (1 ignored), 591 golden checks pass (only capjson digest moved), budgets pass, 9/9 gates; checklists: passed",
-      "files_affected": [
-        "rust/src/lexer.rs",
-        "rust/src/syntax.rs",
-        "rust/src/parser.rs",
-        "rust/src/sema.rs",
-        "rust/src/codes.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/modules.rs",
-        "rust/tests/suite/mod.rs",
-        "rust/tests/suite/bootstrap.rs",
-        "rust/tests/suite/externs.rs",
-        "rust/tests/suite/docs.rs",
-        "rust/tests/suite/front_end.rs",
-        "SPEC.md",
-        "README.md",
-        "LLM_SYSTEM.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "372f7522de23e8e713189bb30fa038daad87239f",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-language-m5a1",
-      "timestamp": 1798739018.29668,
-      "timestamp_str": "2026-12-31 20:43:38",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-language-m5a1' completed successfully.",
-      "head": "372f7522de23e8e713189bb30fa038daad87239f",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-language-m5a1",
-      "timestamp": 1798739069.77542,
-      "timestamp_str": "2026-12-31 20:44:29"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/5] Add failing-first tests in modules.rs: file modules beside the source and in name/mod.crn, nested file module inside an inline module, private member refusal (E3051), missing/cyclic module file (E2001), use of functions/consts/tables/aliases, use of struct/enum/constructor/variant aliases, use inside a module inherited by nested modules, module alias for qualified paths, diagnostics (E3051 private, E3007 unknown, E3006 duplicate/collision), local binding shadowing, module-scoped use, pub use refused; [2/5] Builder: expand mod name; lines into inline mod name { file } blocks recursively with name.crn / name/mod.crn resolution, cycle detection and import-compatible expansion; [3/5] Lexer/syntax/parser: use keyword, UseDecl and Program.uses, parse_use in top level and mod bodies, parser-level module-alias prefix rewriting for qualified expression/type/match paths, alias bound names accepted in parse_type; [4/5] Sema: collect_uses (existence E3007, privacy E3051, duplicate/collision E3006), use_target resolution at call/name/const/table/constructor/variant/match/FnRef sites (local bindings shadow), apply_type_uses pre-pass rewriting declaration type names; [5/5] Capabilities modules file_modules/use, SPEC 3/10/13/14/16/non-goals, README, LLM_SYSTEM, docs test, capjson digest, ADR-740 and plan 5a note; sync KB, cargo test, budgets, 9 gates and deliver",
-      "files_affected": [
-        "rust/src/builder.rs",
-        "rust/src/lexer.rs",
-        "rust/src/syntax.rs",
-        "rust/src/parser.rs",
-        "rust/src/sema.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/modules.rs",
-        "rust/tests/suite/docs.rs",
-        "SPEC.md",
-        "README.md",
-        "LLM_SYSTEM.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "cb1d604a1da7ba762856ebf29403e86b0f67945d",
-      "impact_assessment": {
-        "benefits": "A program can split a module across files with mod name; (resolved as name.crn or name/mod.crn relative to the source, nested file modules allowed, cycles refused) and use path::member; / \u0007s alias brings member or module names into the current module scope (inherited by nested modules, shadowed by local bindings, privacy enforced with E3051, unknown targets E3007, collisions E3006); existing programs keep byte-identical images.",
-        "mitigation": "Integrate mod-line expansion into the existing expand_recursive walker so import and mod compose; keep parser rewriting syntactic (qualified prefixes cannot be shadowed) and resolve unqualified aliases in sema where local bindings are visible; validate uses after modules so privacy and collisions can be checked; add failing-first tests for every path.",
-        "risks": "contract: use becomes a keyword, capabilities modules.file_modules and modules.use text move (capjson digest), no new codes (E2001/E3007/E3006/E3051 reused), no codegen golden hash should change; dependency: std-only; concurrency: none; state: mod name; expansion is textual before parsing (spans report the parent path, same as imports), cycles tracked through the imports' active stack, module files always expand (no diamond dedupe), parser holds a global uses list with module-scope lookup, sema adds uses and a type-rewrite pre-pass; aliases are applied only to declarations after the use in the file.",
-        "why": "Inline modules have visibility and nesting (ADR-739) but a module body must live in the same file and cannot be split (no mod name; file modules), and there is no way to bring a module member into the local scope (no use aliases), so M5a's file-based modules and use aliases are still open."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "5f458c761ab4f58ce41e9520efba542c8e80086fccac783d97a6066d6b34d97e",
-      "status": "in_progress",
-      "task_id": "cairn-language-m5a2",
-      "timestamp": 1798742684.94549,
-      "timestamp_str": "2026-12-31 21:44:44",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "checklists": "passed",
@@ -627,6 +532,102 @@
       "task_id": "cairn-language-m6a2",
       "timestamp": 1798767960.18875,
       "timestamp_str": "2027-01-01 04:46:00"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/4] Register thread_spawn(entry, arg) and thread_join(handle) builtins in sema with fn(i64)->i64 entry check (E3049) and f64 argument rejection (E3020); [2/4] Windows CreateThread with a compiler-generated thunk that saves Win64 non-volatile registers and HeapAlloc/HeapFree control block; Linux raw clone over a 1 MiB mmap stack with a clear-tid futex word and syscall 60 child exit; join via WaitForSingleObject/GetExitCodeThread/CloseHandle or futex/munmap; [3/4] stdlib std::sync spin lock, threads.rs suite (6 tests incl. WSL), stdlib test, capabilities/SPEC/LLM_SYSTEM/README/docs tests, capjson digest, ADR-746 and plan note; [4/4] Sync KB, full tests, budgets, commit, checkpoint, 9 gates and deliver",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/machine.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/threads.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/tests/suite/stdlib.rs",
+        "rust/tests/suite/docs.rs",
+        "lib/std/std.crn",
+        "lib/std/sync.crn",
+        "SPEC.md",
+        "LLM_SYSTEM.md",
+        "README.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "959f1459566bd5aad8d5e100b61fe4d338780d99",
+      "impact_assessment": {
+        "benefits": "thread_spawn/thread_join run fn(i64)->i64 function values as OS threads on Windows and Linux; std::sync adds a spin lock over the atomics; the M6 gate passes on Windows and under WSL.",
+        "mitigation": "Park arguments before clobbering calls/syscalls; direct_call_with_shadow depth-parity padding; thunk and Linux child call entries at odd-8 parity; nonzero clear-tid marker avoids the CHILD_SETTID start race; tests both optimized and --no-optimize plus WSL; full suite, budgets and 9 gates.",
+        "risks": "contract: capjson digest moves to 32d2311a812437a0784d3dd767e78c737715600b9b473d34f5b4affe66f8f317, registry gains two builtins; dependency: none, std-only; concurrency: the builtins start OS threads, the compiler itself stays single-threaded; Win32 calls need rsp 0 mod 16 before the call (CloseHandle faults misaligned); state: entries evaluated before clobbering calls, rdi home saved on Linux, control block layout fixed (Windows 32 bytes, Linux 64 bytes + stack).",
+        "why": "ADR-745 completed the atomics but the M6 gate needs a thread test with a shared atomic counter; Cairn had no way to start or join an OS thread."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "1bbdfc27762a0aa314cc2a2adce10cbd0d07d5eebdd63ef54baea7c500bbe358",
+      "status": "in_progress",
+      "task_id": "cairn-language-m6a3",
+      "timestamp": 1798773173.18406,
+      "timestamp_str": "2027-01-01 06:12:53",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[4/4] Threads and the stdlib spin lock landed: thread_spawn/thread_join builtins (sema fn(i64)->i64 entry check E3049, f64 E3020); Windows CreateThread with a thunk saving rbx/rbp/rsi/rdi/r12-r15/xmm6-xmm15, HeapAlloc/HeapFree control block, WaitForSingleObject/GetExitCodeThread/CloseHandle join; Linux raw clone (0x250F00, clear-tid futex word initialized to 1) over a 1 MiB mmap region, child exits with syscall 60, join futex-waits then munmaps; arguments parked before clobbering calls, rdi home saved on Linux, direct_call_with_shadow and thunk/child call parity fixed; lib/std/sync.crn adds std::sync lock_acquire/lock_release; tests: threads.rs 6 tests (counter 4x250=1000, result 42, fn binding 21, invalid handle -1, E3049 cases, WSL Linux 2x250=500 + 42), stdlib sync lock test 2x200=400; capabilities threads object + stdlib sync + guarantees entry; SPEC Threads paragraph/row and fifth stdlib module; LLM_SYSTEM bullet and sync; README Threads row, std::sync and tree entries (49,936 chars); docs contract test capabilities_and_docs_publish_threads; capjson digest 32d2311a812437a0784d3dd767e78c737715600b9b473d34f5b4affe66f8f317; ADR-746 and plan 6a completion note; 712 tests pass (1 ignored), 591 golden checks, speed 42/45 ms, arena headroom 150,290 bytes, parse-stmt differential and c3_smoke pass; commit 959f145; checklists: passed",
+      "files_affected": [
+        "rust/src/sema.rs",
+        "rust/src/machine.rs",
+        "rust/src/generator.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/threads.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/tests/suite/stdlib.rs",
+        "rust/tests/suite/docs.rs",
+        "lib/std/std.crn",
+        "lib/std/sync.crn",
+        "SPEC.md",
+        "LLM_SYSTEM.md",
+        "README.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "959f1459566bd5aad8d5e100b61fe4d338780d99",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-language-m6a3",
+      "timestamp": 1798773184.95412,
+      "timestamp_str": "2027-01-01 06:13:04",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-language-m6a3' completed successfully.",
+      "head": "959f1459566bd5aad8d5e100b61fe4d338780d99",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-language-m6a3",
+      "timestamp": 1798773305.72393,
+      "timestamp_str": "2027-01-01 06:15:05"
     }
   ],
   "version": 1
