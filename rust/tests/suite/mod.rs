@@ -36,6 +36,7 @@ pub mod sema;
 pub mod slices;
 pub mod stdlib;
 pub mod test_runner;
+pub mod threads;
 pub mod traps;
 pub mod twin_parity;
 pub mod values;

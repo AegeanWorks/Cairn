@@ -10,3 +10,4 @@ pub mod scalar;
 pub mod num;
 pub mod outcome;
 pub mod bytes;
+pub mod sync;

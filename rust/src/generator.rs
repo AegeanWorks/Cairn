@@ -7884,6 +7884,18 @@ Some((*slot, *index_slot))
                 self.emit_atomic_cas(arguments, homes);
                 return;
             }
+            "thread_spawn" => {
+                self.push_extra_homes();
+                self.emit_thread_spawn(arguments, homes);
+                self.pop_extra_homes();
+                return;
+            }
+            "thread_join" => {
+                self.push_extra_homes();
+                self.emit_thread_join(arguments, homes);
+                self.pop_extra_homes();
+                return;
+            }
             "slice_from" => self.emit_slice_from(arguments, homes),
             "buf_new" => self.emit_buf_new(arguments, homes),
             "buf_at" => self.emit_buf_at(arguments, homes),
@@ -11330,6 +11342,373 @@ Some((*slot, *index_slot))
         self.depth -= 32;
         self.emit_atomic_word_address();
         self.assembler.lock_cmpxchg("rsi", "r9");
+    }
+
+    /// `thread_spawn(entry, arg) -> i64` (ADR-746): start `entry(arg)` as an
+    /// OS thread. The entry is a `fn(i64) -> i64` function value; the result is
+    /// a nonzero handle, or 0 when the OS refuses. Windows uses CreateThread
+    /// with a compiler-generated start thunk; Linux uses raw clone over a 1 MiB
+    /// mmap region holding a 64-byte control block and the new thread's stack.
+    fn emit_thread_spawn(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        if self.target == crate::target::Target::Linux {
+            self.emit_thread_spawn_linux(arguments, homes);
+        } else {
+            self.emit_thread_spawn_windows(arguments, homes);
+        }
+    }
+
+    fn emit_thread_join(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        if self.target == crate::target::Target::Linux {
+            self.emit_thread_join_linux(arguments, homes);
+        } else {
+            self.emit_thread_join_windows(arguments, homes);
+        }
+    }
+
+    /// Windows spawn: control block {entry, arg, handle, spare} from HeapAlloc
+    /// (32 zeroed bytes); CreateThread(NULL, 0, thunk, block, 0, NULL); the
+    /// block pointer is the handle. On failure the block is freed and 0 answers.
+    fn emit_thread_spawn_windows(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        for name in ["GetProcessHeap", "HeapAlloc", "HeapFree", "CreateThread"] {
+            self.need_kernel32(name);
+        }
+        let fail = self.fresh("thread.alloc.fail");
+        let cleanup = self.fresh("thread.create.fail");
+        let done = self.fresh("thread.done");
+        let thunk = self.fresh("thread.start");
+        let after = self.fresh("thread.after");
+        // Evaluate entry and arg before any Win32 call clobbers the extra homes.
+        self.emit_expression(&arguments[0], homes);
+        self.assembler.push("rax"); // entry parked at [rsp+8] after the next push
+        self.depth += 8;
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.push("rax"); // arg at [rsp]
+        self.depth += 8;
+        self.direct_call_with_shadow("GetProcessHeap");
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.assembler.mov_imm32("rdx", 8); // HEAP_ZERO_MEMORY
+        self.assembler.mov_imm32("r8", 32);
+        self.direct_call_with_shadow("HeapAlloc");
+        self.assembler.test("rax");
+        self.assembler.jcc("z", &fail);
+        self.assembler.push("rax"); // block at [rsp], arg at [rsp+8], entry at [rsp+16]
+        self.depth += 8;
+        self.assembler.mov_load_rsp_disp(16, "rax");
+        self.assembler.mov_load_rsp("rcx");
+        self.assembler.mov_store_reg("rcx", "rax"); // entry at [block+0]
+        self.assembler.mov_load_rsp_disp(8, "rax");
+        self.assembler.mov_load_rsp("rcx");
+        self.assembler.mov_store_disp("rcx", 8, "rax"); // arg at [block+8]
+        // Park CreateThread's six words in order: 0, 0, thunk, block, 0, 0.
+        self.assembler.xor_zero("rax");
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.assembler.lea_rip("rax", &thunk);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.assembler.mov_load_rsp_disp(24, "rax"); // block above three parked words
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.assembler.xor_zero("rax");
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.assembler.push("rax");
+        self.depth += 8;
+        let base = 32 + 16;
+        let pad = if (self.depth + base) % 16 == 0 { 8 } else { 0 };
+        let area = base + pad;
+        self.assembler.sub_rsp(area);
+        self.depth += area;
+        self.assembler.mov_load_rsp_disp(area + 40, "rcx");
+        self.assembler.mov_load_rsp_disp(area + 32, "rdx");
+        self.assembler.mov_load_rsp_disp(area + 24, "r8");
+        self.assembler.mov_load_rsp_disp(area + 16, "r9");
+        self.assembler.mov_load_rsp_disp(area + 8, "rax");
+        self.assembler.mov_store_rsp_disp(32, "rax");
+        self.assembler.mov_load_rsp_disp(area, "rax");
+        self.assembler.mov_store_rsp_disp(40, "rax");
+        self.assembler.call_indirect_iat("CreateThread");
+        self.assembler.add_rsp(area + 48);
+        self.depth -= area + 48;
+        self.assembler.test("rax");
+        self.assembler.jcc("z", &cleanup);
+        self.assembler.mov_load_rsp("rcx");
+        self.assembler.mov_store_disp("rcx", 16, "rax"); // thread HANDLE
+        self.assembler.mov_reg_reg("rax", "rcx");
+        self.assembler.add_rsp(8);
+        self.depth -= 8;
+        self.assembler.add_rsp(16); // drop the parked arg and entry
+        self.depth -= 16;
+        self.assembler.jmp(&done);
+        self.assembler.label(&cleanup);
+        self.assembler.mov_load_rsp("r8");
+        self.assembler.add_rsp(8);
+        self.depth -= 8;
+        self.assembler.push("r8");
+        self.depth += 8;
+        self.direct_call_with_shadow("GetProcessHeap");
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.assembler.xor_zero("rdx");
+        self.assembler.pop("r8");
+        self.depth -= 8;
+        self.direct_call_with_shadow("HeapFree");
+        self.assembler.add_rsp(16); // drop the parked arg and entry
+        self.depth -= 16;
+        self.assembler.xor_zero("rax");
+        self.assembler.jmp(&done);
+        self.assembler.label(&fail);
+        self.assembler.add_rsp(16); // drop the parked arg and entry
+        self.depth -= 16;
+        self.assembler.xor_zero("rax");
+        self.assembler.label(&done);
+        self.assembler.jmp(&after);
+        self.emit_windows_thread_thunk(&thunk);
+        self.assembler.label(&after);
+    }
+
+    /// A Win32 import call with its 32-byte shadow space; rsp alignment follows
+    /// the current depth exactly as emit_heap_alloc does (ADR-746).
+    fn direct_call_with_shadow(&mut self, import: &str) {
+        let pad = if self.depth % 16 == 0 { 8 } else { 0 };
+        let frame = 32 + pad;
+        self.assembler.sub_rsp(frame);
+        self.assembler.call_indirect_iat(import);
+        self.assembler.add_rsp(frame);
+    }
+
+    /// The Win64 thread start thunk (ADR-746): CreateThread calls it with the
+    /// control block in rcx. It saves every non-volatile register the Cairn
+    /// calling convention leaves out (rbx, rbp, rsi, rdi, r12-r15 and
+    /// xmm6-xmm15), loads the entry and argument from the block, calls the
+    /// entry through r10 and returns the entry's result as the thread exit code.
+    fn emit_windows_thread_thunk(&mut self, label: &str) {
+        let floats = ["xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11",
+                      "xmm12", "xmm13", "xmm14", "xmm15"];
+        self.assembler.label(label);
+        self.assembler.push("rbp");
+        self.assembler.mov_reg_reg("rbp", "rsp");
+        for register in ["rbx", "rsi", "rdi", "r12", "r13", "r14", "r15"] {
+            self.assembler.push(register);
+        }
+        self.assembler.sub_rsp(8);
+        self.assembler.sub_rsp(160);
+        for (index, register) in floats.iter().enumerate() {
+            self.assembler.movupd_store_rbp_disp(-80 - 16 * index as i64, register);
+        }
+        self.assembler.sub_rsp(40); // 32-byte shadow space plus alignment padding
+        self.assembler.mov_load("r10", "rcx");
+        self.assembler.mov_load_disp("rcx", "rcx", 8);
+        self.assembler.call_reg("r10");
+        for (index, register) in floats.iter().enumerate() {
+            self.assembler.movupd_load_rbp_disp(register, -80 - 16 * index as i64);
+        }
+        self.assembler.add_rsp(208);
+        for register in ["r15", "r14", "r13", "r12", "rdi", "rsi", "rbx"] {
+            self.assembler.pop(register);
+        }
+        self.assembler.pop("rbp");
+        self.assembler.ret();
+    }
+
+    /// Linux spawn: mmap 1 MiB (page-aligned), control block {entry, arg,
+    /// parent tid, clear-tid word, exit code} at the base, stack from +64 to
+    /// the top; clone with CLONE_THREAD and the clear-tid futex word; the child
+    /// calls the entry on the new stack (stack_top - 8 so the callee enters at
+    /// the Linux 16-byte boundary parity), stores the result and exits only
+    /// its own thread (syscall 60). The block pointer is the handle.
+    fn emit_thread_spawn_linux(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        let total: i64 = 1 << 20;
+        let fail = self.fresh("thread.fail");
+        let cleanup = self.fresh("thread.cleanup");
+        let child = self.fresh("thread.child");
+        let done = self.fresh("thread.done");
+        // Evaluate entry and arg before the syscalls clobber the home registers.
+        self.emit_expression(&arguments[0], homes);
+        self.assembler.push("rax"); // entry at [rsp+8] after the next push
+        self.depth += 8;
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.push("rax"); // arg at [rsp]
+        self.depth += 8;
+        self.assembler.push("rdi"); // save the rdi home register
+        self.depth += 8;
+        self.assembler.xor_zero("rdi");
+        self.assembler.mov_imm32("rsi", total);
+        self.assembler.mov_imm32("rdx", 3); // PROT_READ | PROT_WRITE
+        self.assembler.mov_imm32("r10", 0x22); // MAP_PRIVATE | MAP_ANONYMOUS
+        self.assembler.mov_imm64("r8", -1);
+        self.assembler.xor_zero("r9");
+        self.assembler.mov_imm32("rax", 9); // SYS_mmap
+        self.assembler.syscall();
+        self.assembler.mov_imm64("rcx", -4096);
+        self.assembler.cmp_reg_reg("rax", "rcx");
+        self.assembler.jcc("ae", &fail);
+        self.assembler.push("rax"); // block at [rsp], saved rdi [rsp+8], arg [rsp+16], entry [rsp+24]
+        self.depth += 8;
+        self.assembler.mov_load_rsp_disp(24, "rax");
+        self.assembler.mov_load_rsp("rcx");
+        self.assembler.mov_store_reg("rcx", "rax"); // entry at [block+0]
+        self.assembler.mov_load_rsp_disp(16, "rax");
+        self.assembler.mov_load_rsp("rcx");
+        self.assembler.mov_store_disp("rcx", 8, "rax"); // arg at [block+8]
+        self.assembler.mov_load_rsp("rax");
+        self.assembler.mov_imm32("rcx", 1);
+        self.assembler.mov_store_disp("rax", 24, "rcx"); // clear-tid word starts nonzero
+        self.assembler.mov_imm32("rdi", 0x250F00); // CLONE_VM|FS|FILES|SIGHAND|THREAD|SYSVSEM|CHILD_CLEARTID
+        self.assembler.lea_imm("rsi", "rax", total); // child stack top
+        self.assembler.lea_imm("r10", "rax", 24); // clear-tid word
+        self.assembler.xor_zero("rdx");
+        self.assembler.xor_zero("r8"); // tls unused without CLONE_SETTLS
+        self.assembler.mov_imm32("rax", 56); // SYS_clone
+        self.assembler.syscall();
+        self.assembler.test("rax");
+        self.assembler.jcc("z", &child);
+        self.assembler.pop("rcx");
+        self.depth -= 8;
+        self.assembler.test("rax");
+        self.assembler.jcc("le", &cleanup);
+        self.assembler.mov_reg_reg("rax", "rcx");
+        self.assembler.pop("rdi");
+        self.depth -= 8;
+        self.assembler.add_rsp(16); // drop the parked arg and entry
+        self.depth -= 16;
+        self.assembler.jmp(&done);
+        self.assembler.label(&cleanup);
+        self.assembler.mov_reg_reg("rdi", "rcx");
+        self.assembler.mov_imm32("rsi", total);
+        self.assembler.mov_imm32("rax", 11); // SYS_munmap
+        self.assembler.syscall();
+        self.assembler.pop("rdi");
+        self.depth -= 8;
+        self.assembler.add_rsp(16); // drop the parked arg and entry
+        self.depth -= 16;
+        self.assembler.xor_zero("rax");
+        self.assembler.jmp(&done);
+        self.assembler.label(&child);
+        self.assembler.mov_reg_reg("r8", "rsp");
+        self.assembler.sub_imm("r8", total);
+        self.assembler.mov_load_disp("r10", "r8", 0);
+        self.assembler.mov_load_disp("rcx", "r8", 8);
+        self.assembler.sub_rsp(8); // Cairn entry expects rsp = top - 8 before the call
+        self.assembler.call_reg("r10");
+        self.assembler.add_rsp(8);
+        self.assembler.mov_reg_reg("r8", "rsp");
+        self.assembler.sub_imm("r8", total);
+        self.assembler.mov_store_disp("r8", 32, "rax"); // exit code
+        self.assembler.mov_reg_reg("rdi", "rax");
+        self.assembler.mov_imm32("rax", 60); // SYS_exit: ends only this thread
+        self.assembler.syscall();
+        self.assembler.hlt();
+        self.assembler.label(&fail);
+        self.assembler.pop("rdi");
+        self.depth -= 8;
+        self.assembler.add_rsp(16); // drop the parked arg and entry
+        self.depth -= 16;
+        self.assembler.xor_zero("rax");
+        self.assembler.label(&done);
+    }
+
+    /// Windows join: WaitForSingleObject(handle, INFINITE), GetExitCodeThread,
+    /// CloseHandle, HeapFree the block; answers the exit code, or -1 for a zero
+    /// or invalid handle.
+    fn emit_thread_join_windows(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        for name in ["WaitForSingleObject", "GetExitCodeThread", "CloseHandle",
+                     "GetProcessHeap", "HeapFree"] {
+            self.need_kernel32(name);
+        }
+        let valid = self.fresh("join.valid");
+        let done = self.fresh("join.done");
+        self.emit_expression(&arguments[0], homes);
+        self.assembler.test("rax");
+        self.assembler.jcc("nz", &valid);
+        self.assembler.mov_imm64("rax", -1);
+        self.assembler.jmp(&done);
+        self.assembler.label(&valid);
+        self.assembler.push("rax"); // block
+        self.depth += 8;
+        self.assembler.mov_load_disp("r10", "rax", 16);
+        self.assembler.push("r10"); // thread handle
+        self.depth += 8;
+        self.assembler.mov_load_rsp_disp(0, "rcx");
+        self.assembler.mov_imm32("rdx", -1); // INFINITE
+        self.direct_call_with_shadow("WaitForSingleObject");
+        let pad = if (self.depth + 32 + 16) % 16 == 0 { 8 } else { 0 };
+        let frame = 32 + 16 + pad;
+        self.assembler.sub_rsp(frame);
+        self.depth += frame;
+        self.assembler.mov_reg_reg("rdx", "rsp");
+        self.assembler.add_imm("rdx", 32);
+        self.assembler.mov_load_rsp_disp(frame, "rcx");
+        self.assembler.call_indirect_iat("GetExitCodeThread");
+        self.assembler.mov_load_rsp_disp(frame, "rcx");
+        self.assembler.call_indirect_iat("CloseHandle");
+        self.assembler.mov_load_rsp_disp(frame + 8, "rax");
+        self.assembler.mov_store_rsp_disp(40, "rax");
+        self.assembler.call_indirect_iat("GetProcessHeap");
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.assembler.xor_zero("rdx");
+        self.assembler.mov_load_rsp_disp(40, "r8");
+        self.assembler.call_indirect_iat("HeapFree");
+        self.assembler.mov_reg_reg("r10", "rsp");
+        self.assembler.mov_load32("rax", "r10", 32);
+        self.assembler.add_rsp(frame);
+        self.depth -= frame;
+        self.assembler.add_rsp(16);
+        self.depth -= 16;
+        self.assembler.label(&done);
+    }
+
+    /// Linux join: futex-wait on the clear-tid word at [block+24] until the
+    /// child's exit clears it, read the exit code at [block+32], munmap the
+    /// region; answers -1 for a zero handle.
+    fn emit_thread_join_linux(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        let total: i64 = 1 << 20;
+        let invalid = self.fresh("join.invalid");
+        let wait = self.fresh("join.wait");
+        let finish = self.fresh("join.finish");
+        let done = self.fresh("join.done");
+        self.emit_expression(&arguments[0], homes);
+        self.assembler.test("rax");
+        self.assembler.jcc("z", &invalid);
+        self.assembler.push("rdi");
+        self.depth += 8;
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.assembler.label(&wait);
+        self.assembler.mov_load_rsp("r8");
+        self.assembler.mov_load32("rax", "r8", 24);
+        self.assembler.test("rax");
+        self.assembler.jcc("z", &finish);
+        self.assembler.mov_reg_reg("rdi", "r8");
+        self.assembler.add_imm("rdi", 24);
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.xor_zero("rsi"); // FUTEX_WAIT
+        self.assembler.xor_zero("r10"); // no timeout
+        self.assembler.xor_zero("r8");
+        self.assembler.xor_zero("r9");
+        self.assembler.mov_imm32("rax", 202); // SYS_futex
+        self.assembler.syscall();
+        self.assembler.jmp(&wait);
+        self.assembler.label(&finish);
+        self.assembler.mov_load_rsp("r8");
+        self.assembler.mov_load_disp("rax", "r8", 32);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.assembler.mov_load_rsp_disp(8, "rdi");
+        self.assembler.mov_imm32("rsi", total);
+        self.assembler.mov_imm32("rax", 11); // SYS_munmap
+        self.assembler.syscall();
+        self.assembler.pop("rax");
+        self.depth -= 8;
+        self.assembler.add_rsp(8);
+        self.depth -= 8;
+        self.assembler.pop("rdi");
+        self.depth -= 8;
+        self.assembler.jmp(&done);
+        self.assembler.label(&invalid);
+        self.assembler.mov_imm64("rax", -1);
+        self.assembler.label(&done);
     }
 
     fn emit_buf_clear(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {

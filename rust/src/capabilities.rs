@@ -252,6 +252,7 @@ fn capabilities() -> Json {
                 ("num", Json::string("i64 helpers is_even, is_odd, div_floor, div_ceil, mod_floor (division by zero answers 0; i64.min / -1 still traps), median3, percent_of (truncated toward zero)")),
                 ("outcome", Json::string("helpers over the predeclared Outcome: is_ok, unwrap_or, code_or")),
                 ("bytes", Json::string("byte-slice helpers is_blank and trim_span_len over ASCII blank bytes (space, tab, LF, CR)")),
+                ("sync", Json::string("spin-lock helpers lock_acquire and lock_release over the atomic builtins: the first eight-byte word of a []u8 block is 0 when free and 1 when held (ADR-746)")),
             ])),
             ("compiler_core", Json::string("separate from the stdlib: lib/core.crn is the Cairn-written compiler core prepended only by the self-hosting smoke diagnostic and is not part of package 'std'")),
         ])),
@@ -592,6 +593,14 @@ fn capabilities() -> Json {
             ("returns", Json::string("atomic_load answers the stored value, atomic_store answers 0, and atomic_add, atomic_swap and atomic_cas answer the previous value, so atomic_cas swapped exactly when it answers expected")),
             ("sharing", Json::string("a heap_alloc block is process-global: another execution context receives its data address from slice_data and rebuilds a []u8 view with slice_from(ptr, len); atomics are the only coordinating operations, and a plain read or write racing with a write is a data race")),
         ])),
+        ("threads", object(vec![
+            ("entry", Json::string("thread_spawn(entry, arg) -> i64 starts a new execution context running entry(arg), where entry is a function value of type fn(i64)->i64; answers a nonzero handle, or 0 when the OS refuses (ADR-746)")),
+            ("join", Json::string("thread_join(handle) -> i64 waits for the thread to finish, releases its resources and answers the entry's result (Windows: the low 32 bits of the return value; Linux: the full i64); a zero or invalid handle answers -1, and joining the same handle twice is undefined behaviour")),
+            ("windows", Json::string("CreateThread(NULL, 0, thunk, block, 0, NULL) from kernel32; a compiler-generated thunk saves the Win64 non-volatile registers (rbx, rbp, rsi, rdi, r12-r15, xmm6-xmm15), calls the entry and returns its result; the 32-byte control block is HeapAlloc/HeapFree")),
+            ("linux", Json::string("raw clone(CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_CHILD_CLEARTID) over a 1 MiB mmap region (64-byte control block plus stack); thread_join waits on the clear-tid futex word, reads the exit code and munmaps the region; the child exits with syscall 60 so only that thread ends")),
+            ("shared_memory", Json::string("a heap_alloc block is process-global: pass slice_data(block) and rebuild the []u8 view with slice_from(ptr, len) inside the entry; coordinate through the atomic builtins or the stdlib sync lock; stack locals and the static arena are not synchronized across threads")),
+            ("limits", Json::string("entries are fn(i64)->i64 function values only (E3049 otherwise); no closures, thread-local storage, detach, cancellation or thread pools")),
+        ])),
         ("enums", object(vec![
             ("declaration", Json::string("enum Name { Variant, Variant(T, ...) }")),
             ("representation", Json::string("one tag slot plus the widest payload, same run for every variant")),
@@ -704,6 +713,7 @@ fn capabilities() -> Json {
             "no third-party dependency: the compiler imports only the Rust standard library",
             "defined reads: every frame slot is zeroed on entry",
             "one repair pass: semantic analysis reports every finding, not just the first",
+            "threads: thread_spawn takes a fn(i64)->i64 function value and thread_join waits and releases the thread; a heap_alloc block is process-global and survives across threads, stack locals and the static arena are not synchronized across threads, and joining a handle twice or using a freed handle is undefined behaviour",
         ].into_iter().map(Json::string).collect())),
     ])
 }

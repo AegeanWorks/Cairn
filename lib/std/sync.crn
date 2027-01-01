@@ -1,0 +1,17 @@
+// Spin-lock helpers over the atomic builtins (ADR-746).
+//
+// A lock is the first eight-byte word of a []u8 block (heap_alloc(8) for a
+// lock alone); 0 means free and 1 means held. lock_acquire spins on an atomic
+// compare-and-swap and lock_release stores 0, both sequentially consistent.
+// A spin lock burns CPU while contended: keep critical sections short.
+
+pub fn lock_acquire(lock: []u8) -> i64 {
+    while atomic_cas(lock, 0, 0, 1) != 0 {
+    }
+    return 0;
+}
+
+pub fn lock_release(lock: []u8) -> i64 {
+    atomic_store(lock, 0, 0);
+    return 0;
+}

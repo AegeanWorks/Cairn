@@ -444,6 +444,7 @@ fn capabilities_and_docs_publish_the_stdlib_package() {
     assert!(json.contains("\"num\": \"i64 helpers is_even, is_odd, div_floor, div_ceil, mod_floor"));
     assert!(json.contains("\"outcome\": \"helpers over the predeclared Outcome: is_ok, unwrap_or, code_or\""));
     assert!(json.contains("\"bytes\": \"byte-slice helpers is_blank and trim_span_len over ASCII blank bytes"));
+    assert!(json.contains("\"sync\": \"spin-lock helpers lock_acquire and lock_release over the atomic builtins"));
     assert!(json.contains("\"compiler_core\": \"separate from the stdlib: lib/core.crn is the Cairn-written compiler core"));
     let spec = spec();
     assert!(spec.contains("A user standard library package lives in `lib/std` (ADR-742)"));
@@ -548,4 +549,27 @@ fn capabilities_and_docs_publish_atomics() {
     let readme = std::fs::read_to_string(project_root().join("README.md"))
         .expect("README.md is part of the contract");
     assert!(readme.contains("| Atomics (ADR-745) | `atomic_load/store/add/swap/cas(s, offset, ...)` on an aligned 8-byte word"));
+}
+
+#[test]
+fn capabilities_and_docs_publish_threads() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"threads\": {"), "capabilities omits the threads object");
+    assert!(json.contains("thread_spawn(entry, arg) -> i64 starts a new execution context running entry(arg)"));
+    assert!(json.contains("CreateThread(NULL, 0, thunk, block, 0, NULL) from kernel32"));
+    assert!(json.contains("raw clone(CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_CHILD_CLEARTID)"));
+    assert!(json.contains("\"thread_spawn\": {"), "capabilities omits the thread_spawn builtin");
+    assert!(json.contains("\"thread_join\": {"), "capabilities omits the thread_join builtin");
+    let spec = spec();
+    assert!(spec.contains("Threads (ADR-746): `thread_spawn(entry, arg) -> i64` starts a new execution context"));
+    assert!(spec.contains("| Threads (ADR-746) | `thread_spawn(entry, arg)` runs a `fn(i64) -> i64` entry as an OS thread"));
+    assert!(spec.contains("`std::sync` (`lock_acquire`, `lock_release`, a spin lock over the"));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("- `thread_spawn(entry, arg) -> i64` starts an OS thread running `entry(arg)`"));
+    assert!(card.contains("std::sync::lock_acquire/lock_release"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("| Threads (ADR-746) | `thread_spawn(entry, arg)` starts `fn(i64) -> i64` entry(arg)"));
+    assert!(readme.contains("`std::sync` (`lock_acquire`/`lock_release`"));
 }

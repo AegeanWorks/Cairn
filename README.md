@@ -99,13 +99,12 @@ fn main() -> i64 {
   `u64` a 64-bit unsigned value; comparisons yield `0` or `1`. In 0.2.0 `usize` is backed by `i64`, so its range is
   `0..9223372036854775807` and a negative literal is `E3022`; `i64 as usize` and
   `usize as i64` are the identity. `u8` and `u32` are storage widths: arithmetic widens
-  to `i64`, a cast truncates, an out-of-range literal is `E3023`, and `[N]u8` uses one byte
-  per element and `[N]u32` four; the frame span rounds up to an 8-byte slot. `u64` uses the
-  i64/bit-pattern operators; `ucmp_lt/le/gt/ge`, `udiv`, `umod` and `ushr` carry unsigned
-  comparison, division, remainder and shift. Float literals take `1.5`, `2.0e-2` or `1e3`
+  to `i64`, a cast truncates, an out-of-range literal is `E3023`, `[N]u8`/`[N]u32` use 1/4
+  bytes per element; the frame span rounds up to an 8-byte slot. `u64` uses the
+  i64/bit-pattern operators; `ucmp_lt/le/gt/ge`, `udiv`, `umod` and `ushr` are the unsigned ops. Float literals take `1.5`, `2.0e-2` or `1e3`
   form; float arithmetic and comparisons follow C precedence.
   The only bridge is an explicit cast: `x as f64` rounds to nearest, `f as i64` truncates
-  toward zero (NaN or out-of-range answers `i64.min`); mixing without a cast is E3019.
+  toward zero (NaN/out-of-range gives `i64.min`); mixing without a cast is E3019.
   Floats pass in the positional xmm registers (`f(a: i64, x: f64)` takes `x` in `xmm1`).
   Arrays come in all six element types: a `[N]i64` literal like `[1, 2, 3]`, an
   `[N]f64` literal like `[1.5, 2.0]`, an `[N]usize` literal like `[1, 2]`, and
@@ -116,10 +115,10 @@ fn main() -> i64 {
 - **One function form**: `fn name(a: i64, b: i64) -> i64 { ... }`, up to sixteen parameters:
   four in registers, the rest on the caller's outgoing stack. An `[N]i64`, `[N]f64`, `[N]usize`, `[N]u8`, `[N]u32` or `[N]u64`
   parameter passes the caller array by reference: the callee's `a[i]` reads and writes the caller's
-  elements, and the argument must be an array of exactly `N` elements of the same type. `main` is
+  elements, and the argument must be an array of `N` elements of the same type. `main` is
   the entry point, and its return value is the exit code.
 - **Statements**: `let`, `var`, assignment, `if`/`else`, `while`, `for i in a..b` (or `a..=b`;
-  the loop variable is scoped to the loop and `continue` still steps it), `match`, `return`, `break`,
+  the loop variable is loop-scoped and `continue` steps it), `match`, `return`, `break`,
   `continue`.
 - **Outcome**: `Outcome` is predeclared (`Ok(i64)` and `Err(i64)`); construct it in a binding or
   with `return Ok(v);` / `return Err(c);` from an `Outcome` function, match it exhaustively, and
@@ -137,56 +136,54 @@ fn main() -> i64 {
 - **Stdlib**: `lib/std` is a path-dependency package (`std`) of ordinary modules over the
   builtins: `std::scalar` (`max_of/min_of/clamp_of<T>`), `std::num` (`is_even`, `is_odd`,
   `div_floor`, `div_ceil`, `mod_floor`, `median3`, `percent_of`), `std::outcome` (`is_ok`,
-  `unwrap_or`, `code_or`), `std::bytes` (`is_blank`, `trim_span_len`). `lib/core.crn` is the
-  self-hosted compiler core, separate from the stdlib.
+  `unwrap_or`, `code_or`), `std::bytes` (`is_blank`, `trim_span_len`), `std::sync` (`lock_acquire`/`lock_release`
+  spin lock). `lib/core.crn` is the self-hosted compiler core, separate from the stdlib.
 - **Operators**, C precedence: `|| && | ^ & == != < <= > >= << >> + - * / %`, unary `- ! ~`.
-- **Builtins**: `print(x)` writes the decimal form and a newline, and returns `x`;
-  `print_char(c)` writes the low byte of `c` (no newline), `print_hex(x)` writes `x` in
-  lowercase hex with no leading zeros (no newline); both return their argument.
-  `print_float(f)` writes the `f64` `f` as six decimal places and a newline
+- **Builtins**: `print(x)` writes the decimal form plus a newline and returns `x`;
+  `print_char(c)` writes the low byte of `c`, `print_hex(x)` writes `x` in lowercase hex
+  with no leading zeros (both no newline); both return their argument.
+  `print_float(f)` writes `f` as six decimal places and a newline
   (`2.500000`); the sixth decimal rounds half away from zero. `sqrt(f)`, `floor(f)`,
   `ceil(f)`, `fabs(f)`, `ftrunc(f)`, `fround(f)`, `fmin(a, b)` and `fmax(a, b)` are SSE
-  intrinsics; `is_nan(f)` and `is_inf(f)` classify IEEE-754 specials (1/0); `f64_bits` /
-  `f64_from_bits` reinterpret raw bits. `arena_mark()` / `arena_reset(m)` snapshot and
-  reclaim the bump arena; `heap_alloc(n)` returns a zeroed checked `[]u8` from the OS heap
-  (empty on refusal) and `heap_free(h)` releases it; `buf_len`/`buf_clear` and `map_len`/`map_del` inspect and reset
-  or delete entries in `Buf` and `Map`; `mem_set`/`mem_copy`/`mem_cmp` provide checked
-  byte-slice memory ops; `parse_i64`/`is_i64` parse and validate signed decimal `[]u8`
+  ops; `is_nan(f)` and `is_inf(f)` classify specials (1/0); `f64_bits` /
+  `f64_from_bits` reinterpret raw bits. `arena_mark()`/`arena_reset(m)` snapshot and
+  reclaim the arena; `heap_alloc(n)` returns a zeroed checked `[]u8` from the OS heap
+  (empty on refusal) and `heap_free(h)` frees it; `buf_len`/`buf_clear` and `map_len`/`map_del` inspect or reset
+  `Buf` and `Map` entries; `mem_set`/`mem_copy`/`mem_cmp` are checked byte-slice memory ops; `parse_i64`/`is_i64` parse and validate signed decimal `[]u8`
   slices; `parse_hex`/`is_hex` and `parse_f64`/`is_f64` parse and validate hexadecimal and decimal float `[]u8` slices; `eprint_str(s)` writes a byte slice to stderr; `stdin_read_all()`/`stdin_read_line()` read stdin into the arena; `fs_write`/`fs_append`/`fs_read`/`fs_size`/`fs_mtime`/`fs_exists`/`fs_is_dir`/`fs_is_file`/`fs_copy`/`fs_remove`/`fs_mkdir`/`fs_rmdir`/`fs_rename`/`fs_cwd`/`fs_chdir`/`fs_temp_dir`
-  provide cross-platform file and directory I/O; `proc_run(cmd)`/`proc_pid()` run subprocesses and query PID; `env_get`/`env_set`/`env_unset` read, write, and unset environment variables;
+  do file and directory I/O; `proc_run(cmd)`/`proc_pid()` run subprocesses and query PID; `env_get`/`env_set`/`env_unset` manage environment variables;
   `rand_u64()`/`rand_range(lo, hi)` return OS randomness; `hash_fnv64(s)`/`hash_crc32(s)`/`hash_crc32c(s)` hash byte slices; `hash_sha256(s)`/`hash_sha256_hex(s)` return the 32-byte SHA-256 digest or 64 lowercase hex characters; `hash_sha1(s)`/`hash_sha1_hex(s)` return the 20-byte SHA-1 digest or 40 lowercase hex characters; `hash_sha512(s)`/`hash_sha512_hex(s)` and `hash_sha384(s)`/`hash_sha384_hex(s)` return the 64-byte/48-byte digests or their 128/96 lowercase hex characters; `hash_sha224(s)`/`hash_sha224_hex(s)` return the 28-byte SHA-224 digest or 56 lowercase hex characters; `hash_sha512_256(s)`/`hash_sha512_256_hex(s)` return the 32-byte SHA-512/256 digest or 64 lowercase hex characters; `hash_hmac_sha256(key, msg)`/`hash_hmac_sha256_hex(key, msg)`, `hash_hmac_sha1(key, msg)`/`hash_hmac_sha1_hex(key, msg)`, `hash_hmac_sha512(key, msg)`/`hash_hmac_sha512_hex(key, msg)`, and `hash_hmac_sha384(key, msg)`/`hash_hmac_sha384_hex(key, msg)` compute keyed HMAC digests; `hash_adler32(s)`/`hash_djb2(s)`/`hash_sdbm(s)` provide classic checksums; `hex_encode`/`hex_decode`/`base64_encode`/`base64_decode`/`base64url_encode`/`base64url_encode_unpadded`/`base64url_decode`/`url_encode`/`url_decode`/`bytes_form_encode`/`bytes_form_decode` encode and decode hex, RFC 4648 Base64 (standard and URL-safe), RFC 3986 percent-encoding, and application/x-www-form-urlencoded values; `path_join`/`path_ext`/`path_basename`/`path_dirname`/`path_stem`/`path_without_ext`/`path_is_absolute`/`path_normalize` assemble, inspect, classify, and normalize paths; `arg_slice(i)` returns CLI arguments as byte slices; `map_key_at`/`map_val_at` iterate `Map` entries; `buf_push_str`/`buf_push_i64`/`buf_push_hex`/`buf_push_f64`/`buf_push_f64_le`/`buf_push_f64_be`/`buf_push_f32_le`/`buf_push_f32_be`/`buf_push_repeat`/`buf_push_u16_le`/`buf_push_u16_be`/`buf_push_u32_le`/`buf_push_i64_le`/`buf_push_u32_be`/`buf_push_i64_be`/`buf_set_u16_le`/`buf_set_u32_le`/`buf_set_u16_be`/`buf_set_u32_be`/`buf_set_u64_le`/`buf_set_u64_be`/`buf_set_f32_le`/`buf_set_f32_be`/`buf_set_f64_le`/`buf_set_f64_be`/`buf_pop`/`buf_truncate`/`print_bytes`/`slice_eq`/`bytes_cmp`/`bytes_eq_ignore_case`/`bytes_is_ascii`/`bytes_is_digits`/`bytes_is_alpha`/`bytes_is_alnum`/`bytes_is_printable_ascii`/`bytes_rotate_left`/`bytes_rotate_right`/`bytes_pad_left`/`bytes_pad_right`/`bytes_center`/`bytes_strip_prefix`/`bytes_strip_suffix`/`bytes_before`/`bytes_after`/`bytes_before_last`/`bytes_after_last`/`bytes_utf8_valid`/`bytes_utf8_len`/`bytes_utf8_codepoint_at`/`bytes_utf8_next`/`bytes_utf8_byte_len`/`bytes_utf8_encode`/`bytes_utf16le_valid`/`bytes_utf16le_len`/`bytes_utf16le_encode`/`bytes_utf16le_decode`/`bytes_utf16be_valid`/`bytes_utf16be_len`/`bytes_utf16be_encode`/`bytes_utf16be_decode`/`bytes_has_bom`/`bytes_strip_bom`/`bytes_utf8_with_bom`/`bytes_utf16le_encode_bom`/`bytes_utf16be_encode_bom`/`bytes_utf16_decode_auto`/`bytes_utf32le_valid`/`bytes_utf32le_len`/`bytes_utf32le_encode`/`bytes_utf32le_decode`/`bytes_utf32be_valid`/`bytes_utf32be_len`/`bytes_utf32be_encode`/`bytes_utf32be_decode`/`bytes_utf32le_encode_bom`/`bytes_utf32be_encode_bom`/`bytes_utf32_decode_auto`/`bytes_read_u16_le`/`bytes_read_u16_be`/`bytes_read_u32_le`/`bytes_read_i64_le`/`bytes_read_f64_le`/`bytes_read_f64_be`/`bytes_read_f32_le`/`bytes_read_f32_be`/`bytes_read_u32_be`/`bytes_read_i64_be`/`bytes_write_u32_le`/`bytes_write_i64_le`/`bytes_write_u16_le`/`bytes_write_u16_be`/`bytes_write_u32_be`/`bytes_write_i64_be`/`bytes_write_f64_le`/`bytes_write_f64_be`/`bytes_write_f32_le`/`bytes_write_f32_be`/`bytes_find`/`bytes_rfind`/`bytes_contains`/`bytes_count`/`bytes_replace`/`bytes_rfind_nocase`/`bytes_contains_nocase`/`bytes_count_nocase`/`bytes_replace_nocase`/`bytes_repeat`/`bytes_reverse`/`bytes_trim`/`bytes_trim_left`/`bytes_trim_right`/`bytes_trim_chars`/`bytes_trim_left_chars`/`bytes_trim_right_chars`/`bytes_escape_regex`/`bytes_unescape_regex`/`bytes_chomp`/`bytes_split_whitespace`/`bytes_word_count`/`bytes_starts_with`/`bytes_starts_with_nocase`/`bytes_ends_with`/`bytes_ends_with_nocase`/`bytes_find_nocase`/`bytes_strip_prefix_nocase`/`bytes_count_byte`/`bytes_to_lower`/`bytes_to_upper`/`bytes_swap_case`/`bytes_capitalize`/`bytes_title_case`/`bytes_json_escape`/`bytes_json_unescape`/`bytes_html_escape`/`bytes_html_unescape`/`bytes_c_escape`/`bytes_c_unescape`/`bytes_form_encode`/`bytes_form_decode`/`bytes_csv_escape`/`bytes_csv_unescape`/`bytes_between`/`bytes_repeat_byte`/`bytes_glob_match`/`bytes_xor_bytes`/`bytes_utf8_truncate`/`bytes_shell_quote`/`bytes_shell_unquote`/`bytes_rot13`/`bytes_decapitalize`/`bytes_squeeze_whitespace`/`bytes_last_line`/`bytes_starts_with_any`/`bytes_ends_with_any`/`bytes_contains_any`/`bytes_count_any`/`bytes_reverse_words`/`bytes_levenshtein`/`bytes_longest_run`/`bytes_utf8_substr`/`bytes_utf8_find`/`bytes_utf8_byte_index`/`bytes_squeeze`/`bytes_remove_byte`/`bytes_lstrip_byte`/`bytes_rstrip_byte`/`bytes_trim_byte`/`bytes_split_char`/`bytes_split_char_count`/`bytes_common_prefix`/`bytes_common_suffix`/`bytes_contains_byte`/`bytes_chr`/`bytes_rchr`/`bytes_sub`/`bytes_concat`/`bytes_hexdump`/`bytes_line_count`/`bytes_line`/`bytes_index_of_from` operate on byte slices and buffers; `time_ms()`/`epoch_ms()`/`sleep_ms(ms)` provide monotonic/UTC clocks and sleep.
   `popcount(x)`, `clz(x)` and `ctz(x)` count set, leading-zero and trailing-zero bits of `x`'s
   unsigned 64-bit reading (64 for zero); `bswap(x)` reverses its eight bytes; `rotl(x, n)`
   and `rotr(x, n)` rotate left and right (the count masks to 63).
   `abs(x)` returns the magnitude of `x`; `abs(i64.min)` wraps back to `i64.min`.
-  `sign(x)` answers -1, 0 or 1 for a negative, zero or positive `x`.
+  `sign(x)` answers -1, 0 or 1 by the sign of `x`.
   `min(a, b)` returns the signed smaller of `a` and `b`.
   `max(a, b)` returns the signed larger of `a` and `b`.
   `clamp(x, lo, hi)` bounds `x` to `[lo, hi]`; when `lo > hi`, `hi` wins.
   `str_eq(a, b)` answers 1 for identical NUL-terminated texts, else 0.
   `str_cmp(a, b)` orders two NUL-terminated texts lexicographically: -1, 0 or 1.
-  `gcd` and `lcm` are the non-negative gcd and lcm of the magnitudes.
-  `pow(b, e)` is `b` to the `e`; a negative `e` answers 0.
-  `isqrt(x)` is the floor square root; a negative `x` answers 0.
-  `str_chr(text, byte)` is a byte's first index, `str_rchr` its last, or -1; a
-  zero `byte` answers the length. `str_str(text, sub)` is a substring's index;
-  empty `sub` answers 0. `str_starts_with(text, pre)` and
-  `str_ends_with(text, suf)` answer 1 for a matching prefix or suffix.
-  `saturating_add`, `saturating_sub`, `saturating_mul` and `saturating_div` clamp
+  `gcd`/`lcm` are the non-negative gcd/lcm of the magnitudes.
+  `pow(b, e)` is `b^e`; a negative `e` answers 0.
+  `isqrt(x)` is the floor square root (negative answers 0).
+  `str_chr(text, byte)`/`str_rchr(text, byte)` answer a byte's first/last index or -1 (a
+  zero `byte` answers the length); `str_str(text, sub)` is a substring's index (empty `sub`
+  gives 0); `str_starts_with`/`str_ends_with` answer 1 on a match.
+  `saturating_add`/`sub`/`mul`/`div` clamp
   at the i64 bounds (a zero divisor answers 0, `i64.min` / -1 answers `i64.max`);
   `saturating_abs(i64.min)` answers `i64.max`.
-  `abs_diff(a, b)` is `|a - b|` as an unsigned magnitude.
-  mulhi(a, b) is the signed high 64 bits of the product.
+  `abs_diff(a, b)` is `|a - b|` unsigned.
+  mulhi(a, b) is the signed high 64 bits of `a*b`.
   `ucmp_lt/le/gt/ge(a, b)` order unsigned 64-bit values; `udiv`/`umod` are unsigned
   division and remainder; `ushr(a, n)` is a logical right shift.
-  Input: `argc()` is the token count with the program path included; `arg_byte(i, j)` is argument `i`'s byte `j`, quotes stripped, -1 past the token; `read_char()` is the next stdin byte, or -1 at
-  end of stream.
+  Input: `argc()` is the token count including the program path; `arg_byte(i, j)` is argument `i`'s byte `j` (quotes stripped, -1 past the token); `read_char()` is the next stdin byte or -1 at
+  EOF.
   Strings: `"text"` is a NUL-terminated literal in `.rodata`; `print_str(s)` writes it
   raw and returns `s`; `str_len(s)` is its byte count; `str_byte(s, j)` is
-  byte `j`, or -1 for a negative or at-or-past-terminator index.
+  byte `j`, or -1 out of bounds.
   Control: `exit(code)` ends the process (statement only, never a value).
 - **Comments & imports**: `//` to the end of the line; top-level `import "relative/path.crn";`
-  includes sibling or library `.crn` files with diamond deduplication and cycle detection.
+  includes sibling or library `.crn` files with diamond dedup and cycle detection.
 
 Defined semantics a C programmer would look up:
 
@@ -196,6 +193,7 @@ Defined semantics a C programmer would look up:
 | Division by zero | Trap: stderr names file:line and kind, exit code 3 |
 | Runtime trap message | `cairn: runtime error at <file>:<line>: <kind>` on stderr after flushing stdout; exit 3 |
 | Atomics (ADR-745) | `atomic_load/store/add/swap/cas(s, offset, ...)` on an aligned 8-byte word of a `[]u8` slice; previous value; traps exit 3 |
+| Threads (ADR-746) | `thread_spawn(entry, arg)` starts `fn(i64) -> i64` entry(arg) (Windows `CreateThread`, Linux `clone`), answers a handle; `thread_join` waits, frees, returns its result (-1 invalid) |
 | Division rounding | Truncates toward zero; `%` keeps the dividend's sign |
 | Right shift | Arithmetic (`>>` keeps the sign); shift counts mask to 63 |
 | Comparison result | `0` or `1`, usable as a condition or an integer |
@@ -882,6 +880,7 @@ cairn/
 │   │       ├── slices.rs
 │   │       ├── stdlib.rs
 │   │       ├── test_runner.rs
+│   │       ├── threads.rs
 │   │       ├── traps.rs
 │   │       ├── twin_parity.rs
 │   │       ├── values.rs
@@ -896,7 +895,8 @@ cairn/
 │   │   ├── num.crn
 │   │   ├── outcome.crn
 │   │   ├── scalar.crn
-│   │   └── std.crn
+│   │   ├── std.crn
+│   │   └── sync.crn
 │   └── core.crn
 ├── scripts/
 │   ├── arena_budget.py

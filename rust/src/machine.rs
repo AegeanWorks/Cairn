@@ -674,6 +674,11 @@ impl Assembler {
         self.memory_base(0x89, register(source), base, displacement, true);
     }
 
+    /// Load a 64-bit word from `[base + disp]` (ADR-746).
+    pub fn mov_load_disp(&mut self, destination: &str, base: &str, displacement: i64) {
+        self.memory_base(0x8B, register(destination), base, displacement, true);
+    }
+
     /// `lock xadd [base], source`: atomically add source to the qword at
     /// [base], leaving the previous value in source (ADR-745).
     pub fn lock_xadd(&mut self, base: &str, source: &str) {

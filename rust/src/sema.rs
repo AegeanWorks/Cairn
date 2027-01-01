@@ -369,6 +369,8 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("atomic_add", 3),
     ("atomic_swap", 3),
     ("atomic_cas", 4),
+    ("thread_spawn", 2),
+    ("thread_join", 1),
 ];
 
 /// `exit(code)` stops the program, so it has no value and may only stand as its own statement.
@@ -388,7 +390,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         "print" | "print_char" | "print_hex" | "exit" | "print_str" | "str_len"
         | "popcount" | "clz" | "ctz" | "bswap" | "abs" | "sign" | "isqrt"
         | "saturating_abs" | "print_float" | "sqrt" | "floor" | "ceil" | "fabs"
-        | "ftrunc" | "fround" | "is_nan" | "is_inf" | "f64_bits" | "f64_from_bits" => Some(1),
+        | "ftrunc" | "fround" | "is_nan" | "is_inf" | "f64_bits" | "f64_from_bits" | "thread_join" => Some(1),
         "argc" | "read_char" | "flush" | "arena_mark" | "time_ms" | "epoch_ms" | "rand_u64" | "fs_cwd" | "fs_temp_dir" | "proc_pid" | "stdin_read_all" | "stdin_read_line" => Some(0),
         "clamp" => Some(3),
         "arg_byte" | "str_byte" | "rotl" | "mulhi" | "min" | "max" | "pow" | "gcd"
@@ -410,6 +412,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "hash_hmac_sha256" | "hash_hmac_sha256_hex" | "hash_hmac_sha1" | "hash_hmac_sha1_hex" | "hash_hmac_sha512" | "hash_hmac_sha512_hex" | "hash_hmac_sha384" | "hash_hmac_sha384_hex" => Some(2),
         "buf_set" | "buf_set_u16_le" | "buf_set_u32_le" | "buf_set_u16_be" | "buf_set_u32_be" | "buf_set_u64_le" | "buf_set_u64_be" | "buf_set_f32_le" | "buf_set_f32_be" | "buf_set_f64_le" | "buf_set_f64_be" | "buf_push_f64" | "buf_push_repeat" | "mem_set" | "mem_copy" | "mem_cmp" | "bytes_sub" | "bytes_replace" | "bytes_pad_left" | "bytes_pad_right" | "bytes_write_u32_le" | "bytes_write_i64_le" | "bytes_write_u16_le" | "bytes_write_u16_be" | "bytes_write_u32_be" | "bytes_write_i64_be" | "bytes_write_f64_le" | "bytes_write_f64_be" | "bytes_write_f32_le" | "bytes_write_f32_be" | "bytes_index_of_from" | "bytes_replace_nocase" | "bytes_center" | "bytes_split_char" | "bytes_between" | "bytes_utf8_substr" => Some(3),
         "map_set" | "atomic_store" | "atomic_add" | "atomic_swap" => Some(3),
+        "thread_spawn" => Some(2),
         "syscall" | "atomic_cas" => Some(4),
         _ => None,
     }
@@ -4300,6 +4303,27 @@ impl Analyzer {
                     }
                 }
             }
+        }
+        if &**name == "thread_spawn" && arguments.len() == 2 {
+            self.check_function_argument(&arguments[0], name, 0, "fn(i64)->i64", path);
+            if self.float_of(&arguments[1]) {
+                self.report(
+                    "E3020",
+                    "argument 2 of 'thread_spawn' is f64 but the parameter is i64",
+                    "Cast it: 'expr as i64'.",
+                    arguments[1].span(),
+                    path,
+                );
+            }
+        }
+        if &**name == "thread_join" && arguments.len() == 1 && self.float_of(&arguments[0]) {
+            self.report(
+                "E3020",
+                "argument 1 of 'thread_join' is f64 but the parameter is i64",
+                "Cast it: 'expr as i64'.",
+                arguments[0].span(),
+                path,
+            );
         }
         if matches!(&**name, "atomic_load" | "atomic_store" | "atomic_add" | "atomic_swap" | "atomic_cas") {
             if let Some(argument) = arguments.first() {

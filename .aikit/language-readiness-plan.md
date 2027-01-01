@@ -392,6 +392,12 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
       slice (traps: `slice out of range`, `unaligned atomic access`, exit 3), sequentially
       consistent on x86-64, with the previous value as the result of add/swap/cas and 0
       from store. Still open: threads, a mutex and the stdlib sync module.
+    - **Threads and the spin lock landed (2027-01-01, ADR-746)**: `thread_spawn(entry, arg)`
+      and `thread_join(handle)` over `fn(i64) -> i64` function values (Windows
+      CreateThread with a non-volatile-saving thunk; Linux raw clone with a 1 MiB mmap
+      stack and clear-tid futex word), plus `std::sync` `lock_acquire`/`lock_release`;
+      the M6 gate (a thread test with a shared atomic counter) passes on Windows and
+      under WSL. 6a is complete; still open: 6b backtraces/debug sections and 6c.
   - **6b - debug information**: source line mapping in images, trap/backtrace printing
     `file:line`, and a structured crash report from `cairn-rs run`; update the verifier
     section contract (V0004) for any debug section or side-car table.

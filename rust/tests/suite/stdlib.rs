@@ -91,7 +91,7 @@ fn the_stdlib_package_is_a_valid_package() {
     assert_eq!(manifest.name, "std");
     assert_eq!(manifest.version, "0.1.0");
     assert!(manifest.dependencies.is_empty());
-    for file in ["std.crn", "scalar.crn", "num.crn", "outcome.crn", "bytes.crn"] {
+    for file in ["std.crn", "scalar.crn", "num.crn", "outcome.crn", "bytes.crn", "sync.crn"] {
         assert!(dir.join(file).is_file(), "the stdlib must include {file}");
     }
 }
@@ -238,4 +238,33 @@ fn a_program_without_the_dependency_does_not_see_the_stdlib() {
     let _ = std::fs::remove_dir_all(&folder);
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(text.contains("\"code\": \"E3003\""), "{text}");
+}
+
+// ADR-746: the stdlib sync module builds its spin lock on the atomic builtins.
+#[test]
+fn a_consumer_uses_the_stdlib_sync_lock() {
+    let main = "use std::sync::lock_acquire;\n\
+        use std::sync::lock_release;\n\
+        fn worker(ptr: i64) -> i64 {\n\
+            let block: []u8 = slice_from(ptr, 16);\n\
+            var i: i64 = 0;\n\
+            while i < 200 {\n\
+                lock_acquire(block);\n\
+                atomic_store(block, 8, atomic_load(block, 8) + 1);\n\
+                lock_release(block);\n\
+                i = i + 1;\n\
+            }\n\
+            return 0;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let block: []u8 = heap_alloc(16);\n\
+            let a: i64 = thread_spawn(worker, slice_data(block));\n\
+            let b: i64 = thread_spawn(worker, slice_data(block));\n\
+            thread_join(a);\n\
+            thread_join(b);\n\
+            print(atomic_load(block, 8));\n\
+            heap_free(block);\n\
+            return 0;\n\
+        }";
+    assert_both("stdlib-sync", main, "400\n");
 }
