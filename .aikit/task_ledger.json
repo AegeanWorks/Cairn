@@ -1,17 +1,23 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798830362.27064,
-    "completed_head": "3c8614661fbff5010f0384d8955848eb11659e5a",
-    "completed_tree": "8581b543e488fb95eec26108d03afb5e7adfb0a8",
+    "completed_at": 1798834935.96056,
+    "completed_head": "f92a3f64261ab3d667af0c2d4e43228076b65d4c",
+    "completed_tree": "0bbd25043015b08d9774551ab65d583b7e47ba00",
     "continuations": [],
+    "impact_assessment": {
+      "benefits": "auditable gate pass before the commit",
+      "mitigation": "checkpoint records the evidence; deliver re-runs check --strict and refuses on drift",
+      "risks": "contract: the strict gate re-runs update-kb --check against the staged tree. dependency: none. concurrency: none. state: ledger checkpoint only",
+      "why": "Phase 4 evidence for the LSP deliverable"
+    },
     "last_phase": "phase 4",
-    "lease_until": 1798837225.95033,
-    "owner": "kilo:deepseek",
-    "started_by": "kilo:deepseek",
+    "lease_until": 1798841830.11143,
+    "owner": "mistral-vibe:cairn2",
+    "started_by": "mistral-vibe:cairn2",
     "status": "completed",
-    "task_id": "cairn-language-m6c1",
-    "updated_at": 1798830025.95033,
+    "task_id": "cairn-language-m6c2",
+    "updated_at": 1798834630.11143,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,96 +26,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[4/4] Named runtime traps landed: emit_named_trap emits cairn: runtime error at <file>:<line>: <kind> in rodata plus a jump to the shared TRAP_REPORT_LABEL (flushes stdout, writes stderr, exits 3, emitted only when used); with_source names the source basename in builder/codegen/check; current_line tracks the trapping statement; kinds: index out of range, slice index out of range, slice out of range, divide by zero, arena exhausted, map is full, syscall is not available on the windows target, runtime error; format test updated per ADR-743 plus formatting_only_moves_the_line_numbers_in_trap_messages; 12 trap-program golden hashes + capjson digest refreshed; new traps suite (8 tests incl. WSL Linux); capabilities semantics runtime_traps, SPEC 6.4/7, README (49,962), LLM_SYSTEM, docs contract test, ADR-743, plan 6b note; 692 tests pass (1 ignored), 591 golden checks pass, budgets/parse-stmt/c3_smoke pass; commit be74a1f; checklists: passed",
-      "files_affected": [
-        "rust/src/runtime.rs",
-        "rust/src/generator.rs",
-        "rust/src/builder.rs",
-        "rust/src/cli.rs",
-        "rust/src/main.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/traps.rs",
-        "rust/tests/suite/format.rs",
-        "rust/tests/suite/docs.rs",
-        "rust/tests/suite/mod.rs",
-        "SPEC.md",
-        "README.md",
-        "LLM_SYSTEM.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "be74a1f04da3a79fca66dc8cd59492cdb94ebf63",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-language-m6b1",
-      "timestamp": 1798760678.64003,
-      "timestamp_str": "2027-01-01 02:44:38",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-language-m6b1' completed successfully.",
-      "head": "be74a1f04da3a79fca66dc8cd59492cdb94ebf63",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-language-m6b1",
-      "timestamp": 1798760747.53006,
-      "timestamp_str": "2027-01-01 02:45:47"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/4] Add runtime::TRAP_MESSAGE_PREFIX, TrapReport and parse_trap (last trap line wins, multi-word kind, malformed/legacy/no-trap rejected); emit_named_trap formats its message from the shared prefix; [2/4] run_report appends a trap: {file, line, kind} member only for exit 3 without timeout when parse_trap succeeds, leaving non-trapping envelopes byte-identical; [3/4] Tests: 3 run --json tests in traps.rs and parse_trap test in runtime.rs; capabilities run description, SPEC 12, LLM_SYSTEM, capjson digest refresh, ADR-744 and plan 6b note; [4/4] Sync KB, full tests, budgets, commit, checkpoint, 9 gates and deliver",
-      "files_affected": [
-        "rust/src/runtime.rs",
-        "rust/src/generator.rs",
-        "rust/src/main.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/traps.rs",
-        "rust/tests/suite/runtime.rs",
-        "SPEC.md",
-        "LLM_SYSTEM.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "c5bf3d8038346042b2fa8fe271181941ddd74a00",
-      "impact_assessment": {
-        "benefits": "cairn-rs run --json on a trapped run now carries a machine-readable trap object {file, line, kind}; non-trapping and self-exiting runs keep the byte-identical envelope, so 42 runjson goldens do not move.",
-        "mitigation": "Gate the trap member on returncode == 3, !timed_out and parse_trap Some; share the message prefix constant between generator and runtime; refresh golden digest; run full suite, budgets and 9 gates.",
-        "risks": "contract: capjson digest moves to 645cf3cec955d63544bd5de078108ba8e9f6ed270a5a803f090c4fa06f2c9e28; runjson goldens unchanged because the key is added only on trapped runs; dependency: none, std-only; concurrency: none, single-threaded compiler; state: generator and parser share runtime::TRAP_MESSAGE_PREFIX; parse_trap rejects malformed lines.",
-        "why": "ADR-743 made traps name file:line on stderr, but run --json callers still had to parse stderr text; M6b asks for a structured crash report from cairn-rs run."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "b551c92d20ea89d65661fe42c7b5e67ea56f577579f6ffb090ed903ade02acab",
-      "status": "in_progress",
-      "task_id": "cairn-language-m6b2",
-      "timestamp": 1798765569.5189,
-      "timestamp_str": "2027-01-01 04:06:09",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "checklists": "passed",
@@ -622,6 +538,72 @@
       "task_id": "cairn-language-m6c1",
       "timestamp": 1798830362.27064,
       "timestamp_str": "2027-01-01 22:06:02"
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[1/2] Language server (M6c remainder, ADR-750): new lsp module serves JSON-RPC 2.0 over stdin/stdout Content-Length framing; initialize answers textDocumentSync full (1) and documentFormattingProvider; didOpen/didChange (full-text)/didClose track open documents; diagnostics come from the same expand/parse/analyze pipeline as check via new cli::diagnose (E-codes, fix appended to the message, 1-based spans converted to 0-based LSP ranges, severity error=1/warning=2, source cairn); textDocument/formatting answers one full-document edit when format_source changes the text and [] when canonical; shutdown/exit end the loop (exit 0 after shutdown, 1 otherwise); unknown requests get -32601, notifications get no answer; file:// URIs percent-decode and strip the Windows drive slash. Failing-first lsp.rs suite (8 tests) drives the built binary: initialize advertisement, exit-without-shutdown=1, didOpen publishes E3020 with range/fix/code, didChange republishes clean, didClose clears, formatting full edit then empty second edit, unknown method -32601, uri_to_path. main.rs gains the lsp subcommand (exit code from serve); lib.rs/suite mod.rs wiring. In-tree from the disrupted kilo run (uncommitted cli.rs/lib.rs/main.rs/mod.rs/lsp.rs/tests); this wave adds the capabilities/SPEC/README/LLM_SYSTEM/docs parity, ADR-750, plan 6c note, G-004 benchmark re-run, then gates and delivery. Milestone 2/2 closes M6 (ARM64/macOS stays deferred).\n",
+      "files_affected": [],
+      "head": "162bed836881a976d90385e8cdc25d696e886a08",
+      "impact_assessment": {
+        "benefits": "editor-integrated feedback (diagnostics while typing, canonical formatting); one shared diagnostic pipeline; closes M6 fully",
+        "mitigation": "range assertions in lsp.rs pin the conversion; parity edits in the same change with the regenerated capjson golden; failing-first suite drives the real binary over framed stdin/stdout",
+        "risks": "contract: LSP is 0-based while cairn spans are 1-based (off-by-one); capabilities.json is a golden manifest so a new subcommand moves capjson goldens and the SPEC/README/LLM_SYSTEM/docs.rs parity contract. dependency: none (std only; the hand-rolled JSON parser in lsp.rs is new parsing surface covered by its own suite). concurrency: none (single-threaded serve loop; the documents vec is mutated only there). state: the server mirrors editor buffers in memory",
+        "why": "M6c's last open deliverable is LSP/editor integration; editors need diagnostics and formatting over the exact check pipeline instead of a second truth"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "c668eda03cd816bf8a14f642f9bde6510d872f9bd41d7ee03515fe2a574f9d8a",
+      "status": "in_progress",
+      "task_id": "cairn-language-m6c2",
+      "timestamp": 1798832331.42827,
+      "timestamp_str": "2027-01-01 22:38:51",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[2/2] Language server landed (ADR-750): cairn-rs lsp serves JSON-RPC 2.0 over stdin/stdout Content-Length framing (16 KiB header / 64 MiB body caps); initialize answers textDocumentSync full and documentFormattingProvider; didOpen/didChange (full-text)/didClose track buffers and republish the check-pipeline diagnostics via new cli::diagnose (E-codes, fix appended, 0-based LSP ranges, severity 1/2, source cairn, other-path findings filtered); formatting answers one full-document edit; shutdown then exit ends with exit 0, exit without shutdown answers 1; unknown requests answer -32601, notifications none. Failing-first lsp.rs suite (8 tests) drives the built binary; suite fixed on the way: the body-parse loop sliced stdout with rest-relative offsets (infinite loop -> OOM abort, the crashed kilo run's real failure) and the session temp folder keyed on messages.len() collided across parallel tests (NotADirectory spawn) - now rest-relative and counter-keyed; 8/8 stable across three parallel runs. Parity: capabilities.commands lsp, SPEC 12 line+bullet, README sentence+tree (50,255 chars, ceiling 52,500), LLM_SYSTEM sentence, docs.rs capabilities_and_docs_publish_the_language_server, capjson golden 7ec84cfa..., ADR-750, plan 6c note (M6 complete). checklists: passed pending the strict gate.\n",
+      "files_affected": [],
+      "head": "162bed836881a976d90385e8cdc25d696e886a08",
+      "impact_assessment": {
+        "benefits": "auditable gate pass before the commit",
+        "mitigation": "checkpoint records the evidence; deliver re-runs check --strict and refuses on drift",
+        "risks": "contract: the strict gate re-runs update-kb --check against the staged tree. dependency: none. concurrency: none. state: ledger checkpoint only",
+        "why": "Phase 4 evidence for the LSP deliverable"
+      },
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-language-m6c2",
+      "timestamp": 1798834630.11143,
+      "timestamp_str": "2027-01-01 23:17:10",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-language-m6c2' completed successfully.",
+      "head": "f92a3f64261ab3d667af0c2d4e43228076b65d4c",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-language-m6c2",
+      "timestamp": 1798834935.96056,
+      "timestamp_str": "2027-01-01 23:22:15"
     }
   ],
   "version": 1
