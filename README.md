@@ -815,6 +815,7 @@ cairn/
 │   │   ├── cli.rs
 │   │   ├── codegen.rs
 │   │   ├── codes.rs
+│   │   ├── debug_map.rs
 │   │   ├── diagnostics.rs
 │   │   ├── dump.rs
 │   │   ├── elf.rs
