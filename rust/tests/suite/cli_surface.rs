@@ -1475,3 +1475,30 @@ fn multifile_import_rejects_cycles_and_missing_files() {
     assert!(miss_out.contains("cannot read imported file"), "unexpected missing output: {miss_out}");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn an_unknown_command_is_a_bad_command_line() {
+    for arguments in [&["biuld", "program.crn"][..], &["build"][..], &["--nope"][..]] {
+        let output = std::process::Command::new(binary()).args(arguments)
+            .output().expect("build the Rust binary before running this test");
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+        assert!(output.stdout.is_empty(), "{arguments:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains(arguments[0]), "{arguments:?}");
+    }
+    for arguments in [&[][..], &["--version"][..]] {
+        let output = std::process::Command::new(binary()).args(arguments).output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{arguments:?}");
+        assert!(output.stdout.starts_with(b"cairn-rs "), "{arguments:?}");
+    }
+}
+
+#[test]
+fn run_accepts_a_timeout_past_the_clock_range() {
+    for extra in [&[][..], &["--json"][..]] {
+        let output = std::process::Command::new(binary())
+            .arg("run").arg(hello()).args(["--timeout", &u64::MAX.to_string()]).args(extra)
+            .output().expect("build the Rust binary before running this test");
+        assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(String::from_utf8_lossy(&output.stdout).contains("42"));
+    }
+}
