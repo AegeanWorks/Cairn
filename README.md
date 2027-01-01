@@ -170,13 +170,13 @@ fn main() -> i64 {
   `isqrt(x)` is the floor square root; a negative `x` answers 0.
   `str_chr(text, byte)` is a byte's first index, `str_rchr` its last, or -1; a
   zero `byte` answers the length. `str_str(text, sub)` is a substring's index;
-  an empty `sub` answers 0. `str_starts_with(text, pre)` and
+  empty `sub` answers 0. `str_starts_with(text, pre)` and
   `str_ends_with(text, suf)` answer 1 for a matching prefix or suffix.
   `saturating_add`, `saturating_sub`, `saturating_mul` and `saturating_div` clamp
   at the i64 bounds (a zero divisor answers 0, `i64.min` / -1 answers `i64.max`);
   `saturating_abs(i64.min)` answers `i64.max`.
   `abs_diff(a, b)` is `|a - b|` as an unsigned magnitude.
-  mulhi(a, b) is the signed high 64 bits of the product, one IMUL.
+  mulhi(a, b) is the signed high 64 bits of the product.
   `ucmp_lt/le/gt/ge(a, b)` order unsigned 64-bit values; `udiv`/`umod` are unsigned
   division and remainder; `ushr(a, n)` is a logical right shift.
   Input: `argc()` is the token count with the program path included; `arg_byte(i, j)` is argument `i`'s byte `j`, quotes stripped, -1 past the token; `read_char()` is the next stdin byte, or -1 at
@@ -847,6 +847,7 @@ cairn/
 │   │   └── suite/
 │   │       ├── mod.rs
 │   │       ├── array_store.rs
+│   │       ├── atomics.rs
 │   │       ├── backend.rs
 │   │       ├── builtin_ranges.rs
 │   │       ├── bootstrap.rs
