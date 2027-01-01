@@ -8,6 +8,41 @@ use crate::machine::Assembler;
 
 /// The divide-by-zero message written to stderr before exiting with code 3.
 pub const DIV_ZERO_MESSAGE: &[u8] = b"cairn: runtime error: divide by zero\n";
+/// The prefix of every named runtime trap line (ADR-743): the full line reads
+/// `cairn: runtime error at <file>:<line>: <kind>`.
+pub const TRAP_MESSAGE_PREFIX: &str = "cairn: runtime error at ";
+
+/// A runtime trap parsed from a program's stderr (ADR-744): the file base
+/// name, the line and the kind a trap message named.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrapReport {
+    pub file: String,
+    pub line: u32,
+    pub kind: String,
+}
+
+/// Parse the last `cairn: runtime error at <file>:<line>: <kind>` line of a
+/// program's stderr; None when there is none (no trap, a legacy fixed-message
+/// trap, or an ordinary message). The kind is everything after the first
+/// `": "` that follows the line number, so a kind may contain spaces.
+pub fn parse_trap(stderr: &str) -> Option<TrapReport> {
+    let line = stderr
+        .lines()
+        .rev()
+        .find(|candidate| candidate.starts_with(TRAP_MESSAGE_PREFIX))?;
+    let rest = line.strip_prefix(TRAP_MESSAGE_PREFIX)?;
+    let (head, kind) = rest.rsplit_once(": ")?;
+    let (file, line_text) = head.rsplit_once(':')?;
+    if file.is_empty() || kind.is_empty() {
+        return None;
+    }
+    let line: u32 = line_text.parse().ok()?;
+    Some(TrapReport {
+        file: file.to_string(),
+        line,
+        kind: kind.to_string(),
+    })
+}
 /// The arena: one writable region plus a byte cursor, bump-allocated (ADR-399).
 pub const ARENA_LABEL: &str = "cairn.arena";
 pub const ARENA_CURSOR_LABEL: &str = "cairn.arena.cursor";

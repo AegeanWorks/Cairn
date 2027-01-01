@@ -212,3 +212,71 @@ fn a_linux_trap_names_the_source_line_under_wsl() {
     );
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// Run `cairn-rs run <file> --json` and answer the envelope text.
+fn run_json(name: &str, file_name: &str, source: &str) -> String {
+    let folder = scratch(name);
+    let path = folder.join(file_name);
+    std::fs::write(&path, source).unwrap();
+    let output = std::process::Command::new(binary())
+        .arg("run").arg(&path).arg("--json")
+        .output().expect("build the Rust binary before running this test");
+    let _ = std::fs::remove_dir_all(&folder);
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+#[test]
+fn run_json_reports_a_structured_trap_object() {
+    // ADR-744: `run --json` on a trapped run carries a `trap` object parsed
+    // from the stderr message: file base name, line number and kind.
+    let bounds = "fn main() -> i64 {\n\
+        var a: [3]i64 = [10, 20, 30];\n\
+        var i: i64 = 5;\n\
+        print(a[i]);\n\
+        return 0;\n\
+    }\n";
+    let report = run_json("json-bounds", "bounds.crn", bounds);
+    assert!(report.contains("\"returncode\": 3"), "{report}");
+    assert!(report.contains("\"trap\": {\n    \"file\": \"bounds.crn\",\n    \"line\": 4,\n    \"kind\": \"index out of range\"\n  }"), "{report}");
+    let divide = "fn main() -> i64 {\n\
+        var z: i64 = 0;\n\
+        let q: i64 = 100 / z;\n\
+        print(q);\n\
+        return 0;\n\
+    }\n";
+    let report = run_json("json-divide", "divide.crn", divide);
+    assert!(report.contains("\"file\": \"divide.crn\",\n    \"line\": 3,\n    \"kind\": \"divide by zero\""), "{report}");
+    let slice = "fn main() -> i64 {\n\
+        let s: []u8 = b\"ab\";\n\
+        var i: i64 = 9;\n\
+        print(s[i] as i64);\n\
+        return 0;\n\
+    }\n";
+    let report = run_json("json-slice", "slice.crn", slice);
+    assert!(report.contains("\"file\": \"slice.crn\",\n    \"line\": 4,\n    \"kind\": \"slice index out of range\""), "{report}");
+}
+
+#[test]
+fn run_json_omits_the_trap_object_for_a_clean_run() {
+    let clean = "fn main() -> i64 {\n\
+        print(7);\n\
+        return 0;\n\
+    }\n";
+    let report = run_json("json-clean", "clean.crn", clean);
+    assert!(report.contains("\"returncode\": 0"), "{report}");
+    assert!(!report.contains("\"trap\""), "a clean run has no trap object: {report}");
+    assert!(report.contains("\"stderr\": \"\""), "{report}");
+}
+
+#[test]
+fn run_json_with_a_non_trap_failure_has_no_trap_object() {
+    // A program that exits 3 on its own without a trap message keeps the
+    // envelope trap-free: the object comes only from a parsed trap line.
+    let own_exit = "fn main() -> i64 {\n\
+        exit(3);\n\
+        return 0;\n\
+    }\n";
+    let report = run_json("json-exit3", "own.crn", own_exit);
+    assert!(report.contains("\"returncode\": 3"), "{report}");
+    assert!(!report.contains("\"trap\""), "{report}");
+}

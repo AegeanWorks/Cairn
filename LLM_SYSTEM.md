@@ -89,6 +89,8 @@ return 0;
   to stderr and exit 3 (ADR-743); `<file>` is the source base name and kinds are
   index out of range, slice index out of range, slice out of range, divide by zero,
   arena exhausted, map is full, syscall is not available on the windows target, runtime error.
+  `run --json` on a trapped run adds a `trap` object `{file, line, kind}` to its envelope
+  (ADR-744); a non-trapping run has no `trap` key.
 - At most 16 parameters: the first 4 ride their positional register (`rcx`, `rdx`, `r8`,
   `r9` for integers; `xmm0`..`xmm3` for floats at the same position), the rest in the
   caller's 8-byte outgoing stack slots. An `[N]T` parameter passes the caller's array by

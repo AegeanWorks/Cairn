@@ -10883,9 +10883,12 @@ Some((*slot, *index_slot))
     /// buffered stdout, writes the message to stderr and exits 3.
     fn emit_named_trap(&mut self, kind: &str) {
         self.used_trap_report = true;
+        // The prefix comes from runtime::TRAP_MESSAGE_PREFIX, the same
+        // constant runtime::parse_trap reads (ADR-744), so the generator and
+        // the report parser cannot drift apart.
         let message = format!(
-            "cairn: runtime error at {}:{}: {}\n",
-            self.source_name, self.current_line, kind
+            "{}{}:{}: {}\n",
+            crate::runtime::TRAP_MESSAGE_PREFIX, self.source_name, self.current_line, kind
         );
         let label = self.fresh("trap.msg");
         self.rodata.add(&label, message.as_bytes());

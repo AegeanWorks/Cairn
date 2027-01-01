@@ -659,7 +659,7 @@ fn capabilities() -> Json {
         ("commands", object(vec![
             ("build", Json::string("compile a .crn file to the target executable (--target windows or linux)")),
             ("check", Json::string("parse and analyse without writing an executable")),
-            ("run", Json::string("build to a temporary file, run it, and forward its exit code")),
+            ("run", Json::string("build to a temporary file, run it, and forward its exit code; with --json the envelope carries stdout, stderr and, when the program trapped (exit code 3 and the stderr line matches the trap format), a structured trap object {\"file\": base name, \"line\": number, \"kind\": text} parsed from that line (ADR-744); a run without a trap keeps the plain envelope")),
             ("verify", Json::string("check a built .exe, or a .crn compiled in memory, against the artifact invariants")),
             ("listing", Json::string("print the emitted machine code by label, without writing a file")),
             ("test", Json::string("compile the file with a generated main that runs every test_ function and exits 1 if one fails")),

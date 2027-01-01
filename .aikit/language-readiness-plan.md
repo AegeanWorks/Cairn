@@ -399,6 +399,13 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
       Still open: backtraces, a structured crash report from `cairn-rs run`, debug
       sections/side-car tables (V0004 unchanged). Note: 6a's syscall intrinsic was
       already landed by ADR-607; remaining 6a work is threads/atomics/mutex.
+    - **Structured run report landed (2027-01-01, ADR-744)**: `cairn-rs run --json`
+      (and the parity `runjson` command) adds a `trap` object `{file, line, kind}`
+      parsed by `runtime::parse_trap` from the ADR-743 stderr line when the program
+      exited 3 without timing out; the prefix is shared with the generator via
+      `runtime::TRAP_MESSAGE_PREFIX`; non-trapping and self-exiting runs keep the
+      byte-identical envelope (42 `runjson` goldens did not move). Still open:
+      backtraces and debug sections/side-car tables (V0004 unchanged).
   - **6c - reach and tooling**: ARM64/macOS is a new backend, not a smoke test; keep it
     explicitly deferred. LSP/editor integration and a package CLI are separate
     deliverables after M5.

@@ -368,14 +368,30 @@ fn execute(exe: &Path, timeout_secs: u64) -> (i64, bool, Vec<u8>, Vec<u8>) {
 }
 
 /// The run envelope shared by `run --json` and the parity `runjson` command.
+/// When the program trapped (exit code 3 and not timed out) the envelope
+/// carries a structured `trap` object `{file, line, kind}` parsed from the
+/// trap message on stderr (ADR-744); a run without a trap keeps the exact
+/// envelope it always had, so existing golden hashes do not move.
 fn run_report(display: &str, returncode: i64, timed_out: bool,
               out: &[u8], err: &[u8]) -> String {
     let string = |bytes: &[u8]| String::from_utf8_lossy(bytes).replace("\r\n", "\n");
-    format!("{{\n  \"ok\": {},\n  \"path\": {},\n  \"returncode\": {},\n  \"timed_out\": {},\n  \"stdout\": {},\n  \"stderr\": {},\n  \"diagnostics\": []\n}}",
+    let stderr = string(err);
+    let trap = if returncode == 3 && !timed_out {
+        cairn_rs::runtime::parse_trap(&stderr).map(|report| format!(
+            ",\n  \"trap\": {{\n    \"file\": {},\n    \"line\": {},\n    \"kind\": {}\n  }}",
+            cairn_rs::diagnostics::json_string(&report.file),
+            report.line,
+            cairn_rs::diagnostics::json_string(&report.kind)))
+        .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    format!("{{\n  \"ok\": {},\n  \"path\": {},\n  \"returncode\": {},\n  \"timed_out\": {},\n  \"stdout\": {},\n  \"stderr\": {}{},\n  \"diagnostics\": []\n}}",
             if timed_out || returncode != 0 { "false" } else { "true" },
             cairn_rs::diagnostics::json_string(display), returncode, timed_out,
             cairn_rs::diagnostics::json_string(&string(out)),
-            cairn_rs::diagnostics::json_string(&string(err)))
+            cairn_rs::diagnostics::json_string(&stderr),
+            trap)
 }
 
 /// Print the verification verdict for one image and exit with its status code.
