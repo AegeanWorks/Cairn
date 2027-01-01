@@ -68,3 +68,21 @@ fn a_changed_target_uses_a_different_entry() {
     assert!(again.contains("\"cached\": true"), "linux rebuild: {again}");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn a_changed_import_invalidates_the_entry() {
+    let folder = scratch("import");
+    let cache = folder.join("cache");
+    let source = folder.join("program.crn");
+    let library = folder.join("library.crn");
+    std::fs::write(&source, "import \"library.crn\";\nfn main() -> i64 { print(answer()); return 0; }\n").unwrap();
+    std::fs::write(&library, "fn answer() -> i64 { return 1; }\n").unwrap();
+    assert!(build(&source, &folder.join("a.exe"), &cache, &[]).contains("\"cached\": false"));
+    assert!(build(&source, &folder.join("b.exe"), &cache, &[]).contains("\"cached\": true"));
+    std::fs::write(&library, "fn answer() -> i64 { return 2; }\n").unwrap();
+    let edited = build(&source, &folder.join("c.exe"), &cache, &[]);
+    assert!(edited.contains("\"cached\": false"), "stale image after an import changed: {edited}");
+    assert_ne!(std::fs::read(folder.join("a.exe")).unwrap(),
+               std::fs::read(folder.join("c.exe")).unwrap());
+    let _ = std::fs::remove_dir_all(&folder);
+}

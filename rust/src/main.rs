@@ -171,14 +171,16 @@ fn compile_or_exit_for(
 ) -> std::mem::ManuallyDrop<cairn_rs::builder::Build> {
     match cairn_rs::builder::compile_source_for_owned(source, path, optimise, target) {
         Ok(build) => std::mem::ManuallyDrop::new(build),
-        Err(error) => {
-            for diagnostic in &error.diagnostics {
-                println!("ERROR[{},{},{},{}]", diagnostic.code,
-                         diagnostic.message, diagnostic.fix, diagnostic.span.start);
-            }
-            std::process::exit(1);
-        }
+        Err(error) => exit_with_diagnostics(&error),
     }
+}
+
+fn exit_with_diagnostics(error: &cairn_rs::diagnostics::DiagnosticError) -> ! {
+    for diagnostic in &error.diagnostics {
+        println!("ERROR[{},{},{},{}]", diagnostic.code,
+                 diagnostic.message, diagnostic.fix, diagnostic.span.start);
+    }
+    std::process::exit(1);
 }
 
 /// Write an image to a process-unique temporary executable.
@@ -654,10 +656,13 @@ fn cli_main() {
         }
         let source = &sources[0];
         let output = cairn_rs::builder::output_path(Path::new(source), destination);
-        let text = read_source(source);
+        let mut text = read_source(source);
         let cached = false;
         let mut cache_key = String::new();
         if let Some(dir) = &cache_dir {
+            // The key must cover the imported files, not only the lines naming them.
+            text = cairn_rs::builder::expand_imports_owned(text, source)
+                .unwrap_or_else(|error| exit_with_diagnostics(&error));
             cache_key = cairn_rs::cache::key(&text, target, optimise);
             if let Some(image) = cairn_rs::cache::lookup(dir, &cache_key) {
                 if let Err(error) = cairn_rs::builder::write_executable(&output, &image) {
