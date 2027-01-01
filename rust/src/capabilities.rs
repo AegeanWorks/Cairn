@@ -585,6 +585,13 @@ fn capabilities() -> Json {
             ("ownership", Json::string("free each block once with a slice whose data word is the pointer heap_alloc returned; freeing a sub-slice, a foreign address or an already-freed block, or reading after free, is undefined behaviour")),
             ("arena", Json::string("the static arena stays for compiler scratch and short-lived buffers; heap blocks are independent of arena_reset")),
         ])),
+        ("atomics", object(vec![
+            ("operations", Json::string("atomic_load(s, offset), atomic_store(s, offset, value), atomic_add(s, offset, delta), atomic_swap(s, offset, value) and atomic_cas(s, offset, expected, desired) work on an eight-byte little-endian word inside a checked []u8 slice at a byte offset (ADR-745)")),
+            ("alignment", Json::string("the byte offset must be a multiple of eight and leave at least eight bytes in the slice; otherwise the call traps with the kind unaligned atomic access or slice out of range and exits 3")),
+            ("memory_order", Json::string("sequentially consistent on x86-64: aligned loads are MOV, stores and swaps are XCHG, fetch-add is LOCK XADD and compare-and-swap is LOCK CMPXCHG")),
+            ("returns", Json::string("atomic_load answers the stored value, atomic_store answers 0, and atomic_add, atomic_swap and atomic_cas answer the previous value, so atomic_cas swapped exactly when it answers expected")),
+            ("sharing", Json::string("a heap_alloc block is process-global: another execution context receives its data address from slice_data and rebuilds a []u8 view with slice_from(ptr, len); atomics are the only coordinating operations, and a plain read or write racing with a write is a data race")),
+        ])),
         ("enums", object(vec![
             ("declaration", Json::string("enum Name { Variant, Variant(T, ...) }")),
             ("representation", Json::string("one tag slot plus the widest payload, same run for every variant")),
@@ -644,7 +651,7 @@ fn capabilities() -> Json {
             ("division", Json::string("truncates toward zero")),
             ("division_by_zero", Json::string("integer division traps: stderr message naming the source file and line, exit code 3")),
             ("array_bounds", Json::string("a dynamic fixed-array index out of range traps with exit code 3, like a slice index; the message names the source file and line")),
-            ("runtime_traps", Json::string("a trap flushes buffered stdout, writes 'cairn: runtime error at <file>:<line>: <kind>' to stderr and exits 3 (ADR-743); kinds: index out of range, slice index out of range, slice out of range, divide by zero, arena exhausted, map is full, syscall is not available on the windows target, runtime error; <file> is the source base name; the runtime's buffer-growth trap (buf_push/buf_ensure out of arena) still exits 3 silently")),
+            ("runtime_traps", Json::string("a trap flushes buffered stdout, writes 'cairn: runtime error at <file>:<line>: <kind>' to stderr and exits 3 (ADR-743); kinds: index out of range, slice index out of range, slice out of range, unaligned atomic access, divide by zero, arena exhausted, map is full, syscall is not available on the windows target, runtime error; <file> is the source base name; the runtime's buffer-growth trap (buf_push/buf_ensure out of arena) still exits 3 silently")),
             ("float_division_by_zero", Json::string("IEEE-754 infinity or NaN; no trap")),
             ("float_comparison", Json::string("ordered; NaN makes ==, <, <=, > and >= false, and != true")),
             ("int_float_mix", Json::string("E3019 without an explicit cast")),
@@ -691,7 +698,7 @@ fn capabilities() -> Json {
             ("summary", Json::string(entry.summary)),
         ])).collect())),
         ("guarantees", Json::Array([
-            "no undefined behaviour in the checked surface: integer overflow wraps, integer division by zero traps, array and slice indices trap with exit code 3 when out of range; f64 arithmetic follows IEEE-754; heap_free must receive a live pointer from heap_alloc, otherwise behaviour is undefined",
+            "no undefined behaviour in the checked surface: integer overflow wraps, integer division by zero traps, array and slice indices trap with exit code 3 when out of range; f64 arithmetic follows IEEE-754; heap_free must receive a live pointer from heap_alloc, otherwise behaviour is undefined; an atomic operation requires an aligned in-range offset (a trap) and unsynchronised concurrent plain access to shared bytes is a data race",
             "deterministic output: the same source produces byte-identical executables",
             "no external toolchain: no assembler, linker, C compiler or runtime library",
             "no third-party dependency: the compiler imports only the Rust standard library",

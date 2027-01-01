@@ -387,6 +387,11 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
     not implied by the syscall intrinsic. Then stdlib threads: `CreateThread` on Windows
     (kernel32 already importable) and a designed Linux thread helper (stack/TLS setup around
     `clone`), plus atomics and a mutex; an ADR must settle heap sharing from M2b first.
+    - **Atomics landed (2027-01-01, ADR-745)**: `atomic_load`, `atomic_store`, `atomic_add`,
+      `atomic_swap` and `atomic_cas` operate on an aligned 8-byte word of a checked `[]u8`
+      slice (traps: `slice out of range`, `unaligned atomic access`, exit 3), sequentially
+      consistent on x86-64, with the previous value as the result of add/swap/cas and 0
+      from store. Still open: threads, a mutex and the stdlib sync module.
   - **6b - debug information**: source line mapping in images, trap/backtrace printing
     `file:line`, and a structured crash report from `cairn-rs run`; update the verifier
     section contract (V0004) for any debug section or side-car table.

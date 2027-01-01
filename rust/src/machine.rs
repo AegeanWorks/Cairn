@@ -674,6 +674,37 @@ impl Assembler {
         self.memory_base(0x89, register(source), base, displacement, true);
     }
 
+    /// `lock xadd [base], source`: atomically add source to the qword at
+    /// [base], leaving the previous value in source (ADR-745).
+    pub fn lock_xadd(&mut self, base: &str, source: &str) {
+        let src = register(source);
+        let base_code = register(base);
+        assert_ne!(base_code, register("rsp"));
+        self.emit_bytes(&[0xF0, rex(true, src >> 3, 0, base_code >> 3), 0x0F, 0xC1,
+                          modrm_byte(0, src, base_code)]);
+    }
+
+    /// `lock cmpxchg [base], source`: compare rax with the qword at [base];
+    /// on equality store source, otherwise load the current value into rax
+    /// (ADR-745).
+    pub fn lock_cmpxchg(&mut self, base: &str, source: &str) {
+        let src = register(source);
+        let base_code = register(base);
+        assert_ne!(base_code, register("rsp"));
+        self.emit_bytes(&[0xF0, rex(true, src >> 3, 0, base_code >> 3), 0x0F, 0xB1,
+                          modrm_byte(0, src, base_code)]);
+    }
+
+    /// `xchg [base], source` (implicitly locked): swap the qword at [base]
+    /// with source, leaving the previous value in source (ADR-745).
+    pub fn exchange(&mut self, base: &str, source: &str) {
+        let src = register(source);
+        let base_code = register(base);
+        assert_ne!(base_code, register("rsp"));
+        self.emit_bytes(&[rex(true, src >> 3, 0, base_code >> 3), 0x87,
+                          modrm_byte(0, src, base_code)]);
+    }
+
     fn memory_base(&mut self, opcode: u8, reg: u8, base: &str, displacement: i64, rex_w: bool) {
         let base_code = register(base);
         let wide = !(-128..=127).contains(&displacement);

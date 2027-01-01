@@ -364,6 +364,11 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("syscall", 4),
     ("heap_alloc", 1),
     ("heap_free", 1),
+    ("atomic_load", 2),
+    ("atomic_store", 3),
+    ("atomic_add", 3),
+    ("atomic_swap", 3),
+    ("atomic_cas", 4),
 ];
 
 /// `exit(code)` stops the program, so it has no value and may only stand as its own statement.
@@ -390,7 +395,7 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "lcm" | "rotr" | "str_eq" | "str_cmp" | "saturating_add" | "saturating_sub"
         | "saturating_mul" | "abs_diff" | "saturating_div" | "str_chr" | "str_str"
         | "str_rchr" | "str_starts_with" | "str_ends_with" | "ucmp_lt" | "ucmp_le"
-        | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr" | "fmin" | "fmax" => Some(2),
+        | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr" | "fmin" | "fmax" | "atomic_load" => Some(2),
         "slice_len" | "slice_data" | "arena_alloc" | "arena_reset" | "heap_alloc" | "heap_free" | "buf_new"
         | "buf_view" | "buf_len" | "buf_clear" | "buf_pop" | "map_new" | "map_len"
         | "parse_i64" | "is_i64" | "eprint_str" | "print_bytes" | "sleep_ms"
@@ -404,8 +409,8 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         | "bytes_chr" | "bytes_rchr" | "bytes_concat" | "rand_range" | "path_join" | "bytes_utf8_codepoint_at" | "bytes_utf8_next" | "bytes_line" | "bytes_trim_chars" | "bytes_split_whitespace" | "bytes_starts_with_nocase" | "bytes_ends_with_nocase" | "bytes_find_nocase" | "bytes_strip_prefix_nocase" | "bytes_count_byte" | "bytes_rfind_nocase" | "bytes_contains_nocase" | "bytes_count_nocase" | "bytes_squeeze" | "bytes_remove_byte" | "bytes_lstrip_byte" | "bytes_rstrip_byte" | "bytes_trim_byte" | "bytes_split_char_count" | "bytes_common_prefix" | "bytes_common_suffix" | "bytes_contains_byte" | "bytes_csv_escape" | "bytes_repeat_byte" | "bytes_glob_match" | "bytes_xor_bytes" | "bytes_utf8_truncate" | "bytes_contains_any" | "bytes_starts_with_any" | "bytes_ends_with_any" | "bytes_levenshtein" | "bytes_longest_run" | "bytes_utf8_find" | "bytes_utf8_byte_index" | "bytes_trim_left_chars" | "bytes_trim_right_chars" | "bytes_count_any" | "bytes_rotate_left" | "bytes_rotate_right"
         | "hash_hmac_sha256" | "hash_hmac_sha256_hex" | "hash_hmac_sha1" | "hash_hmac_sha1_hex" | "hash_hmac_sha512" | "hash_hmac_sha512_hex" | "hash_hmac_sha384" | "hash_hmac_sha384_hex" => Some(2),
         "buf_set" | "buf_set_u16_le" | "buf_set_u32_le" | "buf_set_u16_be" | "buf_set_u32_be" | "buf_set_u64_le" | "buf_set_u64_be" | "buf_set_f32_le" | "buf_set_f32_be" | "buf_set_f64_le" | "buf_set_f64_be" | "buf_push_f64" | "buf_push_repeat" | "mem_set" | "mem_copy" | "mem_cmp" | "bytes_sub" | "bytes_replace" | "bytes_pad_left" | "bytes_pad_right" | "bytes_write_u32_le" | "bytes_write_i64_le" | "bytes_write_u16_le" | "bytes_write_u16_be" | "bytes_write_u32_be" | "bytes_write_i64_be" | "bytes_write_f64_le" | "bytes_write_f64_be" | "bytes_write_f32_le" | "bytes_write_f32_be" | "bytes_index_of_from" | "bytes_replace_nocase" | "bytes_center" | "bytes_split_char" | "bytes_between" | "bytes_utf8_substr" => Some(3),
-        "map_set" => Some(3),
-        "syscall" => Some(4),
+        "map_set" | "atomic_store" | "atomic_add" | "atomic_swap" => Some(3),
+        "syscall" | "atomic_cas" => Some(4),
         _ => None,
     }
 }
@@ -4293,6 +4298,19 @@ impl Analyzer {
                             self.check_width_value(argument, width, name, argument.span(), path, "is passed to");
                         }
                     }
+                }
+            }
+        }
+        if matches!(&**name, "atomic_load" | "atomic_store" | "atomic_add" | "atomic_swap" | "atomic_cas") {
+            if let Some(argument) = arguments.first() {
+                if !self.slice_expression(argument) {
+                    self.report(
+                        "E3020",
+                        &format!("argument 1 of '{}' must be a []u8 slice", name),
+                        "Pass a []u8 binding, a byte literal or a call that returns a slice.",
+                        argument.span(),
+                        path,
+                    );
                 }
             }
         }

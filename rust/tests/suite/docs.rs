@@ -461,7 +461,7 @@ fn capabilities_and_docs_publish_the_stdlib_package() {
 fn capabilities_and_docs_publish_named_runtime_traps() {
     let json = cairn_rs::capabilities::capabilities_json();
     assert!(json.contains("\"runtime_traps\": \"a trap flushes buffered stdout, writes 'cairn: runtime error at <file>:<line>: <kind>' to stderr and exits 3 (ADR-743)"));
-    assert!(json.contains("kinds: index out of range, slice index out of range, slice out of range, divide by zero, arena exhausted, map is full, syscall is not available on the windows target, runtime error"));
+    assert!(json.contains("kinds: index out of range, slice index out of range, slice out of range, unaligned atomic access, divide by zero, arena exhausted, map is full, syscall is not available on the windows target, runtime error"));
     assert!(json.contains("\"division_by_zero\": \"integer division traps: stderr message naming the source file and line, exit code 3\""));
     let spec = spec();
     assert!(spec.contains("| Runtime trap report (ADR-743) | Every trap flushes buffered stdout first, writes `cairn: runtime error at <file>:<line>: <kind>` to stderr and exits 3"));
@@ -528,4 +528,24 @@ fn capabilities_and_docs_publish_nested_aggregates() {
     let readme = std::fs::read_to_string(project_root().join("README.md"))
         .expect("README.md is part of the contract");
     assert!(readme.contains("| E3027 | Struct field type is not a scalar, f64, slice or aggregate |"));
+}
+
+#[test]
+fn capabilities_and_docs_publish_atomics() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"atomics\": {"), "capabilities omits the atomics object");
+    assert!(json.contains("atomic_load(s, offset), atomic_store(s, offset, value), atomic_add(s, offset, delta), atomic_swap(s, offset, value) and atomic_cas(s, offset, expected, desired)"));
+    assert!(json.contains("LOCK XADD") && json.contains("LOCK CMPXCHG"));
+    assert!(json.contains("unaligned atomic access"));
+    assert!(json.contains("\"atomic_add\": {"), "capabilities omits the atomic_add builtin");
+    assert!(json.contains("\"atomic_cas\": {"), "capabilities omits the atomic_cas builtin");
+    let spec = spec();
+    assert!(spec.contains("Atomics (ADR-745): `atomic_load(s, offset) -> i64`"));
+    assert!(spec.contains("| Atomic word operations (ADR-745) | `atomic_load/store/add/swap/cas(s, offset, ...)` on an aligned 8-byte word"));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("- `atomic_load(s, offset)`, `atomic_store(s, offset, value)`, `atomic_add(s, offset, delta)`"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("| Atomics (ADR-745) | `atomic_load/store/add/swap/cas(s, offset, ...)` on an aligned 8-byte word"));
 }

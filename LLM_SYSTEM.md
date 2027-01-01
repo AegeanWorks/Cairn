@@ -61,6 +61,7 @@ return 0;
 - `extern fn Name(a: i64, ...) -> i64;` imports a kernel32 function; `extern "ws2_32.dll" fn Name(...);` imports from that DLL instead (bare `.dll` name, else E3042). Scalar arguments in rcx/rdx/r8/r9 with 32 bytes of shadow space; a void result cannot be bound.
 - `arena_alloc(n) -> []u8` bumps a static arena and traps with exit 3 when exhausted; `slice_from(address, len) -> []u8`; `Buf` is a built-in `{data, len, cap}` with `buf_new`, `buf_push(b, byte) -> Buf` and `buf_view(b) -> []u8`.
 - `heap_alloc(n) -> []u8` returns a zeroed block from the OS heap and an empty slice (len 0) when n <= 0 or the OS refuses; `heap_free(h) -> i64` releases a block `heap_alloc` returned and answers 0. Free each block once with the pointer `heap_alloc` returned; freeing a sub-slice or foreign address, double free and use after free are undefined behaviour.
+- `atomic_load(s, offset)`, `atomic_store(s, offset, value)`, `atomic_add(s, offset, delta)`, `atomic_swap(s, offset, value)` and `atomic_cas(s, offset, expected, desired)` work on an 8-byte little-endian word of a checked `[]u8` slice at a byte offset that must be a multiple of 8 and leave 8 bytes in the slice (else trap exit 3: `slice out of range` or `unaligned atomic access`). They are sequentially consistent on x86-64; `atomic_add`/`atomic_swap`/`atomic_cas` return the previous value (`atomic_cas` swapped when it equals `expected`), `atomic_load` the value, `atomic_store` 0. A `heap_alloc` block is process-global: pass `slice_data(block)` and rebuild `slice_from(ptr, len)` in another execution context.
 - `const NAME: [n]T = [...];` is a constant table in .rodata, usable only as an [n]T argument, `NAME[i]`, or `NAME[..]`.
 - `const NAME: T = expr;` is a compile-time integer constant (i64/usize/u8/u32/u64) folded to a literal at every use; it is immutable and has no storage.
 - `enum Name { Variant, Variant(T, ...) }` is a tagged value (tag slot plus the widest payload); each payload `T` is an integer scalar, `f64` or a `[]T` slice (two slots: data word, length; the match binding is a slice value, built from a byte literal, slice binding, slice-returning call or slice field), or a declared struct or enum (nested slots after the tag; built from a binding of the inner type, the match binding is an inner binding, recursive payloads refused); `Variant(a, b)` constructs it and `match v { ... }` is exhaustive with one arm per variant and immutable payload bindings.
@@ -87,7 +88,7 @@ return 0;
   steps and `N` <= the array size) proves `a[i]` in bounds and drops the check (ADR-733).
 - Runtime traps: flush buffered stdout, write `cairn: runtime error at <file>:<line>: <kind>`
   to stderr and exit 3 (ADR-743); `<file>` is the source base name and kinds are
-  index out of range, slice index out of range, slice out of range, divide by zero,
+  index out of range, slice index out of range, slice out of range, unaligned atomic access, divide by zero,
   arena exhausted, map is full, syscall is not available on the windows target, runtime error.
   `run --json` on a trapped run adds a `trap` object `{file, line, kind}` to its envelope
   (ADR-744); a non-trapping run has no `trap` key.

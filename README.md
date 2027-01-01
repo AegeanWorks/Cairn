@@ -111,7 +111,7 @@ fn main() -> i64 {
   `[N]f64` literal like `[1.5, 2.0]`, an `[N]usize` literal like `[1, 2]`, and
   `[N]u8`/`[N]u32` literals like `[255, 0]` or `[4000000000]`; elements are packed
   at 1 or 4 bytes and the span rounds up to an 8-byte slot; `a[i]` reads and (in `var` arrays) writes one
-  element of the declared element type, and casts bridge between them.
+  element, and casts bridge between them.
 - **One binding form per intent**: `let` is immutable, `var` is assignable. No shadowing.
 - **One function form**: `fn name(a: i64, b: i64) -> i64 { ... }`, up to sixteen parameters:
   four in registers, the rest on the caller's outgoing stack. An `[N]i64`, `[N]f64`, `[N]usize`, `[N]u8`, `[N]u32` or `[N]u64`
@@ -159,10 +159,10 @@ fn main() -> i64 {
   unsigned 64-bit reading (64 for zero); `bswap(x)` reverses its eight bytes; `rotl(x, n)`
   and `rotr(x, n)` rotate left and right (the count masks to 63).
   `abs(x)` returns the magnitude of `x`; `abs(i64.min)` wraps back to `i64.min`.
-  `sign(x)` returns -1 for a negative `x`, 0 for zero and 1 for a positive `x`.
+  `sign(x)` answers -1, 0 or 1 for a negative, zero or positive `x`.
   `min(a, b)` returns the signed smaller of `a` and `b`.
   `max(a, b)` returns the signed larger of `a` and `b`.
-  `clamp(x, lo, hi)` bounds `x` to `[lo, hi]`; when `lo > hi` the outer bound wins, so the result is `hi`.
+  `clamp(x, lo, hi)` bounds `x` to `[lo, hi]`; when `lo > hi`, `hi` wins.
   `str_eq(a, b)` answers 1 for identical NUL-terminated texts, else 0.
   `str_cmp(a, b)` orders two NUL-terminated texts lexicographically: -1, 0 or 1.
   `gcd` and `lcm` are the non-negative gcd and lcm of the magnitudes.
@@ -179,9 +179,8 @@ fn main() -> i64 {
   mulhi(a, b) is the signed high 64 bits of the product, one IMUL.
   `ucmp_lt/le/gt/ge(a, b)` order unsigned 64-bit values; `udiv`/`umod` are unsigned
   division and remainder; `ushr(a, n)` is a logical right shift.
-  Input: `argc()` is the token count with the program path included (the C
-  convention); `arg_byte(i, j)` is argument `i`'s byte `j`, quotes stripped, -1 past the token; `read_char()` is the next stdin byte, or -1 at
-  end of stream. All three answer as an `i64`.
+  Input: `argc()` is the token count with the program path included; `arg_byte(i, j)` is argument `i`'s byte `j`, quotes stripped, -1 past the token; `read_char()` is the next stdin byte, or -1 at
+  end of stream.
   Strings: `"text"` is a NUL-terminated literal in `.rodata`; `print_str(s)` writes it
   raw and returns `s`; `str_len(s)` is its byte count; `str_byte(s, j)` is
   byte `j`, or -1 for a negative or at-or-past-terminator index.
@@ -196,6 +195,7 @@ Defined semantics a C programmer would look up:
 | Integer overflow | Wraps two's complement; no undefined behaviour |
 | Division by zero | Trap: stderr names file:line and kind, exit code 3 |
 | Runtime trap message | `cairn: runtime error at <file>:<line>: <kind>` on stderr after flushing stdout; exit 3 |
+| Atomics (ADR-745) | `atomic_load/store/add/swap/cas(s, offset, ...)` on an aligned 8-byte word of a `[]u8` slice; previous value; traps exit 3 |
 | Division rounding | Truncates toward zero; `%` keeps the dividend's sign |
 | Right shift | Arithmetic (`>>` keeps the sign); shift counts mask to 63 |
 | Comparison result | `0` or `1`, usable as a condition or an integer |

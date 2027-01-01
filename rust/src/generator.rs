@@ -7864,6 +7864,26 @@ Some((*slot, *index_slot))
                 self.pop_extra_homes();
                 return;
             }
+            "atomic_load" => {
+                self.emit_atomic_load(arguments, homes);
+                return;
+            }
+            "atomic_store" => {
+                self.emit_atomic_store(arguments, homes);
+                return;
+            }
+            "atomic_add" => {
+                self.emit_atomic_add(arguments, homes);
+                return;
+            }
+            "atomic_swap" => {
+                self.emit_atomic_swap(arguments, homes);
+                return;
+            }
+            "atomic_cas" => {
+                self.emit_atomic_cas(arguments, homes);
+                return;
+            }
             "slice_from" => self.emit_slice_from(arguments, homes),
             "buf_new" => self.emit_buf_new(arguments, homes),
             "buf_at" => self.emit_buf_at(arguments, homes),
@@ -11194,6 +11214,122 @@ Some((*slot, *index_slot))
             self.assembler.xor_zero("rax");
         }
         self.assembler.label(&done);
+    }
+
+    /// Shared address step of the atomic builtins (ADR-745): the slice data
+    /// word is in rdx, its length in r8 and the byte offset in rcx. Traps with
+    /// `slice out of range` when the eight-byte word does not fit and with
+    /// `unaligned atomic access` when the offset is not a multiple of eight,
+    /// then leaves the word address in rsi. The checks are unsigned, so a
+    /// negative offset traps as out of range.
+    fn emit_atomic_word_address(&mut self) {
+        let ok = self.fresh("atomic.ok");
+        let trap = self.fresh("atomic.range");
+        let aligned = self.fresh("atomic.aligned");
+        self.assembler.cmp_imm("r8", 8);
+        self.assembler.jcc("b", &trap);
+        self.assembler.sub_imm("r8", 8);
+        self.assembler.cmp_reg_reg("rcx", "r8");
+        self.assembler.jcc("be", &ok);
+        self.assembler.label(&trap);
+        self.emit_named_trap("slice out of range");
+        self.assembler.label(&ok);
+        self.assembler.test_imm("rcx", 7);
+        self.assembler.jcc("e", &aligned);
+        self.emit_named_trap("unaligned atomic access");
+        self.assembler.label(&aligned);
+        self.assembler.lea_scale("rsi", "rdx", "rcx", 0, 0);
+    }
+
+    /// Evaluate a `[]u8` slice plus byte offset and compute the atomic word
+    /// address in rsi for the two-argument atomic builtins.
+    fn emit_atomic_slice_and_offset(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rax");
+        self.assembler.push("rdx");
+        self.depth += 16;
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.assembler.pop("r8");
+        self.assembler.pop("rdx");
+        self.depth -= 16;
+        self.emit_atomic_word_address();
+    }
+
+    /// Evaluate a `[]u8` slice, byte offset and value, leaving the word address
+    /// in rsi and the value in r9 (the shared shape of store/add/swap).
+    fn emit_atomic_slice_offset_value(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rax");
+        self.assembler.push("rdx");
+        self.depth += 16;
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.emit_expression(&arguments[2], homes);
+        self.assembler.mov_reg_reg("r9", "rax");
+        self.assembler.pop("rcx");
+        self.assembler.pop("r8");
+        self.assembler.pop("rdx");
+        self.depth -= 24;
+        self.emit_atomic_word_address();
+    }
+
+    /// `atomic_load(s, offset) -> i64`: the aligned eight-byte word at
+    /// `s[offset..offset+8]` (x86-64 plain load is an atomic acquire; ADR-745).
+    fn emit_atomic_load(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_atomic_slice_and_offset(arguments, homes);
+        self.assembler.mov_load("rax", "rsi");
+    }
+
+    /// `atomic_store(s, offset, value) -> i64`: sequentially consistent store
+    /// through an implicitly locked exchange; answers 0 (ADR-745).
+    fn emit_atomic_store(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_atomic_slice_offset_value(arguments, homes);
+        self.assembler.mov_reg_reg("rax", "r9");
+        self.assembler.exchange("rsi", "rax");
+        self.assembler.xor_zero("rax");
+    }
+
+    /// `atomic_add(s, offset, delta) -> i64`: atomic fetch-add; returns the
+    /// previous value and leaves the sum in memory (ADR-745).
+    fn emit_atomic_add(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_atomic_slice_offset_value(arguments, homes);
+        self.assembler.mov_reg_reg("rax", "r9");
+        self.assembler.lock_xadd("rsi", "rax");
+    }
+
+    /// `atomic_swap(s, offset, value) -> i64`: atomic exchange; returns the
+    /// previous value (ADR-745).
+    fn emit_atomic_swap(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_atomic_slice_offset_value(arguments, homes);
+        self.assembler.mov_reg_reg("rax", "r9");
+        self.assembler.exchange("rsi", "rax");
+    }
+
+    /// `atomic_cas(s, offset, expected, desired) -> i64`: compare-and-swap;
+    /// returns the previous value, so a return equal to `expected` means the
+    /// swap happened (ADR-745).
+    fn emit_atomic_cas(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.assembler.push("rax");
+        self.assembler.push("rdx");
+        self.depth += 16;
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.emit_expression(&arguments[2], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.emit_expression(&arguments[3], homes);
+        self.assembler.mov_reg_reg("r9", "rax");
+        self.assembler.pop("rax");
+        self.assembler.pop("rcx");
+        self.assembler.pop("r8");
+        self.assembler.pop("rdx");
+        self.depth -= 32;
+        self.emit_atomic_word_address();
+        self.assembler.lock_cmpxchg("rsi", "r9");
     }
 
     fn emit_buf_clear(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {

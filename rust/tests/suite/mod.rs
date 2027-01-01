@@ -4,6 +4,7 @@ pub mod externs;
 pub mod certificate;
 pub mod core;
 pub mod arena;
+pub mod atomics;
 pub mod layout;
 pub mod consts;
 pub mod compiler_shape;
