@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798825823.91756,
-    "completed_head": "dc907263ec73a11968f171b92e3766a71653fbab",
-    "completed_tree": "ffb129e4850f1645b7030b78da154cb30861d503",
+    "completed_at": 1798827798.75028,
+    "completed_head": "b9153543e8ffac8634e80d2b26ca5ec6638b30b6",
+    "completed_tree": "d4867992365e1f94ff7af3b18f343b2ba17de469",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798832897.28331,
+    "lease_until": 1798834420.21573,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-language-m6b3",
-    "updated_at": 1798825697.28331,
+    "task_id": "cairn-language-m6b4",
+    "updated_at": 1798827220.21573,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,101 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[6/6] Packages landed: new rust/src/manifest.rs parses strict cairn.toml ([package] name/version, [dependencies] name = { path, version? } entries, # comments) and resolves local path dependencies dependency-first with canonical dedup, name/version pin checks, duplicate-path and cycle errors (E2007); builder expand_imports_owned consults cairn.toml beside the main source, expands each dependency root <name>.crn relative to itself and prepends pub mod name blocks; E2007 code (registry 69), capabilities packages object, README Packages bullet + E2007 row + manifest.rs/packages.rs tree entries (49,929), SPEC 3/14/16/non-goals, LLM_SYSTEM Packages bullet, docs contract test, capjson digest, ADR-741, plan 5b landed; collect_modules now runs before collect_functions so duplicate module paths report E3052 first; 10 new packages tests; 672 tests pass (1 ignored), 591 golden checks pass (only capjson digest moved), budgets and parse-stmt pass, 9/9 gates; checklists: passed",
-      "files_affected": [
-        "rust/src/manifest.rs",
-        "rust/src/lib.rs",
-        "rust/src/builder.rs",
-        "rust/src/codes.rs",
-        "rust/src/capabilities.rs",
-        "rust/src/sema.rs",
-        "rust/tests/suite/packages.rs",
-        "rust/tests/suite/mod.rs",
-        "rust/tests/suite/docs.rs",
-        "rust/tests/suite/front_end.rs",
-        "SPEC.md",
-        "README.md",
-        "LLM_SYSTEM.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "de7beb2e79efcd4f69a0efc7928aca3eabb11f35",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-language-m5b",
-      "timestamp": 1798746824.60335,
-      "timestamp_str": "2026-12-31 22:53:44",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-language-m5b' completed successfully.",
-      "head": "de7beb2e79efcd4f69a0efc7928aca3eabb11f35",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-language-m5b",
-      "timestamp": 1798746890.59645,
-      "timestamp_str": "2026-12-31 22:54:50"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/3] Added failing-first stdlib tests (package valid, consumer path dependency using generic/num/outcome/bytes helpers via use alias, private helper E3051, undeclared dependency E3003); [2/3] Created lib/std package (cairn.toml, std.crn with pub mod scalar/num/outcome/bytes; scalar.crn generic max_of/min_of/clamp_of<T>, num.crn is_even/is_odd/div_floor/div_ceil/mod_floor/median3/percent_of with private same_sign, outcome.crn is_ok/unwrap_or/code_or, bytes.crn is_blank/trim_span_len with private is_blank_byte) and registered stdlib suite; [3/3] Published capabilities stdlib object, SPEC 10, LLM_SYSTEM Stdlib bullet, README Stdlib bullet + lib/std tree entries (49,992 chars), docs contract test, capjson digest, ADR-742 and plan 5c note; keep lib/core.crn as the separate self-hosted compiler core; bootstrap C1-C3 gate marked not run in ADR-742",
-      "files_affected": [
-        "lib/std/cairn.toml",
-        "lib/std/std.crn",
-        "lib/std/scalar.crn",
-        "lib/std/num.crn",
-        "lib/std/outcome.crn",
-        "lib/std/bytes.crn",
-        "rust/tests/suite/stdlib.rs",
-        "rust/tests/suite/mod.rs",
-        "rust/tests/suite/docs.rs",
-        "rust/src/capabilities.rs",
-        "SPEC.md",
-        "README.md",
-        "LLM_SYSTEM.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "9686188b7f212895c6a0926523a339c3c8502170",
-      "impact_assessment": {
-        "benefits": "A consumer cairn.toml with std = { path = .../lib/std } gets generic scalar helpers (max_of/min_of/clamp_of<T> through ADR-738 generics), i64 division/median/percent helpers, Outcome helpers and blank/trim byte-slice helpers; private helpers stay private (E3051); lib/core.crn remains the separate compiler core.",
-        "mitigation": "Write the stdlib in plain Cairn over builtins, test through the real manifest/dependency path in both build modes, add private-helper and missing-dependency negative tests, run full suite/budgets/parse-stmt/c3_smoke and 9 gates, keep README within cap.",
-        "risks": "contract: capabilities gains a stdlib object and capjson digest moves (no new codes, no compiler-source change so no golden image hash moves); dependency: std-only; concurrency: none; state: lib/std files are new CRLF fixtures tested through real path-dependency consumer projects; README must stay under 50,000 chars (trimmed benchmark prose); README tree must list lib/std and stdlib.rs.",
-        "why": "M5c asks for a real user stdlib package over the builtin surface and a separate decision about the self-hosted compiler core; the only library file lib/core.crn is the compiler core, so there is no user library yet."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "2067f556d7cd8d58d2bca684852413a13ab5ad03ae7862013d8d9bb93ce92142",
-      "status": "in_progress",
-      "task_id": "cairn-language-m5c",
-      "timestamp": 1798749049.40675,
-      "timestamp_str": "2026-12-31 23:30:49",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "checklists": "passed",
@@ -630,6 +535,98 @@
       "task_id": "cairn-language-m6b3",
       "timestamp": 1798825823.91756,
       "timestamp_str": "2027-01-01 20:50:23"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/4] Add image::DebugFunction and Artifact.debug_functions (empty for default builds), generator fills offset-sorted function entries for debug builds, new debug_map module renders and atomically writes OUT.cairn-debug JSON; [2/4] build --debug-info -o OUT writes the side-car after the image, skips the cache for debug builds; plain builds and run --debug-info write no side-car; V0004 unchanged (debug images verify clean); [3/4] Tests build_debug_info_writes_a_side_car_line_map and a_debug_image_still_passes_verify, docs capabilities side_car entry, SPEC bullet+row, LLM_SYSTEM, README sentence, docs test, capjson digest, ADR-748 and plan note; [4/4] Sync KB, full tests, budgets, commit, checkpoint, 9 gates and deliver",
+      "files_affected": [
+        "rust/src/debug_map.rs",
+        "rust/src/image.rs",
+        "rust/src/lib.rs",
+        "rust/src/generator.rs",
+        "rust/src/main.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/backtrace.rs",
+        "rust/tests/suite/docs.rs",
+        "SPEC.md",
+        "LLM_SYSTEM.md",
+        "README.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "00124fb0c17b2f8cd2841a846c965a3dcdd81d10",
+      "impact_assessment": {
+        "benefits": "build --debug-info -o OUT writes OUT.cairn-debug, a deterministic cairn-debug-map/1 JSON mapping each function label code offset and size to name, file and declaration line; default images and outputs are byte-identical and debug images still pass verify.",
+        "mitigation": "Keep entries empty unless debug_info && !size_only; sort by offset and clamp sizes to the next label or end of text; escape strings with json_string; verify debug images with verify; test plain build writes no side-car; run full suite, budgets and 9 gates.",
+        "risks": "contract: capjson digest moves to 7818ce92d238358fb04c60c8e7da6ee393241b9ac8b146eb3e7495f8d8866cb7; Artifact gains a debug_functions field that is empty for default builds; dependency: none, std-only; concurrency: none; state: side-car written to a temporary sibling then renamed; cache skipped for debug builds so the map always matches; map uses source path as given and base file name per entry.",
+        "why": "ADR-747 backtraces name functions only on stderr; M6b asks for debug information mapping code offsets to source. Embedding a section would break the strict V0004 image contract and golden hashes, so a side-car keeps the image untouched."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "7b56b76b91185c6194bdaf72fded717b9f8b874778b354a1fcfb30b253d2eaab",
+      "status": "in_progress",
+      "task_id": "cairn-language-m6b4",
+      "timestamp": 1798827204.08816,
+      "timestamp_str": "2027-01-01 21:13:24",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[4/4] Debug line map landed: image::DebugFunction and Artifact.debug_functions (empty for default builds, so artifact equality and goldens hold); generator fills offset-sorted entries (name, file base name, declaration line, label, offset, size up to the next function label or end of .text) only when debug_info && !size_only; new debug_map module (side_car_path OUT.cairn-debug, deterministic render cairn-debug-map/1 with source/target/functions, JSON-escaped, temp+rename write); build --debug-info -o OUT writes the side-car after the image and skips the cache so the map always matches; plain builds and run --debug-info write none; the map is never embedded so V0004 is unchanged and debug images verify with no problems; tests backtrace.rs 10 total (+ build_debug_info_writes_a_side_car_line_map, + a_debug_image_still_passes_verify); capabilities debug_backtraces side_car entry + limits wording + debug_backtraces engineering; SPEC 12 bullet and 7 Debug line map row; LLM_SYSTEM bullet; README CLI sentence (49,966 chars); docs contract test extended; capjson digest 7818ce92d238358fb04c60c8e7da6ee393241b9ac8b146eb3e7495f8d8866cb7; ADR-748 and plan note (6b complete); 723 tests pass (1 ignored), 591 golden checks, speed 56/69 ms, arena headroom 150,290 bytes, parse-stmt differential and c3_smoke pass; commit 00124fb; checklists: passed",
+      "files_affected": [
+        "rust/src/debug_map.rs",
+        "rust/src/image.rs",
+        "rust/src/lib.rs",
+        "rust/src/generator.rs",
+        "rust/src/main.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/backtrace.rs",
+        "rust/tests/suite/docs.rs",
+        "SPEC.md",
+        "LLM_SYSTEM.md",
+        "README.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "00124fb0c17b2f8cd2841a846c965a3dcdd81d10",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-language-m6b4",
+      "timestamp": 1798827220.21573,
+      "timestamp_str": "2027-01-01 21:13:40",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-language-m6b4' completed successfully.",
+      "head": "b9153543e8ffac8634e80d2b26ca5ec6638b30b6",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-language-m6b4",
+      "timestamp": 1798827798.75028,
+      "timestamp_str": "2027-01-01 21:23:18"
     }
   ],
   "version": 1
