@@ -393,6 +393,7 @@ no generic structs or enums and no explicit type arguments at call sites.
 | Integer division by zero | Trap: `cairn: runtime error at <file>:<line>: divide by zero` on stderr, exit code 3 |
 | Array or slice index out of range | Trap: `cairn: runtime error at <file>:<line>: index out of range` (or `slice index out of range` for a checked slice), exit code 3 |
 | Runtime trap report (ADR-743) | Every trap flushes buffered stdout first, writes `cairn: runtime error at <file>:<line>: <kind>` to stderr and exits 3; `<file>` is the source base name and `<line>` the line of the trapping statement or expression; kinds are `index out of range`, `slice index out of range`, `slice out of range`, `unaligned atomic access`, `divide by zero`, `arena exhausted`, `map is full`, `syscall is not available on the windows target` and `runtime error`. The runtime buffer-growth trap inside `buf_push`/`buf_ensure` when the arena is exhausted still exits 3 silently. |
+| Trap backtrace (ADR-747) | `--debug-info` on `build`/`run` records a shadow call stack; after the trap line a trace prints `  at <function> (<file>:<line>)` per live call, innermost first (declaration line); debug builds skip folding and inlining; clean runs print nothing extra |
 | Atomic word operations (ADR-745) | `atomic_load/store/add/swap/cas(s, offset, ...)` on an aligned 8-byte word of a `[]u8` slice: checked bounds and alignment (traps exit 3 with `slice out of range` or `unaligned atomic access`); `atomic_load` answers the value, `atomic_store` 0, the others the previous value; sequentially consistent on x86-64 |
 | Threads (ADR-746) | `thread_spawn(entry, arg)` runs a `fn(i64) -> i64` entry as an OS thread (Windows `CreateThread`, Linux `clone` over a 1 MiB `mmap` stack) and answers a handle (0 on refusal); `thread_join(handle)` waits, releases and answers the entry's result (-1 for a zero or invalid handle); a shared `heap_alloc` block needs atomics or `std::sync` |
 | Integer division rounding | Truncates toward zero; `%` keeps the dividend's sign || Float literal | A finite `f64`; `1.5`, `2.0e-2` or `1e3`; malformed or out of range is `E1005` |
@@ -637,9 +638,9 @@ means success; any other return is that exit code. (Cf. Alloy SPEC §11, whose
 ## 12. Build interface
 
 ```
-rust/target/release/cairn-rs.exe build <file>.crn [-o out] [--target windows|linux] [--json] [--no-optimize]
+rust/target/release/cairn-rs.exe build <file>.crn [-o out] [--target windows|linux] [--json] [--no-optimize] [--debug-info]
 rust/target/release/cairn-rs.exe check <file>.crn [--json]
-rust/target/release/cairn-rs.exe run <file>.crn [--timeout S] [--no-optimize] [--json]
+rust/target/release/cairn-rs.exe run <file>.crn [--timeout S] [--no-optimize] [--json] [--debug-info]
 rust/target/release/cairn-rs.exe verify <target.exe|file.crn> [--json]
 rust/target/release/cairn-rs.exe listing <file>.crn [--json]
 rust/target/release/cairn-rs.exe dump <file>.crn
@@ -651,6 +652,7 @@ rust/target/release/cairn-rs.exe capabilities [--json]
 
 - `build` writes a PE (or an ELF with `--target linux`); `check` compiles in memory and writes nothing; `run` builds to a temp file, runs it, and forwards its exit code - `run --json` prints an envelope with `ok`, `path`, `returncode`, `timed_out`, `stdout`, `stderr` and `diagnostics`, and, when the program exited 3 with a trap line on stderr (§7), adds `"trap": {"file", "line", "kind"}` parsed from that line (ADR-744); `verify` decides the ten `V0001`–`V0010` PE artifact rules from bytes alone (or the ELF rules for an ELF); `listing` prints `.text` bytes grouped by label; `dump` prints the canonical AST dump; `test` compiles `test_` functions into a generated main; `fmt` prints or rewrites canonical layout; `certify` prints the build certificate; `capabilities` prints the machine surface plus codes, limits and guarantees as JSON.
 - Exit codes: `0` ok, `1` source did not compile or program failed to start, `2` usage or unreadable input. (Cf. Alloy SPEC §12, whose `alloy build/check/run` is emit-and-typecheck without a backend; Cairn's verbs execute a real backend.)
+- `--debug-info` on `build` and `run` records a shadow call stack (ADR-747): every function entry stores a frame string in a reserved writable array (`cairn.runtime.backtrace_depth`, `cairn.runtime.backtrace_stack`, up to 1024 frames) and the epilogue drops it. A trap then writes the usual line followed by one `  at <function> (<file>:<line>)` line per live call, innermost first, where the line is the function's declaration line; a clean run prints nothing extra. Debug builds skip the folding pipeline and all inlining so the stack follows the source call structure; the cache key includes the debug flag. Default images are byte-identical, the shadow stack is process-global (thread backtraces are best effort), frames past 1024 are dropped, and only named trap sites print frames. No debug section or side-car table is written, so the verifier contract (V0004) is unchanged. A callee that declares a local fixed array is never inlined (ADR-747 fixed a frame-layout crash this allowed).
 
 ## 13. Concrete syntax summary
 

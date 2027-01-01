@@ -62,6 +62,16 @@ pub const DIV_ZERO_LABEL: &str = "cairn.runtime.div_zero";
 /// Shared trap reporter (ADR-743): stderr message at rsi of length rdx, flush
 /// stdout, exit 3. Emitted only when a program has a named trap site.
 pub const TRAP_REPORT_LABEL: &str = "cairn.runtime.trap_report";
+/// The debug-info shadow call stack (ADR-747): `cairn.runtime.backtrace_depth`
+/// holds the number of live frames (8 bytes) and `cairn.runtime.backtrace_stack`
+/// holds one NUL-terminated frame-string pointer per frame (8 bytes each, up to
+/// `BACKTRACE_FRAMES`). Reserved only for `--debug-info` images.
+pub const BACKTRACE_DEPTH_LABEL: &str = "cairn.runtime.backtrace_depth";
+pub const BACKTRACE_STACK_LABEL: &str = "cairn.runtime.backtrace_stack";
+pub const BACKTRACE_FRAMES: usize = 1024;
+/// The debug-info trap backtrace printer (ADR-747): writes every recorded
+/// frame string to stderr, innermost first. Called from the trap reporter.
+pub const TRAP_BACKTRACE_LABEL: &str = "cairn.runtime.trap_backtrace";
 pub const ARGC_LABEL: &str = "cairn.runtime.argc";
 pub const ARG_BYTE_LABEL: &str = "cairn.runtime.arg_byte";
 pub const READ_CHAR_LABEL: &str = "cairn.runtime.read_char";
@@ -780,7 +790,7 @@ pub fn emit_div_zero(asm: &mut Assembler) {
 /// pointer in rsi and its length in rdx. Buffered stdout is flushed first,
 /// the message is written to stderr, and the process exits with code 3.
 /// Emitted only for programs that contain a named trap site.
-pub fn emit_trap_report(asm: &mut Assembler, target: crate::target::Target) {
+pub fn emit_trap_report(asm: &mut Assembler, target: crate::target::Target, backtrace: bool) {
     asm.label(TRAP_REPORT_LABEL);
     // The trap is entered by `jmp`, so align rsp here before the call; parking
     // the message keeps it across OUT_FLUSH's register use.
@@ -794,6 +804,9 @@ pub fn emit_trap_report(asm: &mut Assembler, target: crate::target::Target) {
         asm.mov_imm32("rax", 1);
         asm.mov_imm32("rdi", 2);
         asm.syscall();
+        if backtrace {
+            asm.call(TRAP_BACKTRACE_LABEL);
+        }
         asm.mov_imm32("rdi", 3);
         asm.mov_imm32("rax", 60);
         asm.syscall();
@@ -812,10 +825,66 @@ pub fn emit_trap_report(asm: &mut Assembler, target: crate::target::Target) {
         asm.lea_rbp("r9", -8);
         asm.mov_store_rsp_imm32(32, 0);
         asm.call_indirect_iat("WriteFile");
+        if backtrace {
+            asm.call(TRAP_BACKTRACE_LABEL);
+        }
         asm.mov_imm32("rcx", 3);
         asm.call_indirect_iat("ExitProcess");
     }
     asm.hlt();
+}
+
+/// Print the debug-info shadow call stack to stderr, innermost frame first
+/// (ADR-747). Every frame string is NUL-terminated and carries its own
+/// newline, so the printer only measures it and writes it. r12, r13, r14 and
+/// r15 are preserved by Win32 calls and Linux syscalls, so they carry the loop
+/// counter, the stack base, the frame pointer and its end across writes.
+pub fn emit_trap_backtrace(asm: &mut Assembler, target: crate::target::Target) {
+    asm.label(TRAP_BACKTRACE_LABEL);
+    asm.push("rbp");
+    asm.mov_reg_reg("rbp", "rsp");
+    asm.sub_rsp(64);
+    asm.mov_load_rip("r12", BACKTRACE_DEPTH_LABEL);
+    asm.lea_rip("r13", BACKTRACE_STACK_LABEL);
+    asm.label("backtrace.loop");
+    asm.test("r12");
+    asm.jcc("z", "backtrace.done");
+    asm.sub_imm("r12", 1);
+    asm.mov_load_indexed("r14", "r13", "r12", 3, 0);
+    asm.mov_reg_reg("r15", "r14");
+    asm.label("backtrace.scan");
+    asm.movzx_load8("rax", "r15");
+    asm.test("rax");
+    asm.jcc("z", "backtrace.scanned");
+    asm.add_imm("r15", 1);
+    asm.jmp("backtrace.scan");
+    asm.label("backtrace.scanned");
+    if target == crate::target::Target::Linux {
+        asm.mov_reg_reg("rdx", "r15");
+        asm.binary(0x29, "rdx", "r14");
+        asm.mov_reg_reg("rsi", "r14");
+        asm.mov_imm32("rax", 1);
+        asm.mov_imm32("rdi", 2);
+        asm.syscall();
+        asm.jmp("backtrace.loop");
+    } else {
+        asm.sub_rsp(32);
+        asm.mov_imm32("rcx", -12);
+        asm.call_indirect_iat("GetStdHandle");
+        asm.mov_reg_reg("rcx", "rax");
+        asm.mov_reg_reg("rdx", "r14");
+        asm.mov_reg_reg("r8", "r15");
+        asm.binary(0x29, "r8", "r14");
+        asm.lea_rbp("r9", -8);
+        asm.mov_store_rsp_imm32(32, 0);
+        asm.call_indirect_iat("WriteFile");
+        asm.add_rsp(32);
+        asm.jmp("backtrace.loop");
+    }
+    asm.label("backtrace.done");
+    asm.add_rsp(64);
+    asm.pop("rbp");
+    asm.ret();
 }
 
 /// Emit `print_float`: write the double in xmm0 as a fixed six-decimal figure
@@ -909,7 +978,7 @@ pub fn emit_print_float(asm: &mut Assembler) {
 /// Emit every helper routine and the data they reference, in a stable order.
 /// `needs_trap_report` adds the shared reporter for programs with a named trap
 /// site (ADR-743); the runtime golden (`emit_all`) leaves it out.
-pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &mut WritableData, needs_arena: bool, target: crate::target::Target, needs_trap_report: bool) {
+pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &mut WritableData, needs_arena: bool, target: crate::target::Target, needs_trap_report: bool, needs_backtrace: bool) {
     rodata.add(NEWLINE_LABEL, b"\n");
     rodata.add(PRINT_FLOAT_SCALE_LABEL, &1_000_000_f64.to_bits().to_le_bytes());
     rodata.add(PRINT_FLOAT_HALF_LABEL, &0.5_f64.to_bits().to_le_bytes());
@@ -935,6 +1004,10 @@ pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &m
     writable.reserve(STDOUT_BUFFER_LABEL, STDOUT_BUFFER_SIZE as usize);
     writable.reserve(STDOUT_CURSOR_LABEL, 8);
     writable.reserve(STDOUT_HANDLE_LABEL, 8);
+    if needs_backtrace {
+        writable.reserve(BACKTRACE_DEPTH_LABEL, 8);
+        writable.reserve(BACKTRACE_STACK_LABEL, BACKTRACE_FRAMES * 8);
+    }
     emit_out_flush(asm);
     emit_out_append(asm);
     if needs_arena {
@@ -968,7 +1041,10 @@ pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &m
         emit_read_char(asm);
     }
     if needs_trap_report {
-        emit_trap_report(asm, target);
+        if needs_backtrace {
+            emit_trap_backtrace(asm, target);
+        }
+        emit_trap_report(asm, target, needs_backtrace);
     }
 }
 
@@ -1083,6 +1159,6 @@ pub fn emit_all() -> (Assembler, ReadOnlyData, WritableData) {
     let mut asm = Assembler::new();
     let mut rodata = ReadOnlyData::default();
     let mut writable = WritableData::default();
-    emit_runtime(&mut asm, &mut rodata, &mut writable, false, crate::target::Target::Windows, false);
+    emit_runtime(&mut asm, &mut rodata, &mut writable, false, crate::target::Target::Windows, false, false);
     (asm, rodata, writable)
 }

@@ -417,6 +417,14 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
       `runtime::TRAP_MESSAGE_PREFIX`; non-trapping and self-exiting runs keep the
       byte-identical envelope (42 `runjson` goldens did not move). Still open:
       backtraces and debug sections/side-car tables (V0004 unchanged).
+    - **Backtraces landed (2027-01-01, ADR-747)**: `build --debug-info` / `run --debug-info`
+      record a shadow call stack (1024 frames) through `emit_backtrace_push`/`pop` in every
+      function; a trap prints `  at <fn> (<file>:<line>)` lines after the primary line on
+      both targets and `run --json` keeps its `trap` object with the frames inside `stderr`.
+      Debug builds skip folding and inlining; default images are byte-identical (only the
+      capjson golden moved). A pre-existing inline crash for callees with a local fixed
+      array was fixed on the way (`block_declares_array`). Still open: debug sections or a
+      side-car line table (V0004 unchanged).
   - **6c - reach and tooling**: ARM64/macOS is a new backend, not a smoke test; keep it
     explicitly deferred. LSP/editor integration and a package CLI are separate
     deliverables after M5.

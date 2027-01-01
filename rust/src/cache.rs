@@ -32,6 +32,28 @@ pub fn key(source: &str, target: Target, optimise: bool) -> String {
     crate::certify::sha256_hex(material.as_bytes())
 }
 
+/// The cache key for a debug-info build (ADR-747): the same recipe as `key`
+/// with a `debug` flag line before the source, so a backtrace image is never
+/// served for a default build (and `key` itself stays byte-for-byte the same).
+pub fn key_with(source: &str, target: Target, optimise: bool, debug_info: bool) -> String {
+    if !debug_info {
+        return key(source, target, optimise);
+    }
+    let mut material = String::with_capacity(source.len() + 136);
+    material.push_str(VERSION);
+    material.push('\n');
+    material.push_str(crate::version::VERSION);
+    material.push('\n');
+    material.push_str(crate::version::LANGUAGE_VERSION);
+    material.push('\n');
+    material.push_str(target.name());
+    material.push('\n');
+    material.push_str(if optimise { "fold" } else { "raw" });
+    material.push_str("\ndebug\n");
+    material.push_str(source);
+    crate::certify::sha256_hex(material.as_bytes())
+}
+
 /// The file that holds one cached image.
 pub fn entry(dir: &Path, key: &str) -> PathBuf {
     dir.join(format!("{}.exe", key))

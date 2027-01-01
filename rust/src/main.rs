@@ -160,7 +160,7 @@ fn read_source(path: &str) -> String {
 // an explicit teardown of tens of thousands of nodes on the critical path.
 fn compile_or_exit(source: String, path: &str, optimise: bool)
     -> std::mem::ManuallyDrop<cairn_rs::builder::Build> {
-    compile_or_exit_for(source, path, optimise, cairn_rs::target::Target::Windows)
+    compile_or_exit_for(source, path, optimise, cairn_rs::target::Target::Windows, false)
 }
 
 fn compile_or_exit_for(
@@ -168,8 +168,9 @@ fn compile_or_exit_for(
     path: &str,
     optimise: bool,
     target: cairn_rs::target::Target,
+    debug_info: bool,
 ) -> std::mem::ManuallyDrop<cairn_rs::builder::Build> {
-    match cairn_rs::builder::compile_source_for_owned(source, path, optimise, target) {
+    match cairn_rs::builder::compile_source_for_owned_debug(source, path, optimise, target, debug_info) {
         Ok(build) => std::mem::ManuallyDrop::new(build),
         Err(error) => {
             for diagnostic in &error.diagnostics {
@@ -583,6 +584,7 @@ fn cli_main() {
         let mut workers: usize = 1;
         let mut target = cairn_rs::target::Target::Windows;
         let mut cache_dir: Option<std::path::PathBuf> = None;
+        let mut debug_info = false;
         let mut index = 2;
         while index < arguments.len() {
             match arguments[index].as_str() {
@@ -597,6 +599,7 @@ fn cli_main() {
                     }
                 }
                 "--no-optimize" => optimise = false,
+                "--debug-info" => debug_info = true,
                 "--jobs" => {
                     index += 1;
                     match arguments.get(index).and_then(|value| value.parse::<usize>().ok()) {
@@ -652,7 +655,7 @@ fn cli_main() {
                     .display().to_string(),
             }).collect();
             let executable = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("cairn-rs"));
-            let outcomes = cairn_rs::parallel::run(&executable, &jobs, cache_dir.as_deref(), target.name(), optimise, workers);
+            let outcomes = cairn_rs::parallel::run(&executable, &jobs, cache_dir.as_deref(), target.name(), optimise, workers, debug_info);
             let mut failures = 0;
             for outcome in &outcomes {
                 if outcome.ok {
@@ -674,7 +677,7 @@ fn cli_main() {
         let cached = false;
         let mut cache_key = String::new();
         if let Some(dir) = &cache_dir {
-            cache_key = cairn_rs::cache::key(&text, target, optimise);
+            cache_key = cairn_rs::cache::key_with(&text, target, optimise, debug_info);
             if let Some(image) = cairn_rs::cache::lookup(dir, &cache_key) {
                 if let Err(error) = cairn_rs::builder::write_executable(&output, &image) {
                     eprintln!("cannot write {}: {}", output.display(), error);
@@ -690,7 +693,7 @@ fn cli_main() {
                 return;
             }
         }
-        let build = compile_or_exit_for(text, source, optimise, target);
+        let build = compile_or_exit_for(text, source, optimise, target, debug_info);
         if cache_dir.is_some() {
             let dir = cache_dir.as_ref().unwrap();
             if let Err(error) = cairn_rs::cache::store(dir, &cache_key, &build.image) {
@@ -716,11 +719,13 @@ fn cli_main() {
         let mut optimise = true;
         let mut json = false;
         let mut timeout = 30u64;
+        let mut debug_info = false;
         let mut index = 2;
         while index < arguments.len() {
             match arguments[index].as_str() {
                 "--no-optimize" => optimise = false,
                 "--json" => json = true,
+                "--debug-info" => debug_info = true,
                 "--timeout" => {
                     index += 1;
                     match arguments.get(index).and_then(|value| value.parse().ok()) {
@@ -745,7 +750,7 @@ fn cli_main() {
         };
         let text = read_source(source);
         let display = source.replace('/', "\\");
-        let build = compile_or_exit(text, source, optimise);
+        let build = compile_or_exit_for(text, source, optimise, cairn_rs::target::Target::Windows, debug_info);
         let (mut exe, mut cached) = cached_executable(&build.image);
         if !json {
             let result = execute_inherited(&exe, timeout);

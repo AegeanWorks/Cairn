@@ -93,6 +93,9 @@ return 0;
   arena exhausted, map is full, syscall is not available on the windows target, runtime error.
   `run --json` on a trapped run adds a `trap` object `{file, line, kind}` to its envelope
   (ADR-744); a non-trapping run has no `trap` key.
+- Debug backtraces: `build --debug-info` / `run --debug-info` record a shadow call stack;
+  a trap then prints `  at <fn> (<file>:<line>)` after the trap line for every live call,
+  innermost first (the function's declaration line). Debug builds skip folding and inlining.
 - At most 16 parameters: the first 4 ride their positional register (`rcx`, `rdx`, `r8`,
   `r9` for integers; `xmm0`..`xmm3` for floats at the same position), the rest in the
   caller's 8-byte outgoing stack slots. An `[N]T` parameter passes the caller's array by

@@ -277,6 +277,21 @@ fn is_plus_step(expression: &Expr, slot: i64, amount: i128) -> bool {
             Expr::IntLiteral { value, .. } if *value == amount)
 }
 
+/// Whether a block declares a local fixed array (ADR-747 bug fix): the inline
+/// copy machinery does not lay out array slots (the arrays table belongs to
+/// the real function frame), so a callee with a local array takes the real
+/// call instead of letting the array lower against the wrong frame.
+fn block_declares_array(block: &crate::syntax::Block) -> bool {
+    block.statements.iter().any(|statement| match statement {
+        Stmt::Let { array_size, .. } => array_size.is_some(),
+        Stmt::Block(inner) => block_declares_array(inner),
+        Stmt::If { then_block, else_block, .. } => block_declares_array(then_block)
+            || else_block.as_ref().is_some_and(|other| block_declares_array(other)),
+        Stmt::While { body, .. } => block_declares_array(body),
+        _ => false,
+    })
+}
+
 fn body_is_copy_free(block: &crate::syntax::Block) -> bool {
     fn expression(expr: &Expr) -> bool {
         match expr {
@@ -1272,6 +1287,10 @@ pub struct CodeGenerator<'a> {
     /// Whether a named trap site was emitted: the shared trap reporter is
     /// included in the runtime only when it is actually referenced.
     used_trap_report: bool,
+    /// Record a shadow call stack in every function and print it on a trap
+    /// (ADR-747): opt-in through `--debug-info`, so default images keep
+    /// their exact bytes.
+    debug_info: bool,
     /// f64 literal bits -> the `.rodata` label that materializes them.
     float_labels: FastMap<u64, std::rc::Rc<str>>,
     /// Per-loop float hoist plans (statement pointer -> bits + xmm hoist register).
@@ -1595,6 +1614,12 @@ impl<'a> CodeGenerator<'a> {
 
     /// Name the source file in runtime trap messages (ADR-743): the file's
     /// basename, so messages stay stable across directories.
+    /// Enable the debug-info shadow call stack and trap backtraces (ADR-747).
+    pub fn with_debug_info(mut self, enabled: bool) -> Self {
+        self.debug_info = enabled;
+        self
+    }
+
     pub fn with_source(mut self, path: &str) -> Self {
         self.source_name = std::path::Path::new(path)
             .file_name()
@@ -1680,6 +1705,7 @@ impl<'a> CodeGenerator<'a> {
             source_name: String::from("<source>"),
             current_line: 1,
             used_trap_report: false,
+            debug_info: false,
             float_labels: FastMap::default(),
             float_hoist_plans: SmallMap::new(),
             float_hoist_imm: SmallMap::new(),
@@ -2450,6 +2476,9 @@ impl<'a> CodeGenerator<'a> {
                 self.assembler.mov_load_rip(&count, crate::runtime::STDIN_COUNT_LABEL);
             }
         }
+        if self.debug_info {
+            self.emit_backtrace_push(function);
+        }
         if function.name == "read_i64_le"
             && function.parameters.len() == 2
             && function.parameters[0].type_name == "[]u8"
@@ -2606,6 +2635,9 @@ impl<'a> CodeGenerator<'a> {
             }
         }
         self.assembler.label(&self.epilogue);
+        if self.debug_info {
+            self.emit_backtrace_pop();
+        }
         if let Some(cursor) = self.stdin_cursor.clone() {
             self.assembler.mov_store_rip(&cursor, crate::runtime::STDIN_CURSOR_LABEL);
         }
@@ -6984,6 +7016,12 @@ Some((*slot, *index_slot))
     /// cannot drift: when the gate says yes and the emitter says no, the real
     /// call runs with the skipped argument register unloaded.
     fn inline_callee_refused(&self, callee: &crate::syntax::Function) -> bool {
+        // A local fixed array lives in the callee frame; the inline copy
+        // machinery has no array layout, so such callees take the real call
+        // (ADR-747 fixed a crash this allowed).
+        if block_declares_array(&callee.body) {
+            return true;
+        }
         // An `[N]i64` parameter receives an address, not a value: the copy
         // machinery moves argument values only, so such callees are not inlined.
         if callee.parameters.iter().any(|p| p.array_size.is_some()) {
@@ -7009,7 +7047,7 @@ Some((*slot, *index_slot))
 
     fn foreign_inline_possible(&self, name: &str, arguments: &[Expr],
                                homes: &[(i64, &str)]) -> bool {
-        if self.returns_float(name) { return false; }
+        if self.debug_info || self.returns_float(name) { return false; }
         if self.inline_depth >= 7 || name == self.current_name {
             return false;
         }
@@ -7084,7 +7122,7 @@ Some((*slot, *index_slot))
     }
 
     fn try_emit_foreign_inline(&mut self, name: &str, arguments: &[Expr], homes: &[(i64, &str)]) -> bool {
-        if self.returns_float(name) { return false; }
+        if self.debug_info || self.returns_float(name) { return false; }
         if self.inline_depth >= 7 || name == self.current_name {
             return false;
         }
@@ -10563,6 +10601,7 @@ Some((*slot, *index_slot))
                     && self.delta_slot >= 0
                     && self.inline_depth < 7
                     && arguments.len() == 1
+                    && !self.debug_info
                 {
                     if let Some(delta) = delta_argument(&arguments[0], self.delta_slot) {
                         self.emit_delta_self_call(delta, homes);
@@ -10572,7 +10611,8 @@ Some((*slot, *index_slot))
                 if name == &self.current_name
                     && self.value_slot >= 0
                     && self.inline_depth < 6
-                    && arguments.len() == 2 {
+                    && arguments.len() == 2
+                    && !self.debug_info {
                     let second = crate::optimize::peel_parens(Some(&arguments[1])).unwrap();
                     if !matches!(second, Expr::IntLiteral { .. } | Expr::Call { .. }) {
                         if let Some(delta) = delta_argument(&arguments[0], self.delta_slot) {
@@ -10913,6 +10953,43 @@ Some((*slot, *index_slot))
     /// <file>:<line>: <kind>` is placed in `.rodata` (or the read-only
     /// segment), and the site jumps to the shared reporter that flushes
     /// buffered stdout, writes the message to stderr and exits 3.
+    /// Record a debug-info frame (ADR-747) at the top of `function`: the
+    /// frame string is `  at <name> (<file>:<line>)\n`, one per function in
+    /// `.rodata`, and its pointer is stored at `backtrace_stack[depth]`.
+    /// The counter stops at BACKTRACE_FRAMES so deep recursion cannot leave
+    /// the array. Only rax, rcx and rdx are used, all free after the
+    /// parameter stores.
+    fn emit_backtrace_push(&mut self, function: &crate::syntax::Function) {
+        let label = self.fresh("bt.frame");
+        let frame = format!(
+            "  at {} ({}:{})\n\0", function.name, self.source_name, function.span.line
+        );
+        self.rodata.add(&label, frame.as_bytes());
+        let skip = self.fresh("bt.push.skip");
+        self.assembler.mov_load_rip("rax", crate::runtime::BACKTRACE_DEPTH_LABEL);
+        self.assembler.cmp_imm("rax", crate::runtime::BACKTRACE_FRAMES as i64);
+        self.assembler.jcc("ae", &skip);
+        self.assembler.lea_rip("rdx", &label);
+        self.assembler.lea_rip("rcx", crate::runtime::BACKTRACE_STACK_LABEL);
+        self.assembler.mov_store_indexed("rcx", "rax", 3, 0, "rdx");
+        self.assembler.add_imm("rax", 1);
+        self.assembler.mov_store_rip("rax", crate::runtime::BACKTRACE_DEPTH_LABEL);
+        self.assembler.label(&skip);
+    }
+
+    /// Drop the debug-info frame at the function epilogue (ADR-747): counts
+    /// down while nonzero. r10 and r11 only, so the return registers are
+    /// untouched.
+    fn emit_backtrace_pop(&mut self) {
+        let skip = self.fresh("bt.pop.skip");
+        self.assembler.mov_load_rip("r10", crate::runtime::BACKTRACE_DEPTH_LABEL);
+        self.assembler.test("r10");
+        self.assembler.jcc("z", &skip);
+        self.assembler.sub_imm("r10", 1);
+        self.assembler.mov_store_rip("r10", crate::runtime::BACKTRACE_DEPTH_LABEL);
+        self.assembler.label(&skip);
+    }
+
     fn emit_named_trap(&mut self, kind: &str) {
         self.used_trap_report = true;
         // The prefix comes from runtime::TRAP_MESSAGE_PREFIX, the same
@@ -26795,7 +26872,7 @@ Some((*slot, *index_slot))
         }
         let needs_arena = uses_arena(program);
         emit_runtime(&mut self.assembler, &mut self.rodata, &mut self.writable, needs_arena,
-                     self.target, self.used_trap_report);
+                     self.target, self.used_trap_report, self.debug_info);
         // linked_size only asks whether the entry is a .text label, so on the
         // check path collecting thousands of label keys into a tree is waste.
         let text_labels = if self.size_only {

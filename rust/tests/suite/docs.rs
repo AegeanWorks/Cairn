@@ -573,3 +573,21 @@ fn capabilities_and_docs_publish_threads() {
     assert!(readme.contains("| Threads (ADR-746) | `thread_spawn(entry, arg)` starts `fn(i64) -> i64` entry(arg)"));
     assert!(readme.contains("`std::sync` (`lock_acquire`/`lock_release`"));
 }
+
+#[test]
+fn capabilities_and_docs_publish_debug_backtraces() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"debug_backtraces\": {"), "capabilities omits the debug_backtraces object");
+    assert!(json.contains("--debug-info on build and run records a shadow call stack"));
+    assert!(json.contains("a trap prints the usual 'cairn: runtime error at <file>:<line>: <kind>' line and then one '  at <function> (<file>:<line>)' line per live call, innermost first"));
+    assert!(json.contains("\"--debug-info\": \"build/run: record a shadow call stack and print frames on a trap (ADR-747)\""));
+    let spec = spec();
+    assert!(spec.contains("`--debug-info` on `build` and `run` records a shadow call stack (ADR-747)"));
+    assert!(spec.contains("| Trap backtrace (ADR-747) | `--debug-info` on `build`/`run` records a shadow call stack"));
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("- Debug backtraces: `build --debug-info` / `run --debug-info` record a shadow call stack"));
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("| Trap backtrace (ADR-747) | `--debug-info` on `build`/`run` records a shadow call stack"));
+}

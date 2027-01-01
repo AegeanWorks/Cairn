@@ -601,6 +601,13 @@ fn capabilities() -> Json {
             ("shared_memory", Json::string("a heap_alloc block is process-global: pass slice_data(block) and rebuild the []u8 view with slice_from(ptr, len) inside the entry; coordinate through the atomic builtins or the stdlib sync lock; stack locals and the static arena are not synchronized across threads")),
             ("limits", Json::string("entries are fn(i64)->i64 function values only (E3049 otherwise); no closures, thread-local storage, detach, cancellation or thread pools")),
         ])),
+        ("debug_backtraces", object(vec![
+            ("flag", Json::string("--debug-info on build and run records a shadow call stack: each function entry stores a NUL-terminated frame string in a reserved writable array (up to 1024 frames, 8 bytes each) and the epilogue drops it (ADR-747)")),
+            ("output", Json::string("a trap prints the usual 'cairn: runtime error at <file>:<line>: <kind>' line and then one '  at <function> (<file>:<line>)' line per live call, innermost first; the function line is its declaration line; a clean run prints nothing extra")),
+            ("build", Json::string("debug builds skip the folding pipeline and all inlining, so the backtrace follows the source call structure; the cache key includes the debug flag; default images are byte-identical with or without the feature")),
+            ("engineering", Json::string("the shadow stack lives in the writable segment (cairn.runtime.backtrace_depth and cairn.runtime.backtrace_stack) and is process-global, so debug backtraces across threads are best effort")),
+            ("limits", Json::string("only named trap sites print frames (the legacy div_zero message and buffer-growth traps do not); frames past 1024 are dropped; no debug section or side-car table is written, so the verifier contract V0004 is unchanged; a callee with a local fixed array is never inlined (ADR-747 fixed a frame-layout crash this allowed)")),
+        ])),
         ("enums", object(vec![
             ("declaration", Json::string("enum Name { Variant, Variant(T, ...) }")),
             ("representation", Json::string("one tag slot plus the widest payload, same run for every variant")),
@@ -660,7 +667,7 @@ fn capabilities() -> Json {
             ("division", Json::string("truncates toward zero")),
             ("division_by_zero", Json::string("integer division traps: stderr message naming the source file and line, exit code 3")),
             ("array_bounds", Json::string("a dynamic fixed-array index out of range traps with exit code 3, like a slice index; the message names the source file and line")),
-            ("runtime_traps", Json::string("a trap flushes buffered stdout, writes 'cairn: runtime error at <file>:<line>: <kind>' to stderr and exits 3 (ADR-743); kinds: index out of range, slice index out of range, slice out of range, unaligned atomic access, divide by zero, arena exhausted, map is full, syscall is not available on the windows target, runtime error; <file> is the source base name; the runtime's buffer-growth trap (buf_push/buf_ensure out of arena) still exits 3 silently")),
+            ("runtime_traps", Json::string("a trap flushes buffered stdout, writes 'cairn: runtime error at <file>:<line>: <kind>' to stderr and exits 3 (ADR-743); kinds: index out of range, slice index out of range, slice out of range, unaligned atomic access, divide by zero, arena exhausted, map is full, syscall is not available on the windows target, runtime error; <file> is the source base name; the runtime's buffer-growth trap (buf_push/buf_ensure out of arena) still exits 3 silently; with --debug-info a trap also prints one '  at <function> (<file>:<line>)' line per live call, innermost first (ADR-747)")),
             ("float_division_by_zero", Json::string("IEEE-754 infinity or NaN; no trap")),
             ("float_comparison", Json::string("ordered; NaN makes ==, <, <=, > and >= false, and != true")),
             ("int_float_mix", Json::string("E3019 without an explicit cast")),
@@ -686,6 +693,7 @@ fn capabilities() -> Json {
         ("flags", object(vec![
             ("--json", Json::string("machine-readable output")),
             ("--no-optimize", Json::string("skip constant folding")),
+            ("--debug-info", Json::string("build/run: record a shadow call stack and print frames on a trap (ADR-747)")),
             ("--timeout", Json::string("run: seconds before the program is stopped")),
             ("--cache", Json::string("build: reuse an image from this directory when the key matches")),
             ("--jobs", Json::string("build: build this many sources at once")),

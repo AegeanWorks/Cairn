@@ -11,6 +11,7 @@ pub mod compiler_shape;
 pub mod aggregates;
 pub mod array_store;
 pub mod backend;
+pub mod backtrace;
 pub mod bootstrap;
 pub mod builtin_ranges;
 pub mod cache;

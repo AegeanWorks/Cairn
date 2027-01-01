@@ -192,6 +192,7 @@ Defined semantics a C programmer would look up:
 | Integer overflow | Wraps two's complement; no undefined behaviour |
 | Division by zero | Trap: stderr names file:line and kind, exit code 3 |
 | Runtime trap message | `cairn: runtime error at <file>:<line>: <kind>` on stderr after flushing stdout; exit 3 |
+| Trap backtrace (ADR-747) | `--debug-info` on `build`/`run` records a shadow call stack; a trap prints `  at <fn> (<file>:<line>)` per live call, innermost first; skips folding/inlining |
 | Atomics (ADR-745) | `atomic_load/store/add/swap/cas(s, offset, ...)` on an aligned 8-byte word of a `[]u8` slice; previous value; traps exit 3 |
 | Threads (ADR-746) | `thread_spawn(entry, arg)` starts `fn(i64) -> i64` entry(arg) (Windows `CreateThread`, Linux `clone`), answers a handle; `thread_join` waits, frees, returns its result (-1 invalid) |
 | Division rounding | Truncates toward zero; `%` keeps the dividend's sign |
@@ -373,7 +374,8 @@ when the result is byte-for-byte what the machine computes.
 
 `--no-optimize` skips the pass on `build`, `run` and the benchmark harness
 (`python benchmarks/run_benchmarks.py --no-optimize`). `check --json` reports the
-folding rewrite count in `folded`.
+folding rewrite count in `folded`. `--debug-info` records a shadow call stack and
+prints frames on a trap; it skips folding and inlining.
 
 Measured effect on the constant-heavy benchmark, same source, nine runs each:
 
@@ -467,23 +469,23 @@ Runs drift ~10 percent: a smaller gap is a tie; a 10 ms case is mostly spawn:
 The size column is the historical 86b54cd image size; current images are mostly 4,096-4,608
 bytes (fib30 14,336). Every program carries the runtime and the 8 MiB stack reserve (ADR-068).
 
-`mulhi` is one IMUL plus a move; it led all three baselines in pinned best-of-9 runs.
+`mulhi` is one IMUL plus a move; it led all three baselines in best-of-9 runs.
 
-`abs` is one NEG plus one CMOVS: about 198M median process cycles against 200M for C and C++ (wall-clock parity), 203-204M for Rust.
+`abs` is one NEG plus one CMOVS: ~198M median cycles vs 200M C/C++ (wall parity), 203-204M Rust.
 
-`sign` is lowered branchlessly. Two pinned 41-round cycle windows put Cairn at 258-260M median cycles against 268-271M for C and C++ (4.0-4.4 percent fewer) and 251-254M for Rust (3.0-3.3 percent more).
+`sign` is branchless. Pinned 41-round windows: 258-260M median cycles vs 268-271M C/C++ (4.0-4.4% fewer) and 251-254M Rust (3.0-3.3% more).
 
-`min` and `max` are one compare plus one CMOV each (CMOVG and CMOVL). Two pinned 41-round cycle windows put each at 196-200M median cycles against 202-208M for C and C++ (3.0-3.4 percent fewer) and 209-216M for Rust (6.0-6.4 percent fewer), with wall clock inside the band.
+`min`/`max` are one compare plus one CMOV each (CMOVG/CMOVL). Pinned 41-round windows: 196-200M median cycles vs 202-208M C/C++ (3.0-3.4% fewer) and 209-216M Rust (6.0-6.4% fewer), wall clock in band.
 
 `clamp` is `min(max(x, lo), hi)` emitted directly: a literal or register-home bound loads straight into the compare register, so the twin's call site is two `mov`-home/`cmp`/`cmov` triples, the shape gcc emits for inlined `min64(max64(x, lo), hi)` (ADR-335). A 7-round interleaved cycle run puts Cairn at 0.960x the C median (0.941x at the minimum); the Rust twin's `i64::max/min` still lowers to two unpredictable branches, which measures the std lowering, not a branch-free clamp.
 
-`pow` is exponentiation by squaring, with a wrapping multiply, the exponent bit picked by CMOV. Two pinned 41-round cycle windows put Cairn at 0.93-0.97B median cycles against 1.78-1.81B for C, 1.80-1.82B for C++ and 1.81-1.83B for Rust (about 48-49 percent fewer); wall clock: 332.9 ms against 784-898.
+`pow` is exponentiation by squaring, wrapping multiply, exponent bit picked by CMOV. Pinned 41-round windows: 0.93-0.97B median cycles vs 1.78-1.81B C, 1.80-1.82B C++, 1.81-1.83B Rust (~48-49% fewer); wall clock 332.9 ms vs 784-898.
 
 `gcd` takes the magnitudes with the SAR-mask XOR-SUB chain (ADR-319) and runs an unsigned Euclidean remainder loop. When an argument is provably non-negative (a literal, a value masked by one, or a sum of such) the abs chain drops, and operands proven under 2^32 divide in 32 bits; full-range operands narrow dynamically, probing `(x | y) >> 32` with a dead register each iteration, a remainder staying below its divisor (ADR-370). Interleaved windows put the gcd twin at 282.1 ms against 282.6 for Rust - parity, from a measured 10-12 percent deficit - and the lcm twin, which reuses the same steps and probes its single-shot quotient too, at 289.7 against 291.5, from 8.8-10.1.
 
-`isqrt` converts to double, takes SSE2 `sqrtsd`, truncates and corrects by at most one per direction branchlessly; `PXOR xmm0, xmm0` clears the low half before `cvtsi2sd`.
+`isqrt` converts to double, takes SSE2 `sqrtsd`, truncates and corrects by at most one branchlessly; `PXOR xmm0, xmm0` clears the low half before `cvtsi2sd`.
 
-`rotr` mirrors `rotl` with one ROR, sharing the same rcx-first fast path and the same 63-bit count mask. A pinned 31-round cycle window put Cairn at 17.2M median cycles against 26.3M for C and C++ (34.8 percent fewer) and 21.6M for Rust (20.5 percent fewer).
+`rotr` mirrors `rotl` with one ROR (same rcx-first path, same 63-bit mask). Pinned 31-round window: 17.2M median cycles vs 26.3M C/C++ (34.8% fewer) and 21.6M Rust (20.5% fewer).
 
 `popcount`, `clz`, `ctz` and `bswap` are the single-instruction bit cases (ADR-101 to
 ADR-111, ADR-213): each lowers to one x86-64 instruction, with popcount emitted inline
@@ -847,6 +849,7 @@ cairn/
 │   │       ├── array_store.rs
 │   │       ├── atomics.rs
 │   │       ├── backend.rs
+│   │       ├── backtrace.rs
 │   │       ├── builtin_ranges.rs
 │   │       ├── bootstrap.rs
 │   │       ├── cache.rs
