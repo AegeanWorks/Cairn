@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798827798.75028,
-    "completed_head": "b9153543e8ffac8634e80d2b26ca5ec6638b30b6",
-    "completed_tree": "d4867992365e1f94ff7af3b18f343b2ba17de469",
+    "completed_at": 1798830362.27064,
+    "completed_head": "3c8614661fbff5010f0384d8955848eb11659e5a",
+    "completed_tree": "8581b543e488fb95eec26108d03afb5e7adfb0a8",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798834420.21573,
+    "lease_until": 1798837225.95033,
     "owner": "kilo:deepseek",
     "started_by": "kilo:deepseek",
     "status": "completed",
-    "task_id": "cairn-language-m6b4",
-    "updated_at": 1798827220.21573,
+    "task_id": "cairn-language-m6c1",
+    "updated_at": 1798830025.95033,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,101 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[3/3] User stdlib package landed: lib/std (cairn.toml name std 0.1.0; std.crn pub mod scalar/num/outcome/bytes), generic scalar helpers, i64 num helpers, Outcome helpers, bytes blank/trim helpers, private helpers stay private; capabilities stdlib object, SPEC 10, LLM_SYSTEM, README (49,992) with lib/std + stdlib.rs tree entries, docs contract test, capjson digest, ADR-742, plan 5c landed; compiler core lib/core.crn kept separate; bootstrap C1-C3 gate marked not run; 9 new stdlib tests; 682 tests pass (1 ignored), 591 golden checks pass (only capjson digest moved), budgets and parse-stmt/c3_smoke pass; commit 9686188; checklists: passed",
-      "files_affected": [
-        "lib/std/cairn.toml",
-        "lib/std/std.crn",
-        "lib/std/scalar.crn",
-        "lib/std/num.crn",
-        "lib/std/outcome.crn",
-        "lib/std/bytes.crn",
-        "rust/tests/suite/stdlib.rs",
-        "rust/tests/suite/mod.rs",
-        "rust/tests/suite/docs.rs",
-        "rust/src/capabilities.rs",
-        "SPEC.md",
-        "README.md",
-        "LLM_SYSTEM.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "9686188b7f212895c6a0926523a339c3c8502170",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-language-m5c",
-      "timestamp": 1798749080.13046,
-      "timestamp_str": "2026-12-31 23:31:20",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-language-m5c' completed successfully.",
-      "head": "9686188b7f212895c6a0926523a339c3c8502170",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-language-m5c",
-      "timestamp": 1798749155.43948,
-      "timestamp_str": "2026-12-31 23:32:35"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/4] Add named runtime traps: emit_named_trap builds cairn: runtime error at <file>:<line>: <kind> in rodata and jumps to a shared trap reporter; runtime.rs TRAP_REPORT_LABEL flushes stdout, writes stderr message and exits 3 on both targets, emitted only when used; with_source records the source base name at builder/codegen/check call sites; current_line tracked in emit_function/emit_statement/emit_expression; kinds assigned across bounds/slice/divide/arena/map/syscall sites; [2/4] Update the format image test (named in ADR-743) plus a focused formatting/line test; refresh 12 trap-program golden hashes and capjson digest; [3/4] New traps.rs suite (8 tests incl. Linux WSL), capabilities semantics runtime_traps, SPEC 6.4/7, README, LLM_SYSTEM, docs contract test, ADR-743 and plan note; [4/4] Sync KB, run cargo test, budgets, 9 gates and deliver",
-      "files_affected": [
-        "rust/src/runtime.rs",
-        "rust/src/generator.rs",
-        "rust/src/builder.rs",
-        "rust/src/cli.rs",
-        "rust/src/main.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/traps.rs",
-        "rust/tests/suite/format.rs",
-        "rust/tests/suite/docs.rs",
-        "rust/tests/suite/mod.rs",
-        "SPEC.md",
-        "README.md",
-        "LLM_SYSTEM.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "be74a1f04da3a79fca66dc8cd59492cdb94ebf63",
-      "impact_assessment": {
-        "benefits": "Every trap flushes stdout and writes cairn: runtime error at <file>:<line>: <kind> to stderr before exiting 3 on both targets; kind names the failure; trap-free programs keep byte-identical output.",
-        "mitigation": "Emit the shared reporter only when a trap site exists; derive the source name from with_source in builder/codegen/check; update format test to assert size/labels/writable invariants plus a focused text-equality test; refresh golden hashes from the golden failure list; run full suite, budgets, WSL trap test and 9 gates.",
-        "risks": "contract: 12 golden program hashes (vecrmw, array_sum, primes, sieve codegen/buildimage/listjson) and capjson digest move; format image test relaxed (named in ADR-743) because line numbers in messages change with reformatting; dependency: none, std-only; concurrency: none, single-threaded compiler; state: used_trap_report gates the runtime reporter so trap-free images are unchanged; basename only keeps builds folder-independent.",
-        "why": "Runtime traps exited 3 silently except divide-by-zero, so a failed run gave no hint where it stopped; M6b asks that a deliberate trap name file:line."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "8446b770dd47eb249d508b1361da0e8550315ff84046317d16c33e9293fe85ab",
-      "status": "in_progress",
-      "task_id": "cairn-language-m6b1",
-      "timestamp": 1798760619.45893,
-      "timestamp_str": "2027-01-01 02:43:39",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "kilo:deepseek",
       "checklists": "passed",
@@ -627,6 +532,96 @@
       "task_id": "cairn-language-m6b4",
       "timestamp": 1798827798.75028,
       "timestamp_str": "2027-01-01 21:23:18"
+    },
+    {
+      "agent": "kilo:deepseek",
+      "description": "[1/4] Add package module (new, find_manifest, describe) reusing manifest parsing/resolution; make manifest::is_identifier and PackageError::new pub(crate); [2/4] Wire cairn-rs package new NAME [--dir DIR] [--force] (scaffolds cairn.toml, NAME.crn, main.crn; refuses existing dir unless --force keeps other files) and package list [PATH] (name, version, dependency-first closure; E2007+fix exit 2 on failure); [3/4] Five packages.rs tests, capabilities commands/flags, SPEC 12 CLI lines+bullet, LLM_SYSTEM, README sentence+tree (49,979), docs contract test, capjson digest, ADR-749 and plan note; [4/4] Sync KB, full tests, budgets, commit, checkpoint, 9 gates and deliver",
+      "files_affected": [
+        "rust/src/package.rs",
+        "rust/src/lib.rs",
+        "rust/src/main.rs",
+        "rust/src/manifest.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/packages.rs",
+        "rust/tests/suite/docs.rs",
+        "SPEC.md",
+        "LLM_SYSTEM.md",
+        "README.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md"
+      ],
+      "head": "ba06f86915eca0d4d7a02098c542efea43b1bfb4",
+      "impact_assessment": {
+        "benefits": "cairn-rs package new scaffolds a buildable package (runs to 42 at once); package list prints the manifest and dependency-first closure; failures are E2007 with a fix line and exit 2.",
+        "mitigation": "Reuse manifest validation and resolve_dependencies instead of duplicating; validate name as identifier and non-keyword; exact-bytes scaffold test plus run/check; parent-dir and force-keep tests; docs contract test; full suite, budgets and 9 gates.",
+        "risks": "contract: capjson digest moves to f4f8bc1ebe140a0471cc3d3c05cb973385ead78b17fe06bf29567fe6147b2b04, CLI gains package new/list and flags --dir/--force; dependency: none, std-only; concurrency: none; state: scaffold writes only three files, --force rewrites them and keeps others, find_manifest handles file or dir targets, closure order comes from resolve_dependencies.",
+        "why": "M5b/M5c added manifests and std lib but no CLI to create or inspect packages; M6c names a package CLI as a deliverable; manifest.rs already owns parsing and E2007 reporting so the CLI is a thin layer over it."
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "e5673dc807fa5063dc4e7729c407894e4f4f1ca1a2c5e7a3a462e9775b1d7ddb",
+      "status": "in_progress",
+      "task_id": "cairn-language-m6c1",
+      "timestamp": 1798830001.6913,
+      "timestamp_str": "2027-01-01 22:00:01",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "checklists": "passed",
+      "description": "[4/4] Package CLI landed: new module rust/src/package.rs (new, find_manifest, describe) over manifest parsing and resolve_dependencies; manifest::is_identifier and PackageError::new pub(crate); main.rs adds package new NAME [--dir DIR] [--force] (writes cairn.toml [package] name/version 0.1.0, NAME.crn pub fn greeting() -> i64 { return 42; }, main.crn importing it and printing the call; an existing cairn.toml refuses with E2007 unless --force keeps non-scaffold files) and package list [PATH] (file or directory target, prints name:, version:, then dependency-first closure  base 0.2.0 / mid 0.1.0 lines or dependencies: (none)); failures print package: E2007: message and a 2-space fix: line and exit 2; five packages.rs tests (scaffold exact bytes + run 42 + check ok + second new refuses, dir/force keeps notes.txt, bad names digit/space/keyword/empty/hyphen + missing name + unknown subcommand exit 2, list order base before mid + parent target + no-manifest exit 2, broken dependency E2007); capabilities commands package + --dir/--force flags; SPEC 12 CLI lines and bullet; LLM_SYSTEM Package CLI sentence; README sentence + package.rs tree entry (49,979 chars); docs contract test capabilities_and_docs_publish_the_package_cli; capjson digest f4f8bc1ebe140a0471cc3d3c05cb973385ead78b17fe06bf29567fe6147b2b04; ADR-749 and plan note; 729 tests pass (1 ignored), 591 golden checks, speed 64/66 ms, arena headroom 150,290 bytes, parse-stmt differential and c3_smoke pass; commit ba06f86; checklists: passed",
+      "files_affected": [
+        "rust/src/package.rs",
+        "rust/src/lib.rs",
+        "rust/src/main.rs",
+        "rust/src/manifest.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/packages.rs",
+        "rust/tests/suite/docs.rs",
+        "SPEC.md",
+        "LLM_SYSTEM.md",
+        "README.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md",
+        ".aikit/language-readiness-plan.md",
+        ".aikit/codebase_map.md"
+      ],
+      "head": "ba06f86915eca0d4d7a02098c542efea43b1bfb4",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-language-m6c1",
+      "timestamp": 1798830025.95033,
+      "timestamp_str": "2027-01-01 22:00:25",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "kilo:deepseek",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-language-m6c1' completed successfully.",
+      "head": "3c8614661fbff5010f0384d8955848eb11659e5a",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-language-m6c1",
+      "timestamp": 1798830362.27064,
+      "timestamp_str": "2027-01-01 22:06:02"
     }
   ],
   "version": 1
