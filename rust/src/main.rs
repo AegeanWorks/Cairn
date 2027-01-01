@@ -639,6 +639,12 @@ fn cli_main() {
             }
             index += 1;
         }
+        if debug_info {
+            // The side-car line map is written from the compiled artifact, so a
+            // cached image alone cannot produce it; debug builds skip the cache
+            // (ADR-748).
+            cache_dir = None;
+        }
         if sources.is_empty() {
             eprintln!("build: missing source file");
             std::process::exit(2);
@@ -703,6 +709,14 @@ fn cli_main() {
         if let Err(error) = cairn_rs::builder::write_executable(&output, &build.image) {
             eprintln!("cannot write {}: {}", output.display(), error);
             std::process::exit(2);
+        }
+        if debug_info {
+            if let Err(error) = cairn_rs::debug_map::write(
+                &output, source, target.name(), &build.artifact.debug_functions) {
+                eprintln!("cannot write {}: {}",
+                    cairn_rs::debug_map::side_car_path(&output).display(), error);
+                std::process::exit(2);
+            }
         }
         if json {
             println!("{{\n  \"ok\": true,\n  \"target\": {},\n  \"cached\": {},\n  \"source\": {},\n  \"output\": {},\n  \"image_bytes\": {},\n  \"folded\": {},\n  \"diagnostics\": []\n}}",

@@ -425,6 +425,13 @@ compiler (C0) and the Cairn-written compiler core in `lib/core.crn`, suite gates
       capjson golden moved). A pre-existing inline crash for callees with a local fixed
       array was fixed on the way (`block_declares_array`). Still open: debug sections or a
       side-car line table (V0004 unchanged).
+    - **Debug line map landed (2027-01-01, ADR-748)**: `build --debug-info -o OUT` writes
+      a side-car `OUT.cairn-debug` JSON (`cairn-debug-map/1`: `source`, `target`, and
+      `functions` entries `{name, file, line, label, offset, size}` ordered by code offset);
+      the map is never embedded in the image (V0004 unchanged; debug images verify clean).
+      Plain builds write none, `run --debug-info` writes none, and the cache is skipped for
+      debug builds so the map matches its output. 6b is complete; 6c (ARM64/macOS deferred,
+      LSP, package CLI) is the only remaining M6 work.
   - **6c - reach and tooling**: ARM64/macOS is a new backend, not a smoke test; keep it
     explicitly deferred. LSP/editor integration and a package CLI are separate
     deliverables after M5.

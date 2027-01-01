@@ -375,7 +375,8 @@ when the result is byte-for-byte what the machine computes.
 `--no-optimize` skips the pass on `build`, `run` and the benchmark harness
 (`python benchmarks/run_benchmarks.py --no-optimize`). `check --json` reports the
 folding rewrite count in `folded`. `--debug-info` records a shadow call stack and
-prints frames on a trap; it skips folding and inlining.
+prints frames on a trap; it skips folding and inlining and `build` writes a
+`<output>.cairn-debug` line map.
 
 Measured effect on the constant-heavy benchmark, same source, nine runs each:
 

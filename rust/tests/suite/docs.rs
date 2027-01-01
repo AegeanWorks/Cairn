@@ -578,16 +578,22 @@ fn capabilities_and_docs_publish_threads() {
 fn capabilities_and_docs_publish_debug_backtraces() {
     let json = cairn_rs::capabilities::capabilities_json();
     assert!(json.contains("\"debug_backtraces\": {"), "capabilities omits the debug_backtraces object");
+    assert!(json.contains("\"side_car\": \"build --debug-info -o OUT writes OUT.cairn-debug (ADR-748)"));
     assert!(json.contains("--debug-info on build and run records a shadow call stack"));
     assert!(json.contains("a trap prints the usual 'cairn: runtime error at <file>:<line>: <kind>' line and then one '  at <function> (<file>:<line>)' line per live call, innermost first"));
     assert!(json.contains("\"--debug-info\": \"build/run: record a shadow call stack and print frames on a trap (ADR-747)\""));
     let spec = spec();
     assert!(spec.contains("`--debug-info` on `build` and `run` records a shadow call stack (ADR-747)"));
     assert!(spec.contains("| Trap backtrace (ADR-747) | `--debug-info` on `build`/`run` records a shadow call stack"));
+    assert!(spec.contains("On `build --debug-info -o OUT` the compiler also writes a side-car line map `OUT.cairn-debug` (ADR-748)"));
+    assert!(spec.contains("| Debug line map (ADR-748) | `build --debug-info -o OUT` writes `OUT.cairn-debug`"));
     let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
         .expect("LLM_SYSTEM.md is the agent card");
     assert!(card.contains("- Debug backtraces: `build --debug-info` / `run --debug-info` record a shadow call stack"));
+    assert!(card.contains("`build --debug-info -o OUT` also writes a side-car line map `OUT.cairn-debug` (format"));
     let readme = std::fs::read_to_string(project_root().join("README.md"))
         .expect("README.md is part of the contract");
     assert!(readme.contains("| Trap backtrace (ADR-747) | `--debug-info` on `build`/`run` records a shadow call stack"));
+    assert!(readme.contains("and `build` writes a"));
+    assert!(readme.contains("`<output>.cairn-debug` line map."));
 }

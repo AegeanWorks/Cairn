@@ -26886,6 +26886,34 @@ Some((*slot, *index_slot))
         };
         let text_label_order = self.assembler.label_order;
         let writable_size = self.writable.len();
+        // The side-car line map (ADR-748): one entry per function, ordered by
+        // code offset; empty for default builds. size runs to the next function
+        // label or the end of the emitted .text.
+        let mut debug_functions: Vec<crate::image::DebugFunction> =
+            if self.debug_info && !self.size_only {
+                program.functions.iter().enumerate().filter_map(|(index, function)| {
+                    let label = &self.function_labels[index];
+                    let offset = *text_labels.get(label.as_ref())?;
+                    Some(crate::image::DebugFunction {
+                        name: function.name.to_string(),
+                        file: self.source_name.clone(),
+                        line: function.span.line,
+                        label: label.to_string(),
+                        offset,
+                        size: 0,
+                    })
+                }).collect()
+            } else {
+                Vec::new()
+            };
+        debug_functions.sort_by(|left, right| {
+            left.offset.cmp(&right.offset).then_with(|| left.label.cmp(&right.label))
+        });
+        let code_length = if self.size_only { 0 } else { self.assembler.code.len() };
+        for index in 0..debug_functions.len() {
+            let next = debug_functions.get(index + 1).map_or(code_length, |entry| entry.offset);
+            debug_functions[index].size = next.saturating_sub(debug_functions[index].offset);
+        }
         Artifact {
             text: if self.size_only { Vec::new() } else { self.assembler.code },
             text_size: if self.size_only { Some(self.assembler.code_len) } else { None },
@@ -26916,6 +26944,7 @@ Some((*slot, *index_slot))
             writable: self.writable.data,
             writable_size,
             writable_labels: self.writable.labels,
+            debug_functions,
         }
     }
 }

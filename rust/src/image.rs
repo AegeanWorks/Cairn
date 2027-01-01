@@ -420,6 +420,20 @@ impl WritableData {
     }
 }
 
+/// One function in the `--debug-info` side-car line map (ADR-748): its
+/// name, source base name, declaration line, assembler label, `.text`
+/// offset and byte size (up to the next function label or the end of
+/// `.text`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DebugFunction {
+    pub name: String,
+    pub file: String,
+    pub line: u32,
+    pub label: String,
+    pub offset: usize,
+    pub size: usize,
+}
+
 /// Everything the PE writer needs: code, fixups, data and the entry label.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Artifact {
@@ -439,6 +453,10 @@ pub struct Artifact {
     /// holds only the explicitly initialized bytes when the generator runs.
     pub writable_size: usize,
     pub writable_labels: BTreeMap<String, usize>,
+    /// Function entries for the `--debug-info` side-car line map (ADR-748);
+    /// empty for every default build, so the artifact equality and the
+    /// golden outputs stay unchanged.
+    pub debug_functions: Vec<DebugFunction>,
 }
 
 impl Artifact {
@@ -467,6 +485,7 @@ impl Default for Artifact {
             writable: Vec::new(),
             writable_size: 0,
             writable_labels: BTreeMap::new(),
+            debug_functions: Vec::new(),
         }
     }
 }

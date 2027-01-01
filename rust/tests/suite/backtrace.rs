@@ -166,3 +166,61 @@ fn a_linux_debug_info_trap_prints_a_backtrace_under_wsl() {
         "Linux backtrace under WSL"
     );
 }
+
+#[test]
+fn build_debug_info_writes_a_side_car_line_map() {
+    // ADR-748: build --debug-info -o OUT writes OUT.cairn-debug, a JSON line
+    // map ordered by code offset; a plain build writes no side-car.
+    let folder = scratch("sidecar");
+    let source_path = folder.join("map.crn");
+    std::fs::write(&source_path, NESTED).unwrap();
+    let suffix = if cfg!(windows) { ".exe" } else { "" };
+    let exe = folder.join(format!("map{suffix}"));
+    let map = PathBuf::from(format!("{}.cairn-debug", exe.display()));
+    let build = std::process::Command::new(binary())
+        .arg("build").arg("--debug-info").arg(&source_path).arg("-o").arg(&exe)
+        .output().expect("build the Rust binary before running this test");
+    assert!(build.status.success(), "build failed: {}", String::from_utf8_lossy(&build.stderr));
+    let text = std::fs::read_to_string(&map).expect("build --debug-info must write the side-car line map");
+    assert!(text.contains("\"format\": \"cairn-debug-map/1\""), "{text}");
+    assert!(text.contains("\"source\": "), "{text}");
+    assert!(text.contains("map.crn"), "source names map.crn: {text}");
+    assert!(text.contains("\"target\": \"windows\"") || text.contains("\"target\": \"linux\""), "{text}");
+    for (name, line) in [("level3", 1), ("level2", 5), ("level1", 8), ("main", 11)] {
+        let needle = format!("\"name\": \"{name}\", \"file\": \"map.crn\", \"line\": {line}, \"label\": \"fn.{name}\", \"offset\": ");
+        assert!(text.contains(&needle), "missing entry for {name}: {text}");
+    }
+    let level3 = text.find("\"name\": \"level3\"").expect("level3 entry");
+    let main = text.find("\"name\": \"main\"").expect("main entry");
+    assert!(level3 < main, "entries are ordered by code offset: {text}");
+    assert!(text.contains("\"size\": "), "{text}");
+    let plain = folder.join(format!("plain{suffix}"));
+    let plain_map = PathBuf::from(format!("{}.cairn-debug", plain.display()));
+    let status = std::process::Command::new(binary())
+        .arg("build").arg(&source_path).arg("-o").arg(&plain)
+        .status().expect("build the Rust binary before running this test");
+    assert!(status.success());
+    assert!(!plain_map.exists(), "a default build must not write a side-car map");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_debug_image_still_passes_verify() {
+    // The line map is a side-car: the image itself keeps the V0004 contract.
+    let folder = scratch("verify-debug");
+    let source_path = folder.join("verify.crn");
+    std::fs::write(&source_path, NESTED).unwrap();
+    let suffix = if cfg!(windows) { ".exe" } else { "" };
+    let exe = folder.join(format!("verify{suffix}"));
+    let build = std::process::Command::new(binary())
+        .arg("build").arg("--debug-info").arg(&source_path).arg("-o").arg(&exe)
+        .output().expect("build the Rust binary before running this test");
+    assert!(build.status.success(), "build failed: {}", String::from_utf8_lossy(&build.stderr));
+    let verify = std::process::Command::new(binary())
+        .arg("verify").arg(&exe).arg("--json").output().unwrap();
+    let _ = std::fs::remove_dir_all(&folder);
+    let stdout = String::from_utf8_lossy(&verify.stdout).into_owned();
+    assert!(verify.status.success(), "debug image must pass the verifier: {stdout}");
+    assert!(stdout.contains("\"ok\": true"), "{stdout}");
+    assert!(stdout.contains("\"problems\": []"), "{stdout}");
+}

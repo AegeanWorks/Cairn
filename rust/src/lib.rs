@@ -13,6 +13,7 @@ pub mod capabilities;
 pub mod certify;
 pub mod cli;
 pub mod codes;
+pub mod debug_map;
 pub mod diagnostics;
 pub mod format;
 pub mod dump;
