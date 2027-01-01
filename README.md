@@ -874,6 +874,7 @@ cairn/
 │   │       ├── golden_parity.rs
 │   │       ├── hoist_direct.rs
 │   │       ├── leaf_pad.rs
+│   │       ├── lsp.rs
 │   │       ├── machine.rs
 │   │       ├── modules.rs
 │   │       ├── optimize.rs
