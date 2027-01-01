@@ -8,18 +8,18 @@
 
 ## 📊 Codebase Metrics
 - **Total Python Modules**: `8`
-- **Total Rust Modules**: `82`
+- **Total Rust Modules**: `83`
 - **Total Python Classes**: `1`
 - **Total Python Top-Level Functions**: `51`
 - **Total Python Class Methods**: `0`
 - **Total Python Source Lines**: `1932`
-- **Total Rust Types**: `54`
-- **Total Rust Public Functions**: `363`
-- **Total Rust Source Lines**: `50485`
+- **Total Rust Types**: `55`
+- **Total Rust Public Functions**: `367`
+- **Total Rust Source Lines**: `51007`
 
 ## 🧭 Map Coverage
-- **Indexed**: python (`8` module(s)), rust (`82` module(s))
-- **Not indexed by this map**: cpp (`94` file(s)), rust test sources (`46` file(s) under `tests/`, skipped by design)
+- **Indexed**: python (`8` module(s)), rust (`83` module(s))
+- **Not indexed by this map**: cpp (`94` file(s)), rust test sources (`47` file(s) under `tests/`, skipped by design)
 
 > Only the languages listed under Indexed are catalogued. A language above is reported as not indexed, never as verified by this map.
 
@@ -256,7 +256,7 @@
 > The incremental build cache (ADR-424).
 - **Functions**: `key`, `key_with`, `entry`, `lookup`, `store`
 
-### `rust/src/capabilities.rs` (741 lines)
+### `rust/src/capabilities.rs` (742 lines)
 > The machine-readable description of the compiler surface.
 - **Functions**: `capabilities_json`
 
@@ -265,9 +265,9 @@
 - **Types**: `Digest`
 - **Functions**: `sha256`, `hex`, `sha256_hex`, `digest_file`, `digest_sources`, `test_totals`, `certificate_json`
 
-### `rust/src/cli.rs` (134 lines)
+### `rust/src/cli.rs` (150 lines)
 > The command-line core: pure functions that produce canonical envelopes.
-- **Functions**: `check_json`, `check_json_owned`, `verify_json`, `listing_json`
+- **Functions**: `check_json`, `check_json_owned`, `verify_json`, `listing_json`, `diagnose`
 
 ### `rust/src/codegen.rs` (187 lines)
 > Code generation helpers: the pure layer before the `CodeGenerator` class.
@@ -314,19 +314,24 @@
 - **Types**: `Token`, `Lexer`
 - **Functions**: `is_symbol`, `is_keyword`, `new`, `eof_token`, `next_token_result`, `tokenize`, `tokenize`
 
-### `rust/src/lib.rs` (41 lines)
+### `rust/src/lib.rs` (42 lines)
 > The Cairn compiler.
 
 ### `rust/src/listing.rs` (63 lines)
 > Machine-code listing: the emitted bytes, grouped by the label that owns them.
 - **Functions**: `render_listing`
 
+### `rust/src/lsp.rs` (492 lines)
+> The language server (`cairn-rs lsp`, ADR-750).
+- **Types**: `Json`
+- **Functions**: `parse_json`, `uri_to_path`, `serve`
+
 ### `rust/src/machine.rs` (1631 lines)
 > x86-64 emitter: the instruction subset Cairn lowers to, written as bytes.
 - **Types**: `Assembler`, `LabelName`
 - **Functions**: `register`, `eight_bit`, `xmm_register`, `condition`, `cmov_condition`, `new`, `reserve`, `here`, `label`, `intern_generated`, `rel32`, `call`, `call_indirect`, `call_reg`, `call_indirect_iat`, `call_indirect_iat_for`, `jmp`, `jcc`, `push`, `pop`, `lea_imm`, `lea_scale`, `lea_index`, `mov_reg_reg`, `mov_reg_reg32`, `mov_imm64`, `mov_imm32`, `mov_load_rbp`, `mov_store_rbp`, `binary_store_rbp`, `group1_store_rbp_imm`, `mov_store_rsp_imm32`, `mov_store_rsp`, `mov_load_rsp`, `mov_store_rsp_disp`, `mov_load_rsp_disp`, `lea_rbp`, `lea_rip`, `mov_load_rip`, `mov_store_rip`, `cmp_reg_rip`, `mov_load`, `mov_store_reg`, `binary_store_reg`, `group1_store_reg_imm`, `mov_load8_zx`, `mov_load32`, `mov_store8`, `mov_store32`, `mov_store_disp`, `mov_load_disp`, `lock_xadd`, `lock_cmpxchg`, `exchange`, `mov_load_indexed`, `binary_store_indexed`, `mov_store_indexed`, `mov_store_indexed_imm`, `group1_store_indexed_imm`, `movzx_load8`, `movzx_load8_sib`, `movzx_from8`, `movzx_from16`, `xor_zero`, `binary`, `cmp_reg_reg`, `add_imm`, `sub_imm`, `adc_imm`, `cmov`, `cmp_imm`, `arith_imm`, `imul`, `imul_imm`, `imul_high`, `test`, `test_imm`, `setcc`, `cqo`, `divide`, `divide32`, `unary`, `shift_cl`, `shift_cl_reg`, `rotate_cl_reg`, `rotate_cl`, `shift_imm`, `add_imm8`, `nop_pad`, `store_byte`, `store_byte_imm`, `store_qword`, `step`, `add_rsp`, `sub_rsp`, `align_rsp`, `leave_ret`, `ret`, `movq_from_reg`, `pxor`, `cvtsi2sd`, `sqrtsd`, `cvtsd2ss`, `cvtss2sd`, `roundsd`, `minsd`, `maxsd`, `cvttsd2si`, `movsd_reg`, `movapd_reg`, `movsd_load_rbp`, `movsd_store_rbp`, `movsd_store_reg`, `movsd_load_rip`, `movupd_load_rbp_disp`, `movupd_store_rbp_disp`, `movupd_load_sib`, `movupd_store_sib`, `packed_arith`, `unpcklpd`, `movsd_load_indexed`, `movsd_store_indexed`, `arithsd`, `ucomisd`, `ucomisd_mem`, `setcc_reg`, `and8`, `setcc_ah`, `and_al_ah`, `or_al_ah`, `or8`, `movsd_store_rsp`, `movsd_load_rsp`, `movzx_from_al`, `movq_to_reg`, `punpcklqdq`, `paddq_reg`, `movdqu_load_indexed`, `movdqu_store_indexed`, `punpcklbw`, `punpcklwd`, `punpckldq`, `pcmpeqb`, `movmskb`, `movdqu_load_base`, `repz_cmpsb`, `rep_stosb`, `rep_movsb`, `repne_scasb`, `popcnt`, `lzcnt`, `bsr`, `tzcnt`, `bswap`, `binary32`, `ror32_imm`, `shr32_imm`, `ror64_imm`, `bswap32`, `syscall`, `hlt`
 
-### `rust/src/main.rs` (1451 lines)
+### `rust/src/main.rs` (1463 lines)
 > Entry point for the Rust compiler: the user-facing commands and the canonical
 
 ### `rust/src/manifest.rs` (393 lines)
