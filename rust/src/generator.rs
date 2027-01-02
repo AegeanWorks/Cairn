@@ -93,6 +93,41 @@ fn assigned_slots(block: &crate::syntax::Block) -> SlotSet {
     found
 }
 
+/// Whether the program calls a str constructor (ADR-755). The helpers are
+/// emitted only then, so a program without them keeps its exact image.
+fn uses_str(program: &Program) -> bool {
+    fn scan_expression(expression: &Expr) -> bool {
+        match expression {
+            Expr::Call { name, arguments, .. } => {
+                matches!(name.as_ref(), "str_concat" | "str_from_bytes" | "str_from_i64" | "str_from_f64" | "str_slice")
+                    || arguments.iter().any(scan_expression)
+            }
+            Expr::Parens { inner, .. } | Expr::Unary { operand: inner, .. } => scan_expression(inner),
+            _ => false,
+        }
+    }
+    fn scan_statement(statement: &Stmt) -> bool {
+        match statement {
+            Stmt::Let { value, .. } | Stmt::Assign { value, .. } | Stmt::ExprStmt { expression: value, .. }
+            | Stmt::Return { value, .. } => scan_expression(value),
+            Stmt::If { condition, then_block, else_block, .. } => {
+                scan_expression(condition) || then_block.statements.iter().any(scan_statement)
+                    || else_block.as_ref().is_some_and(|block| block.statements.iter().any(scan_statement))
+            }
+            Stmt::While { condition, body, .. } => {
+                scan_expression(condition) || body.statements.iter().any(scan_statement)
+            }
+            Stmt::For { start, end, body, .. } => {
+                scan_expression(start) || scan_expression(end) || body.statements.iter().any(scan_statement)
+            }
+            Stmt::Block(block) => block.statements.iter().any(scan_statement),
+            Stmt::Match { .. } => false,
+            _ => false,
+        }
+    }
+    program.functions.iter().any(|function| function.body.statements.iter().any(scan_statement))
+}
+
 /// The compact width of a type name: 1 = u8, 2 = u32, 0 = an 8-byte element.
 /// Whether the program calls an arena or buffer builtin. A program that never
 /// touches them keeps the old image, so the arena costs nothing (ADR-399).
@@ -9291,6 +9326,11 @@ Some((*slot, *index_slot))
                 self.assembler.popcnt("rax", "rax");
                 return;
             }
+            "str_concat" => self.emit_str_concat(arguments, homes),
+            "str_from_bytes" => self.emit_str_from_bytes(arguments, homes),
+            "str_from_i64" => self.emit_str_from_i64(arguments, homes),
+            "str_from_f64" => self.emit_str_from_f64(arguments, homes),
+            "str_slice" => self.emit_str_slice(arguments, homes),
             "str_len" => {
                 // SSE2 scan inline: the same chunk shape as str_chr's
                 // terminator loop. rax walks the text in 16-byte chunks;
@@ -11378,6 +11418,73 @@ Some((*slot, *index_slot))
     }
 
     /// Bump `rcx` bytes: address in rax, length in rdx; traps when exhausted.
+    fn emit_str_concat(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_expression(&arguments[0], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.assembler.pop("rax");
+        self.depth -= 8;
+        self.call_site(crate::runtime::STR_CONCAT_LABEL);
+    }
+
+    fn emit_str_from_bytes(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        self.call_site(crate::runtime::STR_FROM_BYTES_LABEL);
+    }
+
+    fn emit_str_from_i64(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_expression(&arguments[0], homes);
+        self.call_site(crate::runtime::STR_FROM_I64_LABEL);
+    }
+
+    fn emit_str_from_f64(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.test("rax");
+        let ok1 = self.fresh("str_f64.dec");
+        self.assembler.jcc("ns", &ok1);
+        self.emit_named_trap("str_from_f64 decimals out of range");
+        self.assembler.label(&ok1);
+        self.assembler.cmp_imm("rax", 15);
+        let ok2 = self.fresh("str_f64.dec15");
+        self.assembler.jcc("be", &ok2);
+        self.emit_named_trap("str_from_f64 decimals out of range");
+        self.assembler.label(&ok2);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.emit_float_expr(&arguments[0], homes);
+        self.assembler.pop("rax");
+        self.depth -= 8;
+        self.call_site(crate::runtime::STR_FROM_F64_LABEL);
+    }
+
+    fn emit_str_slice(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_expression(&arguments[0], homes);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.emit_expression(&arguments[1], homes);
+        self.assembler.test("rax");
+        let ok1 = self.fresh("str_slice.s");
+        self.assembler.jcc("ns", &ok1);
+        self.emit_named_trap("str_slice negative index");
+        self.assembler.label(&ok1);
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.emit_expression(&arguments[2], homes);
+        self.assembler.test("rax");
+        let ok2 = self.fresh("str_slice.e");
+        self.assembler.jcc("ns", &ok2);
+        self.emit_named_trap("str_slice negative index");
+        self.assembler.label(&ok2);
+        self.assembler.mov_reg_reg("rcx", "rax");
+        self.assembler.pop("rdx");
+        self.depth -= 8;
+        self.assembler.pop("rax");
+        self.depth -= 8;
+        self.call_site(crate::runtime::STR_SLICE_LABEL);
+    }
+
     fn emit_arena_bump(&mut self) {
         let ok = self.fresh("arena.ok");
         self.assembler.mov_load_rip("rax", crate::runtime::ARENA_CURSOR_LABEL);
@@ -27300,9 +27407,10 @@ Some((*slot, *index_slot))
             let function_name = std::rc::Rc::clone(&self.function_labels[index]);
             self.emit_function(function, function_name);
         }
-        let needs_arena = uses_arena(program);
+        let needs_str = uses_str(program);
+        let needs_arena = uses_arena(program) || needs_str;
         emit_runtime(&mut self.assembler, &mut self.rodata, &mut self.writable, needs_arena,
-                     self.target, self.used_trap_report, self.debug_info, self.check_heap);
+                     self.target, self.used_trap_report, self.debug_info, self.check_heap, needs_str);
         // linked_size only asks whether the entry is a .text label, so on the
         // check path collecting thousands of label keys into a tree is waste.
         let text_labels = if self.size_only {

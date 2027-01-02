@@ -371,6 +371,11 @@ pub const BUILTINS: &[(&str, usize)] = &[
     ("atomic_cas", 4),
     ("thread_spawn", 2),
     ("thread_join", 1),
+    ("str_concat", 2),
+    ("str_from_bytes", 1),
+    ("str_from_i64", 1),
+    ("str_from_f64", 2),
+    ("str_slice", 3),
 ];
 
 /// `exit(code)` stops the program, so it has no value and may only stand as its own statement.
@@ -413,7 +418,10 @@ pub fn builtin_arity(name: &str) -> Option<usize> {
         "buf_set" | "buf_set_u16_le" | "buf_set_u32_le" | "buf_set_u16_be" | "buf_set_u32_be" | "buf_set_u64_le" | "buf_set_u64_be" | "buf_set_f32_le" | "buf_set_f32_be" | "buf_set_f64_le" | "buf_set_f64_be" | "buf_push_f64" | "buf_push_repeat" | "mem_set" | "mem_copy" | "mem_cmp" | "bytes_sub" | "bytes_replace" | "bytes_pad_left" | "bytes_pad_right" | "bytes_write_u32_le" | "bytes_write_i64_le" | "bytes_write_u16_le" | "bytes_write_u16_be" | "bytes_write_u32_be" | "bytes_write_i64_be" | "bytes_write_f64_le" | "bytes_write_f64_be" | "bytes_write_f32_le" | "bytes_write_f32_be" | "bytes_index_of_from" | "bytes_replace_nocase" | "bytes_center" | "bytes_split_char" | "bytes_between" | "bytes_utf8_substr" => Some(3),
         "map_set" | "atomic_store" | "atomic_add" | "atomic_swap" => Some(3),
         "thread_spawn" => Some(2),
+        "str_concat" | "str_from_f64" => Some(2),
+        "str_slice" => Some(3),
         "syscall" | "atomic_cas" => Some(4),
+        "str_from_bytes" | "str_from_i64" => Some(1),
         _ => None,
     }
 }
@@ -435,6 +443,8 @@ struct Binding {
     array_size: Option<usize>,
     /// The binding holds an f64: loads and stores go through xmm0.
     float: bool,
+    /// The binding holds a str handle (ADR-755): typed apart from i64.
+    str: bool,
     /// The binding holds a usize: values are non-negative, backed by i64 in 0.2.0.
     unsigned: bool,
     /// The binding width: 0 = i64/usize identity, 1 = u8, 2 = u32.
@@ -470,6 +480,8 @@ struct FieldInfo {
     width: u8,
     /// The field holds an f64.
     float: bool,
+    /// The field holds a str handle (ADR-755).
+    str: bool,
     /// Slice element stride when the field is `[]T` (two slots: data, length).
     slice: Option<u8>,
     /// The inner aggregate type when the field is a declared struct or enum.
@@ -479,16 +491,16 @@ struct FieldInfo {
 }
 
 impl FieldInfo {
-    fn scalar(name: Cow<'static, str>, offset: i64, width: u8, float: bool) -> Self {
-        Self { name, offset, width, float, slice: None, aggregate: None, slots: 1 }
+    fn scalar(name: Cow<'static, str>, offset: i64, width: u8, float: bool, is_str: bool) -> Self {
+        Self { name, offset, width, float, str: is_str, slice: None, aggregate: None, slots: 1 }
     }
 
     fn slice(name: Cow<'static, str>, offset: i64, stride: u8) -> Self {
-        Self { name, offset, width: 0, float: false, slice: Some(stride), aggregate: None, slots: 2 }
+        Self { name, offset, width: 0, float: false, str: false, slice: Some(stride), aggregate: None, slots: 2 }
     }
 
     fn aggregate(name: Cow<'static, str>, offset: i64, kind: AggregateKind, id: u16, slots: i64) -> Self {
-        Self { name, offset, width: 0, float: false, slice: None, aggregate: Some((kind, id)), slots }
+        Self { name, offset, width: 0, float: false, str: false, slice: None, aggregate: Some((kind, id)), slots }
     }
 }
 
@@ -548,6 +560,8 @@ struct ParamSignature {
     arrays: Arc<[Option<usize>]>,
     /// Which parameters are f64.
     floats: Arc<[bool]>,
+    /// Which parameters are str handles (ADR-755).
+    strs: Arc<[bool]>,
     /// Each parameter's width: 0 = i64/usize identity, 1 = u8, 2 = u32.
     widths: Arc<[u8]>,
     /// Each parameter's declared type name; imported functions omit this.
@@ -1208,8 +1222,8 @@ impl Analyzer {
         self.enum_names.push(Cow::Borrowed("Outcome"));
         self.enums.insert(Cow::Borrowed("Outcome"), Arc::new(EnumLayout {
             variants: vec![
-                (Cow::Borrowed("Ok"), vec![FieldInfo::scalar(Cow::Borrowed(""), 0, 0, false)]),
-                (Cow::Borrowed("Err"), vec![FieldInfo::scalar(Cow::Borrowed(""), 0, 0, false)]),
+                (Cow::Borrowed("Ok"), vec![FieldInfo::scalar(Cow::Borrowed(""), 0, 0, false, false)]),
+                (Cow::Borrowed("Err"), vec![FieldInfo::scalar(Cow::Borrowed(""), 0, 0, false, false)]),
             ],
             payload: 1,
             slots: 2,
@@ -1306,8 +1320,8 @@ impl Analyzer {
         if type_name.starts_with("[]") {
             return Some(FieldInfo::slice(empty, offset, slice_stride(type_name)));
         }
-        if matches!(type_name, "i64" | "usize" | "u8" | "u32" | "u64" | "f64") {
-            return Some(FieldInfo::scalar(empty, offset, width_of_type(type_name), type_name == "f64"));
+        if matches!(type_name, "i64" | "usize" | "u8" | "u32" | "u64" | "f64" | "str") {
+            return Some(FieldInfo::scalar(empty, offset, width_of_type(type_name), type_name == "f64", type_name == "str"));
         }
         if let Some(id) = self.struct_id(type_name) {
             if self.structs.get(type_name).is_some_and(|layout| !layout.builtin) {
@@ -1379,12 +1393,12 @@ impl Analyzer {
                 continue;
             }
             let type_name = field.type_name.as_str();
-            if matches!(type_name, "i64" | "usize" | "u8" | "u32" | "u64" | "f64") {
+            if matches!(type_name, "i64" | "usize" | "u8" | "u32" | "u64" | "f64" | "str") {
                 if let Some(names) = &mut field_names {
                     names.insert(field.name.as_ref());
                 }
                 // Scalar field width stays 1 (the historical field record).
-                fields.push(FieldInfo::scalar(field.name.clone(), slots, 1, type_name == "f64"));
+                fields.push(FieldInfo::scalar(field.name.clone(), slots, 1, type_name == "f64", type_name == "str"));
                 slots += 1;
                 continue;
             }
@@ -1532,6 +1546,7 @@ impl Analyzer {
     /// The declared result type of a builtin that produces a value, if any.
     fn builtin_return(&self, callee: &str) -> Option<&'static str> {
         match callee {
+            "str_concat" | "str_from_bytes" | "str_from_i64" | "str_from_f64" | "str_slice" => Some("str"),
             "buf_new" | "buf_push" | "buf_set" | "buf_set_u16_le" | "buf_set_u32_le" | "buf_set_u16_be" | "buf_set_u32_be" | "buf_set_u64_le" | "buf_set_u64_be" | "buf_set_f32_le" | "buf_set_f32_be" | "buf_set_f64_le" | "buf_set_f64_be" | "buf_at" | "buf_clear" | "buf_pop" | "buf_truncate"
             | "buf_push_str" | "buf_push_i64" | "buf_push_hex" | "buf_push_f64" | "buf_push_f64_le" | "buf_push_f64_be" | "buf_push_f32_le" | "buf_push_f32_be" | "buf_push_repeat" | "buf_push_u16_le" | "buf_push_u16_be" | "buf_push_u32_le" | "buf_push_i64_le" | "buf_push_u32_be" | "buf_push_i64_be" => Some("Buf"),
             "map_new" | "map_set" | "map_del" => Some("Map"),
@@ -1606,9 +1621,9 @@ impl Analyzer {
             self.structs.insert(Cow::Borrowed("Buf"), Arc::new(StructLayout {
                 slots: 3,
                 fields: vec![
-                    FieldInfo::scalar(Cow::Borrowed("data"), 0, 3, false),
-                    FieldInfo::scalar(Cow::Borrowed("len"), 1, 3, false),
-                    FieldInfo::scalar(Cow::Borrowed("cap"), 2, 3, false),
+                    FieldInfo::scalar(Cow::Borrowed("data"), 0, 3, false, false),
+                    FieldInfo::scalar(Cow::Borrowed("len"), 1, 3, false, false),
+                    FieldInfo::scalar(Cow::Borrowed("cap"), 2, 3, false, false),
                 ],
                 builtin: true,
                 resolved: true,
@@ -1621,10 +1636,10 @@ impl Analyzer {
             self.structs.insert(Cow::Borrowed("Map"), Arc::new(StructLayout {
                 slots: 4,
                 fields: vec![
-                    FieldInfo::scalar(Cow::Borrowed("keys"), 0, 3, false),
-                    FieldInfo::scalar(Cow::Borrowed("values"), 1, 3, false),
-                    FieldInfo::scalar(Cow::Borrowed("len"), 2, 3, false),
-                    FieldInfo::scalar(Cow::Borrowed("cap"), 3, 3, false),
+                    FieldInfo::scalar(Cow::Borrowed("keys"), 0, 3, false, false),
+                    FieldInfo::scalar(Cow::Borrowed("values"), 1, 3, false, false),
+                    FieldInfo::scalar(Cow::Borrowed("len"), 2, 3, false, false),
+                    FieldInfo::scalar(Cow::Borrowed("cap"), 3, 3, false, false),
                 ],
                 builtin: true,
                 resolved: true,
@@ -1694,6 +1709,7 @@ impl Analyzer {
         self.params.insert(function.name.clone(), Rc::new(ParamSignature {
             arrays: function.parameters.iter().map(|p| p.array_size).collect(),
             floats: function.parameters.iter().map(|p| p.type_name == "f64").collect(),
+            strs: function.parameters.iter().map(|p| p.type_name == "str").collect(),
             widths: function.parameters.iter().map(|p| width_of_type(&p.type_name)).collect(),
             types: Some(function.parameters.iter().map(|p| p.type_name.clone()).collect()),
         }));
@@ -1711,7 +1727,7 @@ impl Analyzer {
         let type_params = &function.type_params;
         let is_known = |analyzer: &Self, type_name: &str| {
             type_params.iter().any(|param| param.as_ref() == type_name)
-                || matches!(type_name, "i64" | "f64" | "usize" | "u8" | "u32" | "u64")
+                || matches!(type_name, "i64" | "f64" | "usize" | "u8" | "u32" | "u64" | "str")
                 || type_name.starts_with("[]")
                 || type_name.starts_with("fn(")
                 || type_name.starts_with('*')
@@ -1779,6 +1795,7 @@ impl Analyzer {
             }
             let mut widths = Vec::with_capacity(declared.parameters.len());
             let mut floats = Vec::with_capacity(declared.parameters.len());
+            let mut strs = Vec::with_capacity(declared.parameters.len());
             let mut struct_pointers: Vec<Option<Cow<'static, str>>> =
                 Vec::with_capacity(declared.parameters.len());
             for parameter in &declared.parameters {
@@ -1801,6 +1818,7 @@ impl Analyzer {
                     }
                     widths.push(0);
                     floats.push(false);
+                    strs.push(false);
                     continue;
                 }
                 if parameter.array_size.is_some() || parameter.type_name.starts_with("[]")
@@ -1813,9 +1831,10 @@ impl Analyzer {
                 struct_pointers.push(None);
                 widths.push(width_of_type(&parameter.type_name));
                 floats.push(parameter.type_name == "f64");
+                strs.push(parameter.type_name == "str");
             }
             if let Some(return_type) = &declared.return_type {
-                if !matches!(return_type.as_str(), "i64" | "usize" | "u8" | "u32" | "u64" | "f64") {
+                if !matches!(return_type.as_str(), "i64" | "usize" | "u8" | "u32" | "u64" | "f64" | "str") {
                     self.report("E3042", &format!("return type '{}' is not scalar", return_type), "An imported function returns a scalar, or nothing.", declared.span, path);
                 }
             }
@@ -1823,6 +1842,7 @@ impl Analyzer {
             self.params.insert(declared.name.clone(), Rc::new(ParamSignature {
                 arrays: vec![None; declared.parameters.len()].into(),
                 floats: floats.into(),
+                strs: strs.into(),
                 widths: widths.into(),
                 types: None,
             }));
@@ -1894,11 +1914,11 @@ impl Analyzer {
             let type_name = function.return_type.clone();
             self.check_member_access(&type_name, function.span, path);
         }
-        if function.return_type != "i64" && function.return_type != "f64" && function.return_type != "usize" && width_of_type(&function.return_type) == 0 && !function.return_type.starts_with("[]") && !function.return_type.starts_with("fn(") && self.aggregate_slots(&function.return_type).is_none() {
+        if function.return_type != "i64" && function.return_type != "f64" && function.return_type != "usize" && function.return_type != "str" && width_of_type(&function.return_type) == 0 && !function.return_type.starts_with("[]") && !function.return_type.starts_with("fn(") && self.aggregate_slots(&function.return_type).is_none() {
             self.report(
                 "E2002",
                 &format!("unknown return type '{}'", function.return_type),
-                "Return types are 'i64', 'f64', 'usize', 'u8', 'u32', a slice, 'fn(T, ...) -> R', a struct or an enum.",
+                "Return types are 'i64', 'f64', 'usize', 'str', 'u8', 'u32', a slice, 'fn(T, ...) -> R', a struct or an enum.",
                 function.span,
                 path,
             );
@@ -1968,6 +1988,7 @@ impl Analyzer {
                     // elements; `float` names the element type for indexing.
                     array_size: parameter.array_size,
                     float: parameter.type_name == "f64",
+                    str: parameter.type_name == "str",
                     unsigned: parameter.type_name == "usize",
                     width: width_of_type(&parameter.type_name),
                     slice: parameter.type_name.starts_with("[]"),
@@ -2028,6 +2049,15 @@ impl Analyzer {
                         path,
                     );
                 }
+                if self.str_of(condition) {
+                    self.report(
+                        "E3054",
+                        "a str value is used as a condition",
+                        "Conditions are scalar: compare with str_eq or str_cmp (ADR-755).",
+                        condition.span(),
+                        path,
+                    );
+                }
                 self.check_block(then_block, path);
                 if let Some(else_block) = else_block {
                     self.check_block(else_block, path);
@@ -2040,6 +2070,15 @@ impl Analyzer {
                         "E3020",
                         "a float value is used as a condition",
                         "Compare explicitly: 'while x < y'.",
+                        condition.span(),
+                        path,
+                    );
+                }
+                if self.str_of(condition) {
+                    self.report(
+                        "E3054",
+                        "a str value is used as a condition",
+                        "Conditions are scalar: compare with str_eq or str_cmp (ADR-755).",
                         condition.span(),
                         path,
                     );
@@ -2095,7 +2134,28 @@ impl Analyzer {
                     }
                 }
                 let value_float = self.float_of(value);
+                let value_str = self.str_of(value);
                 if !self.current_return.starts_with("fn(") {
+                    if self.current_return == "str" && !value_str {
+                        self.report(
+                            "E3055",
+                            &format!("a scalar value returns from '{}' which returns str",
+                                     self.current_return_name()),
+                            "Return a string literal, or a str-producing call (ADR-755).",
+                            value.span(),
+                            path,
+                        );
+                    }
+                    if self.current_return != "f64" && self.current_return != "str" && value_str {
+                        self.report(
+                            "E3054",
+                            &format!("a str value returns from '{}' which returns a scalar",
+                                     self.current_return_name()),
+                            "Return a scalar, or change the return type to 'str' (ADR-755).",
+                            value.span(),
+                            path,
+                        );
+                    }
                     if self.current_return == "f64" && !value_float {
                         self.report(
                             "E3020",
@@ -2173,7 +2233,7 @@ impl Analyzer {
         self.forget_binding_cache();
         self.bindings.insert(
             name.clone(),
-            Binding { slot: *slot, mutable: true, array_size: None, float: false, unsigned: false, width: 0, slice: false, slice_width: 0, struct_id: NO_STRUCT, enum_id: NO_ENUM, fn_sig: NO_FN },
+            Binding { slot: *slot, mutable: true, array_size: None, float: false, str: false, unsigned: false, width: 0, slice: false, slice_width: 0, struct_id: NO_STRUCT, enum_id: NO_ENUM, fn_sig: NO_FN },
         );
         self.check_expression(end, path);
         if self.float_of(start) || self.float_of(end) {
@@ -2181,6 +2241,15 @@ impl Analyzer {
                 "E3020",
                 "a 'for' range runs over floats",
                 "Count an i64 and scale inside the loop: 'for i in 0..n' with 'i as f64'.",
+                start.span(),
+                path,
+            );
+        }
+        if self.str_of(start) || self.str_of(end) {
+            self.report(
+                "E3054",
+                "a 'for' range runs over a str value",
+                "Count an i64; a str handle is not a number (ADR-755).",
                 start.span(),
                 path,
             );
@@ -2208,15 +2277,16 @@ impl Analyzer {
             return;
         };
         let known_type = matches!(type_name.as_str(),
-            "i64" | "f64" | "usize" | "u8" | "u32" | "u64")
+            "i64" | "f64" | "usize" | "u8" | "u32" | "u64" | "str")
             || type_name.starts_with("[]")
             || type_name.starts_with("fn(")
             || self.struct_id(type_name).is_some()
             || self.enum_id(type_name).is_some();
         if !known_type {
-            self.report("E2002", &format!("unknown type '{}'", type_name), "Cairn has six scalar types, '[]T' slices, 'fn(T, ...) -> R' function values and declared structs.", *span, path);
+            self.report("E2002", &format!("unknown type '{}'", type_name), "Cairn has seven scalar types (including 'str', ADR-755), '[]T' slices, 'fn(T, ...) -> R' function values and declared structs.", *span, path);
         }
         let declared_float = type_name == "f64";
+        let declared_str = type_name == "str";
         let declared_usize = type_name == "usize";
         let declared_width = width_of_type(type_name);
         let declared_slice = type_name.starts_with("[]");
@@ -2293,12 +2363,14 @@ impl Analyzer {
             // Array elements share the declared element type: an i64 array
             // rejects float elements, an f64 array rejects i64 elements.
             let element_mismatch = |this: &Self, element: &Expr| {
-                this.float_of(element) != declared_float
+                (this.float_of(element) != declared_float) || (this.str_of(element) != declared_str)
             };
-            let (message, fix) = if declared_float {
+            let (message, fix) = if declared_str {
+                ("a scalar element lands in a str array", "Use a string literal or a str-producing call (ADR-755).")
+            } else if declared_float {
                 ("an i64 element lands in an f64 array", "Cast it: 'element as f64'.")
             } else {
-                ("a float element lands in an i64 array", "Cast it: 'element as i64'.")
+                ("a float or str element lands in an i64 array", "Cast floats: 'element as i64'; use a string literal only in str arrays.")
             };
             match &*value {
                 Expr::ArrayLiteral { elements, .. } => {
@@ -2318,10 +2390,12 @@ impl Analyzer {
                     if element_mismatch(self, filled.as_ref()) {
                         self.report(
                             "E3020",
-                            if declared_float {
+                            if declared_str {
+                                "a scalar fill lands in a str array"
+                            } else if declared_float {
                                 "an i64 fill lands in an f64 array"
                             } else {
-                                "a float fill lands in an i64 array"
+                                "a float or str fill lands in an i64 array"
                             },
                             fix,
                             filled.span(),
@@ -2441,6 +2515,25 @@ impl Analyzer {
             }
         } else if !try_binding {
             let value_float = self.float_of(value);
+            let value_str = self.str_of(value);
+            if declared_str && !value_str {
+                self.report(
+                    "E3055",
+                    &format!("the scalar initializer of '{}' does not fill a str", name),
+                    "Use a string literal, or a str-producing call: str_concat, str_from_bytes, str_from_i64, str_from_f64 or str_slice.",
+                    *span,
+                    path,
+                );
+            }
+            if !declared_str && !declared_float && value_str {
+                self.report(
+                    "E3054",
+                    &format!("the str initializer of '{}' does not fill a scalar", name),
+                    "Declare 'let x: str', or use a scalar expression.",
+                    *span,
+                    path,
+                );
+            }
             if declared_float && !value_float {
                 self.report(
                     "E3020",
@@ -2497,6 +2590,7 @@ impl Analyzer {
             mutable: *mutable,
             array_size: size,
             float: declared_float,
+            str: declared_str,
             unsigned: declared_usize,
             width: declared_width,
             slice: declared_slice,
@@ -2554,7 +2648,7 @@ impl Analyzer {
                             if !self.slice_expression(argument) {
                                 self.report("E3020", &format!("payload {} of '{}' is a slice", position + 1, callee), "Pass a slice: a byte literal, a slice binding or a call that returns a slice.", argument.span(), path);
                             }
-                        } else if self.float_of(argument) != info.float {
+                        } else if self.float_of(argument) != info.float || self.str_of(argument) != info.str {
                             self.report("E3020", &format!("payload {} of '{}' is not the declared type", position + 1, callee), "Pass a value of the payload's type.", argument.span(), path);
                         }
                     }
@@ -2708,6 +2802,7 @@ impl Analyzer {
                 let slice = info.is_some_and(|field| field.slice.is_some());
                 let width = info.map_or(0, |field| field.width);
                 let float = info.is_some_and(|field| field.float);
+                let is_str = info.is_some_and(|field| field.str);
                 let (struct_id, enum_id) = match info.and_then(|field| field.aggregate) {
                     Some((AggregateKind::Struct, id)) => (id, NO_ENUM),
                     Some((AggregateKind::Enum, id)) => (NO_STRUCT, id),
@@ -2718,6 +2813,7 @@ impl Analyzer {
                     mutable: false,
                     array_size: None,
                     float: float && !slice,
+                    str: is_str && !slice,
                     unsigned: !slice && width == 3,
                     width: if slice { 0 } else { width },
                     slice,
@@ -2779,8 +2875,8 @@ impl Analyzer {
                             if !self.slice_expression(argument) {
                                 self.report("E3020", &format!("field '{}' of '{}' is a slice", field.name, type_name), "Pass a slice: a byte literal, a slice binding or a call that returns a slice.", argument.span(), path);
                             }
-                        } else if self.float_of(argument) != field.float {
-                            let want = if field.float { "f64" } else { "i64" };
+                        } else if self.float_of(argument) != field.float || self.str_of(argument) != field.str {
+                            let want = if field.str { "str" } else if field.float { "f64" } else { "i64" };
                             self.report("E3020", &format!("field '{}' of '{}' is {}", field.name, type_name, want), "Pass a value of the field's type, casting if needed.", argument.span(), path);
                         }
                     }
@@ -3048,11 +3144,18 @@ impl Analyzer {
                             *elem_size = 8;
                             self.check_expression(value, path);
                             let value_float = self.float_of(value);
+                            let value_str = self.str_of(value);
                             if field.float && !value_float {
                                 self.report("E3020", &format!("an i64 value is stored into f64 field '{}'", field_name.0), "Cast it: 'p.x = expr as f64;'.", *span, path);
                             }
-                            if !field.float && value_float {
+                            if field.str && !value_str {
+                                self.report("E3055", &format!("a scalar value is stored into str field '{}'", field_name.0), "Store a string literal or a str-producing call (ADR-755).", *span, path);
+                            }
+                            if !field.float && !field.str && value_float {
                                 self.report("E3020", &format!("an f64 value is stored into i64 field '{}'", field_name.0), "Cast it: 'p.x = expr as i64;'.", *span, path);
+                            }
+                            if !field.float && !field.str && value_str {
+                                self.report("E3054", &format!("a str value is stored into scalar field '{}'", field_name.0), "Store a scalar, or declare the field as str (ADR-755).", *span, path);
                             }
                         }
                         None => self.report("E3029", &format!("this struct has no field '{}'", field_name.0), "Use a field declared in the struct.", field_name.1, path),
@@ -3203,6 +3306,7 @@ impl Analyzer {
                     self.check_width_value(value, binding.width, name, *span, path, "is stored into");
                 }
                 self.literal_max = saved_literal_max;
+                let value_str = self.str_of(value);
                 if binding.float && !value_float {
                     self.report(
                         "E3020",
@@ -3212,11 +3316,29 @@ impl Analyzer {
                         path,
                     );
                 }
-                if !binding.float && value_float {
+                if binding.str && !value_str {
+                    self.report(
+                        "E3055",
+                        &format!("a scalar value is stored into str '{}'", name),
+                        "Store a string literal, or a str-producing call (ADR-755).",
+                        *span,
+                        path,
+                    );
+                }
+                if !binding.float && !binding.str && value_float {
                     self.report(
                         "E3020",
                         &format!("an f64 value is stored into i64 '{}'", name),
                         "Cast it: 'x = expr as i64;'.",
+                        *span,
+                        path,
+                    );
+                }
+                if !binding.float && !binding.str && value_str {
+                    self.report(
+                        "E3054",
+                        &format!("a str value is stored into scalar '{}'", name),
+                        "Store a scalar, or declare the binding as str (ADR-755).",
                         *span,
                         path,
                     );
@@ -3421,6 +3543,15 @@ impl Analyzer {
     /// stays unchecked at compile time, matching Cairn's zero-overhead memory contract.
     fn check_element_index(&mut self, index: &mut Expr, size: Option<usize>, path: &str) {
         self.check_expression(index, path);
+        if self.str_of(index) {
+            self.report(
+                "E3054",
+                "an array index is a str value",
+                "Index with a scalar; convert a str with parse_i64 (ADR-755).",
+                index.span(),
+                path,
+            );
+        }
         if let Some(count) = size {
             if let Some(position) = literal_index(index) {
                 if position < 0 || position >= count as i128 {
@@ -3726,6 +3857,85 @@ impl Analyzer {
         Cow::Owned(self.current_return.clone())
     }
 
+    /// Whether an expression's value is a `str` handle (ADR-755): a string
+    /// literal, a str binding, a field/index of str type, or a call that
+    /// returns `str`. Mirrors `float_of`; no syntax node carries the flag.
+    fn str_of(&self, expression: &Expr) -> bool {
+        match expression.unwrap_parens() {
+            Expr::StrLiteral { bytes: false, .. } => true,
+            Expr::Name { name, .. } => {
+                for entry in &self.binding_cache {
+                    if let Some((cached, binding)) = entry {
+                        if cached == name {
+                            return binding.str;
+                        }
+                    }
+                }
+                self.bindings.get(name).map_or(false, |binding| binding.str)
+            }
+            Expr::Field { operand, name, slice, .. } => {
+                !*slice && self.struct_field_of(operand, name.as_ref()).is_some_and(|field| field.str)
+            }
+            Expr::Index { operand, slice_all, slice, .. } => {
+                if *slice_all || *slice {
+                    return false;
+                }
+                if let Expr::Name { name, .. } = operand.unwrap_parens() {
+                    self.bindings.get(name).map_or(false, |binding| binding.str && binding.array_size.is_some())
+                } else {
+                    false
+                }
+            }
+            Expr::Call { name, .. } => {
+                self.builtin_return(name.as_ref()) == Some("str")
+                    || self.returns.get(name).map_or(false, |t| t == "str")
+            }
+            Expr::IndirectCall { signature, .. } => {
+                fn_signature_parts(signature).is_some_and(|(_, ret)| ret == "str")
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether an expression can serve where a NUL-terminated text is read:
+    /// a `str` value, or either literal kind (byte literals are NUL-terminated
+    /// in `.rdata`, so the scan builtins accept them as today, ADR-755).
+    fn nul_string_of(&self, expression: &Expr) -> bool {
+        matches!(expression.unwrap_parens(), Expr::StrLiteral { .. }) || self.str_of(expression)
+    }
+
+    /// The struct layout a field expression reads through: the operand's
+    /// struct type (one `Name`, or a nested field chain of struct-typed
+    /// fields), or None. Returns the field's own info with it.
+    fn struct_field_of(&self, operand: &Expr, field_name: &str) -> Option<&FieldInfo> {
+        let owner = self.struct_type_of(operand)?;
+        let layout = self.structs.get(owner.as_str())?;
+        layout.fields.iter().find(|field| field.name.as_ref() == field_name)
+    }
+
+    /// The declared struct type name of an expression in value position: a
+    /// struct binding, or a field chain ending in a struct-typed field.
+    fn struct_type_of(&self, expression: &Expr) -> Option<String> {
+        match expression.unwrap_parens() {
+            Expr::Name { name, .. } => {
+                let binding = self.bindings.get(name)?;
+                if binding.struct_id == NO_STRUCT { return None; }
+                self.struct_names.get(binding.struct_id as usize).map(|name| name.to_string())
+            }
+            Expr::Field { operand, name, slice, .. } => {
+                if *slice { return None; }
+                let owner = self.struct_type_of(operand)?;
+                let layout = self.structs.get(owner.as_str())?;
+                let field = layout.fields.iter().find(|field| field.name.as_ref() == name.as_ref())?;
+                match field.aggregate {
+                    Some((AggregateKind::Struct, id)) => self.struct_names.get(id as usize).map(|name| name.to_string()),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
     /// After a subtree is checked, rewrite float shapes the integer tree cannot
     /// carry: a Binary over two f64 operands becomes an FBinary, and unary
     /// minus over f64 becomes `0.0 - x`. Mixed operands and operators without
@@ -3736,6 +3946,16 @@ impl Analyzer {
                 let pair: &crate::syntax::ExprPair = &**children;
                 let left_float = self.float_of(&pair.left);
                 let right_float = self.float_of(&pair.right);
+                if self.str_of(&pair.left) || self.str_of(&pair.right) {
+                    self.report(
+                        "E3054",
+                        "a str value takes no operators",
+                        "Join strings with str_concat; compare them with str_eq or str_cmp (ADR-755).",
+                        expression.span(),
+                        path,
+                    );
+                    return;
+                }
                 if left_float || right_float {
                     Some((op.as_str().to_string(), left_float && right_float))
                 } else {
@@ -3743,6 +3963,16 @@ impl Analyzer {
                 }
             }
             Expr::Unary { op, operand, .. } => {
+                if self.str_of(operand) {
+                    self.report(
+                        "E3054",
+                        "a str value takes no operators",
+                        "Join strings with str_concat; compare them with str_eq or str_cmp (ADR-755).",
+                        expression.span(),
+                        path,
+                    );
+                    return;
+                }
                 if self.float_of(operand) && op.as_str() == "-" {
                     Some(("-".to_string(), true))
                 } else if self.float_of(operand) {
@@ -4248,6 +4478,7 @@ impl Analyzer {
         let params = self.params.get(name).cloned();
         let kinds = params.as_ref().map(|p| p.arrays.as_ref());
         let float_args = params.as_ref().map(|p| p.floats.as_ref());
+        let str_args = params.as_ref().map(|p| p.strs.as_ref());
         let width_args = params.as_ref().map(|p| p.widths.as_ref());
         let type_args = params.as_ref().and_then(|p| p.types.as_deref());
         let pointer_flags = self.extern_pointer_flags(name);
@@ -4302,6 +4533,54 @@ impl Analyzer {
                                 name
                             ),
                             "Cast it: 'expr as i64'.",
+                            argument.span(),
+                            path,
+                        );
+                    }
+                    let wants_str = str_args.and_then(|k| k.get(index)).copied();
+                    let pointer_at = pointer_flags.as_ref().and_then(|flags| flags.get(index)).copied().unwrap_or(false)
+                        || struct_pointer_args.as_ref().and_then(|flags| flags.get(index)).cloned().flatten().is_some();
+                    if wants_str == Some(true) && !pointer_at && !self.str_of(argument) {
+                        self.report(
+                            "E3055",
+                            &format!(
+                                "argument {} of '{}' must be str",
+                                index + 1,
+                                name
+                            ),
+                            "Pass a string literal, a str binding or a str-producing call (ADR-755).",
+                            argument.span(),
+                            path,
+                        );
+                    }
+                    if wants_str == Some(false) && !pointer_at && self.str_of(argument) {
+                        self.report(
+                            "E3054",
+                            &format!(
+                                "argument {} of '{}' is str but the parameter is a scalar",
+                                index + 1,
+                                name
+                            ),
+                            "Pass a scalar value; convert a str with parse_i64 or str_byte (ADR-755).",
+                            argument.span(),
+                            path,
+                        );
+                    }
+                    // A str argument into a builtin that takes no str is a
+                    // mixing error (ADR-755): the registry decides per position.
+                    if params.is_none()
+                        && self.str_of(argument)
+                        && !str_builtin_position(name.as_ref(), index)
+                    {
+                        self.report(
+                            "E3054",
+                            &format!(
+                                "argument {} of '{}' is str but '{}' takes no str there",
+                                index + 1,
+                                name,
+                                name
+                            ),
+                            "Pass a scalar value, or use the string builtins (ADR-755).",
                             argument.span(),
                             path,
                         );
@@ -4409,6 +4688,49 @@ impl Analyzer {
                 "'f64_from_bits' takes an i64",
                 "Cast it: 'f64_from_bits(expr as i64)'.",
                 arguments[0].span(),
+                path,
+            );
+        }
+        // ADR-755: the string builtins require str handles.
+        if matches!(&**name, "print_str" | "eprint_str" | "str_len")
+            && arguments.len() == 1 && !self.nul_string_of(&arguments[0])
+        {
+            self.report(
+                "E3055",
+                &format!("'{name}' takes a str"),
+                "Pass a string literal, a str binding or a str-producing call (ADR-755).",
+                arguments[0].span(),
+                path,
+            );
+        }
+        if matches!(&**name, "str_eq" | "str_cmp" | "str_str" | "str_starts_with" | "str_ends_with") && arguments.len() == 2 {
+            for (index, argument) in arguments.iter().enumerate() {
+                if !self.str_of(argument) {
+                    self.report(
+                        "E3055",
+                        &format!("argument {} of '{name}' must be str", index + 1),
+                        "Pass a string literal, a str binding or a str-producing call (ADR-755).",
+                        argument.span(),
+                        path,
+                    );
+                }
+            }
+        }
+        if matches!(&**name, "str_byte" | "str_chr" | "str_rchr") && arguments.len() == 2 && !self.str_of(&arguments[0]) {
+            self.report(
+                "E3055",
+                &format!("argument 1 of '{name}' must be str"),
+                "Pass a string literal, a str binding or a str-producing call (ADR-755).",
+                arguments[0].span(),
+                path,
+            );
+        }
+        if &**name == "buf_push_str" && arguments.len() == 2 && !self.nul_string_of(&arguments[1]) {
+            self.report(
+                "E3055",
+                "argument 2 of 'buf_push_str' must be str",
+                "Pass a string literal, a str binding or a str-producing call (ADR-755).",
+                arguments[1].span(),
                 path,
             );
         }
@@ -4648,10 +4970,25 @@ fn apply_type_uses(program: &mut Program) {
     }
 }
 
-/// Whether a type name is one of the six scalar types (ADR-737 uses this to
-/// decide which function signatures can be function values).
+/// Whether a type name is one of the seven scalar types (ADR-737 uses this to
+/// decide which function signatures can be function values; ADR-755 adds `str`).
 fn is_scalar_type_name(name: &str) -> bool {
-    matches!(name, "i64" | "f64" | "usize" | "u8" | "u32" | "u64")
+    matches!(name, "i64" | "f64" | "usize" | "u8" | "u32" | "u64" | "str")
+}
+
+/// Whether builtin `name` accepts a `str` handle at argument `index`
+/// (ADR-755): the enforced registry of str-taking builtin positions. A str
+/// argument to any other builtin position is E3054.
+fn str_builtin_position(name: &str, index: usize) -> bool {
+    match name {
+        "print_str" | "eprint_str" | "str_len" => index == 0,
+        "str_eq" | "str_cmp" | "str_str" | "str_starts_with" | "str_ends_with" => index <= 1,
+        "str_byte" | "str_chr" | "str_rchr" => index == 0,
+        "buf_push_str" => index == 1,
+        "str_concat" => index <= 1,
+        "str_slice" => index == 0,
+        _ => false,
+    }
 }
 
 /// Split a canonical `fn(a,b)->r` signature into its parameter types and its

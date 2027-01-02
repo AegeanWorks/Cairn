@@ -266,6 +266,26 @@ fn capabilities_and_docs_publish_module_visibility() {
 }
 
 #[test]
+fn capabilities_publish_the_strings_contract() {
+    let json = cairn_rs::capabilities::capabilities_json();
+    assert!(json.contains("\"str_concat\": \"str_concat(s, t) -> str;"), "capabilities omits str_concat");
+    assert!(json.contains("\"str_from_bytes\": \"str_from_bytes(b) -> str;"), "capabilities omits str_from_bytes");
+    assert!(json.contains("\"str_from_i64\": \"str_from_i64(n) -> str;"), "capabilities omits str_from_i64");
+    assert!(json.contains("\"str_from_f64\": \"str_from_f64(x, decimals) -> str;"), "capabilities omits str_from_f64");
+    assert!(json.contains("\"str_slice\": \"str_slice(s, start, end) -> str;"), "capabilities omits str_slice");
+    let spec = spec();
+    assert!(spec.contains("A `str` value is an `i64` handle to an immutable,"), "SPEC omits the str contract (ADR-755)");
+    assert!(spec.contains("`E3054`") && spec.contains("`E3055`"), "SPEC omits the str mixing codes");
+    let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
+        .expect("LLM_SYSTEM.md is the agent card");
+    assert!(card.contains("`str` is a scalar type (ADR-755)"), "LLM_SYSTEM omits the str bullet");
+    let readme = std::fs::read_to_string(project_root().join("README.md"))
+        .expect("README.md is part of the contract");
+    assert!(readme.contains("`str` is a scalar type (ADR-755)"), "README omits the str bullet");
+    assert!(readme.contains("| E3054 |") && readme.contains("| E3055 |"), "README omits the str diagnostic rows");
+}
+
+#[test]
 fn capabilities_publish_the_heap_contract() {
     let json = cairn_rs::capabilities::capabilities_json();
     assert!(json.contains("\"heap\": {"), "capabilities omits the heap object");

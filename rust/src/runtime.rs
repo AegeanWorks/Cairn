@@ -91,6 +91,11 @@ pub const HEAP_DOUBLE_FREE_LABEL: &str = "cairn.runtime.heap_double_free";
 pub const HEAP_CORRUPTED_LABEL: &str = "cairn.runtime.heap_corrupted";
 pub const HEAP_UAF_MSG_LABEL: &str = "cairn.runtime.heap_uaf_message";
 pub const HEAP_FAULT_LABEL: &str = "cairn.runtime.heap_fault";
+pub const STR_CONCAT_LABEL: &str = "cairn.runtime.str_concat";
+pub const STR_FROM_BYTES_LABEL: &str = "cairn.runtime.str_from_bytes";
+pub const STR_FROM_I64_LABEL: &str = "cairn.runtime.str_from_i64";
+pub const STR_FROM_F64_LABEL: &str = "cairn.runtime.str_from_f64";
+pub const STR_SLICE_LABEL: &str = "cairn.runtime.str_slice";
 pub const HEAP_SIGACTION_LABEL: &str = "cairn.heap.sigaction";
 pub const HEAP_SIGRETURN_LABEL: &str = "cairn.runtime.heap_sigreturn";
 /// The use-after-free trap message: the location names the heap because a
@@ -912,6 +917,340 @@ pub fn emit_trap_backtrace(asm: &mut Assembler, target: crate::target::Target) {
     asm.ret();
 }
 
+/// Bump the arena inside a runtime helper: `rcx` bytes are claimed, the result
+/// is `rax`, and exhaustion flushes stdout and exits 3 silently (the same
+/// shape as `buf_grow`'s growth trap).
+fn helper_arena_bump(asm: &mut Assembler, target: crate::target::Target, tag: &str) {
+    asm.mov_load_rip("rax", ARENA_CURSOR_LABEL);
+    asm.lea_scale("rdx", "rax", "rcx", 0, 0);
+    asm.mov_imm32("rsi", ARENA_SIZE);
+    asm.cmp_reg_reg("rdx", "rsi");
+    let ok = format!("str.arena.ok.{tag}");
+    let ok = ok.as_str();
+    asm.jcc("be", ok);
+    asm.align_rsp();
+    asm.call(OUT_FLUSH_LABEL);
+    if target == crate::target::Target::Linux {
+        asm.mov_imm32("rdi", 3);
+        asm.mov_imm32("rax", 60);
+        asm.syscall();
+    } else {
+        asm.mov_imm32("rcx", 3);
+        asm.call_indirect_iat("ExitProcess");
+    }
+    asm.hlt();
+    asm.label(ok);
+    asm.mov_store_rip("rdx", ARENA_CURSOR_LABEL);
+    asm.lea_rip("rdx", ARENA_LABEL);
+    asm.lea_scale("rax", "rdx", "rax", 0, 0);
+}
+
+/// `str_concat(s, t)`: rax = s, rdx = t, answers rax. The arena block holds
+/// s's bytes, then t's bytes, then the NUL (ADR-755).
+pub fn emit_str_concat(asm: &mut Assembler, target: crate::target::Target) {
+    asm.label(STR_CONCAT_LABEL);
+    asm.push("rbp");
+    asm.mov_reg_reg("rbp", "rsp");
+    asm.sub_rsp(FRAME_SIZE);
+    asm.mov_store_rbp(-48, "rax");
+    asm.mov_store_rbp(-56, "rdx");
+    asm.mov_load_rbp("rax", -48);
+    asm.call(STR_LEN_LABEL);
+    asm.mov_store_rbp(-64, "rax");
+    asm.mov_load_rbp("rax", -56);
+    asm.call(STR_LEN_LABEL);
+    asm.mov_store_rbp(-72, "rax");
+    asm.mov_load_rbp("rcx", -64);
+    asm.mov_load_rbp("rax", -72);
+    asm.binary(0x01, "rcx", "rax");
+    asm.add_imm("rcx", 1);
+    helper_arena_bump(asm, target, "concat");
+    asm.mov_store_rbp(-80, "rax");
+    asm.mov_reg_reg("rdi", "rax");
+    asm.mov_load_rbp("rsi", -48);
+    asm.mov_load_rbp("rcx", -64);
+    asm.rep_movsb();
+    asm.mov_load_rbp("rsi", -56);
+    asm.mov_load_rbp("rcx", -72);
+    asm.rep_movsb();
+    asm.store_byte_imm("rdi", 0);
+    asm.mov_load_rbp("rax", -80);
+    asm.add_rsp(FRAME_SIZE);
+    asm.pop("rbp");
+    asm.ret();
+}
+
+/// `str_from_bytes(b)`: rax = data, rdx = len, answers rax. The slice's bytes
+/// are copied and NUL-terminated; an embedded NUL truncates the logical
+/// length because `str_len` counts to the first NUL (ADR-755).
+pub fn emit_str_from_bytes(asm: &mut Assembler, target: crate::target::Target) {
+    asm.label(STR_FROM_BYTES_LABEL);
+    asm.push("rbp");
+    asm.mov_reg_reg("rbp", "rsp");
+    asm.sub_rsp(FRAME_SIZE);
+    asm.mov_store_rbp(-48, "rax");
+    asm.mov_store_rbp(-56, "rdx");
+    asm.mov_load_rbp("rcx", -56);
+    asm.add_imm("rcx", 1);
+    helper_arena_bump(asm, target, "bytes");
+    asm.mov_store_rbp(-64, "rax");
+    asm.mov_reg_reg("rdi", "rax");
+    asm.mov_load_rbp("rsi", -48);
+    asm.mov_load_rbp("rcx", -56);
+    asm.rep_movsb();
+    asm.store_byte_imm("rdi", 0);
+    asm.mov_load_rbp("rax", -64);
+    asm.add_rsp(FRAME_SIZE);
+    asm.pop("rbp");
+    asm.ret();
+}
+
+/// `str_from_i64(n)`: rax = n, answers rax. Decimal with a minus sign; the
+/// magnitude walks unsigned divides so i64::MIN renders exactly (the
+/// `print_i64` shape, ADR-755).
+pub fn emit_str_from_i64(asm: &mut Assembler, target: crate::target::Target) {
+    asm.label(STR_FROM_I64_LABEL);
+    asm.push("rbp");
+    asm.mov_reg_reg("rbp", "rsp");
+    asm.sub_rsp(FRAME_SIZE);
+    asm.mov_store_rbp(-48, "rax");
+    // Count digits in the magnitude (unsigned divides after negation).
+    asm.xor_zero("r8");
+    asm.test("rax");
+    asm.jcc("ns", "str_i64.positive");
+    asm.mov_imm32("r8", 1);
+    asm.unary(3, "rax");
+    asm.label("str_i64.positive");
+    asm.xor_zero("rcx");
+    asm.mov_imm32("r10", 10);
+    asm.test("rax");
+    asm.jcc("nz", "str_i64.count");
+    asm.jmp("str_i64.counted");
+    asm.label("str_i64.count");
+    asm.xor_zero("rdx");
+    asm.divide("r10", false);
+    asm.add_imm("rcx", 1);
+    asm.test("rax");
+    asm.jcc("nz", "str_i64.count");
+    asm.label("str_i64.counted");
+    asm.test("rcx");
+    asm.jcc("nz", "str_i64.have");
+    asm.mov_imm32("rcx", 1);
+    asm.label("str_i64.have");
+    asm.mov_store_rbp(-56, "rcx");
+    asm.binary(0x01, "rcx", "r8");
+    asm.add_imm("rcx", 1);
+    helper_arena_bump(asm, target, "i64");
+    asm.mov_store_rbp(-64, "rax");
+    asm.mov_reg_reg("rdi", "rax");
+    // Render: sign, then the most significant digit first via a shrinking divisor.
+    asm.mov_load_rbp("rax", -48);
+    asm.test("rax");
+    asm.jcc("ns", "str_i64.digits");
+    asm.store_byte_imm("rdi", 0x2D);
+    asm.add_imm("rdi", 1);
+    asm.unary(3, "rax");
+    asm.label("str_i64.digits");
+    asm.test("rax");
+    asm.jcc("nz", "str_i64.rend");
+    asm.store_byte_imm("rdi", 0x30);
+    asm.add_imm("rdi", 1);
+    asm.jmp("str_i64.nul");
+    asm.label("str_i64.rend");
+    asm.mov_imm32("r11", 1);
+    asm.mov_load_rbp("rcx", -56);
+    asm.step("rcx", true);
+    asm.label("str_i64.pow");
+    asm.test("rcx");
+    asm.jcc("z", "str_i64.write");
+    asm.imul_imm("r11", "r11", 10);
+    asm.step("rcx", true);
+    asm.jmp("str_i64.pow");
+    asm.label("str_i64.write");
+    asm.xor_zero("rdx");
+    asm.divide("r11", false);
+    asm.add_imm("rax", 0x30);
+    asm.store_byte("rdi", "al");
+    asm.add_imm("rdi", 1);
+    asm.mov_reg_reg("rax", "rdx");
+    asm.push("rax");
+    asm.mov_reg_reg("rax", "r11");
+    asm.xor_zero("rdx");
+    asm.divide("r10", false);
+    asm.mov_reg_reg("r11", "rax");
+    asm.pop("rax");
+    asm.test("r11");
+    asm.jcc("nz", "str_i64.write");
+    asm.label("str_i64.nul");
+    asm.store_byte_imm("rdi", 0);
+    asm.mov_load_rbp("rax", -64);
+    asm.add_rsp(FRAME_SIZE);
+    asm.pop("rbp");
+    asm.ret();
+}
+
+/// `str_from_f64(x, decimals)`: xmm0 = x, rax = decimals (0..15, validated by
+/// the caller), answers rax. The value is scaled by 10^decimals, rounded half
+/// away from zero (ADR-611's rule), and rendered as integer part, optional
+/// point and exactly `decimals` fraction digits into the arena (ADR-755).
+pub fn emit_str_from_f64(asm: &mut Assembler, target: crate::target::Target) {
+    asm.label(STR_FROM_F64_LABEL);
+    asm.push("rbp");
+    asm.mov_reg_reg("rbp", "rsp");
+    asm.sub_rsp(FRAME_SIZE);
+    asm.mov_store_rbp(-48, "rax");
+    // scale = 10^decimals.
+    asm.mov_imm32("rax", 1);
+    asm.mov_load_rbp("rcx", -48);
+    asm.label("str_f64.pow");
+    asm.test("rcx");
+    asm.jcc("z", "str_f64.scaled");
+    asm.imul_imm("rax", "rax", 10);
+    asm.step("rcx", true);
+    asm.jmp("str_f64.pow");
+    asm.label("str_f64.scaled");
+    asm.mov_store_rbp(-80, "rax");
+    asm.cvtsi2sd("xmm1", "rax");
+    asm.arithsd(0x59, "xmm0", "xmm1");
+    asm.cvttsd2si("rax", "xmm0");
+    asm.movsd_reg("xmm1", "xmm0");
+    asm.cvtsi2sd("xmm2", "rax");
+    asm.arithsd(0x5C, "xmm1", "xmm2");
+    asm.ucomisd_mem("xmm1", PRINT_FLOAT_HALF_LABEL);
+    asm.jcc("ae", "str_f64.round_up");
+    asm.ucomisd_mem("xmm1", PRINT_FLOAT_NEG_HALF_LABEL);
+    asm.jcc("be", "str_f64.round_down");
+    asm.jmp("str_f64.rounded");
+    asm.label("str_f64.round_up");
+    asm.add_imm("rax", 1);
+    asm.jmp("str_f64.rounded");
+    asm.label("str_f64.round_down");
+    asm.sub_imm("rax", 1);
+    asm.label("str_f64.rounded");
+    asm.xor_zero("r9");
+    asm.test("rax");
+    asm.jcc("ns", "str_f64.positive");
+    asm.mov_imm32("r9", 1);
+    asm.unary(3, "rax");
+    asm.label("str_f64.positive");
+    asm.mov_load_rbp("rsi", -80);
+    asm.xor_zero("rdx");
+    asm.divide("rsi", false);
+    asm.mov_store_rbp(-64, "rdx");
+    asm.mov_store_rbp(-72, "rax");
+    // Render backwards from the frame buffer's top, then copy forward.
+    asm.lea_rbp("rcx", BUFFER_TOP);
+    asm.mov_imm32("r10", 10);
+    asm.mov_load_rbp("r8", -48);
+    asm.xor_zero("r11");
+    asm.mov_load_rbp("rax", -64);
+    asm.test("r8");
+    asm.jcc("z", "str_f64.integer");
+    asm.label("str_f64.fraction");
+    asm.xor_zero("rdx");
+    asm.divide("r10", false);
+    asm.add_imm8("dl", 0x30);
+    asm.step("rcx", true);
+    asm.store_byte("rcx", "dl");
+    asm.step("r11", false);
+    asm.step("r8", true);
+    asm.test("r8");
+    asm.jcc("nz", "str_f64.fraction");
+    asm.step("rcx", true);
+    asm.store_byte_imm("rcx", 0x2E);
+    asm.step("r11", false);
+    asm.label("str_f64.integer");
+    asm.mov_load_rbp("rax", -72);
+    asm.label("str_f64.digits");
+    asm.xor_zero("rdx");
+    asm.divide("r10", false);
+    asm.add_imm8("dl", 0x30);
+    asm.step("rcx", true);
+    asm.store_byte("rcx", "dl");
+    asm.step("r11", false);
+    asm.test("rax");
+    asm.jcc("nz", "str_f64.digits");
+    asm.test("r9");
+    asm.jcc("z", "str_f64.copy");
+    asm.step("rcx", true);
+    asm.store_byte_imm("rcx", 0x2D);
+    asm.step("r11", false);
+    asm.label("str_f64.copy");
+    asm.mov_store_rbp(-56, "rcx");
+    asm.mov_reg_reg("rcx", "r11");
+    asm.add_imm("rcx", 1);
+    helper_arena_bump(asm, target, "f64");
+    asm.mov_store_rbp(-40, "rax");
+    asm.mov_reg_reg("rdi", "rax");
+    asm.mov_load_rbp("rsi", -56);
+    asm.mov_reg_reg("rcx", "r11");
+    asm.rep_movsb();
+    asm.store_byte_imm("rdi", 0);
+    asm.mov_load_rbp("rax", -40);
+    asm.add_rsp(FRAME_SIZE);
+    asm.pop("rbp");
+    asm.ret();
+}
+
+/// `str_slice(s, start, end)`: rax = s, rdx = start, rcx = end, answers rax.
+/// The indices are non-negative (validated by the caller); `end` clamps to
+/// the length, `start > end` yields the empty string (ADR-755).
+pub fn emit_str_slice(asm: &mut Assembler, target: crate::target::Target) {
+    asm.label(STR_SLICE_LABEL);
+    asm.push("rbp");
+    asm.mov_reg_reg("rbp", "rsp");
+    asm.sub_rsp(FRAME_SIZE);
+    asm.mov_store_rbp(-48, "rax");
+    asm.mov_store_rbp(-56, "rdx");
+    asm.mov_store_rbp(-64, "rcx");
+    asm.mov_load_rbp("rax", -48);
+    asm.call(STR_LEN_LABEL);
+    asm.mov_store_rbp(-72, "rax");
+    asm.mov_load_rbp("rcx", -64);
+    asm.mov_load_rbp("rax", -72);
+    asm.cmp_reg_reg("rcx", "rax");
+    asm.jcc("be", "str_slice.end_ok");
+    asm.mov_load_rbp("rcx", -72);
+    asm.mov_store_rbp(-64, "rcx");
+    asm.label("str_slice.end_ok");
+    asm.mov_load_rbp("rdx", -56);
+    asm.mov_load_rbp("rax", -72);
+    asm.cmp_reg_reg("rdx", "rax");
+    asm.jcc("be", "str_slice.start_ok");
+    asm.mov_load_rbp("rdx", -72);
+    asm.mov_store_rbp(-56, "rdx");
+    asm.label("str_slice.start_ok");
+    asm.mov_load_rbp("rcx", -64);
+    asm.mov_load_rbp("rdx", -56);
+    asm.cmp_reg_reg("rcx", "rdx");
+    asm.jcc("ae", "str_slice.range");
+    // Empty: a one-byte block holding just the NUL.
+    asm.mov_imm32("rcx", 1);
+    helper_arena_bump(asm, target, "slice.empty");
+    asm.mov_store_rbp(-40, "rax");
+    asm.store_byte_imm("rax", 0);
+    asm.jmp("str_slice.fin");
+    asm.label("str_slice.range");
+    asm.binary(0x29, "rcx", "rdx");
+    asm.add_imm("rcx", 1);
+    helper_arena_bump(asm, target, "slice.range");
+    asm.mov_store_rbp(-40, "rax");
+    asm.mov_reg_reg("rdi", "rax");
+    asm.mov_load_rbp("rsi", -48);
+    asm.mov_load_rbp("r8", -56);
+    asm.binary(0x01, "rsi", "r8");
+    asm.mov_load_rbp("rcx", -64);
+    asm.mov_load_rbp("r8", -56);
+    asm.binary(0x29, "rcx", "r8");
+    asm.rep_movsb();
+    asm.store_byte_imm("rdi", 0);
+    asm.label("str_slice.fin");
+    asm.mov_load_rbp("rax", -40);
+    asm.add_rsp(FRAME_SIZE);
+    asm.pop("rbp");
+    asm.ret();
+}
+
 /// Emit `print_float`: write the double in xmm0 as a fixed six-decimal figure
 /// with a newline, in the shape of C's `%f`. The value is scaled by 10^6 and
 /// truncated, then the digits are laid out with the same backwards walk the
@@ -1003,7 +1342,7 @@ pub fn emit_print_float(asm: &mut Assembler) {
 /// Emit every helper routine and the data they reference, in a stable order.
 /// `needs_trap_report` adds the shared reporter for programs with a named trap
 /// site (ADR-743); the runtime golden (`emit_all`) leaves it out.
-pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &mut WritableData, needs_arena: bool, target: crate::target::Target, needs_trap_report: bool, needs_backtrace: bool, needs_heap_guard: bool) {
+pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &mut WritableData, needs_arena: bool, target: crate::target::Target, needs_trap_report: bool, needs_backtrace: bool, needs_heap_guard: bool, needs_str: bool) {
     rodata.add(NEWLINE_LABEL, b"\n");
     rodata.add(PRINT_FLOAT_SCALE_LABEL, &1_000_000_f64.to_bits().to_le_bytes());
     rodata.add(PRINT_FLOAT_HALF_LABEL, &0.5_f64.to_bits().to_le_bytes());
@@ -1051,6 +1390,13 @@ pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &m
         emit_out_flush_work_linux(asm);
     } else {
         emit_out_flush_work(asm);
+    }
+    if needs_str {
+        emit_str_concat(asm, target);
+        emit_str_from_bytes(asm, target);
+        emit_str_from_i64(asm, target);
+        emit_str_from_f64(asm, target);
+        emit_str_slice(asm, target);
     }
     emit_print_i64(asm);
     emit_print_float(asm);
@@ -1296,6 +1642,6 @@ pub fn emit_all() -> (Assembler, ReadOnlyData, WritableData) {
     let mut asm = Assembler::new();
     let mut rodata = ReadOnlyData::default();
     let mut writable = WritableData::default();
-    emit_runtime(&mut asm, &mut rodata, &mut writable, false, crate::target::Target::Windows, false, false, false);
+    emit_runtime(&mut asm, &mut rodata, &mut writable, false, crate::target::Target::Windows, false, false, false, false);
     (asm, rodata, writable)
 }

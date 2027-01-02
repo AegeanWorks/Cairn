@@ -27,6 +27,7 @@ pub mod generics;
 pub mod golden_parity;
 pub mod hoist_direct;
 pub mod heap_check;
+pub mod strings;
 pub mod leaf_pad;
 pub mod literals;
 pub mod lsp;

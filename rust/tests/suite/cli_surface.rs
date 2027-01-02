@@ -713,8 +713,8 @@ fn main() -> i64 {
 fn str_len_measures_variable_texts() {
     let text = run_source("str-len-variable", "\
 fn main() -> i64 {
-    var s: i64 = \"the quick brown fox\";
-    var empty: i64 = \"\";
+    var s: str = \"the quick brown fox\";
+    var empty: str = \"\";
     print(str_len(s));
     print(str_len(empty));
     var total: i64 = 0;

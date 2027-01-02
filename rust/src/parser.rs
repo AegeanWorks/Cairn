@@ -25,7 +25,7 @@ pub const PRECEDENCE: &[(&str, u8)] = &[
 pub const UNARY_OPERATORS: &[&str] = &["-", "!", "~"];
 
 /// The types Cairn 0.2 has: i64, f64 and the 64-bit index type usize.
-pub const TYPE_NAMES: &[&str] = &["i64", "f64", "usize", "u8", "u32", "u64"];
+pub const TYPE_NAMES: &[&str] = &["i64", "f64", "usize", "u8", "u32", "u64", "str"];
 
 fn precedence_op(op: &str) -> Option<(u8, Op)> {
     // Same table as PRECEDENCE, compiled to a length-discriminated jump
@@ -1019,7 +1019,7 @@ impl Parser {
                     return Err(fail(
                         "E2002",
                         &format!("'{}' is a scalar type name, not a type parameter", token.text),
-                        "Use a distinct identifier such as T; the six scalar names are fixed.",
+                        "Use a distinct identifier such as T; the scalar names are fixed.",
                         token.span,
                         &self.path,
                     ));
@@ -1310,7 +1310,7 @@ impl Parser {
         // A struct name (or a generic type parameter of the enclosing function,
         // ADR-738) is a valid type; inside a `mod` block an unqualified member
         // type name resolves to the enclosing module first (ADR-739).
-        let scalar = matches!(token.text.as_ref(), "i64" | "f64" | "usize" | "u8" | "u32" | "u64");
+        let scalar = matches!(token.text.as_ref(), "i64" | "f64" | "usize" | "u8" | "u32" | "u64" | "str");
         let mut type_name = token.text.clone();
         if !scalar
             && !self.declared_structs.contains_key(token.text.as_ref())
@@ -1325,7 +1325,7 @@ impl Parser {
                         return Err(fail(
                             "E2002",
                             &format!("unknown type '{}'", token.text),
-                            "Cairn has six types: i64, f64, usize, u8, u32 and u64; write one of them.",
+                            "Cairn has seven types: i64, f64, usize, u8, u32, u64 and str; write one of them.",
                             token.span,
                             &self.path,
                         ));
@@ -1771,6 +1771,15 @@ impl Parser {
         while self.peek().is_keyword("as") {
             let as_token = self.advance();
             let (_, type_name) = self.parse_type(false, false)?;
+            if type_name == "str" {
+                return Err(fail(
+                    "E3055",
+                    "a cast cannot produce a str",
+                    "Assign the value to a str binding, or build one with the str constructors (ADR-755).",
+                    as_token.span,
+                    &self.path,
+                ));
+            }
             let to_float = type_name == "f64";
             left = Expr::Cast {
                 span: Span::join(left.span(), as_token.span),

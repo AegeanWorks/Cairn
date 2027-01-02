@@ -587,7 +587,7 @@ fn render(program: &Program) -> String {
         out.push_str("    var arr: [8]i64 = [0; 8];\n");
     }
     for (index, text) in program.main_strings.iter().enumerate() {
-        writeln!(out, "    var s{index}: i64 = \"{text}\";").unwrap();
+        writeln!(out, "    var s{index}: str = \"{text}\";").unwrap();
     }
     render_block(&program.main_body, &program.main_names, "arr",
                  program.helper_array, 4, &mut out);

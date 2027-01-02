@@ -148,7 +148,10 @@ fn main() -> i64 {
   (`2.500000`); the sixth decimal rounds half away from zero. `sqrt(f)`, `floor(f)`,
   `ceil(f)`, `fabs(f)`, `ftrunc(f)`, `fround(f)`, `fmin(a, b)` and `fmax(a, b)` are SSE
   ops; `is_nan(f)` and `is_inf(f)` classify specials (1/0); `f64_bits` /
-  `f64_from_bits` reinterpret raw bits. `arena_mark()`/`arena_reset(m)` snapshot and
+  `f64_from_bits` reinterpret raw bits. `str` is a scalar type (ADR-755): a string
+  literal is a `str` value and `str_concat`, `str_from_bytes`, `str_from_i64`,
+  `str_from_f64` and `str_slice` build arena strings; `str` and the other scalars
+  never mix (E3054/E3055). `arena_mark()`/`arena_reset(m)` snapshot and
   reclaim the arena; `heap_alloc(n)` returns a zeroed checked `[]u8` from the OS heap
   (empty on refusal) and `heap_free(h)` frees it; `--check-heap` guards every block (double free, a smashed canary
   or a foreign block, and use after free each trap with a named kind; the always-on `E3053` lint warns when a
@@ -298,6 +301,8 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3051 | Declaration is private to its module |
 | E3052 | Module is declared twice or collides with another declaration |
 | E3053 | `heap_free` block provably does not trace to a `heap_alloc` in this function (warning) |
+| E3054 | `str` value used where another type is required |
+| E3055 | scalar value used where `str` is required |
 | E4001 | Linker could not build the image for the target |
 
 `E1002` and `E3002` are reserved and must not be reused.
@@ -884,6 +889,7 @@ cairn/
 │   │       ├── hoist_direct.rs
 │   │       ├── leaf_pad.rs
 │   │       ├── literals.rs
+│   │       ├── strings.rs
 │   │       ├── lsp.rs
 │   │       ├── machine.rs
 │   │       ├── modules.rs

@@ -151,15 +151,24 @@ compilation.
 
 The scalar types are `i64` (signed 64-bit integer), `f64` (IEEE-754 double), `usize`
 (the 64-bit non-negative index type), `u8` (8-bit unsigned byte), `u32` (32-bit
-unsigned value) and `u64` (64-bit unsigned value). Any other scalar type name is
-`E2002`. Besides the scalars the type surface is: arrays `[N]T` (homogeneous,
-`T` one of the six scalar types, §5.2), checked slices `[]T`, structs
+unsigned value), `u64` (64-bit unsigned value) and `str` (ADR-755). Any other scalar
+type name is `E2002`. A `str` value is an `i64` handle to an immutable,
+NUL-terminated byte string: a string literal (`.rdata` bytes, always valid) or an
+arena string built by `str_concat`, `str_from_bytes`, `str_from_i64`, `str_from_f64`
+or `str_slice` (valid until the enclosing `arena_reset`; strings are never freed and
+are not heap objects). `str` names a scalar wherever scalars are accepted: locals,
+parameters, returns, struct fields, enum payloads, arrays `[N]str` and slices
+`[]str`. `str` and the other scalars never mix implicitly: a `str` where another
+type is required is `E3054`, a scalar where `str` is required is `E3055`; there is
+no `expr as str`. String comparison goes through `str_eq`/`str_cmp` (the operators
+take no `str`), constants stay integer-only, and byte data keeps `b"..."` `[]u8`
+slices. Besides the scalars the type surface is: arrays `[N]T` (homogeneous,
+`T` one of the seven scalar types, §5.2), checked slices `[]T`, structs
 `struct Name { field: T, ... }` and enums `enum Name { Variant, Variant(T, ...) }`
 (§10). The one predeclared type is the enum `Outcome { Ok(i64), Err(i64) }` (§6.5):
-`Outcome`, `Ok` and `Err` are reserved names (`E3031` or `E3025` if declared). There
-are no strings-as-values (a string literal is a NUL-terminated `i64`
-handle and byte slices `b"..."` cover byte data), no classes, interfaces, pointers,
-closures, or `Result`. A function type `fn(T, ...) -> R` (§6.6) names a scalar
+`Outcome`, `Ok` and `Err` are reserved names (`E3031` or `E3025` if declared). No
+classes, interfaces, pointers (besides the `extern` pointer forms), closures, or
+`Result`. A function type `fn(T, ...) -> R` (§6.6) names a scalar
 function value: zero to four scalar parameters and a scalar return. A generic function
 `fn name<T, ...>(...) -> T` (§6.7) is a monomorphised template over scalar type
 parameters. `i64` and `f64` never mix implicitly: an `i64` where `f64` is
@@ -443,7 +452,12 @@ no generic structs or enums and no explicit type arguments at call sites.
 | `arg_byte(i, j)` | Byte `j` (zero-indexed) of command-line token `i`, quotes stripped by tokenization; `-1` for a negative `j`, past the token's end, past `63` tokens, or before the first fill |
 | `read_char()` | The next stdin byte, or `-1` at end of stream (a true end keeps answering `-1`) |
 | `exit(code)` | Stops the machine at once with process exit code `code`; usable only as its own statement, exactly like a `return` (`E3013` anywhere else); nothing after it runs |
-| `str_len(s)` | The byte count of the NUL-terminated literal `s`, terminator excluded |
+| `str_len(s)` | The byte count of the NUL-terminated text `s`, terminator excluded |
+| `str_concat(s, t)` | A new arena `str`: `s`'s bytes, then `t`'s, then the NUL (ADR-755) |
+| `str_from_bytes(b)` | A new arena `str` from a `[]u8` slice plus the NUL; an embedded NUL truncates the logical length |
+| `str_from_i64(n)` | A new arena `str`: `n` in decimal with a minus sign |
+| `str_from_f64(x, decimals)` | A new arena `str`: `x` with `0..15` decimals, rounded half away from zero; outside that range the call traps |
+| `str_slice(s, start, end)` | A new arena `str`: `s[start..end]`; `end` clamps to the length, `start > end` gives the empty string, a negative index traps |
 | `str_byte(s, j)` | The byte at `j` into the NUL-terminated literal `s`, or `-1` for a negative `j` or when the byte at `j` is the NUL terminator; reading past the terminator is undefined |
 | Output buffering | Every printer appends to one shared 64 KiB stdout buffer, drained at once when it fills, when `exit(code)` runs and when `main` returns; inter-source byte order is preserved either way |
 | `flush()` | Writes out everything the shared buffer holds through one `WriteFile` and answers how many bytes went out; `0` on an empty buffer |
@@ -609,13 +623,18 @@ A checked slice is `[]T`; `a[..]` makes one over an array, `b"..."` makes one ov
   - `ceil(f: f64) -> f64` — `f` rounded toward +infinity.
   - `f64_bits(f: f64) -> i64` — the raw 64-bit pattern of `f`.
   - `f64_from_bits(i: i64) -> f64` — the double whose raw pattern is `i`.
-  - `print_str(s: i64) -> i64` — the literal's raw bytes, no newline.
+  - `print_str(s: str) -> i64` — the text's raw bytes, no newline.
   - `argc() -> i64` — command-line token count, program path included.
   - `arg_byte(i: i64, j: i64) -> i64` — byte `j` of token `i`, `-1` past any bound.
   - `read_char() -> i64` — next stdin byte, `-1` at end of stream.
   - `exit(code: i64)` — stops the process with process exit code `code`; statement-only (`E3013`).
-  - `str_len(s: i64) -> i64` — NUL-terminated byte count.
-  - `str_byte(s: i64, j: i64) -> i64` — byte `j`, `-1` at or past the terminator.
+  - `str_len(s: str) -> i64` — NUL-terminated byte count.
+  - `str_byte(s: str, j: i64) -> i64` — byte `j`, `-1` at or past the terminator.
+  - `str_concat(s: str, t: str) -> str` — arena copy of `s`, then `t`, then the NUL (ADR-755).
+  - `str_from_bytes(b: []u8) -> str` — arena copy of `b` plus the NUL (ADR-755).
+  - `str_from_i64(n: i64) -> str` — decimal rendering with a minus sign (ADR-755).
+  - `str_from_f64(x: f64, decimals: i64) -> str` — `0..15` decimals, half away from zero (ADR-755).
+  - `str_slice(s: str, start: i64, end: i64) -> str` — clamped range copy (ADR-755).
   - `flush() -> i64` - drains the shared stdout buffer with one `WriteFile`; answers the byte count.
   - `slice_len(s: []u8) -> i64` - the byte length of a checked slice.
 - `popcount(x: i64) -> i64` - set-bit count of the unsigned 64-bit reading of `x`.
