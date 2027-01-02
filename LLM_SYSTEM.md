@@ -86,7 +86,10 @@ return 0;
   `a[i]` reads, `a[i] = expr;` writes; literal indices are bounds-checked (`E3017`),
   dynamic indices are checked at run time and an out-of-range or negative index exits 3;
   a counted loop (`while i < N` with `i` non-negative at entry, only raised by literal
-  steps and `N` <= the array size) proves `a[i]` in bounds and drops the check (ADR-733).
+  steps and `N` <= the array size) proves `a[i]` in bounds and drops the check (ADR-733);
+  a guard-bounded decrement loop (`while j >= L && ...`, `j` seeded from a proven slot
+  minus a literal, only lowered by literal steps) proves its `a[j]`/`a[j + K]` accesses
+  the same way (ADR-752).
 - Runtime traps: flush buffered stdout, write `cairn: runtime error at <file>:<line>: <kind>`
   to stderr and exit 3 (ADR-743); `<file>` is the source base name and kinds are
   index out of range, slice index out of range, slice out of range, unaligned atomic access, divide by zero,

@@ -1030,6 +1030,62 @@ fn loop_body_increments_only(block: &crate::syntax::Block, slot: i64) -> bool {
     })
 }
 
+/// The guarded-decrement walk (ADR-752): every assignment to `slot` in
+/// non-looping code of `block` is a decrease by a non-negative literal, and a
+/// nested loop may not assign `slot` at all. Answers the largest decrement
+/// literal seen, 0 when the body never writes `slot`; `None` on any shape
+/// that could let the counter leave its entry range other than downward.
+fn loop_body_decrements(block: &crate::syntax::Block, slot: i64) -> Option<i64> {
+    let mut max = 0i64;
+    for statement in &block.statements {
+        match statement {
+            Stmt::Assign { slot: target, index, field, value, .. } if *target == slot => {
+                if index.is_some() || field.is_some() {
+                    return None;
+                }
+                let Expr::Binary { op, children, .. } =
+                    crate::optimize::peel_parens(Some(value)).unwrap()
+                else {
+                    return None;
+                };
+                if op.as_str() != "-" {
+                    return None;
+                }
+                let crate::syntax::ExprPair { left, right } = &**children;
+                let (Expr::Name { slot: found, .. }, Expr::IntLiteral { value, .. }) = (
+                    crate::optimize::peel_parens(Some(left)).unwrap(),
+                    crate::optimize::peel_parens(Some(right)).unwrap(),
+                ) else {
+                    return None;
+                };
+                if *found != slot || *value < 0 || *value >= i64::MAX as i128 {
+                    return None;
+                }
+                max = max.max(*value as i64);
+            }
+            Stmt::If { then_block, else_block, .. } => {
+                max = max.max(loop_body_decrements(then_block, slot)?);
+                if let Some(else_block) = else_block {
+                    max = max.max(loop_body_decrements(else_block, slot)?);
+                }
+            }
+            Stmt::Block(inner) => max = max.max(loop_body_decrements(inner, slot)?),
+            Stmt::While { body: inner, .. } | Stmt::For { body: inner, .. } => {
+                if block_assigns_slot(inner, slot) {
+                    return None;
+                }
+            }
+            Stmt::Match { arms, .. } => {
+                for arm in arms {
+                    max = max.max(loop_body_decrements(&arm.body, slot)?);
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(max)
+}
+
 /// Every slot a statement can write, recursively (for invalidating range
 /// facts after a compound statement).
 fn statement_written_slots(statement: &Stmt, out: &mut Vec<i64>) {
@@ -1276,7 +1332,9 @@ pub struct CodeGenerator<'a> {
     current_return_aggregate: i64,
     /// Counted-loop bounds facts (ADR-733): `(slot, lower, upper)` meaning the
     /// slot holds a value provably in `[lower, upper)` at this point of the
-    /// emitted code. Only facts with `lower >= 0` are ever inserted.
+    /// emitted code. The upper end is exclusive; the lower end may go negative
+    /// only through the ADR-752 shapes (the copy-subtract seed and the
+    /// guarded-decrement exit), and every consumer gates on lower >= 0 itself.
     range_facts: Vec<(i64, i64, i64)>,
     /// Basename of the source file, used in named runtime trap messages
     /// (ADR-743): only the file name, never the directory, so identical
@@ -4349,12 +4407,20 @@ impl<'a> CodeGenerator<'a> {
                 let mut written = Vec::new();
                 block_written_slots(body, &mut written);
                 let proof = self.counted_loop_proof(condition, body, *countdown);
+                let guard = if proof.is_none() {
+                    self.guarded_decrement_proof(condition, body)
+                } else {
+                    None
+                };
                 // A fact from before the loop does not hold inside it for a
                 // slot the loop writes: an earlier iteration may have changed
                 // it. The proof's own counter fact is set fresh below.
                 self.range_facts.retain(|(slot, _, _)| !written.contains(slot));
                 if let Some((slot, upper)) = proof {
                     self.set_range_fact(slot, 0, upper);
+                }
+                if let Some((slot, lit, upper, _)) = guard {
+                    self.set_range_fact(slot, lit, upper);
                 }
                 let plan = self.hoist_plans.get(&(statement as *const Stmt as usize)).cloned();
                 let saved = self.hoist_imm.clone();
@@ -4381,7 +4447,8 @@ impl<'a> CodeGenerator<'a> {
                 if !self.try_emit_rmw_vector(condition, body, homes)
                     && !self.try_emit_stdin_scan(condition, body, homes)
                     && !self.try_emit_halving_loop(condition, body, homes) {
-                    self.emit_while(condition, body, *countdown, homes);
+                    let guard_fact = guard.map(|(slot, lit, upper, _)| (slot, lit, upper));
+                    self.emit_while(condition, body, *countdown, homes, guard_fact);
                 }
                 self.hoist_imm = saved;
                 self.float_hoist_imm = float_saved;
@@ -4389,6 +4456,9 @@ impl<'a> CodeGenerator<'a> {
                 self.range_facts.retain(|(slot, _, _)| !written.contains(slot));
                 if let Some((slot, _)) = proof {
                     self.range_facts.push((slot, 0, i64::MAX));
+                }
+                if let Some((slot, _, upper, exit_lower)) = guard {
+                    self.range_facts.push((slot, exit_lower, upper));
                 }
             }
             Stmt::Break { .. } => {
@@ -4932,7 +5002,8 @@ impl<'a> CodeGenerator<'a> {
     }
 
     fn emit_while(&mut self, condition: &Expr, body: &crate::syntax::Block,
-                  countdown: bool, homes: &[(i64, &str)]) {
+                  countdown: bool, homes: &[(i64, &str)],
+                  guard_fact: Option<(i64, i64, i64)>) {
         let start = self.fresh("while.start");
         let end = self.fresh("while.end");
         self.emit_condition_polarity(condition, &end, homes, false);
@@ -4977,6 +5048,12 @@ impl<'a> CodeGenerator<'a> {
         self.rax_carries = None;
         self.break_targets.pop();
         self.continue_targets.pop();
+        // The latch re-emits the condition with the body-end facts; the
+        // guard's branch still runs first at run time, so its refinement
+        // holds for the later conjuncts here too (ADR-752).
+        if let Some((slot, lit, upper)) = guard_fact {
+            self.set_range_fact(slot, lit, upper);
+        }
         self.assembler.label(&latch);
         self.emit_condition_polarity(condition, &start, homes, true);
         self.assembler.label(&end);
@@ -11043,11 +11120,44 @@ Some((*slot, *index_slot))
         })
     }
 
-    /// The same proof for an index expression: only the plain loop counter
-    /// name qualifies; a computed index (`i + 1`) keeps its check.
+    /// The same proof for an index expression: the plain loop counter
+    /// qualifies, and so does a counter shifted by a non-negative literal -
+    /// the fact shifts with it (ADR-752); anything else keeps its check.
     fn bounds_proven_index(&self, index: &Expr, size: usize) -> bool {
         match crate::optimize::peel_parens(Some(index)).unwrap() {
             Expr::Name { slot, .. } => self.bounds_proven_slot(*slot, size),
+            Expr::Binary { op, children, .. } if op.as_str() == "+" || op.as_str() == "-" => {
+                use crate::syntax::ExprPair;
+                let ExprPair { left, right } = &**children;
+                let (slot, amount) = match (
+                    crate::optimize::peel_parens(Some(left)).unwrap(),
+                    crate::optimize::peel_parens(Some(right)).unwrap(),
+                ) {
+                    (Expr::Name { slot, .. }, Expr::IntLiteral { value, .. })
+                        if *value >= 0 && *value < i64::MAX as i128 =>
+                    {
+                        (*slot, *value as i64)
+                    }
+                    _ => return false,
+                };
+                self.range_facts
+                    .iter()
+                    .filter(|&&(fact, _, _)| fact == slot)
+                    .any(|&(_, lower, upper)| {
+                        let (lower, upper) = if op.as_str() == "+" {
+                            match (lower.checked_add(amount), upper.checked_add(amount)) {
+                                (Some(lower), Some(upper)) => (lower, upper),
+                                _ => return false,
+                            }
+                        } else {
+                            match (lower.checked_sub(amount), upper.checked_sub(amount)) {
+                                (Some(lower), Some(upper)) => (lower, upper),
+                                _ => return false,
+                            }
+                        };
+                        lower >= 0 && upper <= size as i64
+                    })
+            }
             _ => false,
         }
     }
@@ -11104,6 +11214,30 @@ Some((*slot, *index_slot))
                         .map(|&(_, lower, upper)| (lower, upper.saturating_add(amount)))
                 })
             }
+            Expr::Binary { op, children, .. } if op.as_str() == "-" => {
+                // `slot = other - k`: the exact interval shift (ADR-752). The
+                // lower end may go negative; every consumer gates on
+                // lower >= 0 itself, so a negative-lower fact is inert.
+                let ExprPair { left, right } = &**children;
+                match (
+                    crate::optimize::peel_parens(Some(left)).unwrap(),
+                    crate::optimize::peel_parens(Some(right)).unwrap(),
+                ) {
+                    (Expr::Name { slot: found, .. }, Expr::IntLiteral { value, .. })
+                        if *value >= 0 && *value < i64::MAX as i128 =>
+                    {
+                        self.range_facts
+                            .iter()
+                            .find(|(fact, _, _)| *fact == *found)
+                            .and_then(|&(_, lower, upper)| {
+                                let lower = lower.checked_sub(*value as i64)?;
+                                let upper = upper.checked_sub(*value as i64)?;
+                                Some((lower, upper))
+                            })
+                    }
+                    _ => None,
+                }
+            }
             _ => None,
         };
         self.range_facts.retain(|(fact, _, _)| *fact != slot);
@@ -11150,6 +11284,59 @@ Some((*slot, *index_slot))
             return None;
         }
         Some((*slot, *value as i64))
+    }
+
+    /// The guarded-decrement proof (ADR-752): `while slot >= lit && ...` (or
+    /// the flipped `lit <= slot`) with a non-negative literal guard as the
+    /// first conjunct, `slot` carrying an entry fact `(lo0, hi0)`, and every
+    /// body assignment to `slot` a decrease by a non-negative literal. Inside
+    /// the later conjuncts and the body `slot` is in `[lit, hi0)`; at the
+    /// exit `slot` is in `[min(lo0, lit - max_dec), hi0)`. Answers
+    /// `(slot, lit, hi0, exit_lower)`.
+    fn guarded_decrement_proof(
+        &self,
+        condition: &Expr,
+        body: &crate::syntax::Block,
+    ) -> Option<(i64, i64, i64, i64)> {
+        let Expr::Binary { op, children, .. } =
+            crate::optimize::peel_parens(Some(condition)).unwrap()
+        else {
+            return None;
+        };
+        if op.as_str() != "&&" {
+            return None;
+        }
+        let crate::syntax::ExprPair { left, right: _ } = &**children;
+        let Expr::Binary { op, children, .. } =
+            crate::optimize::peel_parens(Some(left)).unwrap()
+        else {
+            return None;
+        };
+        let crate::syntax::ExprPair { left: guard_left, right: guard_right } = &**children;
+        let (slot, lit) = match (
+            crate::optimize::peel_parens(Some(guard_left)).unwrap(),
+            crate::optimize::peel_parens(Some(guard_right)).unwrap(),
+        ) {
+            (Expr::Name { slot, .. }, Expr::IntLiteral { value, .. })
+                if op.as_str() == ">=" && *value >= 0 && *value < i64::MAX as i128 =>
+            {
+                (*slot, *value as i64)
+            }
+            (Expr::IntLiteral { value, .. }, Expr::Name { slot, .. })
+                if op.as_str() == "<=" && *value >= 0 && *value < i64::MAX as i128 =>
+            {
+                (*slot, *value as i64)
+            }
+            _ => return None,
+        };
+        let (entry_lower, upper) = self
+            .range_facts
+            .iter()
+            .find(|(fact, _, _)| *fact == slot)
+            .map(|&(_, lower, upper)| (lower, upper))?;
+        let max_dec = loop_body_decrements(body, slot)?;
+        let exit_lower = entry_lower.min(lit.saturating_sub(max_dec));
+        Some((slot, lit, upper, exit_lower))
     }
 
     /// Bump `rcx` bytes: address in rax, length in rdx; traps when exhausted.

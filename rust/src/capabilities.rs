@@ -661,7 +661,7 @@ fn capabilities() -> Json {
             ].to_vec())),
             ("element_count", Json::string("1 .. 65536 (E3014)")),
             ("index", Json::string("a[i]; literal indices bounds-checked at analysis time (E3017), dynamic indices checked at run time; out of range exits 3")),
-            ("bounds_elision", Json::string("a counted loop (while i < N, N positive literal; i non-negative at entry and only raised by non-negative literals, no nested loop assigning i) proves a[i] in bounds when N <= element count and skips the runtime check (ADR-733)")),
+            ("bounds_elision", Json::string("a counted loop (while i < N, N positive literal; i non-negative at entry and only raised by non-negative literals, no nested loop assigning i) proves a[i] in bounds when N <= element count and skips the runtime check (ADR-733); a guarded decrement loop (while j >= L && ..., L a non-negative literal as the first conjunct; j seeded from a proven slot minus a literal and only lowered by non-negative literal steps) proves its later conjuncts, body and post-loop accesses through j and j + K the same way (ADR-752)")),
         ])),
         ("semantics", object(vec![
             ("overflow", Json::string("wraps")),

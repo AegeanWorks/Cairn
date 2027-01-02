@@ -379,10 +379,12 @@ fn nested_counted_loops_elide_both_bounds_checks() {
     );
 }
 
-// An index expression that is not the plain loop counter (like `i + 1`)
-// is untouched by the proof and keeps its runtime check.
+// An index expression shifted by a literal from a proven counter is itself
+// proven: the counter's fact shifts with the literal (ADR-752). This
+// deliberately reverses the shape the test name kept before ADR-752, where
+// any computed index kept its runtime check.
 #[test]
-fn a_computed_index_inside_a_counted_loop_keeps_its_check() {
+fn a_computed_index_inside_a_counted_loop_elides_its_check() {
     let source = "fn main() -> i64 {\n\
         var a: [8]i64 = [0; 8];\n\
         var i: i64 = 0;\n\
@@ -394,5 +396,138 @@ fn a_computed_index_inside_a_counted_loop_keeps_its_check() {
     assert_eq!(run(source, "counted-computed-index", true), "0");
     assert_eq!(run(source, "counted-computed-index-raw", false), "0");
     let text = listing(source, "counted-computed-index-listing");
-    assert!(text.contains("bounds.ok."), "a computed index keeps its check:\n{text}");
+    assert!(
+        !text.contains("bounds.ok."),
+        "a literal-shifted index from a proven counter must elide its check:\n{text}"
+    );
+}
+
+// ADR-752: a guarded-decrement loop (`while j >= 0 && ...` where j is seeded
+// from a proven slot minus a literal and only lowered by literal steps)
+// proves the condition's later conjuncts and the body's `a[j]` and `a[j + K]`
+// accesses in bounds, and the exit state (the guard fails at or after
+// `lit - max_dec`, or the second conjunct fails with `j >= lit`) proves the
+// post-loop `a[j + K]`, so the checks are elided.
+#[test]
+fn a_guarded_decrement_loop_elides_its_bounds_checks() {
+    let source = "fn main() -> i64 {\n\
+        var a: [8]i64 = [0; 8];\n\
+        var seed: i64 = 12345;\n\
+        for i in 0..8 {\n\
+            seed = seed * 6364136223846793005 + 1442695040888963407;\n\
+            a[i] = (seed >> 33) & 1023;\n\
+        }\n\
+        var total: i64 = 0;\n\
+        for i in 1..8 {\n\
+            var key: i64 = a[i];\n\
+            var j: i64 = i - 1;\n\
+            while j >= 0 && a[j] > key {\n\
+                a[j + 1] = a[j];\n\
+                j = j - 1;\n\
+            }\n\
+            a[j + 1] = key;\n\
+            total = total + a[j + 1];\n\
+        }\n\
+        print(total);\n\
+        return 0;\n\
+    }";
+    assert_eq!(run(source, "elided-guarded-loop", true), "3113");
+    assert_eq!(run(source, "elided-guarded-loop-raw", false), "3113");
+    let text = listing(source, "elided-guarded-loop-listing");
+    assert!(
+        !text.contains("bounds.ok."),
+        "a guarded decrement loop over the array must elide its bounds checks:\n{text}"
+    );
+}
+
+// The proof refuses everything that could let the index leave the proven
+// range: a missing guard, a guard that is not the first conjunct, a body
+// that raises the counter or writes it twice, and a shift past the array.
+#[test]
+fn an_unproven_guarded_loop_keeps_its_bounds_checks() {
+    let no_guard = "fn main() -> i64 {\n\
+        var a: [8]i64 = [0; 8];\n\
+        var i: i64 = 8;\n\
+        var j: i64 = i - 1;\n\
+        while a[j] > 0 { j = j - 1; }\n\
+        return 0;\n\
+    }";
+    let text = listing(no_guard, "guarded-no-guard-listing");
+    assert!(text.contains("bounds.ok."), "a missing guard keeps its check:\n{text}");
+
+    let guard_not_first = "fn main() -> i64 {\n\
+        var a: [8]i64 = [0; 8];\n\
+        var i: i64 = 8;\n\
+        var j: i64 = i - 1;\n\
+        while a[j] > 0 && j >= 0 { j = j - 1; }\n\
+        return 0;\n\
+    }";
+    let text = listing(guard_not_first, "guarded-not-first-listing");
+    assert!(text.contains("bounds.ok."), "a guard that is not the first conjunct keeps its check:\n{text}");
+
+    let raised_counter = "fn main() -> i64 {\n\
+        var a: [8]i64 = [0; 8];\n\
+        var i: i64 = 8;\n\
+        var j: i64 = i - 1;\n\
+        while j >= 0 && a[j] > 0 { a[j + 1] = a[j]; j = j + 1; }\n\
+        return 0;\n\
+    }";
+    let text = listing(raised_counter, "guarded-raised-counter-listing");
+    assert!(text.contains("bounds.ok."), "a body that raises the counter keeps its check:\n{text}");
+
+    let extra_write = "fn main() -> i64 {\n\
+        var a: [8]i64 = [0; 8];\n\
+        var i: i64 = 8;\n\
+        var j: i64 = i - 1;\n\
+        while j >= 0 && a[j] > 0 { j = 5; a[j] = 0; }\n\
+        return 0;\n\
+    }";
+    let text = listing(extra_write, "guarded-extra-write-listing");
+    assert!(text.contains("bounds.ok."), "an extra counter write keeps its check:\n{text}");
+
+    let nested_loop = "fn main() -> i64 {\n\
+        var a: [8]i64 = [0; 8];\n\
+        var i: i64 = 8;\n\
+        var j: i64 = i - 1;\n\
+        while j >= 0 && a[j] > 0 { while j > 0 { j = j - 1; } }\n\
+        return 0;\n\
+    }";
+    let text = listing(nested_loop, "guarded-nested-loop-listing");
+    assert!(text.contains("bounds.ok."), "a nested loop writing the counter keeps its check:\n{text}");
+
+    let shift_past = "fn main() -> i64 {\n\
+        var a: [8]i64 = [0; 8];\n\
+        var i: i64 = 8;\n\
+        var j: i64 = i - 1;\n\
+        while j >= 0 && a[j + 9] > 0 { j = j - 1; }\n\
+        return 0;\n\
+    }";
+    assert_traps(shift_past, "guarded_shift_past");
+    let text = listing(shift_past, "guarded-shift-past-listing");
+    assert!(text.contains("bounds.ok."), "a shift past the array keeps its check:\n{text}");
+}
+
+// The post-loop store's proof covers the zero-iteration exit too: when the
+// guard fails on the first test, the counter keeps its entry value, and the
+// exit fact is the union of both exit arms. The counter's seed rides the
+// copy-subtract shape (`j = i - 9` from `i = 8`), so the entry fact carries
+// the negative lower end the union needs.
+#[test]
+fn a_guarded_loop_exit_covers_the_zero_iteration() {
+    let source = "fn main() -> i64 {\n\
+        var a: [8]i64 = [0; 8];\n\
+        var i: i64 = 8;\n\
+        var j: i64 = i - 9;\n\
+        while j >= 0 && a[j] > 0 { j = j - 1; }\n\
+        a[j + 1] = 42;\n\
+        print(a[0]);\n\
+        return 0;\n\
+    }";
+    assert_eq!(run(source, "guarded-zero-iter", true), "42");
+    assert_eq!(run(source, "guarded-zero-iter-raw", false), "42");
+    let text = listing(source, "guarded-zero-iter-listing");
+    assert!(
+        !text.contains("bounds.ok."),
+        "the zero-iteration exit must still prove the post-loop store:\n{text}"
+    );
 }

@@ -422,7 +422,7 @@ reduces a mismatch to a small failing program; `--test differential -- --ignored
 
 ## Performance, measured and honestly bounded
 
-Cairn emits direct machine code with no interpreter loop or GC; only dynamic fixed-array and slice indices are bounds-checked (a counted loop's proven `a[i]` is elided, ADR-733). The
+Cairn emits direct machine code with no interpreter loop or GC; only dynamic fixed-array and slice indices are bounds-checked (a counted loop's proven `a[i]` is elided, ADR-733; a guard-bounded decrement loop's `a[j]`/`a[j + K]` too, ADR-752). The
 generated code is one instruction per operation; the first six slots stay in registers.
 `benchmarks/run_benchmarks.py` reproduces every number below, adding baseline columns when a C,
 C++ or Rust compiler is on `PATH`.

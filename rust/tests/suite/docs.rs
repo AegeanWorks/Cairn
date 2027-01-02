@@ -516,16 +516,20 @@ fn capabilities_and_docs_publish_named_runtime_traps() {
 fn capabilities_and_docs_publish_bounds_check_elision() {
     let json = cairn_rs::capabilities::capabilities_json();
     assert!(json.contains("\"bounds_elision\": \"a counted loop (while i < N, N positive literal;"));
-    assert!(json.contains("proves a[i] in bounds when N <= element count and skips the runtime check (ADR-733)\""));
+    assert!(json.contains("proves a[i] in bounds when N <= element count and skips the runtime check (ADR-733);"));
+    assert!(json.contains("a guarded decrement loop (while j >= L && ..., L a non-negative literal as the first conjunct; j seeded from a proven slot minus a literal and only lowered by non-negative literal steps) proves its later conjuncts, body and post-loop accesses through j and j + K the same way (ADR-752)\""));
     let spec = spec();
     assert!(spec.contains("A counted loop proves `a[i]` in bounds without a runtime check (ADR-733)"));
     assert!(spec.contains("unless a counted loop proves `i < N <= count` (ADR-733)"));
+    assert!(spec.contains("A guarded decrement loop proves its own indices (ADR-752)"));
+    assert!(spec.contains("literal shift of a proven counter (`a[i + 1]`) inherits the shifted fact the same way (ADR-752)"));
     let card = std::fs::read_to_string(project_root().join("LLM_SYSTEM.md"))
         .expect("LLM_SYSTEM.md is the agent card");
     assert!(card.contains("proves `a[i]` in bounds and drops the check (ADR-733)"));
+    assert!(card.contains("proves its `a[j]`/`a[j + K]` accesses"));
     let readme = std::fs::read_to_string(project_root().join("README.md"))
         .expect("README.md is part of the contract");
-    assert!(readme.contains("(a counted loop's proven `a[i]` is elided, ADR-733)"));
+    assert!(readme.contains("(a counted loop's proven `a[i]` is elided, ADR-733; a guard-bounded decrement loop's `a[j]`/`a[j + K]` too, ADR-752)"));
 }
 
 #[test]

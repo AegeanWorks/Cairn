@@ -313,9 +313,18 @@ a[i] = expr;   store into element i
   with `N` a positive literal, `i` non-negative on loop entry, every assignment to `i` in
   the body a `i = i + k` raise by a non-negative literal `k`, and no nested loop assigning
   `i`. Inside the body `i` lies in `0 .. N-1`, so when `N` is at most the array's element
-  count the check for the plain index `a[i]` is not emitted. Any other shape - a computed
-  index (`a[i + 1]`), a non-literal step, a branch that resets `i`, a negative seed, or a
-  bound past the array - keeps the check.
+  count the check for the plain index `a[i]` is not emitted, and a
+  literal shift of a proven counter (`a[i + 1]`) inherits the shifted fact the same way (ADR-752).
+- A guarded decrement loop proves its own indices (ADR-752): `while j >= L && ...` with
+  `L` a non-negative literal as the first conjunct, `j` carrying an entry fact (a seed
+  like `j = i - k` from a proven `i`), and every assignment to `j` in the body a
+  `j = j - k` lower by a non-negative literal `k` with no nested loop assigning `j`. The
+  guard's short-circuit branch runs before every later conjunct and before the body, so
+  `j` lies in `L .. entry-upper` there and in `L-k .. entry-upper` after the loop; the
+  plain and literal-shifted indices `a[j]` and `a[j + K]` in the later conjuncts, the
+  body and the post-loop store are elided. Any shape outside both proofs - a missing or
+  non-first guard, a raise or double write of the counter, a variable step, a branch
+  that resets it, or a bound past the array - keeps the check.
 - A static element store writes its frame slot directly. A dynamic one writes through
   the scaled address; when the value is a literal or a name already in a register, that
   write is one memory-operand instruction, and otherwise the element address is parked
