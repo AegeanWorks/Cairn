@@ -15,7 +15,7 @@
 - **Total Python Source Lines**: `1932`
 - **Total Rust Types**: `55`
 - **Total Rust Public Functions**: `374`
-- **Total Rust Source Lines**: `52649`
+- **Total Rust Source Lines**: `52675`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`8` module(s)), rust (`83` module(s))
@@ -363,7 +363,7 @@
 - **Types**: `GroupedImport`, `ImportGroup`, `ImportLayout`
 - **Functions**: `align`, `directory_size`, `iat_bytes`, `import_blob`, `patch_imports`, `headers`, `linked_size`, `link`, `image_magic`, `image_section_count`
 
-### `rust/src/pipeline.rs` (262 lines)
+### `rust/src/pipeline.rs` (288 lines)
 > Explicit state machine for the compiler pipeline (architectural directive).
 - **Types**: `Stage`, `PipelineFacts`, `StageOutcome`, `Pipeline`
 - **Functions**: `next`, `is_terminal`, `label`, `apply`, `scan`, `new`, `advance`, `run`
