@@ -566,6 +566,7 @@ cairn/
 │   ├── limits-plan.md
 │   ├── media.json
 │   ├── project.json
+│   ├── proper-language-plan.md
 │   ├── reforge.json
 │   ├── task_ledger.json
 │   └── task_ledger_archive.jsonl
