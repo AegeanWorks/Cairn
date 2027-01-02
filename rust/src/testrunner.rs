@@ -9,6 +9,10 @@
 use crate::parser::parse;
 use crate::syntax::Program;
 
+/// The harness prints this last. Without it the program stopped early, so its
+/// exit code is a trap or an `exit`, not the number of failed tests.
+pub const COMPLETED: &str = "cairn-test: completed\n";
+
 /// The tests of one program and the `main` that drives them.
 pub struct Plan {
     pub names: Vec<String>,
@@ -51,6 +55,7 @@ pub fn plan_for(program: &Program) -> Result<Plan, String> {
             "    if {name}() == 0 {{ print_str(b\"ok {name}\\n\"); }} else {{ print_str(b\"FAIL {name}\\n\"); failures = failures + 1; }}\n"
         ));
     }
+    harness.push_str(&format!("    print_str(b\"{}\");\n", COMPLETED.escape_default()));
     // The failure count leaves the program as its exit code: 255 is the
     // largest code Windows reports, and a run that fails 255 tests is already
     // a red gate.
