@@ -139,7 +139,9 @@ fn main() -> i64 {
   builtins: `std::scalar` (`max_of/min_of/clamp_of<T>`), `std::num` (`is_even`, `is_odd`,
   `div_floor`, `div_ceil`, `mod_floor`, `median3`, `percent_of`), `std::outcome` (`is_ok`,
   `unwrap_or`, `code_or`), `std::bytes` (`is_blank`, `trim_span_len`), `std::sync` (`lock_acquire`/`lock_release`
-  spin lock). `lib/core.crn` is the self-hosted compiler core, separate from the stdlib.
+  spin lock) and `std::json` (`parse`/`stringify`/`get`/`has`/`len`/`val_at`/`as_*`/`from_*` —
+  one tagged i64 word per JSON value, parse errors carry a byte offset, duplicate keys keep
+  the last value, ADR-756). `lib/core.crn` is the self-hosted compiler core, separate from the stdlib.
 - **Operators**, C precedence: `|| && | ^ & == != < <= > >= << >> + - * / %`, unary `- ! ~`.
 - **Builtins**: `print(x)` writes the decimal form plus a newline and returns `x`;
   `print_char(c)` writes the low byte of `c`, `print_hex(x)` writes `x` in lowercase hex

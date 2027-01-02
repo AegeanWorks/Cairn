@@ -1,0 +1,556 @@
+// The JSON toolkit (ADR-756): parse, stringify and read back JSON documents
+// as ordinary Cairn values. Written over the builtin surface; the wave also
+// fixed four latent compiler defects its call shapes reached first (see
+// ADR-756 clause 2e).
+//
+// Representation contract:
+//
+//   A JSON value is one tagged `i64` word. The tag rides the top three bits
+//   (ushr 61): 0 null, 1 bool, 2 int, 3 float, 4 str handle, 5 object
+//   reference, 6 array reference, 7 parse error. The payload is the low 61
+//   bits: bool 0/1; int the exact `i64` sign-extended from 61 bits (a JSON
+//   number that does not fit in 61 bits parses as a float instead); str the
+//   ADR-755 handle; error the byte offset of the failure. A scalar root needs
+//   no store.
+//
+//   Each container parses into its own arena buffer, reserved from the input
+//   length so no push ever grows (and so no captured address can move): the
+//   region is the children in document order followed by the member count as
+//   the LAST word - an object's children are `(key_handle, value_word)` pairs,
+//   an array's are bare value words - and the container word's payload is the
+//   count word's own address. Readers recover child `j` by walking backward
+//   from the payload with `slice_from` + `bytes_read_i64_le`; reading never
+//   mutates. Duplicate object keys overwrite the earlier pair in place; the
+//   last value wins.
+//
+//   Floats are boxed in a tiny arena buffer of their own: 8 little-endian
+//   IEEE-754 bytes, the tag-3 payload is the box's address, `as_float` reads
+//   it back. Lossless, and the box lives exactly as long as the arena.
+//
+//   Object keys compare by CONTENT (`str_eq`), never by handle: members are
+//   read through `get`/`has`/`len`/`key_at`/`val_at`, not `map_get`.
+//
+//   Failure is a value, not a trap: malformed input answers the tag-7 word
+//   with the byte offset of the first offending byte; `error_offset` decides.
+//   Nesting is bounded at 64 containers. The store and every arena string in
+//   it live until `arena_reset`; a tree is immutable.
+//
+// Consume through the std package: `std::json::parse(...)` or
+// `use std::json::parse;`.
+
+struct JOut { value: i64, pos: i64 }
+
+fn tag_of(v: i64) -> i64 {
+    return ushr(v, 61);
+}
+
+fn pay(v: i64) -> i64 {
+    return v & 2305843009213693951;
+}
+
+fn mk(tag: i64, payload: i64) -> i64 {
+    return tag * 2305843009213693952 + (payload & 2305843009213693951);
+}
+
+fn sgn61(v: i64) -> i64 {
+    let p: i64 = pay(v);
+    if p >= 1152921504606846976 {
+        return p - 2305843009213693952;
+    }
+    return p;
+}
+
+fn read_at(addr: i64) -> i64 {
+    return bytes_read_i64_le(slice_from(addr, 8), 0);
+}
+
+// ---------- the public tag surface ----------
+
+pub fn kind(v: i64) -> i64 {
+    return tag_of(v);
+}
+
+pub fn is_null(v: i64) -> i64 {
+    if tag_of(v) == 0 { return 1; }
+    return 0;
+}
+
+pub fn error_offset(v: i64) -> i64 {
+    if tag_of(v) == 7 { return pay(v); }
+    return -1;
+}
+
+pub fn as_int(v: i64) -> i64 {
+    if tag_of(v) == 2 { return sgn61(v); }
+    return 0;
+}
+
+pub fn as_bool(v: i64) -> i64 {
+    if tag_of(v) == 1 { return pay(v); }
+    return 0;
+}
+
+pub fn as_float(v: i64) -> f64 {
+    if tag_of(v) == 3 {
+        let view: []u8 = slice_from(pay(v), 8);
+        return bytes_read_f64_le(view, 0);
+    }
+    return 0.0;
+}
+
+pub fn as_str(v: i64) -> str {
+    if tag_of(v) == 4 { return pay(v) as str; }
+    return "";
+}
+
+// ---------- the builders ----------
+
+pub fn from_null() -> i64 {
+    return 0;
+}
+
+pub fn from_bool(b: i64) -> i64 {
+    if b == 0 { return mk(1, 0); }
+    return mk(1, 1);
+}
+
+pub fn from_int(n: i64) -> i64 {
+    return mk(2, n);
+}
+
+pub fn from_float(x: f64) -> i64 {
+    var b: Buf = buf_new(16);
+    b = buf_push_f64_le(b, x);
+    let view: []u8 = buf_view(b);
+    return mk(3, slice_data(view));
+}
+
+pub fn from_str(s: str) -> i64 {
+    return mk(4, s as i64);
+}
+
+// ---------- the parser ----------
+
+fn is_ws(byte: i64) -> i64 {
+    if byte == 32 { return 1; }
+    if byte == 9 { return 1; }
+    if byte == 10 { return 1; }
+    if byte == 13 { return 1; }
+    return 0;
+}
+
+fn skip_ws(text: str, pos: i64) -> i64 {
+    var i: i64 = pos;
+    while is_ws(str_byte(text, i)) == 1 {
+        i = i + 1;
+    }
+    return i;
+}
+
+fn j_err(pos: i64) -> JOut {
+    let out: JOut = JOut(mk(7, pos), pos);
+    return out;
+}
+
+fn lit(text: str, pos: i64, want: str) -> i64 {
+    var i: i64 = 0;
+    while i < str_len(want) {
+        if str_byte(text, pos + i) != str_byte(want, i) { return 0; }
+        i = i + 1;
+    }
+    return 1;
+}
+
+pub fn parse(text: str) -> i64 {
+    let out: JOut = j_value(text, skip_ws(text, 0), 0);
+    if tag_of(out.value) == 7 { return out.value; }
+    let end: i64 = skip_ws(text, out.pos);
+    if str_byte(text, end) != -1 { return mk(7, end); }
+    return out.value;
+}
+
+fn j_value(text: str, pos: i64, depth: i64) -> JOut {
+    if depth >= 64 { return j_err(pos); }
+    let b: i64 = str_byte(text, pos);
+    if b == 123 { return j_object(text, pos + 1, depth + 1); }
+    if b == 91 { return j_array(text, pos + 1, depth + 1); }
+    if b == 34 { return j_string(text, pos + 1); }
+    if b == 116 { return j_keyword(text, pos, "true", mk(1, 1)); }
+    if b == 102 { return j_keyword(text, pos, "false", mk(1, 0)); }
+    if b == 110 { return j_keyword(text, pos, "null", 0); }
+    if b == 45 { return j_number(text, pos); }
+    if b >= 48 && b <= 57 { return j_number(text, pos); }
+    return j_err(pos);
+}
+
+fn j_keyword(text: str, pos: i64, word: str, value: i64) -> JOut {
+    if lit(text, pos, word) == 1 {
+        let out: JOut = JOut(value, pos + str_len(word));
+        return out;
+    }
+    return j_err(pos);
+}
+
+// The string body: pos is after the opening quote. The scan steps over
+// backslash escapes, so an escaped quote never closes the string; the raw
+// span (without quotes) unescapes through `bytes_json_unescape`, whose empty
+// answer rejects everything except the genuinely empty body.
+fn j_string(text: str, pos: i64) -> JOut {
+    var i: i64 = pos;
+    while 1 == 1 {
+        let b: i64 = str_byte(text, i);
+        if b == -1 { return j_err(i); }
+        if b == 34 { break; }
+        if b == 92 {
+            i = i + 2;
+        } else {
+            i = i + 1;
+        }
+    }
+    let raw: str = str_slice(text, pos, i);
+    var holder: Buf = buf_new(str_len(raw) + 1);
+    holder = buf_push_str(holder, raw);
+    let out: []u8 = bytes_json_unescape(buf_view(holder));
+    if slice_len(out) == 0 && i != pos {
+        return j_err(pos);
+    }
+    let word: JOut = JOut(mk(4, str_from_bytes(out) as i64), i + 1);
+    return word;
+}
+
+// A number: optional '-', digits, optional fraction, optional e/E exponent.
+// The integer mantissa stays exact while it fits in i64 (switching to an
+// f64 accumulator past i64::MAX/10); a fraction or exponent makes the value
+// a boxed float. Exponents clamp at +-400: f64 answers inf or 0.0 beyond.
+fn j_number(text: str, pos: i64) -> JOut {
+    var i: i64 = pos;
+    var neg: i64 = 0;
+    if str_byte(text, i) == 45 {
+        neg = 1;
+        i = i + 1;
+    }
+    var mant: i64 = 0;
+    var acc: f64 = 0.0;
+    var overflow: i64 = 0;
+    var digits: i64 = 0;
+    var frac_count: i64 = 0;
+    var is_float: i64 = 0;
+    while 1 == 1 {
+        let db: i64 = str_byte(text, i);
+        if db < 48 || db > 57 { break; }
+        digits = digits + 1;
+        if overflow == 0 {
+            if mant > 922337203685477580 {
+                overflow = 1;
+                acc = mant as f64 * 10.0 + (db - 48) as f64;
+            } else {
+                mant = mant * 10 + (db - 48);
+            }
+        } else {
+            acc = acc * 10.0 + (db - 48) as f64;
+        }
+        i = i + 1;
+    }
+    if str_byte(text, i) == 46 {
+        is_float = 1;
+        i = i + 1;
+        while 1 == 1 {
+            let fb: i64 = str_byte(text, i);
+            if fb < 48 || fb > 57 { break; }
+            digits = digits + 1;
+            frac_count = frac_count + 1;
+            if overflow == 0 {
+                if mant > 922337203685477580 {
+                    overflow = 1;
+                    acc = mant as f64 * 10.0 + (fb - 48) as f64;
+                } else {
+                    mant = mant * 10 + (fb - 48);
+                }
+            } else {
+                acc = acc * 10.0 + (fb - 48) as f64;
+            }
+            i = i + 1;
+        }
+    }
+    var exp: i64 = 0;
+    let eb: i64 = str_byte(text, i);
+    if eb == 101 || eb == 69 {
+        is_float = 1;
+        i = i + 1;
+        var eneg: i64 = 0;
+        if str_byte(text, i) == 43 {
+            i = i + 1;
+        } else if str_byte(text, i) == 45 {
+            eneg = 1;
+            i = i + 1;
+        }
+        var edigits: i64 = 0;
+        while 1 == 1 {
+            let xb: i64 = str_byte(text, i);
+            if xb < 48 || xb > 57 { break; }
+            edigits = edigits + 1;
+            if exp <= 400 { exp = exp * 10 + (xb - 48); }
+            i = i + 1;
+        }
+        if edigits == 0 { return j_err(pos); }
+        if eneg == 1 { exp = -exp; }
+    }
+    if digits == 0 { return j_err(pos); }
+    if is_float == 0 {
+        if neg == 1 { mant = -mant; }
+        if mant >= 1152921504606846976 || mant < -1152921504606846976 {
+            let wide: JOut = JOut(from_float(mant as f64), i);
+            return wide;
+        }
+        let exact: JOut = JOut(mk(2, mant), i);
+        return exact;
+    }
+    var x: f64 = 0.0;
+    if overflow == 1 {
+        x = acc;
+    } else {
+        x = mant as f64;
+    }
+    var k: i64 = 0;
+    while k < frac_count {
+        x = x / 10.0;
+        k = k + 1;
+    }
+    if exp > 0 {
+        if exp > 400 {
+            if x != 0.0 { x = x * 1.0e308 * 10.0; }
+        } else {
+            k = 0;
+            while k < exp {
+                x = x * 10.0;
+                k = k + 1;
+            }
+        }
+    } else if exp < 0 {
+        if exp < -400 {
+            x = 0.0;
+        } else {
+            k = 0;
+            while k > exp {
+                x = x / 10.0;
+                k = k - 1;
+            }
+        }
+    }
+    if neg == 1 { x = -x; }
+    let boxed: JOut = JOut(from_float(x), i);
+    return boxed;
+}
+
+// ---------- containers ----------
+
+// pos is after '{'. The region is [key, value]...[count]; the count word is
+// pushed last, so the container's payload - the count word's address - is
+// computed from the finished buffer and no write-back is ever needed.
+fn j_object(text: str, pos: i64, depth: i64) -> JOut {
+    var b: Buf = buf_new(str_len(text) * 4 + 16);
+    var count: i64 = 0;
+    var i: i64 = skip_ws(text, pos);
+    while 1 == 1 {
+        let c: i64 = str_byte(text, i);
+        if c == 125 {
+            i = i + 1;
+            break;
+        }
+        if count > 0 {
+            if c != 44 { return j_err(i); }
+            i = skip_ws(text, i + 1);
+            if str_byte(text, i) == 125 { return j_err(i); }
+        }
+        if str_byte(text, i) != 34 { return j_err(i); }
+        let key: JOut = j_string(text, i + 1);
+        if tag_of(key.value) == 7 { return key; }
+        let colon: i64 = skip_ws(text, key.pos);
+        if str_byte(text, colon) != 58 { return j_err(colon); }
+        let val: JOut = j_value(text, skip_ws(text, colon + 1), depth);
+        if tag_of(val.value) == 7 { return val; }
+        let bview: []u8 = buf_view(b);
+        let dup: i64 = region_find_key(slice_data(bview), count, key.value);
+        if dup < 0 {
+            b = buf_push_i64_le(b, key.value);
+            b = buf_push_i64_le(b, val.value);
+            count = count + 1;
+        } else {
+            b = buf_set_u64_le(b, dup, val.value);
+        }
+        i = skip_ws(text, val.pos);
+    }
+    b = buf_push_i64_le(b, count);
+    let final_len: i64 = buf_len(b);
+    let view: []u8 = buf_view(b);
+    let here: i64 = slice_data(view) + final_len - 8;
+    let word: JOut = JOut(mk(5, here), i);
+    return word;
+}
+
+// The byte offset (within the buffer's image) of an existing member's value
+// word whose key matches, or -1. Keys compare by content.
+fn region_find_key(base: i64, count: i64, key: i64) -> i64 {
+    if count == 0 { return -1; }
+    var j: i64 = 0;
+    while j < count {
+        let key_addr: i64 = base + j * 16;
+        let stored: i64 = read_at(key_addr);
+        let same: i64 = str_eq(pay(stored) as str, pay(key) as str);
+        if same == 1 {
+            return j * 16 + 8;
+        }
+        j = j + 1;
+    }
+    return -1;
+}
+
+
+// pos is after '['. The region is [value]...[count].
+fn j_array(text: str, pos: i64, depth: i64) -> JOut {
+    var b: Buf = buf_new(str_len(text) * 4 + 16);
+    var count: i64 = 0;
+    var i: i64 = skip_ws(text, pos);
+    while 1 == 1 {
+        let c: i64 = str_byte(text, i);
+        if c == 93 {
+            i = i + 1;
+            break;
+        }
+        if count > 0 {
+            if c != 44 { return j_err(i); }
+            i = skip_ws(text, i + 1);
+            if str_byte(text, i) == 93 { return j_err(i); }
+        }
+        let val: JOut = j_value(text, i, depth);
+        if tag_of(val.value) == 7 { return val; }
+        b = buf_push_i64_le(b, val.value);
+        count = count + 1;
+        i = skip_ws(text, val.pos);
+    }
+    b = buf_push_i64_le(b, count);
+    let final_len: i64 = buf_len(b);
+    let view: []u8 = buf_view(b);
+    let here: i64 = slice_data(view) + final_len - 8;
+    let word: JOut = JOut(mk(6, here), i);
+    return word;
+}
+
+// ---------- the readers ----------
+
+pub fn len(v: i64) -> i64 {
+    let t: i64 = tag_of(v);
+    if t == 5 || t == 6 { return read_at(pay(v)); }
+    return 0;
+}
+
+pub fn array_len(v: i64) -> i64 {
+    return len(v);
+}
+
+pub fn get(obj: i64, key: str) -> i64 {
+    if tag_of(obj) != 5 { return 0; }
+    let here: i64 = pay(obj);
+    let count: i64 = read_at(here);
+    var j: i64 = 0;
+    while j < count {
+        let key_addr: i64 = here - (count - j) * 16;
+        if str_eq(pay(read_at(key_addr)) as str, key) == 1 {
+            return read_at(key_addr + 8);
+        }
+        j = j + 1;
+    }
+    return 0;
+}
+
+pub fn has(obj: i64, key: str) -> i64 {
+    if tag_of(obj) != 5 { return 0; }
+    let here: i64 = pay(obj);
+    let count: i64 = read_at(here);
+    var j: i64 = 0;
+    while j < count {
+        let key_addr: i64 = here - (count - j) * 16;
+        let stored: i64 = read_at(key_addr);
+        let eq: i64 = str_eq(pay(stored) as str, key);
+        if eq == 1 { return 1; }
+        j = j + 1;
+    }
+    return 0;
+}
+
+
+pub fn key_at(obj: i64, index: i64) -> str {
+    if tag_of(obj) != 5 { return ""; }
+    let here: i64 = pay(obj);
+    let count: i64 = read_at(here);
+    if index < 0 || index >= count { return ""; }
+    return pay(read_at(here - (count - index) * 16)) as str;
+}
+
+pub fn val_at(v: i64, index: i64) -> i64 {
+    let t: i64 = tag_of(v);
+    if t != 5 && t != 6 { return 0; }
+    let here: i64 = pay(v);
+    let count: i64 = read_at(here);
+    if index < 0 || index >= count { return 0; }
+    if t == 5 { return read_at(here - (count - index) * 16 + 8); }
+    return read_at(here - (count - index) * 8);
+}
+
+// ---------- stringify ----------
+
+// Canonical compact JSON: no spaces, object keys in document order, floats
+// at exactly six decimals (the ADR-755 renderer, matching print_float).
+pub fn stringify(v: i64) -> str {
+    var b: Buf = buf_new(64);
+    b = write_value(b, v, 0);
+    let view: []u8 = buf_view(b);
+    return str_from_bytes(view);
+}
+
+fn write_value(b: Buf, v: i64, depth: i64) -> Buf {
+    let t: i64 = tag_of(v);
+    if t == 0 { return buf_push_str(b, "null"); }
+    if t == 1 {
+        if pay(v) == 0 { return buf_push_str(b, "false"); }
+        return buf_push_str(b, "true");
+    }
+    if t == 2 { return buf_push_str(b, str_from_i64(sgn61(v))); }
+    if t == 3 { return buf_push_str(b, str_from_f64(as_float(v), 6)); }
+    if t == 4 {
+        let s: str = pay(v) as str;
+        var holder: Buf = buf_new(str_len(s) + 1);
+        holder = buf_push_str(holder, s);
+        let escaped: []u8 = bytes_json_escape(buf_view(holder));
+        b = buf_push(b, 34);
+        b = buf_push_str(b, str_from_bytes(escaped));
+        return buf_push(b, 34);
+    }
+    if t == 5 || t == 6 {
+        if depth >= 64 { return buf_push_str(b, "null"); }
+        let here: i64 = pay(v);
+        let count: i64 = read_at(here);
+        if t == 6 {
+            b = buf_push(b, 91);
+            var ja: i64 = 0;
+            while ja < count {
+                if ja > 0 { b = buf_push(b, 44); }
+                b = write_value(b, read_at(here - (count - ja) * 8), depth + 1);
+                ja = ja + 1;
+            }
+            return buf_push(b, 93);
+        }
+        b = buf_push(b, 123);
+        var jo: i64 = 0;
+        while jo < count {
+            if jo > 0 { b = buf_push(b, 44); }
+            let key_addr: i64 = here - (count - jo) * 16;
+            b = write_value(b, mk(4, read_at(key_addr)), depth + 1);
+            b = buf_push(b, 58);
+            b = write_value(b, read_at(key_addr + 8), depth + 1);
+            jo = jo + 1;
+        }
+        return buf_push(b, 125);
+    }
+    return buf_push_str(b, "null");
+}

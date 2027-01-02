@@ -1771,21 +1771,15 @@ impl Parser {
         while self.peek().is_keyword("as") {
             let as_token = self.advance();
             let (_, type_name) = self.parse_type(false, false)?;
-            if type_name == "str" {
-                return Err(fail(
-                    "E3055",
-                    "a cast cannot produce a str",
-                    "Assign the value to a str binding, or build one with the str constructors (ADR-755).",
-                    as_token.span,
-                    &self.path,
-                ));
-            }
             let to_float = type_name == "f64";
             left = Expr::Cast {
                 span: Span::join(left.span(), as_token.span),
                 inner: Box::new(left),
                 to_float,
                 from_float: false,
+                // `as str` is the ADR-756 handle bridge: an identity
+                // reinterpret of the word, with the heap-pointer trust.
+                to_str: type_name == "str",
                 to_width: match type_name.as_str() { "u8" => 1, "u32" => 2, "u64" => 3, _ => 0 },
             };
         }

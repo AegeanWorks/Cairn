@@ -89,7 +89,7 @@ pub enum Expr {
     /// `expr as f64`, `expr as i64` or `expr as usize`: the only conversion.
     /// `to_float` is the target; `from_float` is filled by semantic analysis so
     /// codegen can tell an f64-to-integer cast from an integer identity cast.
-    Cast { span: Span, inner: Box<Expr>, to_float: bool, from_float: bool, to_width: u8 },
+    Cast { span: Span, inner: Box<Expr>, to_float: bool, from_float: bool, to_str: bool, to_width: u8 },
     /// `expr?`: an Outcome propagation. Semantic analysis allows it only as the
     /// whole initializer of an i64 binding in a function returning Outcome
     /// (ADR-730); codegen unwraps an Ok payload or returns the Err outcome.

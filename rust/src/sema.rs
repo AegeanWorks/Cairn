@@ -2104,9 +2104,18 @@ impl Analyzer {
                                 && binding.enum_id == enum_id.unwrap_or(NO_ENUM)
                         }),
                         Expr::EnumLiteral { .. } => true,
-                        Expr::Call { name: callee, .. } => self.returns.get(callee.as_ref())
-                            .is_some_and(|declared| *declared == self.current_return)
-                            || self.builtin_return(callee.as_ref()) == Some(self.current_return.as_str()),
+                        Expr::Call { name: callee, .. } => {
+                            // A same-module call names its callee bare while
+                            // the returns table keys the qualified name
+                            // (ADR-739); resolve before the lookup.
+                            let key = self.resolve_scoped_name(callee.as_ref());
+                            let looked = match key.as_deref() {
+                                Some(qualified) => self.returns.get(qualified).cloned(),
+                                None => self.returns.get(callee.as_ref()).cloned(),
+                            };
+                            looked.is_some_and(|declared| declared == self.current_return)
+                                || self.builtin_return(callee.as_ref()) == Some(self.current_return.as_str())
+                        }
                         _ => false,
                     };
                     if !acceptable {
@@ -3221,7 +3230,15 @@ impl Analyzer {
                         other.struct_id == binding.struct_id && other.enum_id == binding.enum_id
                     }),
                     Expr::Call { name: callee, .. } => want.as_ref().is_some_and(|want| {
-                        self.returns.get(callee.as_ref()).is_some_and(|declared| declared == want.as_ref())
+                        // A same-module call names its callee bare while the
+                        // returns table keys the qualified name (ADR-739);
+                        // resolve before the lookup.
+                        let key = self.resolve_scoped_name(callee.as_ref());
+                        let looked = match key.as_deref() {
+                            Some(qualified) => self.returns.get(qualified).cloned(),
+                            None => self.returns.get(callee.as_ref()).cloned(),
+                        };
+                        looked.is_some_and(|declared| declared == *want.as_ref())
                             || self.builtin_return(callee.as_ref()) == Some(want.as_ref())
                     }),
                     _ => false,
@@ -3893,6 +3910,7 @@ impl Analyzer {
             Expr::IndirectCall { signature, .. } => {
                 fn_signature_parts(signature).is_some_and(|(_, ret)| ret == "str")
             }
+            Expr::Cast { to_str, .. } => *to_str,
             _ => false,
         }
     }
@@ -4941,32 +4959,100 @@ fn apply_block_type_uses(uses: &[UseDecl], module: &str, block: &mut Block) {
 /// collected (ADR-740): struct fields, enum payloads, function signatures and
 /// local binding annotations. Value-position names resolve in sema where
 /// local bindings are visible and can shadow the alias.
-fn apply_type_uses(program: &mut Program) {
-    if program.uses.is_empty() {
+/// Qualify a bare type annotation to the enclosing module's member when one
+/// exists (ADR-739): inside `std::json`, the annotation `JOut` names
+/// `std::json::JOut`. The struct and enum tables key qualified names, so an
+/// unqualified local annotation would answer no aggregate at all and every
+/// return of such a binding would report E3038. Walks the module scopes
+/// innermost first; an already-qualified, scalar, slice, pointer or function
+/// type keeps its meaning.
+fn qualify_scoped_type_name(module: &str, type_name: &mut String, declared: &std::collections::HashSet<String>) {
+    if type_name.contains("::")
+        || is_scalar_type_name(type_name)
+        || type_name.starts_with("[]")
+        || type_name.starts_with("fn(")
+        || type_name.starts_with('*')
+    {
         return;
     }
-    let uses = program.uses.clone();
-    for declared in &mut program.structs {
-        let module = module_of(&declared.name).to_string();
-        for field in &mut declared.fields {
-            rewrite_type_name_with_uses(&uses, &module, &mut field.type_name);
+    let mut scope = module;
+    loop {
+        let candidate = if scope.is_empty() {
+            type_name.clone()
+        } else {
+            format!("{scope}::{type_name}")
+        };
+        if declared.contains(&candidate) {
+            *type_name = candidate;
+            return;
+        }
+        match scope.rfind("::") {
+            Some(index) => scope = &scope[..index],
+            None => return,
         }
     }
-    for declared in &mut program.enums {
-        let module = module_of(&declared.name).to_string();
-        for variant in &mut declared.variants {
+}
+
+fn apply_type_uses(program: &mut Program) {
+    let uses = program.uses.clone();
+    let declared: std::collections::HashSet<String> = program.structs.iter().map(|s| s.name.to_string())
+        .chain(program.enums.iter().map(|e| e.name.to_string())).collect();
+    if uses.is_empty() && declared.is_empty() {
+        return;
+    }
+    for declared_struct in &mut program.structs {
+        let module = module_of(&declared_struct.name).to_string();
+        for field in &mut declared_struct.fields {
+            rewrite_type_name_with_uses(&uses, &module, &mut field.type_name);
+            qualify_scoped_type_name(&module, &mut field.type_name, &declared);
+        }
+    }
+    for declared_enum in &mut program.enums {
+        let module = module_of(&declared_enum.name).to_string();
+        for variant in &mut declared_enum.variants {
             for type_name in &mut variant.payload {
                 rewrite_type_name_with_uses(&uses, &module, type_name);
+                qualify_scoped_type_name(&module, type_name, &declared);
             }
         }
     }
     for function in &mut program.functions {
         let module = module_of(&function.name).to_string();
         rewrite_type_name_with_uses(&uses, &module, &mut function.return_type);
+        qualify_scoped_type_name(&module, &mut function.return_type, &declared);
         for parameter in &mut function.parameters {
             rewrite_type_name_with_uses(&uses, &module, &mut parameter.type_name);
+            qualify_scoped_type_name(&module, &mut parameter.type_name, &declared);
         }
         apply_block_type_uses(&uses, &module, &mut function.body);
+        apply_block_type_scopes(&module, &mut function.body, &declared);
+    }
+}
+
+/// The scoped-qualification half of the type-annotation pass: same walk as
+/// `apply_block_type_uses`, resolving bare annotations to the enclosing
+/// module's declared aggregates.
+fn apply_block_type_scopes(module: &str, block: &mut Block, declared: &std::collections::HashSet<String>) {
+    for statement in &mut block.statements {
+        match statement {
+            Stmt::Let { type_name, .. } => qualify_scoped_type_name(module, type_name, declared),
+            Stmt::If { then_block, else_block, .. } => {
+                apply_block_type_scopes(module, then_block, declared);
+                if let Some(other) = else_block {
+                    apply_block_type_scopes(module, other, declared);
+                }
+            }
+            Stmt::While { body, .. } | Stmt::For { body, .. } => {
+                apply_block_type_scopes(module, body, declared);
+            }
+            Stmt::Block(inner) => apply_block_type_scopes(module, inner, declared),
+            Stmt::Match { arms, .. } => {
+                for arm in arms {
+                    apply_block_type_scopes(module, &mut arm.body, declared);
+                }
+            }
+            _ => {}
+        }
     }
 }
 

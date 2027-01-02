@@ -363,8 +363,8 @@ impl Optimizer {
                     children: Box::new(crate::syntax::ExprPair {
                         left: self.expression(left), right: self.expression(right) }) }
             }
-            Expr::Cast { span, inner, to_float, from_float, to_width } => Expr::Cast {
-                span: *span, inner: Box::new(self.expression(inner)), to_float: *to_float, from_float: *from_float, to_width: *to_width,
+            Expr::Cast { span, inner, to_float, from_float, to_str, to_width } => Expr::Cast {
+                span: *span, inner: Box::new(self.expression(inner)), to_float: *to_float, from_float: *from_float, to_str: *to_str, to_width: *to_width,
             },
             other => other.clone(),
         }
@@ -2413,10 +2413,10 @@ fn clone_with_literal(expression: &Expr, slot: i64, value: i128) -> Expr {
                 }),
             }
         }
-        Expr::Cast { span, inner, to_float, from_float, to_width } => Expr::Cast {
+        Expr::Cast { span, inner, to_float, from_float, to_str, to_width } => Expr::Cast {
             span: *span,
             inner: Box::new(clone_with_literal(inner, slot, value)),
-            to_float: *to_float, from_float: *from_float, to_width: *to_width,
+            to_float: *to_float, from_float: *from_float, to_str: *to_str, to_width: *to_width,
         },
     }
 }
@@ -2864,10 +2864,10 @@ fn substitute_parameters(expression: &Expr, substitutions: &SmallMap<i64, Expr>)
             children: Box::new(crate::syntax::ExprPair {
                 left: substitute_parameters(&children.left, substitutions),
                 right: substitute_parameters(&children.right, substitutions) }) },
-        Expr::Cast { span, inner, to_float, from_float, to_width } => Expr::Cast {
+        Expr::Cast { span, inner, to_float, from_float, to_str, to_width } => Expr::Cast {
             span: *span,
             inner: Box::new(substitute_parameters(inner, substitutions)),
-            to_float: *to_float, from_float: *from_float, to_width: *to_width,
+            to_float: *to_float, from_float: *from_float, to_str: *to_str, to_width: *to_width,
         },
         // A function-value parameter read as an indirect call's pointer
         // (ADR-737): a named function becomes a direct call, a function

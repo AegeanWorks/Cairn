@@ -160,7 +160,7 @@ are not heap objects). `str` names a scalar wherever scalars are accepted: local
 parameters, returns, struct fields, enum payloads, arrays `[N]str` and slices
 `[]str`. `str` and the other scalars never mix implicitly: a `str` where another
 type is required is `E3054`, a scalar where `str` is required is `E3055`; there is
-no `expr as str`. String comparison goes through `str_eq`/`str_cmp` (the operators
+and the only crossing is the explicit `expr as str` / `str as i64` identity reinterpret (ADR-756's handle bridge: the word is unchanged, and a word that is not a real handle makes later string reads undefined). String comparison goes through `str_eq`/`str_cmp` (the operators
 take no `str`), constants stay integer-only, and byte data keeps `b"..."` `[]u8`
 slices. Besides the scalars the type surface is: arrays `[N]T` (homogeneous,
 `T` one of the seven scalar types, §5.2), checked slices `[]T`, structs
@@ -537,14 +537,23 @@ object of `cairn-rs capabilities --json`; `README.md` gives every name and its m
 The entries below are the original core and the forms the manifest cannot express.
 
 A user standard library package lives in `lib/std` (ADR-742): `cairn.toml` names it
-`std` (version `0.1.0`, no dependencies) and its root `std.crn` declares five public
+`std` (version `0.1.0`, no dependencies) and its root `std.crn` declares six public
 modules of ordinary Cairn functions written over the builtin surface: `std::scalar`
 (generic `max_of<T>`, `min_of<T>`, `clamp_of<T>`), `std::num` (`is_even`, `is_odd`,
 `div_floor`, `div_ceil`, `mod_floor`, `median3`, `percent_of`; division by zero answers
 `0`), `std::outcome` (`is_ok`, `unwrap_or`, `code_or`), `std::bytes` (`is_blank`,
-`trim_span_len`) and `std::sync` (`lock_acquire`, `lock_release`, a spin lock over the
-atomic builtins, ADR-746). A program uses it with a local path dependency
-`std = { path = "path/to/cairn/lib/std" }` in `cairn.toml`; the compiler core
+`trim_span_len`), `std::sync` (`lock_acquire`, `lock_release`, a spin lock over the
+atomic builtins, ADR-746) and `std::json` (ADR-756): every JSON value is one tagged
+i64 word, `parse` answers the root word or a parse error whose byte offset
+`error_offset` reads, `kind` and `is_null` report the tag, `as_int`, `as_bool`,
+`as_float` and `as_str` unwrap scalars, `len`, `get`, `has`, `key_at` and `val_at`
+walk objects and arrays (duplicate keys keep the last value at the first position),
+`from_null`, `from_bool`, `from_int`, `from_float` and `from_str` build values, and
+`stringify` renders canonical text; integers with a 61-bit magnitude stay exact while
+wider magnitudes, fractions and exponents box as f64 (beyond exponent 400 they
+saturate toward infinity or zero), nesting deeper than 64 containers reports a parse
+error, and input text is whitespace-insensitive. A program uses it with a local path
+dependency `std = { path = "path/to/cairn/lib/std" }` in `cairn.toml`; the compiler core
 `lib/core.crn` used by the self-hosting smoke diagnostic is separate and is not part of
 package `std`.
 

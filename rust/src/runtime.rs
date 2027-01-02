@@ -53,6 +53,9 @@ pub const PRINT_FLOAT_LABEL: &str = "cairn.runtime.print_float";
 pub const PRINT_FLOAT_SCALE_LABEL: &str = "cairn.runtime.print_float_scale";
 pub const PRINT_FLOAT_HALF_LABEL: &str = "cairn.runtime.print_float_half";
 pub const PRINT_FLOAT_NEG_HALF_LABEL: &str = "cairn.runtime.print_float_neg_half";
+pub const PRINT_FLOAT_ZERO_LABEL: &str = "cairn.runtime.print_float_zero";
+pub const PRINT_FLOAT_INF_LABEL: &str = "cairn.runtime.print_float_inf";
+pub const PRINT_FLOAT_NINF_LABEL: &str = "cairn.runtime.print_float_ninf";
 pub const PRINT_CHAR_LABEL: &str = "cairn.runtime.print_char";
 pub const PRINT_HEX_LABEL: &str = "cairn.runtime.print_hex";
 pub const PRINT_HEX_LINE_LABEL: &str = "cairn.runtime.print_hex_line";
@@ -952,6 +955,10 @@ pub fn emit_str_concat(asm: &mut Assembler, target: crate::target::Target) {
     asm.push("rbp");
     asm.mov_reg_reg("rbp", "rsp");
     asm.sub_rsp(FRAME_SIZE);
+    // rdi and rsi are callee-saved (ADR-405) and the generator keeps variable
+    // homes in them; every helper below preserves the pair around its work.
+    asm.push("rdi");
+    asm.push("rsi");
     asm.mov_store_rbp(-48, "rax");
     asm.mov_store_rbp(-56, "rdx");
     asm.mov_load_rbp("rax", -48);
@@ -975,6 +982,8 @@ pub fn emit_str_concat(asm: &mut Assembler, target: crate::target::Target) {
     asm.rep_movsb();
     asm.store_byte_imm("rdi", 0);
     asm.mov_load_rbp("rax", -80);
+    asm.pop("rsi");
+    asm.pop("rdi");
     asm.add_rsp(FRAME_SIZE);
     asm.pop("rbp");
     asm.ret();
@@ -988,6 +997,8 @@ pub fn emit_str_from_bytes(asm: &mut Assembler, target: crate::target::Target) {
     asm.push("rbp");
     asm.mov_reg_reg("rbp", "rsp");
     asm.sub_rsp(FRAME_SIZE);
+    asm.push("rdi");
+    asm.push("rsi");
     asm.mov_store_rbp(-48, "rax");
     asm.mov_store_rbp(-56, "rdx");
     asm.mov_load_rbp("rcx", -56);
@@ -1000,6 +1011,8 @@ pub fn emit_str_from_bytes(asm: &mut Assembler, target: crate::target::Target) {
     asm.rep_movsb();
     asm.store_byte_imm("rdi", 0);
     asm.mov_load_rbp("rax", -64);
+    asm.pop("rsi");
+    asm.pop("rdi");
     asm.add_rsp(FRAME_SIZE);
     asm.pop("rbp");
     asm.ret();
@@ -1013,6 +1026,8 @@ pub fn emit_str_from_i64(asm: &mut Assembler, target: crate::target::Target) {
     asm.push("rbp");
     asm.mov_reg_reg("rbp", "rsp");
     asm.sub_rsp(FRAME_SIZE);
+    asm.push("rdi");
+    asm.push("rsi");
     asm.mov_store_rbp(-48, "rax");
     // Count digits in the magnitude (unsigned divides after negation).
     asm.xor_zero("r8");
@@ -1084,6 +1099,8 @@ pub fn emit_str_from_i64(asm: &mut Assembler, target: crate::target::Target) {
     asm.label("str_i64.nul");
     asm.store_byte_imm("rdi", 0);
     asm.mov_load_rbp("rax", -64);
+    asm.pop("rsi");
+    asm.pop("rdi");
     asm.add_rsp(FRAME_SIZE);
     asm.pop("rbp");
     asm.ret();
@@ -1098,8 +1115,36 @@ pub fn emit_str_from_f64(asm: &mut Assembler, target: crate::target::Target) {
     asm.push("rbp");
     asm.mov_reg_reg("rbp", "rsp");
     asm.sub_rsp(FRAME_SIZE);
+    asm.push("rdi");
+    asm.push("rsi");
     asm.mov_store_rbp(-48, "rax");
-    // scale = 10^decimals.
+    // Non-finite inputs never reach the conversions: NaN compares unordered
+    // against itself and an infinity equals the infinity constant. The old
+    // single scaled cvttsd2si turned |x| * 10^decimals >= 2^63 into I64::MIN
+    // and printed -(I64::MAX)/10^decimals for every large magnitude (ADR-756).
+    asm.ucomisd("xmm0", "xmm0");
+    asm.jcc("p", "str_f64.nan");
+    asm.ucomisd_mem("xmm0", PRINT_FLOAT_INF_LABEL);
+    asm.jcc("e", "str_f64.pinf");
+    asm.ucomisd_mem("xmm0", PRINT_FLOAT_NINF_LABEL);
+    asm.jcc("e", "str_f64.ninf");
+    // Magnitude only: the sign is decided before the conversion, so the
+    // fraction rounding below is half away from zero by construction.
+    asm.xor_zero("r9");
+    asm.ucomisd_mem("xmm0", PRINT_FLOAT_ZERO_LABEL);
+    asm.jcc("ae", "str_f64.magnitude");
+    asm.mov_imm32("r9", 1);
+    asm.movsd_load_rip("xmm1", PRINT_FLOAT_ZERO_LABEL);
+    asm.arithsd(0x5C, "xmm1", "xmm0");
+    asm.movsd_reg("xmm0", "xmm1");
+    asm.label("str_f64.magnitude");
+    // Integer part: |x| < 2^63 now, so the conversion cannot go indefinite.
+    asm.cvttsd2si("rax", "xmm0");
+    asm.mov_store_rbp(-72, "rax");
+    // Fraction: (|x| - int) * 10^decimals, rounded half away from zero. The
+    // product stays below 10^decimals <= 10^15, far inside i64.
+    asm.cvtsi2sd("xmm1", "rax");
+    asm.arithsd(0x5C, "xmm0", "xmm1");
     asm.mov_imm32("rax", 1);
     asm.mov_load_rbp("rcx", -48);
     asm.label("str_f64.pow");
@@ -1112,32 +1157,39 @@ pub fn emit_str_from_f64(asm: &mut Assembler, target: crate::target::Target) {
     asm.mov_store_rbp(-80, "rax");
     asm.cvtsi2sd("xmm1", "rax");
     asm.arithsd(0x59, "xmm0", "xmm1");
-    asm.cvttsd2si("rax", "xmm0");
-    asm.movsd_reg("xmm1", "xmm0");
-    asm.cvtsi2sd("xmm2", "rax");
-    asm.arithsd(0x5C, "xmm1", "xmm2");
-    asm.ucomisd_mem("xmm1", PRINT_FLOAT_HALF_LABEL);
-    asm.jcc("ae", "str_f64.round_up");
-    asm.ucomisd_mem("xmm1", PRINT_FLOAT_NEG_HALF_LABEL);
-    asm.jcc("be", "str_f64.round_down");
-    asm.jmp("str_f64.rounded");
-    asm.label("str_f64.round_up");
-    asm.add_imm("rax", 1);
-    asm.jmp("str_f64.rounded");
-    asm.label("str_f64.round_down");
-    asm.sub_imm("rax", 1);
-    asm.label("str_f64.rounded");
-    asm.xor_zero("r9");
-    asm.test("rax");
-    asm.jcc("ns", "str_f64.positive");
-    asm.mov_imm32("r9", 1);
-    asm.unary(3, "rax");
-    asm.label("str_f64.positive");
-    asm.mov_load_rbp("rsi", -80);
+    asm.movsd_load_rip("xmm1", PRINT_FLOAT_HALF_LABEL);
+    asm.arithsd(0x58, "xmm0", "xmm1");
+    asm.cvttsd2si("rdx", "xmm0");
+    asm.mov_load_rbp("rcx", -80);
+    asm.cmp_reg_reg("rdx", "rcx");
+    asm.jcc("b", "str_f64.nocarry");
+    // The fraction rounded up into the scale: carry one into the integer part.
     asm.xor_zero("rdx");
-    asm.divide("rsi", false);
-    asm.mov_store_rbp(-64, "rdx");
+    asm.mov_load_rbp("rax", -72);
+    asm.add_imm("rax", 1);
     asm.mov_store_rbp(-72, "rax");
+    asm.label("str_f64.nocarry");
+    asm.mov_store_rbp(-64, "rdx");
+    asm.jmp("str_f64.render");
+    asm.label("str_f64.nan");
+    asm.mov_imm64("rax", 0x006C6C756E);
+    asm.lea_rbp("rcx", -16);
+    asm.store_qword("rcx", "rax");
+    asm.mov_imm32("r11", 4);
+    asm.jmp("str_f64.copy");
+    asm.label("str_f64.pinf");
+    asm.mov_imm64("rax", 0x003939396531);
+    asm.lea_rbp("rcx", -16);
+    asm.store_qword("rcx", "rax");
+    asm.mov_imm32("r11", 5);
+    asm.jmp("str_f64.copy");
+    asm.label("str_f64.ninf");
+    asm.mov_imm64("rax", 0x0039393965312D);
+    asm.lea_rbp("rcx", -16);
+    asm.store_qword("rcx", "rax");
+    asm.mov_imm32("r11", 6);
+    asm.jmp("str_f64.copy");
+    asm.label("str_f64.render");
     // Render backwards from the frame buffer's top, then copy forward.
     asm.lea_rbp("rcx", BUFFER_TOP);
     asm.mov_imm32("r10", 10);
@@ -1187,6 +1239,8 @@ pub fn emit_str_from_f64(asm: &mut Assembler, target: crate::target::Target) {
     asm.rep_movsb();
     asm.store_byte_imm("rdi", 0);
     asm.mov_load_rbp("rax", -40);
+    asm.pop("rsi");
+    asm.pop("rdi");
     asm.add_rsp(FRAME_SIZE);
     asm.pop("rbp");
     asm.ret();
@@ -1200,6 +1254,8 @@ pub fn emit_str_slice(asm: &mut Assembler, target: crate::target::Target) {
     asm.push("rbp");
     asm.mov_reg_reg("rbp", "rsp");
     asm.sub_rsp(FRAME_SIZE);
+    asm.push("rdi");
+    asm.push("rsi");
     asm.mov_store_rbp(-48, "rax");
     asm.mov_store_rbp(-56, "rdx");
     asm.mov_store_rbp(-64, "rcx");
@@ -1246,6 +1302,8 @@ pub fn emit_str_slice(asm: &mut Assembler, target: crate::target::Target) {
     asm.store_byte_imm("rdi", 0);
     asm.label("str_slice.fin");
     asm.mov_load_rbp("rax", -40);
+    asm.pop("rsi");
+    asm.pop("rdi");
     asm.add_rsp(FRAME_SIZE);
     asm.pop("rbp");
     asm.ret();
@@ -1261,39 +1319,70 @@ pub fn emit_print_float(asm: &mut Assembler) {
     asm.push("rbp");
     asm.mov_reg_reg("rbp", "rsp");
     asm.sub_rsp(FRAME_SIZE);
+    // Non-finite guards before any conversion: NaN compares unordered against
+    // itself, infinities equal the infinity constants. The old single scaled
+    // cvttsd2si overflowed into I64::MIN for |x| >= 2^63 / 10^6 and printed
+    // -(I64::MAX)/10^6 for every large magnitude (ADR-756).
+    asm.ucomisd("xmm0", "xmm0");
+    asm.jcc("p", "print_float.nan");
+    asm.ucomisd_mem("xmm0", PRINT_FLOAT_INF_LABEL);
+    asm.jcc("e", "print_float.pinf");
+    asm.ucomisd_mem("xmm0", PRINT_FLOAT_NINF_LABEL);
+    asm.jcc("e", "print_float.ninf");
+    // Magnitude only: the sign is decided before the conversion, so the
+    // fraction rounding below stays half away from zero (ADR-611).
+    asm.xor_zero("r9");
+    asm.ucomisd_mem("xmm0", PRINT_FLOAT_ZERO_LABEL);
+    asm.jcc("ae", "print_float.magnitude");
+    asm.mov_imm32("r9", 1);
+    asm.movsd_load_rip("xmm1", PRINT_FLOAT_ZERO_LABEL);
+    asm.arithsd(0x5C, "xmm1", "xmm0");
+    asm.movsd_reg("xmm0", "xmm1");
+    asm.label("print_float.magnitude");
+    // Integer part: |x| < 2^63 now, so the conversion cannot go indefinite.
+    asm.cvttsd2si("rax", "xmm0");
+    asm.mov_store_rbp(-72, "rax");
+    // Fraction: (|x| - int) * 10^6, rounded half away from zero; the product
+    // stays below 10^6 + 1, far inside i64. A fraction that rounds up into
+    // the scale carries one into the integer part.
+    asm.cvtsi2sd("xmm1", "rax");
+    asm.arithsd(0x5C, "xmm0", "xmm1");
     asm.movsd_load_rip("xmm1", PRINT_FLOAT_SCALE_LABEL);
     asm.arithsd(0x59, "xmm0", "xmm1");
-    asm.cvttsd2si("rax", "xmm0");
-    // Round half away from zero in the scaled domain (ADR-611): the signed
-    // fraction past the truncated value decides the magnitude step.
-    asm.movsd_reg("xmm1", "xmm0");
-    asm.cvtsi2sd("xmm2", "rax");
-    asm.arithsd(0x5C, "xmm1", "xmm2");
-    asm.ucomisd_mem("xmm1", PRINT_FLOAT_HALF_LABEL);
-    asm.jcc("ae", "print_float.round_up");
-    asm.ucomisd_mem("xmm1", PRINT_FLOAT_NEG_HALF_LABEL);
-    asm.jcc("be", "print_float.round_down");
-    asm.jmp("print_float.rounded");
-    asm.label("print_float.round_up");
+    asm.movsd_load_rip("xmm1", PRINT_FLOAT_HALF_LABEL);
+    asm.arithsd(0x58, "xmm0", "xmm1");
+    asm.cvttsd2si("rdx", "xmm0");
+    asm.mov_imm32("rcx", 1_000_000);
+    asm.cmp_reg_reg("rdx", "rcx");
+    asm.jcc("b", "print_float.nocarry");
+    asm.xor_zero("rdx");
+    asm.mov_load_rbp("rax", -72);
     asm.add_imm("rax", 1);
-    asm.jmp("print_float.rounded");
-    asm.label("print_float.round_down");
-    asm.sub_imm("rax", 1);
-    asm.label("print_float.rounded");
+    asm.mov_store_rbp(-72, "rax");
+    asm.label("print_float.nocarry");
+    asm.mov_store_rbp(-64, "rdx");
+    asm.jmp("print_float.render");
+    asm.label("print_float.nan");
+    asm.mov_imm64("rax", 0x006C6C756E);
+    asm.lea_rbp("rcx", -16);
+    asm.store_qword("rcx", "rax");
+    asm.mov_imm32("r11", 4);
+    asm.jmp("print_float.write");
+    asm.label("print_float.pinf");
+    asm.mov_imm64("rax", 0x003939396531);
+    asm.lea_rbp("rcx", -16);
+    asm.store_qword("rcx", "rax");
+    asm.mov_imm32("r11", 5);
+    asm.jmp("print_float.write");
+    asm.label("print_float.ninf");
+    asm.mov_imm64("rax", 0x0039393965312D);
+    asm.lea_rbp("rcx", -16);
+    asm.store_qword("rcx", "rax");
+    asm.mov_imm32("r11", 6);
+    asm.jmp("print_float.write");
+    asm.label("print_float.render");
     asm.lea_rbp("rcx", BUFFER_TOP);
     asm.xor_zero("r11");
-    asm.xor_zero("r9");
-    asm.test("rax");
-    asm.jcc("ns", "print_float.positive");
-    asm.mov_imm32("r9", 1);
-    asm.unary(3, "rax");
-    asm.label("print_float.positive");
-    // Split scale: rax = integer part, remainder = six-decimal fraction.
-    asm.mov_imm64("rsi", 1_000_000);
-    asm.xor_zero("rdx");
-    asm.divide("rsi", false);
-    asm.mov_store_rbp(-64, "rdx");
-    asm.mov_store_rbp(-72, "rax");
     asm.mov_imm32("r10", 10);
     asm.mov_imm32("r8", 6);
     asm.mov_load_rbp("rax", -64);
@@ -1347,6 +1436,9 @@ pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &m
     rodata.add(PRINT_FLOAT_SCALE_LABEL, &1_000_000_f64.to_bits().to_le_bytes());
     rodata.add(PRINT_FLOAT_HALF_LABEL, &0.5_f64.to_bits().to_le_bytes());
     rodata.add(PRINT_FLOAT_NEG_HALF_LABEL, &(-0.5_f64).to_bits().to_le_bytes());
+    rodata.add(PRINT_FLOAT_ZERO_LABEL, &0.0_f64.to_bits().to_le_bytes());
+    rodata.add(PRINT_FLOAT_INF_LABEL, &f64::INFINITY.to_bits().to_le_bytes());
+    rodata.add(PRINT_FLOAT_NINF_LABEL, &f64::NEG_INFINITY.to_bits().to_le_bytes());
     rodata.add(DIV_ZERO_DATA_LABEL, DIV_ZERO_MESSAGE);
     writable.reserve(ARGV_CACHE_LABEL, ARGV_CACHE_SIZE);
     if needs_arena {

@@ -1257,6 +1257,9 @@ pub struct CodeGenerator<'a> {
     /// Base slots of the current function's `[N]f64` arrays, local or
     /// parameter: element access moves scalar doubles through xmm.
     float_arrays: SlotSet,
+    /// Slots of the current function's `str` bindings (ADR-755 handles): one
+    /// word, never the two-slot slice a slice-shaped read would assume.
+    str_slots: SlotSet,
     /// Per-loop invariant big-literal hoists, keyed by the While statement address.
     hoist_plans: SmallMap<usize, Vec<(i128, String)>>,
     /// Active value -> spare home map while a hoisted loop body lowers.
@@ -1407,6 +1410,9 @@ struct FunctionFacts {
     reads_stdin: bool,
     all_calls_builtin: bool,
     float_slots: SlotSet,
+    /// Slots of the current function's `str` bindings: one word (the ADR-755
+    /// handle), so a slice-shaped read of such a slot misreads its length.
+    str_slots: SlotSet,
     float_arrays: SlotSet,
     array_widths: SmallMap<i64, u8>,
     string_bounds: SmallMap<i64, i64>,
@@ -1518,6 +1524,8 @@ fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
                         if type_name == "f64" { facts.float_arrays.insert(*slot); }
                     } else if type_name == "f64" {
                         facts.float_slots.insert(*slot);
+                    } else if type_name == "str" {
+                        facts.str_slots.insert(*slot);
                     }
                     nonneg(value, *slot, &mut facts.nonnegative_slots);
                     str_len(value, *slot, str_lens);
@@ -1580,6 +1588,10 @@ fn analyze_function(function: &crate::syntax::Function) -> FunctionFacts {
         all_calls_builtin: true,
         float_slots: function.parameters.iter()
             .filter(|p| p.type_name == "f64" && p.array_size.is_none())
+            .map(|p| p.slot)
+            .collect(),
+        str_slots: function.parameters.iter()
+            .filter(|p| p.type_name == "str" && p.array_size.is_none())
             .map(|p| p.slot)
             .collect(),
         float_arrays: function.parameters.iter()
@@ -1757,6 +1769,7 @@ impl<'a> CodeGenerator<'a> {
             ref_arrays: Vec::new(),
             array_widths: SmallMap::new(),
             float_arrays: SlotSet::default(),
+            str_slots: SlotSet::default(),
             hoist_plans: SmallMap::new(),
             hoist_imm: SmallMap::new(),
             hoist_homes: Vec::new(),
@@ -2280,6 +2293,7 @@ impl<'a> CodeGenerator<'a> {
         self.assembler.label(&function_name);
         let mut facts = analyze_function(function);
         self.arrays = std::mem::take(&mut facts.arrays);
+        self.str_slots = std::mem::take(&mut facts.str_slots);
         self.float_slots = std::mem::take(&mut facts.float_slots);
         self.range_facts.clear();
         // A trap in the prologue or between statements reports the function's
@@ -6209,7 +6223,8 @@ Some((*slot, *index_slot))
                 }
             }
             other => panic!(
-                "integer expression reached float code generation at span {:?}",
+                "integer expression {:?} reached float code generation at span {:?}",
+                other,
                 other.span()
             ),
         }
@@ -6359,6 +6374,27 @@ Some((*slot, *index_slot))
             | "fmin" | "fmax" | "f64_from_bits" | "parse_f64" | "bytes_read_f64_le" | "bytes_read_f64_be" | "bytes_read_f32_le" | "bytes_read_f32_be")
             || self.function_index.get(name)
                 .is_some_and(|index| self.functions[*index].return_type == "f64")
+    }
+
+    /// Whether a call answers an ADR-755 str handle: one word, NUL-terminated
+    /// bytes in the arena, never the (address, length) pair a slice answers.
+    fn returns_str(&self, name: &str) -> bool {
+        matches!(name, "str_concat" | "str_from_bytes" | "str_from_i64" | "str_from_f64" | "str_slice")
+            || self.function_index.get(name)
+                .is_some_and(|index| self.functions[*index].return_type == "str")
+    }
+
+    /// A str expression's bytes as (rax = pointer, rdx = length): the value is
+    /// one word, so the length comes from the NUL scan the str_len runtime
+    /// performs (ADR-755). Only rax and rdx move; the scan is a real call, so
+    /// the pointer parks on the stack across it.
+    fn emit_str_handle_into_rax_rdx(&mut self, homes: &[(i64, &str)]) {
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.call_site(crate::runtime::STR_LEN_LABEL);
+        self.assembler.mov_reg_reg("rdx", "rax");
+        self.depth -= 8;
+        self.assembler.pop("rax");
     }
 
     /// Whether any register parameter of the named user function is an f64.
@@ -7392,6 +7428,20 @@ Some((*slot, *index_slot))
         for (index, register) in &relocated {
             guest[*index] = register;
         }
+        // A guest home in a callee-preserved register the enclosing function
+        // did not save in its prologue would leak the copy's writes into the
+        // caller's register state (r14 held the text pointer across a skip_ws
+        // call and came back as a byte value). Every such home is bracketed
+        // with a push here and a pop in the copy's epilogue; copies never
+        // call (body_is_copy_free), so the shifted stack is invisible.
+        let mut bracketed: Vec<&str> = Vec::new();
+        for register in guest.iter().copied() {
+            if crate::codegen::HOME_REGISTERS.contains(&register)
+                && !reserved.iter().any(|found| *found == register)
+                && !bracketed.contains(&register) {
+                bracketed.push(register);
+            }
+        }
         let saved = (
             self.current_name.clone(), std::rc::Rc::clone(&self.current_body), self.epilogue.clone(),
             self.inline_depth, self.delta_slot, self.delta_value,
@@ -7399,7 +7449,29 @@ Some((*slot, *index_slot))
             self.string_bounds.clone(), self.stdin_base.clone(), self.stdin_cursor.clone(),
             self.stdin_count.clone(), self.arrays.clone(), self.shift_through.clone(),
             self.copy_return.clone(), self.ref_arrays.clone(), self.float_arrays.clone(),
+            self.current_return_float, self.current_return_slice, self.current_return_aggregate,
+            self.str_slots.clone(),
         );
+        // The copy's own returns must follow the CALLEE's return shape: the
+        // caller's flags here would send an i64 callee's `return v & mask;`
+        // through the float walk when the caller returns f64 (and the mirror
+        // image for every other shape).
+        self.current_return_float = callee.return_type == "f64";
+        self.current_return_slice = callee.return_type.starts_with("[]");
+        self.current_return_aggregate = if self.struct_first.allows(&callee.return_type) {
+            self.struct_slots.get(&callee.return_type).copied()
+        } else {
+            None
+        }
+        .or_else(|| {
+            if self.enum_first.allows(&callee.return_type) {
+                self.enum_slots.get(&callee.return_type).copied()
+            } else {
+                None
+            }
+        })
+        .map(|slots| slots as i64)
+        .unwrap_or(0);
         self.current_name = callee.name.clone();
         self.current_body = std::rc::Rc::new(callee.body.clone());
         self.epilogue = self.fresh(&format!("{}.copy", crate::codegen::function_label(name)));
@@ -7416,8 +7488,12 @@ Some((*slot, *index_slot))
         self.arrays.clear();
         self.ref_arrays.clear();
         self.float_arrays.clear();
+        self.str_slots.clear();
         collect_arrays(&callee.body, &mut self.arrays);
         collect_float_arrays(&callee.body, &mut self.float_arrays);
+        for parameter in callee.parameters.iter().filter(|p| p.type_name == "str" && p.array_size.is_none()) {
+            self.str_slots.insert(parameter.slot);
+        }
         for parameter in callee.parameters.iter()
             .filter(|p| p.array_size.is_some() && p.type_name == "f64")
         {
@@ -7425,6 +7501,9 @@ Some((*slot, *index_slot))
         }
         self.shift_through = shift_plan.clone();
         self.copy_return = copy_return;
+        for register in &bracketed {
+            self.assembler.push(register);
+        }
         for home in &spill {
             self.assembler.push(home);
         }
@@ -7464,6 +7543,9 @@ Some((*slot, *index_slot))
         for home in spill.iter().rev() {
             self.assembler.pop(home);
         }
+        for register in bracketed.iter().rev() {
+            self.assembler.pop(register);
+        }
         self.current_name = saved.0;
         self.current_body = saved.1;
         self.epilogue = saved.2;
@@ -7482,6 +7564,10 @@ Some((*slot, *index_slot))
         self.copy_return = saved.15;
         self.ref_arrays = saved.16;
         self.float_arrays = saved.17;
+        self.current_return_float = saved.18;
+        self.current_return_slice = saved.19;
+        self.current_return_aggregate = saved.20;
+        self.str_slots = saved.21;
         true
     }
 
@@ -12378,6 +12464,9 @@ Some((*slot, *index_slot))
                 if let Some((base, size)) = self.arrays.iter().find(|(b, _)| b == slot).copied() {
                     self.assembler.lea_rbp("rax", self.array_base_disp(base, size));
                     self.assembler.mov_imm64("rdx", size as i64);
+                } else if self.str_slots.contains(slot) {
+                    self.load_slot(*slot, "rax", homes);
+                    self.emit_str_handle_into_rax_rdx(homes);
                 } else {
                     self.load_slot(*slot, "rax", homes);
                     self.load_slot(*slot + 1, "rdx", homes);
@@ -12391,6 +12480,14 @@ Some((*slot, *index_slot))
                 let label = if *bytes { self.bytes_label(text) } else { self.string_label(text) };
                 self.assembler.lea_rip("rax", &label);
                 self.assembler.mov_imm64("rdx", text.len() as i64);
+            }
+            Expr::Cast { to_str: true, .. } => {
+                self.emit_expression(argument, homes);
+                self.emit_str_handle_into_rax_rdx(homes);
+            }
+            Expr::Call { name, .. } if self.returns_str(name) => {
+                self.emit_expression(argument, homes);
+                self.emit_str_handle_into_rax_rdx(homes);
             }
             _ => self.emit_expression(argument, homes),
         }

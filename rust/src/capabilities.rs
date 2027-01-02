@@ -253,6 +253,7 @@ fn capabilities() -> Json {
                 ("outcome", Json::string("helpers over the predeclared Outcome: is_ok, unwrap_or, code_or")),
                 ("bytes", Json::string("byte-slice helpers is_blank and trim_span_len over ASCII blank bytes (space, tab, LF, CR)")),
                 ("sync", Json::string("spin-lock helpers lock_acquire and lock_release over the atomic builtins: the first eight-byte word of a []u8 block is 0 when free and 1 when held (ADR-746)")),
+                ("json", Json::string("a JSON toolkit over one tagged i64 word per value: parse reports errors as a tag read through error_offset, len/get/has/key_at/val_at walk objects and arrays, as_int/as_bool/as_float/as_str unwrap, from_* build values, and stringify renders canonical text (ADR-756)")),
             ])),
             ("compiler_core", Json::string("separate from the stdlib: lib/core.crn is the Cairn-written compiler core prepended only by the self-hosting smoke diagnostic and is not part of package 'std'")),
         ])),

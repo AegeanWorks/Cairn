@@ -29,12 +29,16 @@ fn every_runtime_label_is_emitted() {
 #[test]
 fn the_runtime_reserves_all_static_state() {
     let (_, rodata, writable) = runtime::emit_all();
-    // The float printer's 10^6 scale constant sits between the newline and
-    // the divide-by-zero text.
+    // The float printer's constants sit between the newline and the
+    // divide-by-zero text: the 10^6 scale, the half-rounding pair, and the
+    // zero and infinity guards the overflow-safe renderer compares against.
     assert_eq!(
         rodata.data,
         [b"\n" as &[u8], &1_000_000_f64.to_bits().to_le_bytes(),
          &0.5_f64.to_bits().to_le_bytes(), &(-0.5_f64).to_bits().to_le_bytes(),
+         &0.0_f64.to_bits().to_le_bytes(),
+         &f64::INFINITY.to_bits().to_le_bytes(),
+         &f64::NEG_INFINITY.to_bits().to_le_bytes(),
          b"cairn: runtime error: divide by zero\n" as &[u8]].concat()
     );
     assert_eq!(writable.len(),

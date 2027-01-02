@@ -89,7 +89,7 @@ fn a_str_in_a_scalar_slot_is_e3054() {
 fn a_scalar_in_a_str_slot_is_e3055() {
     assert_eq!(first_error("str-e3055-len", "fn main() -> i64 { print(str_len(7)); return 0; }"), "E3055");
     assert_eq!(first_error("str-e3055-local", "fn main() -> i64 { let s: str = 7; return 0; }"), "E3055");
-    assert_eq!(first_error("str-e3055-cast", "fn main() -> i64 { let s: str = 7 as str; return 0; }"), "E3055");
+    assert_eq!(first_error("str-e3055-float", "fn main() -> i64 { let s: str = 7.5; return 0; }"), "E3055");
 }
 
 #[test]
@@ -271,4 +271,40 @@ fn registry_grew_to_73_codes_and_the_five_builtins() {
         assert!(text.contains(&format!("\"{name}\"")), "capabilities omits {name}");
     }
     assert!(text.contains("E3054") && text.contains("E3055"), "capabilities omits the str codes");
+}
+
+#[test]
+fn str_helpers_preserve_callee_saved_registers() {
+    // The ADR-755 helpers are called from generated code that keeps variable
+    // homes in rbx, r12-r15 and rdi (the WIN64 callee-saved set, ADR-405). A
+    // helper that clobbers one of them corrupts the caller's variables. Six
+    // parameters force every home register into use; each stays live across
+    // the helper call and is read back afterwards, so any clobber lands in
+    // the answer.
+    let source = concat!(
+        "fn probe(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64) -> i64 {\n",
+        "    let s: str = str_from_i64(1234567);\n",
+        "    let t: str = str_slice(s, 0, 4);\n",
+        "    let u: str = str_concat(t, \"9\");\n",
+        "    let r: i64 = a * 100000 + b * 10000 + c * 1000 + d * 100 + e * 10 + f;\n",
+        "    return str_len(u) * 1000000 + r;\n",
+        "}\n",
+        "\n",
+        "fn main() -> i64 {\n",
+        "    let r: i64 = probe(1, 2, 3, 4, 5, 6);\n",
+        "    if r == 5 * 1000000 + 123456 { print_str(\"ok\"); print_char(10); return 0; }\n",
+        "    print_i64_or_nothing(r);\n",
+        "    return 1;\n",
+        "}\n",
+        "\n",
+        "fn print_i64_or_nothing(r: i64) -> i64 {\n",
+        "    let shown: str = str_from_i64(r);\n",
+        "    print_str(shown);\n",
+        "    print_char(10);\n",
+        "    return 0;\n",
+        "}\n",
+    );
+    let (code, stdout) = run_source("str-regs", source);
+    assert_eq!(code, Some(0), "stdout: {stdout}");
+    assert_eq!(stdout, "ok\n");
 }
