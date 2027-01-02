@@ -89,6 +89,20 @@ fn run_with_core(name: &str, program: &str) -> String {
     text
 }
 
+// The two socket gates never run concurrently: their loopback peers
+// (the WSL python listener and the Windows python client) interfere when
+// both arms race the same shared host stack, so each gate holds this
+// mutex for its whole run.
+static NET_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// Bind-and-release an ephemeral localhost port for the socket gates: the
+/// rebinding race window is the peer's connect retry (or the WSL listener's
+/// 30 s accept timeout), so a just-released port is safe to hand out.
+fn free_port() -> i64 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind an ephemeral port");
+    let port = listener.local_addr().expect("the bound address").port() as i64;
+    drop(listener);
+    port
+}
 /// (functions, diagnostics) from the Cairn front end.
 fn cairn_report(source: &Path) -> (i64, i64) {
     let path = source.to_string_lossy().replace('\\', "/");
@@ -4251,7 +4265,99 @@ fn the_cairn_compiled_compiler_resolves_same_shape_struct_fields() {
     }
     let _ = std::fs::remove_dir_all(&folder);
 }
-// Standalone compile_function must resolve struct widths by itself (ADR-608):
+#[test]
+fn the_cairn_compiled_compiler_echoes_over_a_localhost_socket() {
+    // ADR-751 (limits plan Task B3): net_connect/net_send/net_recv/net_close
+    // in the library ride the syscall builtin (ADR-607). The gate is
+    // THREAD-FREE: the self-hosted backend has no thread emission yet, and
+    // the ADR-746 thread path currently faults when a single spawned thread
+    // is joined (the open follow-up recorded in the ADR), so the driver is a
+    // plain client and a WSL python listener plays the peer. Each attempt
+    // picks a fresh low port, deletes any stale ready file, waits for the
+    // listener to bind and touch the file, then answers 4 * 10 + b'g' = 143.
+    if wsl_ready() == false {
+        eprintln!("no WSL on this host: the socket gate is skipped");
+        return;
+    }
+    let _net_gate = NET_GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let folder = scratch("net-elf");
+    let library = root().join("lib").join("core.crn");
+    let mut seen: Option<i64> = None;
+    for attempt in 0..3 {
+        let port: i64 = 47200 + (std::process::id() as i64 % 20) * 100 + attempt * 100;
+        let out = folder.join(format!("net{attempt}.elf"));
+        let driver = format!("fn main() -> i64 {{ let fd: i64 = net_connect(16777343, {port}); if fd < 0 {{ return fd; }} net_send(fd, b\"ping\"); let echo: []u8 = net_recv(fd, 64); net_close(fd); if slice_len(echo) != 4 {{ return 0 - 2; }} if echo[0] != 112 {{ return 0 - 3; }} return slice_len(echo) * 10 + echo[3]; }}");
+        cairn_driver_elf("net-build", &driver, &library, &out);
+        let script = format!(
+            "rm -f /tmp/cairn-net-ready; python3 -c 'import socket, time
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind((\"127.0.0.1\", {port}))
+s.listen(1)
+s.settimeout(20)
+open(\"/tmp/cairn-net-ready\", \"w\").close()
+try:
+    for k in range(2):
+        c, _ = s.accept()
+        if k == 1: s.settimeout(3)
+        d = c.recv(64)
+        if d: c.sendall(d)
+        time.sleep(0.3)
+        c.close()
+except OSError:
+    pass
+s.close()' & timeout 30 sh -c 'while [ ! -f /tmp/cairn-net-ready ]; do sleep 0.1; done'; cp {} /tmp/cairn-net && chmod +x /tmp/cairn-net && printf BEGIN && /tmp/cairn-net | od -An -tu1 -v && printf END; wait",
+            wsl_path(&out)
+        );
+        if let Some(raw) = wsl_words(&script) {
+            if raw.len() >= 8 {
+                seen = Some(i64::from_le_bytes(raw[..8].try_into().unwrap()));
+            }
+            if seen == Some(143) { break; }
+        }
+    }
+    assert_eq!(seen, Some(143), "4 * 10 + b'g' echoed over the loopback");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+#[test]
+fn a_windows_socket_echo_answers_over_winsock() {
+    // ADR-751 (limits plan Task B3): the Windows path is Winsock over
+    // ADR-613's DLL-qualified externs. The gate is THREAD-FREE: the ADR-746
+    // thread path currently faults when a single spawned thread is joined
+    // (the open follow-up recorded in the ADR), so the driver is a
+    // single-threaded echo server (WSAStartup, socket, bind, listen, accept,
+    // recv, send, closesocket) and a python one-shot client plays the peer;
+    // the test picks a free port for both. The driver prints 4 * 10 + b'g'
+    // = 143 and exits 0 (a returned exit code would fail run_with_core's
+    // success assert); no WSL and no syscall path (the syscall builtin
+    // traps on this target).
+let _net_gate = NET_GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let port = free_port();
+    let driver = format!("extern \"ws2_32.dll\" fn WSAStartup(wversion: i64, data: i64) -> i64; extern \"ws2_32.dll\" fn socket(af: i64, kind: i64, protocol: i64) -> i64; extern \"ws2_32.dll\" fn bind(fd: i64, addr: i64, len: i64) -> i64; extern \"ws2_32.dll\" fn listen(fd: i64, backlog: i64) -> i64; extern \"ws2_32.dll\" fn accept(fd: i64, addr: i64, len: i64) -> i64; extern \"ws2_32.dll\" fn send(fd: i64, buf: i64, len: i64, flags: i64) -> i64; extern \"ws2_32.dll\" fn recv(fd: i64, buf: i64, len: i64, flags: i64) -> i64; extern \"ws2_32.dll\" fn closesocket(fd: i64) -> i64; fn main() -> i64 {{ let data: Buf = buf_new(408); WSAStartup(514, slice_data(buf_view(data))); let lfd: i64 = socket(2, 1, 0); if lfd < 0 {{ print(0 - 1); return 0; }} var addr: Buf = buf_new(16); let port: i64 = {port}; addr = buf_push(addr, 2); addr = buf_push(addr, 0); addr = buf_push(addr, (port >> 8) & 255); addr = buf_push(addr, port & 255); addr = buf_push(addr, 127); addr = buf_push(addr, 0); addr = buf_push(addr, 0); addr = buf_push(addr, 1); var pad: i64 = 0; while pad < 8 {{ addr = buf_push(addr, 0); pad = pad + 1; }} if bind(lfd, slice_data(buf_view(addr)), 16) != 0 {{ closesocket(lfd); print(0 - 2); return 0; }} if listen(lfd, 1) != 0 {{ closesocket(lfd); print(0 - 2); return 0; }} let cfd: i64 = accept(lfd, 0, 0); if cfd < 0 {{ closesocket(lfd); print(0 - 3); return 0; }} let r0: Buf = buf_new(64); let rbuf: Buf = buf_reserve(r0, 64); let base: i64 = slice_data(buf_view(rbuf)); let n: i64 = recv(cfd, base, 64, 0); if n > 0 {{ send(cfd, base, n, 0); }} closesocket(cfd); closesocket(lfd); if n != 4 {{ print(0 - 4); return 0; }} let v: []u8 = buf_view(rbuf); if v[0] != 112 {{ print(0 - 5); return 0; }} print(n * 10 + v[3]); return 0; }}");
+    let client = format!("import socket, sys, time
+s = None
+for _ in range(100):
+    try:
+        s = socket.create_connection((\"127.0.0.1\", {port}), timeout=2)
+        break
+    except OSError:
+        time.sleep(0.05)
+if s is None:
+    sys.exit(3)
+s.sendall(b\"ping\")
+data = b\"\"
+try:
+    data = s.recv(64)
+except OSError:
+    sys.exit(4)
+s.close()
+sys.exit(0 if data == b\"ping\" else 2)");
+    let mut peer = std::process::Command::new("python").arg("-c").arg(&client).spawn().expect("spawn the python echo client");
+    let report = run_with_core("win-sock", &driver);
+    let status = peer.wait().expect("wait for the python echo client");
+    assert_eq!(report.trim(), "143", "4 * 10 + b'g' echoed over Winsock");
+    assert!(status.success(), "the python client must see the echo");
+}
 // the probe compiles one function out of a small source file with no label
 // table and no whole-program linker pass, links it behind the observable
 // entry by hand, and the image answers the struct sum.

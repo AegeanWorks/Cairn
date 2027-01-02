@@ -276,6 +276,82 @@ fn file_read(name: []u8) -> Buf {
     return b;
 }
 
+// Sockets over the same path (ADR-751, limits plan Task B3): the Linux
+// numbers ride the syscall builtin, so these helpers are ELF-only like
+// file_read/file_write. The sockaddr_in is 16 bytes built by hand: family
+// 2 little-endian at 0, the port big-endian at 2, the address in wire
+// order at 4, zero pad to 16. net_listen(0) asks the OS for an ephemeral
+// port and net_listen_port reads it back from getsockname's bytes 2 and
+// 3, so repeated runs never collide with a TIME_WAIT (SO_REUSEADDR is
+// unreachable: setsockopt needs six words and the builtin carries four).
+fn net_sockaddr(ip: i64, port: i64) -> Buf {
+    // buf_set assumes a slice-shaped binding; the append family (buf_push)
+    // is the proven shape for growing a Buf, so the sockaddr is pushed.
+    var b: Buf = buf_new(16);
+    b = buf_push(b, 2);
+    b = buf_push(b, 0);
+    b = buf_push(b, (port >> 8) & 255);
+    b = buf_push(b, port & 255);
+    b = buf_push(b, ip & 255);
+    b = buf_push(b, (ip >> 8) & 255);
+    b = buf_push(b, (ip >> 16) & 255);
+    b = buf_push(b, (ip >> 24) & 255);
+    var pad: i64 = 0;
+    while pad < 8 { b = buf_push(b, 0); pad = pad + 1; }
+    return b;
+}
+fn net_listen(port: i64) -> i64 {
+    let lfd: i64 = syscall(41, 2, 1, 0);
+    if lfd < 0 { return 0 - 1; }
+    let addr: Buf = net_sockaddr(0, port);
+    if syscall(49, lfd, slice_data(buf_view(addr)), 16) != 0 { net_close(lfd); return 0 - 2; }
+    if syscall(50, lfd, 1, 0) != 0 { net_close(lfd); return 0 - 3; }
+    return lfd;
+}
+fn net_listen_port(lfd: i64) -> i64 {
+    let name: Buf = buf_new(16);
+    if syscall(51, lfd, slice_data(buf_view(name)), 16) != 0 { return 0 - 1; }
+    let v: []u8 = buf_view(name);
+    return v[2] * 256 + v[3];
+}
+fn net_accept(lfd: i64) -> i64 {
+    return syscall(43, lfd, 0, 0);
+}
+fn net_connect(ip: i64, port: i64) -> i64 {
+    let cfd: i64 = syscall(41, 2, 1, 0);
+    if cfd < 0 { return 0 - 1; }
+    let addr: Buf = net_sockaddr(ip, port);
+    if syscall(42, cfd, slice_data(buf_view(addr)), 16) != 0 { net_close(cfd); return 0 - 2; }
+    return cfd;
+}
+fn net_send(fd: i64, data: []u8) -> i64 {
+    var off: i64 = 0;
+    let total: i64 = slice_len(data);
+    while off < total {
+        let n: i64 = syscall(1, fd, slice_data(data) + off, total - off);
+        if n <= 0 { return 0 - 1; }
+        off = off + n;
+    }
+    return total;
+}
+fn net_recv(fd: i64, cap: i64) -> []u8 {
+    // The loop rides the file_read shape (a flag guard plus if-else) rather
+    // than break: the self-hosted chain has no break statement and silently
+    // drops one, which would spin this loop forever on EOF.
+    let b: Buf = buf_new(cap);
+    var got: i64 = 0;
+    var failed: i64 = 0;
+    while got < cap && failed == 0 {
+        let n: i64 = syscall(0, fd, slice_data(buf_view(b)) + got, cap - got);
+        if n <= 0 { failed = 1; } else { got = got + n; }
+    }
+    return slice_from(slice_data(buf_view(b)), got);
+}
+fn net_close(fd: i64) -> i64 {
+    syscall(3, fd, 0, 0);
+    return 0;
+}
+
 // Slice string helpers over []u8 (ADR-611): trim, find, replace and line
 // access without allocation except where a new text is built. Byte values
 // are compared as i64 after an explicit cast, matching the checker.
