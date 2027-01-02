@@ -1,18 +1,18 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798868155.07312,
-    "completed_head": "1a89da8735d8d7b49af11ae1782c981b7fd73ff3",
-    "completed_tree": "ff0eda732c8a791e3f72d279d34ba3f4912b59c9",
+    "completed_at": 1798877083.33425,
+    "completed_head": "19f239326eae6d21010fcb00f5a1a27a178db616",
+    "completed_tree": "a0a183b1f6a5a0a8fdf19423e464589c5d2e8091",
     "completed_without_impact_assessment": true,
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798874922.7957,
+    "lease_until": 1798884242.1614,
     "owner": "mistral-vibe:cairn2",
     "started_by": "mistral-vibe:cairn2",
     "status": "completed",
-    "task_id": "cairn-adr751-scope",
-    "updated_at": 1798867722.7957,
+    "task_id": "cairn-guarded-index-elision",
+    "updated_at": 1798877042.1614,
     "workspaces": [
       {
         "name": "cairn",
@@ -21,119 +21,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-language-m6a3' completed successfully.",
-      "head": "959f1459566bd5aad8d5e100b61fe4d338780d99",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-language-m6a3",
-      "timestamp": 1798773305.72393,
-      "timestamp_str": "2027-01-01 06:15:05"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/4] Add --debug-info to build/run with parallel pass-through and cache::key_with; builder debug compile entry points skip the folding Pipeline when debug is set; [2/4] Generator shadow call stack (emit_backtrace_push/pop, 1024-frame array, rodata frame strings) and inline refusal in debug mode; runtime::emit_trap_backtrace prints frames on both targets after the primary trap line; fix pre-existing inline crash for callees declaring a local fixed array (block_declares_array); [3/4] New backtrace.rs suite (8 tests incl. WSL), docs capabilities/SPEC/LLM_SYSTEM/README/docs tests, capjson digest refresh, ADR-747 and plan 6b note; [4/4] Sync KB, full tests, budgets, commit, checkpoint, 9 gates and deliver",
-      "files_affected": [
-        "rust/src/runtime.rs",
-        "rust/src/generator.rs",
-        "rust/src/builder.rs",
-        "rust/src/cache.rs",
-        "rust/src/parallel.rs",
-        "rust/src/main.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/backtrace.rs",
-        "rust/tests/suite/mod.rs",
-        "rust/tests/suite/docs.rs",
-        "SPEC.md",
-        "LLM_SYSTEM.md",
-        "README.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "dc907263ec73a11968f171b92e3766a71653fbab",
-      "impact_assessment": {
-        "benefits": "build --debug-info and run --debug-info print one  at fn (file:line) line per live call after the trap line on Windows and Linux; run --json keeps its trap object; default images unchanged; also fixes a pre-existing crash when a callee with a local fixed array is inlined.",
-        "mitigation": "Place instrumentation after parameter stores (rax/rcx/rdx only) and at the single epilogue label (r10/r11 only); disable folding and inlining under --debug-info; guard the counter; test both targets incl. WSL, default-vs-debug, recursive frames and local-array callees; run full suite, budgets and 9 gates.",
-        "risks": "contract: capjson digest moves to 306a7b62cecb6f38c2c59b95cebd26d8ae02f3ee3341cdb23ee80e0cb0dd23f8, build/run gain --debug-info, cache key gains a debug variant via key_with; dependency: none, std-only; concurrency: the shadow stack is process-global so debug backtraces across threads are best effort (documented); state: reserved writable labels only for debug images (depth 8 bytes + stack 1024*8 bytes), push clamps at 1024, pop never underflows, r10/r11 only in the epilogue so return registers stay intact.",
-        "why": "ADR-743/744 name only the trapping line; the M6b remainder needs a backtrace; a frame-pointer walk is unavailable for leaf functions and print-on-trap needs an opt-in path that keeps default images byte-identical."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "b1535f9f9457a46ade47822239fecab82366d84a2284e66c9b6f82781b2417a0",
-      "status": "in_progress",
-      "task_id": "cairn-language-m6b3",
-      "timestamp": 1798825665.35939,
-      "timestamp_str": "2027-01-01 20:47:45",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[4/4] Trap backtraces landed: build/run accept --debug-info (parallel pass-through, cache::key_with debug variant, builder compile_source_for_debug/for_owned_debug skip folding and generator refuses all inlining in debug mode); shadow call stack via runtime BACKTRACE_DEPTH_LABEL/BACKTRACE_STACK_LABEL (1024 frames) with emit_backtrace_push at function entry (rax/rcx/rdx) and emit_backtrace_pop at the single epilogue (r10/r11); runtime::emit_trap_backtrace prints one NUL-terminated rodata frame string per live call, innermost first, on Linux (write syscall) and Windows (GetStdHandle/WriteFile), called from emit_trap_report before exit 3; run --json keeps its trap object with frames inside stderr; fixed pre-existing inline crash for callees declaring a local fixed array (block_declares_array refuses inline); tests backtrace.rs 8 tests (nested default and --no-optimize, default no stack, clean run quiet, recursive 3 frames + main, standalone exe, run --json, local-array callee regression, WSL Linux); capabilities debug_backtraces object + --debug-info flag + runtime_traps note; SPEC 12 CLI/bullet and 7 row; LLM_SYSTEM bullet; README row, CLI sentence and backtrace.rs tree entry (49,913 chars); docs contract test capabilities_and_docs_publish_debug_backtraces; capjson digest 306a7b62cecb6f38c2c59b95cebd26d8ae02f3ee3341cdb23ee80e0cb0dd23f8; ADR-747 and plan 6b note; 721 tests pass (1 ignored), 591 golden checks, speed 66/71 ms, arena headroom 150,290 bytes, parse-stmt differential and c3_smoke pass; commit dc90726; checklists: passed",
-      "files_affected": [
-        "rust/src/runtime.rs",
-        "rust/src/generator.rs",
-        "rust/src/builder.rs",
-        "rust/src/cache.rs",
-        "rust/src/parallel.rs",
-        "rust/src/main.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/backtrace.rs",
-        "rust/tests/suite/mod.rs",
-        "rust/tests/suite/docs.rs",
-        "SPEC.md",
-        "LLM_SYSTEM.md",
-        "README.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "dc907263ec73a11968f171b92e3766a71653fbab",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-language-m6b3",
-      "timestamp": 1798825697.28331,
-      "timestamp_str": "2027-01-01 20:48:17",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-language-m6b3' completed successfully.",
-      "head": "dc907263ec73a11968f171b92e3766a71653fbab",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-language-m6b3",
-      "timestamp": 1798825823.91756,
-      "timestamp_str": "2027-01-01 20:50:23"
-    },
     {
       "agent": "kilo:deepseek",
       "description": "[1/4] Add image::DebugFunction and Artifact.debug_functions (empty for default builds), generator fills offset-sorted function entries for debug builds, new debug_map module renders and atomically writes OUT.cairn-debug JSON; [2/4] build --debug-info -o OUT writes the side-car after the image, skips the cache for debug builds; plain builds and run --debug-info write no side-car; V0004 unchanged (debug images verify clean); [3/4] Tests build_debug_info_writes_a_side_car_line_map and a_debug_image_still_passes_verify, docs capabilities side_car entry, SPEC bullet+row, LLM_SYSTEM, README sentence, docs test, capjson digest, ADR-748 and plan note; [4/4] Sync KB, full tests, budgets, commit, checkpoint, 9 gates and deliver",
@@ -520,6 +407,87 @@
       "task_id": "cairn-adr751-scope",
       "timestamp": 1798868155.07312,
       "timestamp_str": "2027-01-02 08:35:55"
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "checklists": "passed",
+      "description": "checklists: passed - suite 742/743 in worktree (the golden failure is the pre-existing worktree-path artifact, proven by the clean-worktree run); canonical golden gate verifies in deliver",
+      "files_affected": [],
+      "head": "5b3b97738ce463fa94bc1fe5c891c54ecd62a0cc",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-guarded-index-elision",
+      "timestamp": 1798874643.10133,
+      "timestamp_str": "2027-01-02 10:24:03",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "checklists": "passed",
+      "description": "checklists: passed - suite 742/743 in worktree; canonical golden gate verifies in deliver",
+      "files_affected": [],
+      "head": "5b3b97738ce463fa94bc1fe5c891c54ecd62a0cc",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-guarded-index-elision",
+      "timestamp": 1798874662.89153,
+      "timestamp_str": "2027-01-02 10:24:22",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[4/4] record the elision file set: generator proof shapes, capabilities/SPEC/README/LLM_SYSTEM doc strings, array_store tests, re-frozen capjson golden line",
+      "files_affected": [
+        "LLM_SYSTEM.md",
+        "SPEC.md",
+        "parity/golden.sha256",
+        "rust/src/capabilities.rs",
+        "rust/src/generator.rs",
+        "rust/tests/suite/array_store.rs",
+        "rust/tests/suite/docs.rs"
+      ],
+      "head": "19f239326eae6d21010fcb00f5a1a27a178db616",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-guarded-index-elision",
+      "timestamp": 1798877042.1614,
+      "timestamp_str": "2027-01-02 11:04:02",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-guarded-index-elision' completed successfully.",
+      "head": "19f239326eae6d21010fcb00f5a1a27a178db616",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-guarded-index-elision",
+      "timestamp": 1798877083.33425,
+      "timestamp_str": "2027-01-02 11:04:43"
     }
   ],
   "version": 1
