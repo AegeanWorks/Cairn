@@ -476,3 +476,160 @@ __declspec(dllexport) int64_t twin_pair(const Pair *p, int64_t n, const Sample *
     assert_eq!(ran.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&ran.stderr));
     assert_eq!(ran_out, expected, "the Cairn program and the C twin must agree");
 }
+
+// ADR-757: extern declarations may declare fn-typed callback parameters.
+
+#[test]
+fn extern_callback_parameter_takes_a_matching_function() {
+    let mut program = cairn_rs::parser::parse(
+        "extern fn set_callback(cb: fn(i64) -> i64);\n\
+         fn double(x: i64) -> i64 { return x + x; }\n\
+         fn main() -> i64 { set_callback(double); return 0; }",
+        "<test>",
+    )
+    .unwrap();
+    assert!(
+        cairn_rs::sema::analyze(&mut program, "<test>").is_ok(),
+        "a matching callback parameter must analyze"
+    );
+}
+
+#[test]
+fn extern_callback_signature_mismatch_is_e3049() {
+    let diagnostic = diagnostic_of(
+        "extern fn set_callback(cb: fn(i64) -> i64);\n\
+         fn loud(x: i64, y: i64) -> i64 { return x + y; }\n\
+         fn main() -> i64 { set_callback(loud); return 0; }",
+    );
+    assert_eq!(diagnostic.code, "E3049");
+}
+
+#[test]
+fn extern_callback_position_refuses_a_non_function() {
+    let diagnostic = diagnostic_of(
+        "extern fn set_callback(cb: fn(i64) -> i64);\n\
+         fn main() -> i64 { set_callback(3); return 0; }",
+    );
+    assert_eq!(diagnostic.code, "E3049");
+}
+
+// ADR-757: a fn value is the address of a Win64 trampoline, not the raw body.
+
+#[test]
+fn address_taken_functions_get_a_trampoline() {
+    let mut program = cairn_rs::parser::parse(
+        "extern fn set_callback(cb: fn(i64) -> i64);\n\
+         fn double(x: i64) -> i64 { return x + x; }\n\
+         fn main() -> i64 { set_callback(double); return 0; }",
+        "<test>",
+    )
+    .unwrap();
+    cairn_rs::sema::analyze(&mut program, "<test>").unwrap();
+    let artifact = cairn_rs::generator::CodeGenerator::new().generate(&program);
+    let listing = cairn_rs::listing::render_listing(&artifact).unwrap();
+    assert!(listing.contains("<fn.double>"), "{listing}");
+    assert!(listing.contains("<fn.double.trap>"), "{listing}");
+}
+
+#[test]
+fn functions_never_used_as_values_get_no_trampoline() {
+    let mut program = cairn_rs::parser::parse(
+        "fn double(x: i64) -> i64 { return x + x; }\n\
+         fn main() -> i64 { print(double(3)); return 0; }",
+        "<test>",
+    )
+    .unwrap();
+    cairn_rs::sema::analyze(&mut program, "<test>").unwrap();
+    let artifact = cairn_rs::generator::CodeGenerator::new().generate(&program);
+    let listing = cairn_rs::listing::render_listing(&artifact).unwrap();
+    assert!(listing.contains("<fn.double>"), "{listing}");
+    assert!(!listing.contains(".trap>"), "{listing}");
+}
+
+// ADR-757: the foreign entry path end to end - msvcrt's qsort calls the
+// comparator through the trampoline.
+
+#[test]
+fn extern_callback_sorts_through_msvcrt_qsort() {
+    let source = "extern \"msvcrt.dll\" fn qsort(base: *u8, count: usize, width: usize, cmp: fn(usize, usize) -> i64);\n\
+        fn cmp(a: usize, b: usize) -> i64 {\n\
+            let left: i64 = atomic_load(slice_from(a, 8), 0);\n\
+            let right: i64 = atomic_load(slice_from(b, 8), 0);\n\
+            if left < right { return 0 - 1; }\n\
+            if left > right { return 1; }\n\
+            return 0;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            let data: []u8 = heap_alloc(32);\n\
+            atomic_store(data, 0, 42);\n\
+            atomic_store(data, 8, 7);\n\
+            atomic_store(data, 16, 99);\n\
+            atomic_store(data, 24, 13);\n\
+            qsort(data, 4, 8, cmp);\n\
+            print(atomic_load(data, 0));\n\
+            print(atomic_load(data, 8));\n\
+            print(atomic_load(data, 16));\n\
+            print(atomic_load(data, 24));\n\
+            heap_free(data);\n\
+            return 0;\n\
+        }";
+    assert_eq!(run_source("qsort-callback", source), "7\n13\n42\n99\n");
+}
+
+// ADR-757: a gcc-built twin holds a live double across the callback and calls
+// it five times, so the Win64 non-volatile state must survive the round trip.
+
+#[test]
+fn extern_callback_survives_foreign_nonvolatile_state() {
+    if std::process::Command::new("gcc").arg("--version").output().is_err() {
+        eprintln!("no gcc on this host: the C-twin callback test is skipped");
+        return;
+    }
+    let folder = scratch("c-twin-callback");
+    let source_c = r#"
+#include <stdint.h>
+__declspec(dllexport) int64_t twin_each(int64_t (*cb)(int64_t), int64_t arg) {
+    int64_t sum = 0;
+    for (int64_t i = 0; i < 5; i++) { sum += cb(arg + i); }
+    return sum;
+}
+__declspec(dllexport) double twin_live(double seed, int64_t (*cb)(int64_t), int64_t arg) {
+    double live = seed * 1000000.0;
+    int64_t a = cb(arg);
+    int64_t b = cb(arg + 1);
+    return live + (double)(a + b);
+}
+"#;
+    let c_path = folder.join("twin_cb.c");
+    std::fs::write(&c_path, source_c).unwrap();
+    let dll = folder.join("cairn_twin.dll");
+    let built = std::process::Command::new("gcc")
+        .arg("-shared").arg("-O2").arg("-o").arg(&dll).arg(&c_path)
+        .output().expect("gcc builds the twin DLL");
+    assert!(built.status.success(), "gcc -shared failed: {}", String::from_utf8_lossy(&built.stderr));
+    let source = "extern \"cairn_twin.dll\" fn twin_each(cb: fn(i64) -> i64, arg: i64) -> i64;\n\
+        extern \"cairn_twin.dll\" fn twin_live(seed: f64, cb: fn(i64) -> i64, arg: i64) -> f64;\n\
+        fn scale(x: i64) -> i64 {\n\
+            let half: f64 = x as f64 * 0.5;\n\
+            return ftrunc(half) as i64;\n\
+        }\n\
+        fn main() -> i64 {\n\
+            print(twin_each(scale, 10));\n\
+            print_float(twin_live(2.5, scale, 10));\n\
+            return 0;\n\
+        }";
+    let program = folder.join("program.crn");
+    std::fs::write(&program, source).unwrap();
+    let exe = folder.join("program.exe");
+    let built = std::process::Command::new(binary())
+        .arg("build").arg(&program).arg("-o").arg(&exe)
+        .output().expect("the Cairn compiler builds the program");
+    assert!(built.status.success(), "cairn build failed: {}", String::from_utf8_lossy(&built.stderr));
+    let ran = std::process::Command::new(&exe)
+        .current_dir(&folder)
+        .output().expect("the built program runs next to the twin DLL");
+    let ran_out = String::from_utf8_lossy(&ran.stdout).into_owned();
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(ran.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&ran.stderr));
+    assert_eq!(ran_out, "29\n2500010.000000\n", "the callback result and the guarded double must match");
+}

@@ -610,6 +610,10 @@ pub struct Analyzer {
     /// Imported functions: which parameters are `*Struct` pointers and the
     /// declared struct each names (ADR-732).
     extern_struct_pointers: FastMap<Cow<'static, str>, Vec<Option<Cow<'static, str>>>>,
+    /// Imported functions: which parameters are fn-typed callbacks and the
+    /// canonical `fn(...)->r` signature each must match (ADR-757).
+    extern_fn_params: FastMap<Cow<'static, str>, Vec<Option<Cow<'static, str>>>>,
+    extern_fn_first: [u64; 4],
     /// The return type of the function being checked.
     current_return: String,
     /// Interned canonical function signatures `fn(a,b)->r` for fn-typed
@@ -662,6 +666,8 @@ impl Analyzer {
             extern_pointers: FastMap::default(),
             extern_pointer_first: [0; 4],
             extern_struct_pointers: FastMap::default(),
+            extern_fn_params: FastMap::default(),
+            extern_fn_first: [0; 4],
             current_return: "i64".to_string(),
             fn_sigs: Vec::new(),
             generics: FastMap::default(),
@@ -1796,9 +1802,23 @@ impl Analyzer {
             let mut widths = Vec::with_capacity(declared.parameters.len());
             let mut floats = Vec::with_capacity(declared.parameters.len());
             let mut strs = Vec::with_capacity(declared.parameters.len());
+            let mut fn_signatures: Vec<Option<Cow<'static, str>>> =
+                Vec::with_capacity(declared.parameters.len());
             let mut struct_pointers: Vec<Option<Cow<'static, str>>> =
                 Vec::with_capacity(declared.parameters.len());
             for parameter in &declared.parameters {
+                if parameter.type_name.starts_with("fn(") {
+                    // ADR-757: a fn-typed parameter takes a callback; the
+                    // parser guarantees the shape (at most four scalar
+                    // parameters and a scalar return), and the value marshals
+                    // as one word like any scalar.
+                    fn_signatures.push(Some(Cow::Owned(parameter.type_name.clone())));
+                    struct_pointers.push(None);
+                    widths.push(0);
+                    floats.push(false);
+                    strs.push(false);
+                    continue;
+                }
                 if let Some(target) = parameter.type_name.strip_prefix('*') {
                     // `*u8` keeps the byte-pointer checks; `*Struct` names a
                     // declared user struct passed by pointer in the C layout.
@@ -1819,6 +1839,7 @@ impl Analyzer {
                     widths.push(0);
                     floats.push(false);
                     strs.push(false);
+                    fn_signatures.push(None);
                     continue;
                 }
                 if parameter.array_size.is_some() || parameter.type_name.starts_with("[]")
@@ -1826,9 +1847,11 @@ impl Analyzer {
                     || self.enum_id(&parameter.type_name).is_some() {
                     self.report("E3042", &format!("parameter '{}' has non-scalar type '{}'", parameter.name, parameter.type_name), "An imported function takes scalar parameters only, a []u8 (its data word), a `*u8` pointer or a `*Struct` pointer; wrap the value.", parameter.span, path);
                     struct_pointers.push(None);
+                    fn_signatures.push(None);
                     continue;
                 }
                 struct_pointers.push(None);
+                fn_signatures.push(None);
                 widths.push(width_of_type(&parameter.type_name));
                 floats.push(parameter.type_name == "f64");
                 strs.push(parameter.type_name == "str");
@@ -1855,6 +1878,12 @@ impl Analyzer {
             self.extern_pointers.insert(declared.name.clone(),
                 declared.parameters.iter().map(|p| p.type_name == "*u8").collect());
             self.extern_struct_pointers.insert(declared.name.clone(), struct_pointers);
+            if fn_signatures.iter().any(|signature| signature.is_some()) {
+                if let Some(&byte) = declared.name.as_bytes().first() {
+                    self.extern_fn_first[(byte >> 6) as usize] |= 1u64 << (byte & 63);
+                }
+                self.extern_fn_params.insert(declared.name.clone(), fn_signatures);
+            }
             self.externs.insert(declared.name.clone(), declared.return_type.is_some());
         }
     }
@@ -4081,6 +4110,16 @@ impl Analyzer {
         self.extern_struct_pointers.get(name).cloned()
     }
 
+    /// The fn-typed parameters of an extern, positionally (ADR-757): `Some`
+    /// carries the canonical `fn(...)->r` signature the argument must match.
+    fn extern_fn_param_signatures(&self, name: &str) -> Option<Vec<Option<Cow<'static, str>>>> {
+        let &byte = name.as_bytes().first()?;
+        if self.extern_fn_first[(byte >> 6) as usize] & (1u64 << (byte & 63)) == 0 {
+            return None;
+        }
+        self.extern_fn_params.get(name).cloned()
+    }
+
     fn const_table(&self, name: &str) -> Option<TableInfo> {
         let &byte = name.as_bytes().first()?;
         if self.const_table_first[(byte >> 6) as usize] & (1u64 << (byte & 63)) == 0 {
@@ -4501,6 +4540,7 @@ impl Analyzer {
         let type_args = params.as_ref().and_then(|p| p.types.as_deref());
         let pointer_flags = self.extern_pointer_flags(name);
         let struct_pointer_args = self.extern_struct_pointer_flags(name);
+        let fn_param_args = self.extern_fn_param_signatures(name);
         let unsigned_call = width_args.map_or(false, |widths| widths.iter().any(|w| *w == 3))
             || matches!(name.as_ref(), "ucmp_lt" | "ucmp_le" | "ucmp_gt" | "ucmp_ge" | "udiv" | "umod" | "ushr");
         let saved_literal_max = self.literal_max;
@@ -4526,6 +4566,13 @@ impl Analyzer {
                         .and_then(|flags| flags.get(index)).cloned().flatten()
                     {
                         self.check_struct_pointer_argument(argument, name, index, declared.as_ref(), path);
+                    }
+                    if let Some(declared) = fn_param_args.as_ref()
+                        .and_then(|flags| flags.get(index)).cloned().flatten()
+                    {
+                        // ADR-757: a fn-typed extern parameter takes a
+                        // function value of exactly its signature.
+                        self.check_function_argument(argument, name, index, declared.as_ref(), path);
                     }
                     let argument_float = self.float_of(argument);
                     let wants_float = float_args.and_then(|k| k.get(index)).copied();

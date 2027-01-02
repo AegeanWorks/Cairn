@@ -577,13 +577,15 @@ package `std`.
   (`max_of(3, 7)` → `max_of$i64`, `max_of(1.5, 0.5)` → `max_of$f64`) (§6.7); an
   uninferable, conflicting or misused type parameter is `E3050`.
 
-An `extern fn` takes at most sixteen parameters: scalars, `*u8` pointers (a slice's data word, a literal or an address) or `*Struct` pointers (a declared struct binding; the pointer addresses a call-site copy in the C-facing layout below). The first four ride `rcx`, `rdx`, `r8` and `r9`; the rest are placed above a thirty-two-byte shadow space (ADR-405, ADR-732).
+An `extern fn` takes at most sixteen parameters: scalars (`f64` rides the xmm register of its argument slot, the Win64 class rule), `*u8` pointers (a slice's data word, a literal or an address), `*Struct` pointers (a declared struct binding; the pointer addresses a call-site copy in the C-facing layout below) and `fn`-typed callback parameters (ADR-757). The first four ride `rcx`, `rdx`, `r8` and `r9` - a float-class argument instead rides its slot's `xmm0`-`xmm3`; the rest are placed above a thirty-two-byte shadow space (ADR-405, ADR-732). An `f64` return answers in `xmm0`.
 
 `slice_data(s) -> usize` answers a slice's data word, so `slice_from(slice_data(text) + at, len)` names a sub-slice without copying (ADR-407).
 
 A byte literal's data is also NUL-terminated in `.rodata` (its slice length stays the byte count), so a `[]u8` over `b"..."` is safe to pass to a C API (ADR-406).
 
 `extern fn Name(a: i64, ...) -> i64;` (or without a return type) imports a kernel32 function; `extern "ws2_32.dll" fn Name(a: i64, ...) -> i64;` imports from that DLL instead - the qualifier is a bare `.dll` name and anything else is `E3042` (ADR-613). The image gains its IAT slot in the named DLL's import group (one descriptor, ILT and IAT run per DLL, in first-appearance order) and calls marshal scalar arguments into `rcx`, `rdx`, `r8` and `r9` with thirty-two bytes of shadow space (ADR-403).
+
+A `fn`-typed extern parameter is a callback (ADR-757): the argument must be a function reference with a matching signature (`E3049` otherwise), and the value marshals as the address of a generated trampoline (`fn.<name>.trap`) that saves every Win64 non-volatile register the Cairn body would otherwise clobber (rbx, rsi, rdi, r12-r15, xmm6-15, with rbp pushed and popped), calls the real body and restores them - so a foreign caller, msvcrt's `qsort` or a C twin DLL, can invoke Cairn code from any Win64 frame. The extern call itself aligns rsp at run time (the pre-alignment rsp is parked, rsp rounded down and the anchor pushed ahead of the outgoing area), because the private convention keeps rsp consistent with depth rather than absolutely 16-byte aligned.
 
 `buf_reserve(b, n) -> Buf` grows a buffer to at least n zero bytes, so an arena can be sized after the input is known. `buf_set(b, index, byte) -> Buf` is a checked random write inside a buffer, which lets a program build a flat node arena (32-byte nodes of kind, value, first child, next sibling) instead of a recursive tree (ADR-408).
 

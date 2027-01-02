@@ -1255,17 +1255,54 @@ impl Assembler {
     }
 
     /// movupd xmm, [rbp+offset]: load a pair of doubles from the frame.
+    /// movupd xmm, [rbp+offset]: load a pair of doubles from the frame. The
+    /// unaligned-safe opcode (0F 10) is load-bearing for the register
+    /// save/restore wrappers (ADR-746, ADR-757): their frame pointer's
+    /// alignment depends on the caller's discipline, which the foreign
+    /// boundary does not guarantee.
     pub fn movupd_load_rbp_disp(&mut self, destination: &str, offset: i64) {
         let dst = xmm_register(destination);
-        self.emit([0x66, rex(false, dst >> 3, 0, 0), 0x0F, 0x28]);
+        self.emit([0x66, rex(false, dst >> 3, 0, 0), 0x0F, 0x10]);
         self.emit_rbp_displacement(dst, offset);
     }
 
-    /// movupd [rbp+offset], xmm: store a pair of doubles into the frame.
+    /// movupd [rbp+offset], xmm: store a pair of doubles into the frame with
+    /// the unaligned-safe opcode (0F 11), mirroring the load.
     pub fn movupd_store_rbp_disp(&mut self, offset: i64, source: &str) {
         let src = xmm_register(source);
-        self.emit([0x66, rex(false, src >> 3, 0, 0), 0x0F, 0x29]);
+        self.emit([0x66, rex(false, src >> 3, 0, 0), 0x0F, 0x11]);
         self.emit_rbp_displacement(src, offset);
+    }
+
+    /// movupd [rsp+offset], xmm: store a pair of doubles at a stack-pointer
+    /// displacement with the unaligned-safe opcode (0F 11). The register
+    /// save/restore wrappers (ADR-746, ADR-757) keep their save areas
+    /// rsp-relative, because the real body they call may rebase rsp for the
+    /// Win64 boundary and rbp-relative areas would then read the wrong slots.
+    pub fn movupd_store_rsp_disp(&mut self, offset: i64, source: &str) {
+        let src = xmm_register(source);
+        let r = rex(false, src >> 3, 0, 0);
+        if (-128..=127).contains(&offset) {
+            self.emit_bytes(&[0x66, r, 0x0F, 0x11, 0x44 | ((src & 7) << 3), 0x24, offset as u8]);
+        } else {
+            let d = (offset as i32).to_le_bytes();
+            self.emit_bytes(&[0x66, r, 0x0F, 0x11, 0x84 | ((src & 7) << 3), 0x24,
+                              d[0], d[1], d[2], d[3]]);
+        }
+    }
+
+    /// movupd xmm, [rsp+offset]: load a pair of doubles from a stack-pointer
+    /// displacement, mirroring the store.
+    pub fn movupd_load_rsp_disp(&mut self, destination: &str, offset: i64) {
+        let dst = xmm_register(destination);
+        let r = rex(false, dst >> 3, 0, 0);
+        if (-128..=127).contains(&offset) {
+            self.emit_bytes(&[0x66, r, 0x0F, 0x10, 0x44 | ((dst & 7) << 3), 0x24, offset as u8]);
+        } else {
+            let d = (offset as i32).to_le_bytes();
+            self.emit_bytes(&[0x66, r, 0x0F, 0x10, 0x84 | ((dst & 7) << 3), 0x24,
+                              d[0], d[1], d[2], d[3]]);
+        }
     }
 
     /// movupd xmm, [base+index*8+offset]: load a pair of doubles with SIB.

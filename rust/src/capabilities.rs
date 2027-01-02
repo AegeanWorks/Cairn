@@ -641,7 +641,7 @@ fn capabilities() -> Json {
             ("value", Json::string("a named user function of that shape in value position is a function value: the address of its code label; let f: fn(i64) -> i64 = double; stores it in one word")),
             ("call", Json::string("f(args) through a fn-typed binding or parameter: at most four scalar arguments in rcx/rdx/r8/r9 (f64 in xmm0..xmm3), the pointer in r10, result in rax or xmm0; argument count and f64/i64 types are checked (E3004, E3020)")),
             ("signatures", Json::string("assigning, passing, returning or calling with a different signature is E3049; a function with a slice, aggregate, array, pointer or more than four parameters cannot be a value (E3049)")),
-            ("scope", Json::string("no closures, no captures, no extern callbacks (a later sub-wave), no function values in struct fields or enum payloads, no comparison or arithmetic on function values")),
+            ("scope", Json::string("no closures, no captures; a fn value passed to an fn-typed extern parameter marshals as a callback trampoline the foreign caller can invoke from any Win64 frame (ADR-757); no function values in struct fields or enum payloads, no comparison or arithmetic on function values")),
         ])),
         ("generics", object(vec![
             ("declaration", Json::string("fn name<T, ...>(a: T, ...) -> T: a generic function template over scalar type parameters, monomorphised per call (ADR-738); a type parameter is a bare scalar type name in parameter, return and local binding positions, never a slice or array element, function type or field type")),

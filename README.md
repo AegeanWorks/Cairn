@@ -204,6 +204,7 @@ Defined semantics a C programmer would look up:
 | Trap backtrace (ADR-747) | `--debug-info` on `build`/`run` records a shadow call stack; a trap prints `  at <fn> (<file>:<line>)` per live call, innermost first; skips folding/inlining |
 | Atomics (ADR-745) | `atomic_load/store/add/swap/cas(s, offset, ...)` on an aligned 8-byte word of a `[]u8` slice; previous value; traps exit 3 |
 | Threads (ADR-746) | `thread_spawn(entry, arg)` starts `fn(i64) -> i64` entry(arg) (Windows `CreateThread`, Linux `clone`), answers a handle; `thread_join` waits, frees, returns its result (-1 invalid) |
+| Extern callbacks (ADR-757) | A `fn`-typed extern parameter takes a function reference (signature mismatch E3049); the value is a generated trampoline that saves the Win64 non-volatile registers, calls the Cairn body and restores them, so `qsort` or a C DLL calls back into Cairn from any Win64 frame |
 | Division rounding | Truncates toward zero; `%` keeps the dividend's sign |
 | Right shift | Arithmetic (`>>` keeps the sign); shift counts mask to 63 |
 | Comparison result | `0` or `1`, usable as a condition or an integer |

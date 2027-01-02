@@ -982,6 +982,113 @@ fn fn_signature_params(signature: &str) -> Vec<&str> {
     if params.is_empty() { Vec::new() } else { params.split(',').collect() }
 }
 
+/// Every function whose name appears in value position as `FnRef` (ADR-757):
+/// those functions' addresses escape to values that a foreign caller may
+/// enter, so each gains a Win64 entry trampoline and its fn value is the
+/// trampoline's address. The walk covers every expression site: function
+/// bodies (statements, conditions, match scrutinees and arms, for bounds) and
+/// constant initializers.
+fn collect_address_taken(program: &crate::syntax::Program) -> FastMap<String, ()> {
+    let mut taken: FastMap<String, ()> = FastMap::default();
+    for function in &program.functions {
+        collect_fn_refs_in_block(&function.body, &mut taken);
+    }
+    for declared in &program.consts {
+        collect_fn_refs_in_expr(&declared.value, &mut taken);
+    }
+    taken
+}
+
+fn collect_fn_refs_in_block(block: &crate::syntax::Block, taken: &mut FastMap<String, ()>) {
+    for statement in &block.statements {
+        collect_fn_refs_in_stmt(statement, taken);
+    }
+}
+
+fn collect_fn_refs_in_stmt(statement: &crate::syntax::Stmt, taken: &mut FastMap<String, ()>) {
+    use crate::syntax::Stmt;
+    match statement {
+        Stmt::Block(inner) => collect_fn_refs_in_block(inner, taken),
+        Stmt::Let { value, .. } => collect_fn_refs_in_expr(value, taken),
+        Stmt::Assign { value, index: Some(index), field, .. } => {
+            collect_fn_refs_in_expr(value, taken);
+            collect_fn_refs_in_expr(index, taken);
+            if let Some(field) = field {
+                collect_fn_refs_in_expr(field, taken);
+            }
+        }
+        Stmt::Assign { value, field, .. } => {
+            collect_fn_refs_in_expr(value, taken);
+            if let Some(field) = field {
+                collect_fn_refs_in_expr(field, taken);
+            }
+        }
+        Stmt::If { condition, then_block, else_block, .. } => {
+            collect_fn_refs_in_expr(condition, taken);
+            collect_fn_refs_in_block(then_block, taken);
+            if let Some(else_block) = else_block {
+                collect_fn_refs_in_block(else_block, taken);
+            }
+        }
+        Stmt::While { condition, body, .. } => {
+            collect_fn_refs_in_expr(condition, taken);
+            collect_fn_refs_in_block(body, taken);
+        }
+        Stmt::For { start, end, body, .. } => {
+            collect_fn_refs_in_expr(start, taken);
+            collect_fn_refs_in_expr(end, taken);
+            collect_fn_refs_in_block(body, taken);
+        }
+        Stmt::Return { value, .. } => collect_fn_refs_in_expr(value, taken),
+        Stmt::ExprStmt { expression, .. } => collect_fn_refs_in_expr(expression, taken),
+        Stmt::Match { scrutinee, arms, .. } => {
+            collect_fn_refs_in_expr(scrutinee, taken);
+            for arm in arms {
+                collect_fn_refs_in_block(&arm.body, taken);
+            }
+        }
+        Stmt::Break { .. } | Stmt::Continue { .. } => {}
+    }
+}
+
+fn collect_fn_refs_in_expr(expression: &Expr, taken: &mut FastMap<String, ()>) {
+    match expression {
+        Expr::FnRef { name, .. } => {
+            taken.insert(name.to_string(), ());
+        }
+        Expr::Unary { operand, .. }
+        | Expr::Parens { inner: operand, .. }
+        | Expr::Cast { inner: operand, .. }
+        | Expr::Try { inner: operand, .. } => collect_fn_refs_in_expr(operand, taken),
+        Expr::Binary { children, .. } | Expr::FBinary { children, .. } => {
+            let crate::syntax::ExprPair { left, right } = &**children;
+            collect_fn_refs_in_expr(left, taken);
+            collect_fn_refs_in_expr(right, taken);
+        }
+        Expr::Call { arguments, .. }
+        | Expr::StructLiteral { arguments, .. }
+        | Expr::EnumLiteral { arguments, .. }
+        | Expr::ArrayLiteral { elements: arguments, .. } => {
+            for argument in arguments {
+                collect_fn_refs_in_expr(argument, taken);
+            }
+        }
+        Expr::ArrayFill { value, .. } => collect_fn_refs_in_expr(value, taken),
+        Expr::Index { operand, index, .. } => {
+            collect_fn_refs_in_expr(operand, taken);
+            collect_fn_refs_in_expr(index, taken);
+        }
+        Expr::Field { operand, .. } => collect_fn_refs_in_expr(operand, taken),
+        Expr::IndirectCall { arguments, .. } => {
+            for argument in arguments {
+                collect_fn_refs_in_expr(argument, taken);
+            }
+        }
+        Expr::IntLiteral { .. } | Expr::StrLiteral { .. } | Expr::Name { .. }
+        | Expr::FLit { .. } => {}
+    }
+}
+
 /// Slots one struct field or enum payload type occupies inside its aggregate
 /// (ADR-736): two for a slice, the inner aggregate's slots for a declared
 /// struct or enum, one otherwise.
@@ -1320,10 +1427,19 @@ pub struct CodeGenerator<'a> {
     /// Per extern function, per parameter: the slot count of a `*Struct`
     /// pointer parameter (ADR-732); `None` for every other parameter.
     extern_struct_args: FastMap<String, Vec<Option<usize>>>,
+    /// Per extern function, per parameter: whether the argument is a Win64
+    /// float-class value that rides the slot's xmm register.
+    extern_float_args: FastMap<String, Vec<bool>>,
+    /// Extern functions whose result answers in xmm0 (an f64 return).
+    extern_float_returns: FastMap<String, ()>,
     /// Extra Win32 imports requested lazily by OS/FS builtins (ADR-680, ADR-682).
     builtin_imports: Vec<(&'static str, &'static str)>,
     /// Functions whose calls print, read, exit and trap nowhere (see `pure_functions`).
     pure_functions: FastMap<Cow<'static, str>, ()>,
+    /// Functions whose name appears in value position as `FnRef` (ADR-757):
+    /// each gets a Win64 entry trampoline, and their fn values are the
+    /// trampoline's address.
+    address_taken: FastMap<String, ()>,
     /// Slots provably non-negative by literal seeding and non-negative increments.
     nonnegative_slots: SlotSet,
     /// The second parameter of a pair-mode function, rebound across inline copies.
@@ -1799,8 +1915,11 @@ impl<'a> CodeGenerator<'a> {
             extern_first: FirstByteFilter::default(),
             extern_dlls: FastMap::default(),
             extern_struct_args: FastMap::default(),
+            extern_float_args: FastMap::default(),
+            extern_float_returns: FastMap::default(),
             builtin_imports: Vec::new(),
             pure_functions: FastMap::default(),
+            address_taken: FastMap::default(),
             nonnegative_slots: SlotSet::default(),
             value_slot: -1,
             chain_loop_depth: 0,
@@ -2170,6 +2289,56 @@ impl<'a> CodeGenerator<'a> {
             Some(index) => std::rc::Rc::clone(&self.function_labels[index]),
             None => std::rc::Rc::from(function_label(name)),
         }
+    }
+
+    /// The address a fn value carries (ADR-757): the Win64 trampoline when
+    /// the function's address is taken, so a foreign caller enters through
+    /// the non-volatile save/restore, else the plain code label.
+    fn value_target(&self, name: &str, callee_index: Option<usize>) -> std::rc::Rc<str> {
+        if self.address_taken.contains_key(name) {
+            return std::rc::Rc::from(format!("{}.trap", self.call_target(name, callee_index)));
+        }
+        self.call_target(name, callee_index)
+    }
+
+    /// The Win64 entry trampoline of an address-taken function (ADR-757). A
+    /// foreign caller enters here, so every non-volatile register the private
+    /// convention leaves to the caller (rbp, rbx, rsi, rdi, r12-r15 and
+    /// xmm6-xmm15) is saved and restored around the real body; the argument
+    /// registers of the two conventions coincide (rcx, rdx, r8, r9, xmm0-3,
+    /// integer results in rax and f64 results in xmm0). The 272 bytes of
+    /// frame arithmetic match `emit_windows_thread_thunk` and are an even
+    /// multiple of 16, so the real body's entry parity equals what an
+    /// internal direct call would produce. The save area is rsp-relative:
+    /// the body may rebase rsp and rbp for the Win64 boundary (extern calls),
+    /// so no address across the call may lean on either.
+    fn emit_callback_trampoline(&mut self, name: &str) {
+        let label = std::rc::Rc::from(format!("{}.trap", function_label(name)));
+        self.assembler.label(&label);
+        self.assembler.push("rbp");
+        for register in ["rbx", "rsi", "rdi", "r12", "r13", "r14", "r15"] {
+            self.assembler.push(register);
+        }
+        self.assembler.sub_rsp(8);
+        self.assembler.sub_rsp(160);
+        for (index, register) in ["xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11",
+                                  "xmm12", "xmm13", "xmm14", "xmm15"].iter().enumerate() {
+            self.assembler.movupd_store_rsp_disp(16 * index as i64, register);
+        }
+        self.assembler.sub_rsp(40); // 32-byte shadow space plus alignment padding
+        self.assembler.call(&function_label(name));
+        // No add for the 40 here: the closing add_rsp(208) covers it together
+        // with the 8 and 160 reservations, exactly as the thread thunk does.
+        for (index, register) in ["xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11",
+                                  "xmm12", "xmm13", "xmm14", "xmm15"].iter().enumerate() {
+            self.assembler.movupd_load_rsp_disp(register, 40 + 16 * index as i64);
+        }
+        self.assembler.add_rsp(208);
+        for register in ["r15", "r14", "r13", "r12", "rdi", "rsi", "rbx"] {
+            self.assembler.pop(register);
+        }
+        self.assembler.pop("rbp");
+        self.assembler.ret();
     }
 
     /// A call padded so rsp stays 16-byte aligned at the ABI boundary.
@@ -5710,11 +5879,13 @@ Some((*slot, *index_slot))
             }
             Expr::Name { slot, .. } => self.load_slot(*slot, "rax", homes),
             Expr::Field { slot, .. } => self.load_slot(*slot, "rax", homes),
-            // A function value is the address of the function's code label
-            // (ADR-737); a fn-typed binding holds that address as a word.
+            // A function value is the address of the function's Win64 entry
+            // trampoline when its address is taken, else of its code label
+            // (ADR-737, ADR-757); a fn-typed binding holds that address as a
+            // word.
             Expr::FnRef { name, .. } => {
                 let index = self.function_index.get(name.as_ref()).copied();
-                let label = self.call_target(name, index);
+                let label = self.value_target(name, index);
                 self.assembler.lea_rip("rax", &label);
             }
             Expr::IndirectCall { slot, arguments, signature, .. } => {
@@ -6374,6 +6545,7 @@ Some((*slot, *index_slot))
             | "fmin" | "fmax" | "f64_from_bits" | "parse_f64" | "bytes_read_f64_le" | "bytes_read_f64_be" | "bytes_read_f32_le" | "bytes_read_f32_be")
             || self.function_index.get(name)
                 .is_some_and(|index| self.functions[*index].return_type == "f64")
+            || self.extern_float_returns.contains_key(name)
     }
 
     /// Whether a call answers an ADR-755 str handle: one word, NUL-terminated
@@ -10992,12 +11164,19 @@ Some((*slot, *index_slot))
             self.assembler.sub_rsp(8 * temp_words);
             self.depth += 8 * temp_words;
         }
+        let float_args = self.extern_float_args.get(name).cloned().unwrap_or_default();
         let mut temp_consumed = 0i64;
         // Left-to-right evaluation, each word parked; the parking slot is read
-        // back relative to rsp after the outgoing area is reserved.
+        // back relative to the rsp anchor after the outgoing area is reserved.
         for (index, argument) in arguments.iter().enumerate() {
             let struct_slots = struct_args.get(index).copied().flatten();
-            if let Some(slots) = struct_slots {
+            if float_args.get(index).copied() == Some(true) {
+                // ADR-757: a Win64 float-class argument answers in the xmm
+                // register of its argument slot; it parks as its bit pattern
+                // like any scalar word.
+                self.emit_float_expr_into(argument, "xmm0", homes);
+                self.assembler.movq_to_reg("rax", "xmm0");
+            } else if let Some(slots) = struct_slots {
                 if let Expr::Name { slot: base, .. } =
                     crate::optimize::peel_parens(Some(argument)).unwrap()
                 {
@@ -11022,31 +11201,72 @@ Some((*slot, *index_slot))
             self.assembler.push("rax");
             self.depth += 8;
         }
+        // ADR-757: the Win64 boundary requires rsp 16-byte aligned at the
+        // call, but the private convention only keeps rsp consistent with
+        // depth, not absolutely aligned - inline and pair-loop windows park
+        // registers without touching depth, so a static pad cannot know the
+        // parity. Align at run time: park the pre-alignment rsp in r11, round
+        // rsp down and push the anchor. The parked arguments and the struct
+        // copies sit at fixed offsets from the anchor, and every displacement
+        // the call itself relies on is below the alignment point, so the
+        // run-time pad never enters a static offset. r11 is dead once the
+        // anchor is parked, and the IAT call reads no register at all.
+        self.assembler.mov_reg_reg("r11", "rsp");
+        self.assembler.align_rsp();
+        self.assembler.push("r11");
+        self.depth += 8;
         let stack_words = (count - 4).max(0);
         let base = 32 + 8 * stack_words;
-        let pad = if (self.depth + base) % 16 != 0 { 8 } else { 0 };
+        // Only the anchor push and the outgoing area move rsp from here to the
+        // call, so the padding makes anchor plus area a multiple of 16.
+        let pad = if (base + 8) % 16 != 0 { 8 } else { 0 };
         let area = base + pad;
         self.assembler.sub_rsp(area);
         self.depth += area;
-        // The parked words sit above the outgoing area: argument i (0-based) is
-        // at [rsp + area + 8*(count-1-i)].
+        // The parked words sit above the anchor: argument i (0-based) is at
+        // [r11 + 8*(count-1-i)].
         for index in 0..count {
-            let offset = area + 8 * (count - 1 - index);
+            let offset = 8 * (count - 1 - index);
             if index < 4 {
-                self.assembler.mov_load_rsp_disp(offset, crate::codegen::ARGUMENT_REGISTERS[index as usize]);
+                if float_args.get(index as usize).copied() == Some(true) {
+                    // Win64 assigns the xmm register of the argument's slot to
+                    // a float-class argument (xmm0-3 by position).
+                    let float_target = ["xmm0", "xmm1", "xmm2", "xmm3"][index as usize];
+                    self.assembler.mov_reg_reg("rax", "r11");
+                    if offset != 0 {
+                        self.assembler.add_imm("rax", offset);
+                    }
+                    self.assembler.mov_load("rax", "rax");
+                    self.assembler.movq_from_reg(float_target, "rax");
+                } else {
+                    let target = crate::codegen::ARGUMENT_REGISTERS[index as usize];
+                    self.assembler.mov_reg_reg(target, "r11");
+                    if offset != 0 {
+                        self.assembler.add_imm(target, offset);
+                    }
+                    self.assembler.mov_load(target, target);
+                }
             } else {
                 // Windows passes argument five and later above the shadow space.
-                self.assembler.mov_load_rsp_disp(offset, "rax");
+                self.assembler.mov_reg_reg("rax", "r11");
+                if offset != 0 {
+                    self.assembler.add_imm("rax", offset);
+                }
+                self.assembler.mov_load("rax", "rax");
                 self.assembler.mov_store_rsp_disp(32 + 8 * (index - 4), "rax");
             }
         }
         let import_name = name.rsplit("::").next().unwrap_or("");
         let dll = self.extern_dlls.get(name).map(|dll| dll.as_str()).unwrap_or(crate::image::IMPORT_DLL);
         self.assembler.call_indirect_iat_for(dll, import_name);
-        // Release the outgoing area, the parked arguments and the struct
-        // copies together; leaving any behind corrupts the epilogue's stack.
-        self.assembler.add_rsp(area + 8 * count + 8 * temp_words);
-        self.depth -= area + 8 * count + 8 * temp_words;
+        // Load the anchor back into rsp, dropping the anchor slot, the
+        // outgoing area and the alignment pad in one move, then release the
+        // parked arguments and the struct copies and take the extra homes
+        // back; leaving any behind corrupts the epilogue's stack.
+        self.assembler.mov_load_rsp_disp(area, "rsp");
+        self.depth -= area + 8;
+        self.assembler.add_rsp(8 * count + 8 * temp_words);
+        self.depth -= 8 * count + 8 * temp_words;
         for home in self.extra_homes.iter().rev() {
             self.assembler.pop(home);
             self.depth -= 8;
@@ -12188,21 +12408,23 @@ Some((*slot, *index_slot))
                       "xmm12", "xmm13", "xmm14", "xmm15"];
         self.assembler.label(label);
         self.assembler.push("rbp");
-        self.assembler.mov_reg_reg("rbp", "rsp");
         for register in ["rbx", "rsi", "rdi", "r12", "r13", "r14", "r15"] {
             self.assembler.push(register);
         }
         self.assembler.sub_rsp(8);
         self.assembler.sub_rsp(160);
+        // The save area leans on rsp only: the entry may rebase rsp and rbp
+        // for the Win64 boundary of its own extern calls, so no address
+        // across the call may lean on either.
         for (index, register) in floats.iter().enumerate() {
-            self.assembler.movupd_store_rbp_disp(-80 - 16 * index as i64, register);
+            self.assembler.movupd_store_rsp_disp(16 * index as i64, register);
         }
         self.assembler.sub_rsp(40); // 32-byte shadow space plus alignment padding
         self.assembler.mov_load("r10", "rcx");
         self.assembler.mov_load_disp("rcx", "rcx", 8);
         self.assembler.call_reg("r10");
         for (index, register) in floats.iter().enumerate() {
-            self.assembler.movupd_load_rbp_disp(register, -80 - 16 * index as i64);
+            self.assembler.movupd_load_rsp_disp(register, 40 + 16 * index as i64);
         }
         self.assembler.add_rsp(208);
         for register in ["r15", "r14", "r13", "r12", "rdi", "rsi", "rbx"] {
@@ -27498,11 +27720,27 @@ Some((*slot, *index_slot))
                 (declared.name.to_string(), args)
             })
             .collect();
+        self.extern_float_args = program.externs.iter()
+            .map(|declared| (declared.name.to_string(),
+                             declared.parameters.iter()
+                                 .map(|parameter| parameter.type_name == "f64")
+                                 .collect()))
+            .collect();
+        self.extern_float_returns = program.externs.iter()
+            .filter(|declared| declared.return_type.as_deref() == Some("f64"))
+            .map(|declared| (declared.name.to_string(), ()))
+            .collect();
         self.pure_functions = pure_functions(&program.functions);
+        self.address_taken = collect_address_taken(program);
         self.emit_entry();
         for (index, function) in program.functions.iter().enumerate() {
             let function_name = std::rc::Rc::clone(&self.function_labels[index]);
             self.emit_function(function, function_name);
+            // ADR-757: a function whose address is taken as a value gains the
+            // Win64 entry trampoline right behind its body.
+            if self.address_taken.contains_key(function.name.as_ref()) {
+                self.emit_callback_trampoline(function.name.as_ref());
+            }
         }
         let needs_str = uses_str(program);
         let needs_arena = uses_arena(program) || needs_str;
