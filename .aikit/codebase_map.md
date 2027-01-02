@@ -1,7 +1,7 @@
 # Codebase Map & Symbol Catalog 🗺️
 
 > **AUTO-GENERATED & VERIFIED BY `aikit update-kb`**
-> This document catalogues source modules, types, and exported functions. See Map Coverage for any stack it does not index.
+> This document catalogues source modules, types, and exported functions. See Map Coverage for any stack it does not index. Line counts exclude inline `#[cfg(test)]` modules at the end of Rust files.
 <!-- codebase-map-format: 1 -->
 
 ---
@@ -14,12 +14,12 @@
 - **Total Python Class Methods**: `0`
 - **Total Python Source Lines**: `1932`
 - **Total Rust Types**: `55`
-- **Total Rust Public Functions**: `367`
-- **Total Rust Source Lines**: `51273`
+- **Total Rust Public Functions**: `369`
+- **Total Rust Source Lines**: `51842`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`8` module(s)), rust (`83` module(s))
-- **Not indexed by this map**: cpp (`94` file(s)), rust test sources (`48` file(s) under `tests/`, skipped by design)
+- **Not indexed by this map**: cpp (`94` file(s)), rust test sources (`49` file(s) under `tests/`, skipped by design)
 
 > Only the languages listed under Indexed are catalogued. A language above is reported as not indexed, never as verified by this map.
 
@@ -247,16 +247,16 @@
 
 ### `benchmarks/xorshift.rs` (13 lines)
 
-### `rust/src/builder.rs` (402 lines)
+### `rust/src/builder.rs` (405 lines)
 > Build pipeline: source text to executable bytes.
 - **Types**: `Build`
-- **Functions**: `has_aggregates`, `compile_source`, `expand_imports_owned`, `compile_source_for`, `compile_source_for_debug`, `compile_source_for_owned`, `compile_source_for_owned_debug`, `output_path`, `write_executable`
+- **Functions**: `has_aggregates`, `compile_source`, `expand_imports_owned`, `compile_source_for`, `compile_source_for_debug`, `compile_source_for_owned`, `compile_source_for_owned_debug`, `compile_source_for_owned_debug_heap`, `output_path`, `write_executable`
 
 ### `rust/src/cache.rs` (76 lines)
 > The incremental build cache (ADR-424).
 - **Functions**: `key`, `key_with`, `entry`, `lookup`, `store`
 
-### `rust/src/capabilities.rs` (742 lines)
+### `rust/src/capabilities.rs` (744 lines)
 > The machine-readable description of the compiler surface.
 - **Functions**: `capabilities_json`
 
@@ -265,7 +265,7 @@
 - **Types**: `Digest`
 - **Functions**: `sha256`, `hex`, `sha256_hex`, `digest_file`, `digest_sources`, `test_totals`, `certificate_json`
 
-### `rust/src/cli.rs` (150 lines)
+### `rust/src/cli.rs` (174 lines)
 > The command-line core: pure functions that produce canonical envelopes.
 - **Functions**: `check_json`, `check_json_owned`, `verify_json`, `listing_json`, `diagnose`
 
@@ -273,7 +273,7 @@
 > Code generation helpers: the pure layer before the `CodeGenerator` class.
 - **Functions**: `function_label`, `slot_offset`, `array_element_base`, `align16`, `slot_of`, `is_leaf`, `has_lowering_call`, `shape_equal`, `rotate_count`, `is_plus_step`, `magic_division_parameters`
 
-### `rust/src/codes.rs` (147 lines)
+### `rust/src/codes.rs` (148 lines)
 > The diagnostic code registry: one record per code the compiler can emit.
 - **Types**: `Code`
 - **Functions**: `by_code`, `codes_by_stage`, `codes_in_source`
@@ -299,10 +299,10 @@
 > The canonical formatter (ADR-390, ADR-414): one layout, no options.
 - **Functions**: `format_source`, `normalize`
 
-### `rust/src/generator.rs` (27143 lines)
+### `rust/src/generator.rs` (27386 lines)
 > Code generation, first slice: the entry stub and frameless functions with simple expressions.
 - **Types**: `CodeGenerator`
-- **Functions**: `for_target`, `with_debug_info`, `with_source`, `new`, `generate_size`, `generate`
+- **Functions**: `for_target`, `with_debug_info`, `with_check_heap`, `with_source`, `new`, `generate_size`, `generate`
 
 ### `rust/src/image.rs` (491 lines)
 > Image pieces shared by the backend: read-only data, writable state and the linked artifact.
@@ -331,7 +331,7 @@
 - **Types**: `Assembler`, `LabelName`
 - **Functions**: `register`, `eight_bit`, `xmm_register`, `condition`, `cmov_condition`, `new`, `reserve`, `here`, `label`, `intern_generated`, `rel32`, `call`, `call_indirect`, `call_reg`, `call_indirect_iat`, `call_indirect_iat_for`, `jmp`, `jcc`, `push`, `pop`, `lea_imm`, `lea_scale`, `lea_index`, `mov_reg_reg`, `mov_reg_reg32`, `mov_imm64`, `mov_imm32`, `mov_load_rbp`, `mov_store_rbp`, `binary_store_rbp`, `group1_store_rbp_imm`, `mov_store_rsp_imm32`, `mov_store_rsp`, `mov_load_rsp`, `mov_store_rsp_disp`, `mov_load_rsp_disp`, `lea_rbp`, `lea_rip`, `mov_load_rip`, `mov_store_rip`, `cmp_reg_rip`, `mov_load`, `mov_store_reg`, `binary_store_reg`, `group1_store_reg_imm`, `mov_load8_zx`, `mov_load32`, `mov_store8`, `mov_store32`, `mov_store_disp`, `mov_load_disp`, `lock_xadd`, `lock_cmpxchg`, `exchange`, `mov_load_indexed`, `binary_store_indexed`, `mov_store_indexed`, `mov_store_indexed_imm`, `group1_store_indexed_imm`, `movzx_load8`, `movzx_load8_sib`, `movzx_from8`, `movzx_from16`, `xor_zero`, `binary`, `cmp_reg_reg`, `add_imm`, `sub_imm`, `adc_imm`, `cmov`, `cmp_imm`, `arith_imm`, `imul`, `imul_imm`, `imul_high`, `test`, `test_imm`, `setcc`, `cqo`, `divide`, `divide32`, `unary`, `shift_cl`, `shift_cl_reg`, `rotate_cl_reg`, `rotate_cl`, `shift_imm`, `add_imm8`, `nop_pad`, `store_byte`, `store_byte_imm`, `store_qword`, `step`, `add_rsp`, `sub_rsp`, `align_rsp`, `leave_ret`, `ret`, `movq_from_reg`, `pxor`, `cvtsi2sd`, `sqrtsd`, `cvtsd2ss`, `cvtss2sd`, `roundsd`, `minsd`, `maxsd`, `cvttsd2si`, `movsd_reg`, `movapd_reg`, `movsd_load_rbp`, `movsd_store_rbp`, `movsd_store_reg`, `movsd_load_rip`, `movupd_load_rbp_disp`, `movupd_store_rbp_disp`, `movupd_load_sib`, `movupd_store_sib`, `packed_arith`, `unpcklpd`, `movsd_load_indexed`, `movsd_store_indexed`, `arithsd`, `ucomisd`, `ucomisd_mem`, `setcc_reg`, `and8`, `setcc_ah`, `and_al_ah`, `or_al_ah`, `or8`, `movsd_store_rsp`, `movsd_load_rsp`, `movzx_from_al`, `movq_to_reg`, `punpcklqdq`, `paddq_reg`, `movdqu_load_indexed`, `movdqu_store_indexed`, `punpcklbw`, `punpcklwd`, `punpckldq`, `pcmpeqb`, `movmskb`, `movdqu_load_base`, `repz_cmpsb`, `rep_stosb`, `rep_movsb`, `repne_scasb`, `popcnt`, `lzcnt`, `bsr`, `tzcnt`, `bswap`, `binary32`, `ror32_imm`, `shr32_imm`, `ror64_imm`, `bswap32`, `syscall`, `hlt`
 
-### `rust/src/main.rs` (1463 lines)
+### `rust/src/main.rs` (1468 lines)
 > Entry point for the Rust compiler: the user-facing commands and the canonical
 
 ### `rust/src/manifest.rs` (393 lines)
@@ -348,7 +348,7 @@
 > The package CLI (ADR-749): `cairn-rs package new NAME [--dir DIR] [--force]`
 - **Functions**: `new`, `find_manifest`, `describe`
 
-### `rust/src/parallel.rs` (118 lines)
+### `rust/src/parallel.rs` (122 lines)
 > Process-parallel builds (ADR-425).
 - **Types**: `Job`, `Outcome`
 - **Functions**: `run`
@@ -363,17 +363,17 @@
 - **Types**: `GroupedImport`, `ImportGroup`, `ImportLayout`
 - **Functions**: `align`, `directory_size`, `iat_bytes`, `import_blob`, `patch_imports`, `headers`, `linked_size`, `link`, `image_magic`, `image_section_count`
 
-### `rust/src/pipeline.rs` (288 lines)
+### `rust/src/pipeline.rs` (262 lines)
 > Explicit state machine for the compiler pipeline (architectural directive).
 - **Types**: `Stage`, `PipelineFacts`, `StageOutcome`, `Pipeline`
 - **Functions**: `next`, `is_terminal`, `label`, `apply`, `scan`, `new`, `advance`, `run`
 
-### `rust/src/runtime.rs` (1164 lines)
+### `rust/src/runtime.rs` (1301 lines)
 > Runtime helpers emitted into every executable.
 - **Types**: `TrapReport`
 - **Functions**: `parse_trap`, `emit_arg_fill`, `emit_argc`, `emit_arg_byte`, `emit_read_char`, `emit_out_flush`, `emit_out_append`, `emit_out_flush_work_linux`, `emit_div_zero_linux`, `emit_linux_stubs`, `emit_argc_linux`, `emit_arg_byte_linux`, `emit_read_char_linux`, `emit_out_flush_work`, `emit_print_i64`, `emit_print_char`, `emit_print_hex`, `emit_popcount`, `emit_clz`, `emit_print_str`, `emit_str_len`, `emit_str_byte`, `emit_div_zero`, `emit_trap_report`, `emit_trap_backtrace`, `emit_print_float`, `emit_runtime`, `emit_all`
 
-### `rust/src/sema.rs` (4800 lines)
+### `rust/src/sema.rs` (4973 lines)
 > Semantic analysis: names, arity, mutability and return-path checks.
 - **Types**: `Analyzer`
 - **Functions**: `builtin_arity`, `return_uses_sret`, `new`, `analyze`, `emitted_return`, `analyze`, `analyze_source`
@@ -382,7 +382,7 @@
 > A tiny artifact spec used by the byte-level parity check. Both implementations read the same
 - **Functions**: `load`, `dump`
 
-### `rust/src/syntax.rs` (408 lines)
+### `rust/src/syntax.rs` (411 lines)
 > Syntax tree: one variant per construct, each carrying its source span.
 - **Types**: `Op`, `ExprPair`, `Expr`, `Block`, `Stmt`, `Parameter`, `Function`, `FieldDecl`, `StructDecl`, `VariantDecl`, `EnumDecl`, `MatchArm`, `ConstDecl`, `ExternDecl`, `UseDecl`, `Program`
 - **Functions**: `new`, `as_str`, `span`, `as_int`, `as_name`, `unwrap_parens`, `unwrap_parens_mut`, `span`
