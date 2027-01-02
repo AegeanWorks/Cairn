@@ -371,7 +371,7 @@
 ### `rust/src/runtime.rs` (1164 lines)
 > Runtime helpers emitted into every executable.
 - **Types**: `TrapReport`
-- **Functions**: `parse_trap`, `emit_arg_fill`, `emit_argc`, `emit_arg_byte`, `emit_read_char`, `emit_out_flush`, `emit_out_append`, `emit_out_flush_work_linux`, `emit_div_zero_linux`, `emit_linux_stubs`, `emit_argc_linux`, `emit_arg_byte_linux`, `emit_read_char_linux`, `emit_out_flush_work`, `emit_print_i64`, `emit_print_char`, `emit_print_hex`, `emit_popcount`, `emit_clz`, `emit_print_str`, `emit_str_len`, `emit_str_byte`, `emit_div_zero`, `emit_trap_report`, `emit_trap_backtrace`, `emit_print_float`, `emit_runtime`, `emit_all`
+- **Functions**: `parse_trap`, `emit_arg_fill`, `emit_argc`, `emit_arg_byte`, `emit_read_char`, `emit_out_flush`, `emit_out_append`, `emit_out_flush_work_linux`, `emit_linux_stubs`, `emit_argc_linux`, `emit_arg_byte_linux`, `emit_read_char_linux`, `emit_out_flush_work`, `emit_print_i64`, `emit_print_char`, `emit_print_hex`, `emit_popcount`, `emit_clz`, `emit_print_str`, `emit_str_len`, `emit_str_byte`, `emit_trap_report`, `emit_trap_backtrace`, `emit_print_float`, `emit_runtime`, `emit_all`
 
 ### `rust/src/sema.rs` (4800 lines)
 > Semantic analysis: names, arity, mutability and return-path checks.

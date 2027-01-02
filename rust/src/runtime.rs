@@ -6,8 +6,6 @@
 use crate::image::{ReadOnlyData, WritableData};
 use crate::machine::Assembler;
 
-/// The divide-by-zero message written to stderr before exiting with code 3.
-pub const DIV_ZERO_MESSAGE: &[u8] = b"cairn: runtime error: divide by zero\n";
 /// The prefix of every named runtime trap line (ADR-743): the full line reads
 /// `cairn: runtime error at <file>:<line>: <kind>`.
 pub const TRAP_MESSAGE_PREFIX: &str = "cairn: runtime error at ";
@@ -58,7 +56,6 @@ pub const PRINT_HEX_LABEL: &str = "cairn.runtime.print_hex";
 pub const PRINT_HEX_LINE_LABEL: &str = "cairn.runtime.print_hex_line";
 pub const POPCOUNT_LABEL: &str = "cairn.runtime.popcount";
 pub const CLZ_LABEL: &str = "cairn.runtime.clz";
-pub const DIV_ZERO_LABEL: &str = "cairn.runtime.div_zero";
 /// Shared trap reporter (ADR-743): stderr message at rsi of length rdx, flush
 /// stdout, exit 3. Emitted only when a program has a named trap site.
 pub const TRAP_REPORT_LABEL: &str = "cairn.runtime.trap_report";
@@ -98,7 +95,6 @@ pub const OUT_APPEND_LABEL: &str = "cairn.runtime.out_append";
 pub const BUF_GROW_LABEL: &str = "cairn.runtime.buf_grow";
 pub const BUF_ENSURE_LABEL: &str = "cairn.runtime.buf_ensure";
 pub const NEWLINE_LABEL: &str = "cairn.runtime.newline";
-pub const DIV_ZERO_DATA_LABEL: &str = "cairn.runtime.div_zero_text";
 
 pub const FRAME_SIZE: i64 = 96;
 pub const SHELL_FRAME: i64 = 32;
@@ -440,20 +436,6 @@ pub fn emit_out_flush_work_linux(asm: &mut Assembler) {
     asm.ret();
 }
 
-/// Linux divide-by-zero trap: write(2) the message, then exit(3).
-pub fn emit_div_zero_linux(asm: &mut Assembler) {
-    asm.label(DIV_ZERO_LABEL);
-    asm.mov_imm32("rax", 1);
-    asm.mov_imm32("rdi", 2);
-    asm.lea_rip("rsi", DIV_ZERO_DATA_LABEL);
-    asm.mov_imm32("rdx", DIV_ZERO_MESSAGE.len() as i64);
-    asm.syscall();
-    asm.mov_imm32("rdi", 3);
-    asm.mov_imm32("rax", 60);
-    asm.syscall();
-    asm.hlt();
-}
-
 /// Linux has no stdin or argv yet: every reader reports end of input and the
 /// argument list is empty, rather than calling an import that does not exist.
 pub fn emit_linux_stubs(asm: &mut Assembler) {
@@ -764,26 +746,6 @@ pub fn emit_str_byte(asm: &mut Assembler) {
     asm.ret();
 }
 
-/// Emit the trap taken when a divisor is zero: message on stderr, exit code 3.
-pub fn emit_div_zero(asm: &mut Assembler) {
-    asm.label(DIV_ZERO_LABEL);
-    asm.push("rbp");
-    asm.mov_reg_reg("rbp", "rsp");
-    asm.align_rsp();
-    asm.sub_rsp(48);
-    asm.mov_imm32("rcx", -12);
-    asm.call_indirect_iat("GetStdHandle");
-    asm.mov_reg_reg("rcx", "rax");
-    asm.lea_rip("rdx", DIV_ZERO_DATA_LABEL);
-    asm.mov_imm32("r8", DIV_ZERO_MESSAGE.len() as i64);
-    asm.lea_rbp("r9", -8);
-    asm.mov_store_rsp_imm32(32, 0);
-    asm.call_indirect_iat("WriteFile");
-    asm.mov_imm32("rcx", 3);
-    asm.call_indirect_iat("ExitProcess");
-    asm.hlt();
-}
-
 /// Emit the trap taken when a slice index is out of bounds.
 
 /// Emit the shared trap reporter (ADR-743): `jmp` here with the message
@@ -983,7 +945,6 @@ pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &m
     rodata.add(PRINT_FLOAT_SCALE_LABEL, &1_000_000_f64.to_bits().to_le_bytes());
     rodata.add(PRINT_FLOAT_HALF_LABEL, &0.5_f64.to_bits().to_le_bytes());
     rodata.add(PRINT_FLOAT_NEG_HALF_LABEL, &(-0.5_f64).to_bits().to_le_bytes());
-    rodata.add(DIV_ZERO_DATA_LABEL, DIV_ZERO_MESSAGE);
     writable.reserve(ARGV_CACHE_LABEL, ARGV_CACHE_SIZE);
     if needs_arena {
         writable.reserve(ARENA_LABEL, ARENA_SIZE as usize);
@@ -1029,12 +990,10 @@ pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &m
     emit_str_len(asm);
     emit_str_byte(asm);
     if target == crate::target::Target::Linux {
-        emit_div_zero_linux(asm);
         emit_argc_linux(asm);
         emit_arg_byte_linux(asm);
         emit_linux_stubs(asm);
     } else {
-        emit_div_zero(asm);
         emit_arg_fill(asm);
         emit_argc(asm);
         emit_arg_byte(asm);
