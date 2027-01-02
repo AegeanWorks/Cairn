@@ -14,12 +14,12 @@
 - **Total Python Class Methods**: `0`
 - **Total Python Source Lines**: `1932`
 - **Total Rust Types**: `55`
-- **Total Rust Public Functions**: `369`
-- **Total Rust Source Lines**: `51868`
+- **Total Rust Public Functions**: `374`
+- **Total Rust Source Lines**: `52649`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`8` module(s)), rust (`83` module(s))
-- **Not indexed by this map**: cpp (`94` file(s)), rust test sources (`49` file(s) under `tests/`, skipped by design)
+- **Not indexed by this map**: cpp (`94` file(s)), rust test sources (`50` file(s) under `tests/`, skipped by design)
 
 > Only the languages listed under Indexed are catalogued. A language above is reported as not indexed, never as verified by this map.
 
@@ -256,7 +256,7 @@
 > The incremental build cache (ADR-424).
 - **Functions**: `key`, `key_with`, `entry`, `lookup`, `store`
 
-### `rust/src/capabilities.rs` (744 lines)
+### `rust/src/capabilities.rs` (749 lines)
 > The machine-readable description of the compiler surface.
 - **Functions**: `capabilities_json`
 
@@ -273,7 +273,7 @@
 > Code generation helpers: the pure layer before the `CodeGenerator` class.
 - **Functions**: `function_label`, `slot_offset`, `array_element_base`, `align16`, `slot_of`, `is_leaf`, `has_lowering_call`, `shape_equal`, `rotate_count`, `is_plus_step`, `magic_division_parameters`
 
-### `rust/src/codes.rs` (148 lines)
+### `rust/src/codes.rs` (150 lines)
 > The diagnostic code registry: one record per code the compiler can emit.
 - **Types**: `Code`
 - **Functions**: `by_code`, `codes_by_stage`, `codes_in_source`
@@ -299,7 +299,7 @@
 > The canonical formatter (ADR-390, ADR-414): one layout, no options.
 - **Functions**: `format_source`, `normalize`
 
-### `rust/src/generator.rs` (27386 lines)
+### `rust/src/generator.rs` (27494 lines)
 > Code generation, first slice: the entry stub and frameless functions with simple expressions.
 - **Types**: `CodeGenerator`
 - **Functions**: `for_target`, `with_debug_info`, `with_check_heap`, `with_source`, `new`, `generate_size`, `generate`
@@ -353,7 +353,7 @@
 - **Types**: `Job`, `Outcome`
 - **Functions**: `run`
 
-### `rust/src/parser.rs` (2161 lines)
+### `rust/src/parser.rs` (2170 lines)
 > Parser: recursive descent over the token list.
 - **Types**: `Parser`
 - **Functions**: `new`, `from_source`, `parse_program`, `parse`, `parse_owned`
@@ -363,17 +363,17 @@
 - **Types**: `GroupedImport`, `ImportGroup`, `ImportLayout`
 - **Functions**: `align`, `directory_size`, `iat_bytes`, `import_blob`, `patch_imports`, `headers`, `linked_size`, `link`, `image_magic`, `image_section_count`
 
-### `rust/src/pipeline.rs` (288 lines)
+### `rust/src/pipeline.rs` (262 lines)
 > Explicit state machine for the compiler pipeline (architectural directive).
 - **Types**: `Stage`, `PipelineFacts`, `StageOutcome`, `Pipeline`
 - **Functions**: `next`, `is_terminal`, `label`, `apply`, `scan`, `new`, `advance`, `run`
 
-### `rust/src/runtime.rs` (1301 lines)
+### `rust/src/runtime.rs` (1647 lines)
 > Runtime helpers emitted into every executable.
 - **Types**: `TrapReport`
-- **Functions**: `parse_trap`, `emit_arg_fill`, `emit_argc`, `emit_arg_byte`, `emit_read_char`, `emit_out_flush`, `emit_out_append`, `emit_out_flush_work_linux`, `emit_div_zero_linux`, `emit_linux_stubs`, `emit_argc_linux`, `emit_arg_byte_linux`, `emit_read_char_linux`, `emit_out_flush_work`, `emit_print_i64`, `emit_print_char`, `emit_print_hex`, `emit_popcount`, `emit_clz`, `emit_print_str`, `emit_str_len`, `emit_str_byte`, `emit_div_zero`, `emit_trap_report`, `emit_trap_backtrace`, `emit_print_float`, `emit_runtime`, `emit_all`
+- **Functions**: `parse_trap`, `emit_arg_fill`, `emit_argc`, `emit_arg_byte`, `emit_read_char`, `emit_out_flush`, `emit_out_append`, `emit_out_flush_work_linux`, `emit_div_zero_linux`, `emit_linux_stubs`, `emit_argc_linux`, `emit_arg_byte_linux`, `emit_read_char_linux`, `emit_out_flush_work`, `emit_print_i64`, `emit_print_char`, `emit_print_hex`, `emit_popcount`, `emit_clz`, `emit_print_str`, `emit_str_len`, `emit_str_byte`, `emit_div_zero`, `emit_trap_report`, `emit_trap_backtrace`, `emit_str_concat`, `emit_str_from_bytes`, `emit_str_from_i64`, `emit_str_from_f64`, `emit_str_slice`, `emit_print_float`, `emit_runtime`, `emit_all`
 
-### `rust/src/sema.rs` (4973 lines)
+### `rust/src/sema.rs` (5310 lines)
 > Semantic analysis: names, arity, mutability and return-path checks.
 - **Types**: `Analyzer`
 - **Functions**: `builtin_arity`, `return_uses_sret`, `new`, `analyze`, `emitted_return`, `analyze`, `analyze_source`
