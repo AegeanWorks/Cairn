@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798882988.56606,
-    "completed_head": "e697b97f8cb06455cc939ddf2020cbe4f6dd64f8",
-    "completed_tree": "3bb977b0782546466d67d38275b807f3d89b3239",
+    "completed_at": 1798885526.91781,
+    "completed_head": "277326127d5a6514fa22fa106f0c56f571c18675",
+    "completed_tree": "7fcf81c7f20c9d14bd3247d09ac05efa2cbdf037",
     "continuations": [],
     "last_phase": "phase 5",
-    "lease_until": 1798890058.85618,
+    "lease_until": 1798892641.58466,
     "owner": "mistral-vibe:cairn2",
     "started_by": "mistral-vibe:cairn2",
     "status": "completed",
-    "task_id": "cairn-m3-heap-guard",
-    "updated_at": 1798882858.85618,
+    "task_id": "cairn-m2-strings",
+    "updated_at": 1798885441.58466,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,111 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "mistral-vibe:cairn2",
-      "checklists": "passed",
-      "description": "checklists: passed - suite 742/743 in worktree; canonical golden gate verifies in deliver",
-      "files_affected": [],
-      "head": "5b3b97738ce463fa94bc1fe5c891c54ecd62a0cc",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-guarded-index-elision",
-      "timestamp": 1798874662.89153,
-      "timestamp_str": "2027-01-02 10:24:22",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "mistral-vibe:cairn2",
-      "description": "[4/4] record the elision file set: generator proof shapes, capabilities/SPEC/README/LLM_SYSTEM doc strings, array_store tests, re-frozen capjson golden line",
-      "files_affected": [
-        "LLM_SYSTEM.md",
-        "SPEC.md",
-        "parity/golden.sha256",
-        "rust/src/capabilities.rs",
-        "rust/src/generator.rs",
-        "rust/tests/suite/array_store.rs",
-        "rust/tests/suite/docs.rs"
-      ],
-      "head": "19f239326eae6d21010fcb00f5a1a27a178db616",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-guarded-index-elision",
-      "timestamp": 1798877042.1614,
-      "timestamp_str": "2027-01-02 11:04:02",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "mistral-vibe:cairn2",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-guarded-index-elision' completed successfully.",
-      "head": "19f239326eae6d21010fcb00f5a1a27a178db616",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-guarded-index-elision",
-      "timestamp": 1798877083.33425,
-      "timestamp_str": "2027-01-02 11:04:43"
-    },
-    {
-      "agent": "mistral-vibe:cairn2",
-      "description": "[1/5] explore the Rust lexer number path and the self-hosting lexer in lib/core.crn; locate literal diagnostics E3022/E3023 and existing literal tests",
-      "files_affected": [],
-      "head": "dbbd6f8167e546719fe38a219ee4c8866103d181",
-      "phase": "phase 1",
-      "phase_num": 1,
-      "status": "in_progress",
-      "task_id": "cairn-literal-ergonomics",
-      "timestamp": 1798877916.4432,
-      "timestamp_str": "2027-01-02 11:18:36",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "mistral-vibe:cairn2",
-      "description": "[1/4] failing-first lexer tests: hex/octal/binary values, _ separators, E1006 on a digitless prefix, unsigned ranges on new spellings; [2/4] Rust lexer number(): base prefixes folded to the int token, _ between digits, floats stay decimal; [3/4] self-hosting token_at() in lib/core.crn mirrors the forms, malformed prefix falls back to the token split; [4/4] docs SPEC 2/13 + capabilities literals + README E1006 row + LLM_SYSTEM bullet + ADR, goldens byte-identical, gates, deliver",
-      "files_affected": [],
-      "head": "dbbd6f8167e546719fe38a219ee4c8866103d181",
-      "impact_assessment": {
-        "benefits": "readable bit patterns and long constants in source, zero axiom change, zero codegen change, both front ends stay in lockstep",
-        "mitigation": "591 goldens must stay byte-identical (no corpus change, no codegen change); differential + bootstrap gates re-run; G-004 compare against the newest saved record",
-        "risks": "contract: SPEC grammar rewrite must match the lexer exactly; dependency: bootstrap recompiles core.crn with the new lexer; concurrency: none; state: benchmark history window drift may mask or fake deltas",
-        "why": "0x0202 is E2001-class garbage today; the Winsock probe needed decimal 514 by hand; proper-language plan M1 gates every later milestone on readable literals"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "3867e6ba7d253de720392d58f230ffd06dcccf9abed086324246655dbe22c0ca",
-      "status": "in_progress",
-      "task_id": "cairn-literal-ergonomics",
-      "timestamp": 1798878017.82515,
-      "timestamp_str": "2027-01-02 11:20:17",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "mistral-vibe:cairn2",
       "description": "[3/4] implemented: Rust lexer number() takes 0x/0o/0b prefixes (E1006 on malformed, registry 70) with base-aware _ separators, floats stay decimal with separators; self-hosting token_at()/float_bits_of mirror it flag-guarded; new literals.rs suite (9 tests, failing-first) plus registry/order/pin updates; docs SPEC 2 + README + LLM_SYSTEM + capabilities literals; ADR-754; capjson golden 5b35a545->8089a5dc; in-worktree 751 passed, only the 174 known path-family golden artifacts",
@@ -422,6 +317,102 @@
       "task_id": "cairn-m3-heap-guard",
       "timestamp": 1798882988.56606,
       "timestamp_str": "2027-01-02 12:43:08"
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[1/5] survey done: builtins are hand-emitted in generator.rs, Map is a 4-word arena aggregate of i64 words (str handles compose), stdlib ships as lib/std/*.crn source, only benchmarks/str_len.crn assigns a literal to i64; plan: [2/5] Rust front end str scalar type + literal typing + E3054/E3055 + retyped builtin args; [3/5] five arena-backed str constructors in codegen; [4/5] self-hosting core.crn mirror + benchmark fix + bootstrap; [5/5] docs, capabilities, re-frozen capjson, goldens byte-identical, deliver; JSON follows as its own task (cairn-m2-json, ADR-756)",
+      "files_affected": [],
+      "head": "5c4172f9065664c42609b62edd8b1ac197ec8819",
+      "impact_assessment": {
+        "benefits": "a str scalar type makes string state declarative and type-safe (no i64/str mixing), five constructors (concat, from_bytes, from_i64, from_f64, slice) cover the construction gaps, and the typing is the foundation the JSON wave composes on; codegen of valid programs is unchanged, so all frozen goldens stay byte-identical",
+        "mitigation": "failing-first tests for every typing rule and constructor before the change; bootstrap + parse-stmt differential + front-end parity gates re-run in deliver; the corpus keeps compiling because literals already flow only into str-taking builtins (surveyed: only benchmarks/str_len.crn assigns one to i64); goldens byte-identical is an explicit gate assertion",
+        "risks": "contract: the literal expression type changes from i64 to str, so existing sources that assign a literal to an i64 (benchmarks/str_len.crn) fail E3055 until updated, and the self-hosting compiler in lib/core.crn must mirror the typing exactly or the bootstrap gate fails; dependency: none new (arena already exists); concurrency: none; state: capjson registry grows (2 new codes, 5 new builtins) so parity/golden.sha256 must be re-frozen",
+        "why": "SPEC 4 says there are no strings-as-values: a literal is a bare i64 handle, so a string variable cannot be typed, concat is impossible without hand-rolled buf code, and the planned JSON wave has no string value to build on"
+      },
+      "phase": "phase 1",
+      "phase_num": 1,
+      "status": "in_progress",
+      "task_id": "cairn-m2-strings",
+      "timestamp": 1798883105.05356,
+      "timestamp_str": "2027-01-02 12:45:05",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[3/5] implemented: str in the scalar surface (parser TYPE_NAMES, sema is_scalar_type_name, E2002 texts, generic instantiation); literal typing via str_of with Binding.str/FieldInfo.str/ParamSignature.strs mirrors; E3054/E3055 enforced at conditions, operators, locals, assigns, fields, returns, user-call args (pointer params exempt) and builtins (print_str/eprint_str/str_len require a NUL text via nul_string_of; the six parse/is builtins stay slice-shaped; str into any other builtin slot is E3054 by default); five arena runtime helpers (str_concat/str_from_bytes/str_from_i64/str_from_f64/str_slice) emitted only when uses_str, forcing needs_arena; 13 strings.rs tests + docs tests; the self-hosting mirror is one type_of_word case (core.crn carries no builtin registry and leaves literal types unknown); 780 passed with only the 174 path artifacts",
+      "files_affected": [],
+      "head": "5c4172f9065664c42609b62edd8b1ac197ec8819",
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-m2-strings",
+      "timestamp": 1798885410.34115,
+      "timestamp_str": "2027-01-02 13:23:30",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "checklists": "passed",
+      "description": "[4/5] verified: full cargo suite 780 passed with only golden_parity's 174 path-embedding artifacts (passes from the canonical path); goldens re-frozen for the migrated str_scan benchmark, the reworded E2002 diagnostic and the grown capjson; README 54752 chars under the 55000 ceiling; post-flight items pass",
+      "files_affected": [],
+      "head": "5c4172f9065664c42609b62edd8b1ac197ec8819",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-m2-strings",
+      "timestamp": 1798885416.02082,
+      "timestamp_str": "2027-01-02 13:23:36",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[5/5] delivered: feat 10e40bf + kb refresh 8513197 ff-merged to main",
+      "files_affected": [],
+      "head": "85131971c70d9bd4b3fcadc25059345b94bd9b11",
+      "phase": "phase 5",
+      "phase_num": 5,
+      "status": "in_progress",
+      "task_id": "cairn-m2-strings",
+      "timestamp": 1798885441.58466,
+      "timestamp_str": "2027-01-02 13:24:01",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-m2-strings' completed successfully.",
+      "head": "277326127d5a6514fa22fa106f0c56f571c18675",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-m2-strings",
+      "timestamp": 1798885526.91781,
+      "timestamp_str": "2027-01-02 13:25:26"
     }
   ],
   "version": 1
