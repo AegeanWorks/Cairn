@@ -11,7 +11,6 @@ fn every_runtime_label_is_emitted() {
         runtime::PRINT_HEX_LABEL,
         runtime::PRINT_HEX_LINE_LABEL,
         runtime::POPCOUNT_LABEL,
-        runtime::DIV_ZERO_LABEL,
         runtime::ARGC_LABEL,
         runtime::ARG_BYTE_LABEL,
         runtime::READ_CHAR_LABEL,
@@ -29,13 +28,11 @@ fn every_runtime_label_is_emitted() {
 #[test]
 fn the_runtime_reserves_all_static_state() {
     let (_, rodata, writable) = runtime::emit_all();
-    // The float printer's 10^6 scale constant sits between the newline and
-    // the divide-by-zero text.
+    // The float printer's 10^6 scale constant sits right after the newline.
     assert_eq!(
         rodata.data,
         [b"\n" as &[u8], &1_000_000_f64.to_bits().to_le_bytes(),
-         &0.5_f64.to_bits().to_le_bytes(), &(-0.5_f64).to_bits().to_le_bytes(),
-         b"cairn: runtime error: divide by zero\n" as &[u8]].concat()
+         &0.5_f64.to_bits().to_le_bytes(), &(-0.5_f64).to_bits().to_le_bytes()].concat()
     );
     assert_eq!(writable.len(),
                runtime::ARGV_CACHE_SIZE + runtime::ARGV_ARENA_SIZE as usize
