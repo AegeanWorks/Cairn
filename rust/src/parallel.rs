@@ -25,7 +25,7 @@ pub struct Outcome {
     pub message: String,
 }
 
-fn command_for(executable: &Path, job: &Job, cache: Option<&Path>, target: &str, optimise: bool, debug_info: bool) -> Command {
+fn command_for(executable: &Path, job: &Job, cache: Option<&Path>, target: &str, optimise: bool, debug_info: bool, check_heap: bool) -> Command {
     let mut command = Command::new(executable);
     command
         .arg("build")
@@ -40,6 +40,9 @@ fn command_for(executable: &Path, job: &Job, cache: Option<&Path>, target: &str,
     }
     if debug_info {
         command.arg("--debug-info");
+    }
+    if check_heap {
+        command.arg("--check-heap");
     }
     if let Some(dir) = cache {
         command.arg("--cache").arg(dir);
@@ -58,6 +61,7 @@ pub fn run(
     optimise: bool,
     workers: usize,
     debug_info: bool,
+    check_heap: bool,
 ) -> Vec<Outcome> {
     let limit = workers.max(1);
     let mut outcomes: Vec<Option<Outcome>> = (0..jobs.len()).map(|_| None).collect();
@@ -67,7 +71,7 @@ pub fn run(
     while next < jobs.len() || !running.is_empty() {
         while next < jobs.len() && running.len() < limit {
             let job = &jobs[next];
-            match command_for(executable, job, cache, target, optimise, debug_info).spawn() {
+            match command_for(executable, job, cache, target, optimise, debug_info, check_heap).spawn() {
                 Ok(child) => running.push((next, child)),
                 Err(error) => {
                     outcomes[next] = Some(Outcome {

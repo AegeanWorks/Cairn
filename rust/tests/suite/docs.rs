@@ -288,6 +288,21 @@ fn capabilities_publish_the_heap_contract() {
     let readme = std::fs::read_to_string(project_root().join("README.md"))
         .expect("README.md is part of the contract");
     assert!(readme.contains("`heap_alloc(n)`"));
+    assert!(
+        json.contains("\"check_heap\": \"build with --check-heap"),
+        "capabilities omits the guarded-heap surface"
+    );
+    assert!(
+        json.contains("\"origin_lint\": \"always on: heap_free whose block provably cannot trace"),
+        "capabilities omits the heap origin lint"
+    );
+    assert!(spec.contains("The heap ownership contract, checked and unchecked (ADR-754)"));
+    assert!(spec.contains("traps: `double free`"));
+    assert!(spec.contains("traps: `heap block corrupted`"));
+    assert!(spec.contains("traps: `heap use after free`"));
+    assert!(readme.contains("`--check-heap` guards every block"));
+    assert!(card.contains("Built with `--check-heap`"));
+    assert!(card.contains("The always-on lint `E3053`"));
     assert!(readme.contains("`heap_free(h)`"));
 }
 

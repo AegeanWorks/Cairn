@@ -405,4 +405,7 @@ pub struct Program {
     pub modules: Vec<(Span, Cow<'static, str>)>,
     /// `use` declarations in source order (ADR-740).
     pub uses: Vec<UseDecl>,
+    /// Warning-severity diagnostics from semantic analysis (ADR-754): a
+    /// program with warnings still compiles and runs.
+    pub warnings: Vec<crate::diagnostics::Diagnostic>,
 }

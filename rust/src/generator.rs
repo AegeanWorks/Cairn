@@ -1349,6 +1349,11 @@ pub struct CodeGenerator<'a> {
     /// (ADR-747): opt-in through `--debug-info`, so default images keep
     /// their exact bytes.
     debug_info: bool,
+    /// Guard the heap under `--check-heap` (ADR-754): magic and canary on every
+    /// block, a freed-block quarantine with generation counters, and a fault
+    /// handler that names use-after-free. Opt-in, so default images keep
+    /// their exact bytes.
+    check_heap: bool,
     /// f64 literal bits -> the `.rodata` label that materializes them.
     float_labels: FastMap<u64, std::rc::Rc<str>>,
     /// Per-loop float hoist plans (statement pointer -> bits + xmm hoist register).
@@ -1678,6 +1683,12 @@ impl<'a> CodeGenerator<'a> {
         self
     }
 
+    /// Enable the guarded heap checks and quarantine (ADR-754).
+    pub fn with_check_heap(mut self, enabled: bool) -> Self {
+        self.check_heap = enabled;
+        self
+    }
+
     pub fn with_source(mut self, path: &str) -> Self {
         self.source_name = std::path::Path::new(path)
             .file_name()
@@ -1764,6 +1775,7 @@ impl<'a> CodeGenerator<'a> {
             current_line: 1,
             used_trap_report: false,
             debug_info: false,
+            check_heap: false,
             float_labels: FastMap::default(),
             float_hoist_plans: SmallMap::new(),
             float_hoist_imm: SmallMap::new(),
@@ -2148,6 +2160,24 @@ impl<'a> CodeGenerator<'a> {
             // _start: the kernel enters with the stack holding argc and argv.
             // The return value of main becomes the exit status through syscall 60.
             self.assembler.label(ENTRY_LABEL);
+            if self.check_heap {
+                // Install the SIGSEGV handler: the struct carries the handler
+                // address, SA_RESTORER | SA_SIGINFO, the restorer stub, and an
+                // empty mask (ADR-754).
+                self.assembler.lea_rip("rax", crate::runtime::HEAP_FAULT_LABEL);
+                self.assembler.mov_store_rip("rax", crate::runtime::HEAP_SIGACTION_LABEL);
+                self.assembler.mov_imm32("rax", 0x0400_0004);
+                self.assembler.lea_rip("rcx", crate::runtime::HEAP_SIGACTION_LABEL);
+                self.assembler.mov_store_disp("rcx", 8, "rax");
+                self.assembler.lea_rip("rax", crate::runtime::HEAP_SIGRETURN_LABEL);
+                self.assembler.mov_store_disp("rcx", 16, "rax");
+                self.assembler.mov_imm32("rax", 13); // SYS_rt_sigaction
+                self.assembler.mov_imm32("rdi", 11); // SIGSEGV
+                self.assembler.mov_reg_reg("rsi", "rcx");
+                self.assembler.xor_zero("rdx");
+                self.assembler.mov_imm32("r10", 8);
+                self.assembler.syscall();
+            }
             self.assembler.mov_store_rip("rsp", crate::runtime::INITIAL_STACK_LABEL);
             self.assembler.sub_rsp(40);
             self.assembler.call(&function_label("main"));
@@ -2163,6 +2193,14 @@ impl<'a> CodeGenerator<'a> {
             return;
         }
         self.assembler.label(ENTRY_LABEL);
+        if self.check_heap {
+            // Register the fault handler first, so an access to a quarantined
+            // block names itself (ADR-754).
+            self.need_kernel32("AddVectoredExceptionHandler");
+            self.assembler.mov_imm32("rcx", 1);
+            self.assembler.lea_rip("rdx", crate::runtime::HEAP_FAULT_LABEL);
+            self.direct_indirect_call("AddVectoredExceptionHandler");
+        }
         self.assembler.sub_rsp(40);
         self.assembler.call(&function_label("main"));
         self.assembler.mov_reg_reg("rcx", "rax");
@@ -11379,6 +11417,10 @@ Some((*slot, *index_slot))
     /// returns an empty slice instead of trapping (ADR-729).
     fn emit_heap_alloc(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
         self.emit_expression(&arguments[0], homes);
+        if self.check_heap {
+            self.emit_heap_alloc_guarded();
+            return;
+        }
         let empty = self.fresh("heap.alloc.empty");
         let fail = self.fresh("heap.alloc.fail");
         let done = self.fresh("heap.alloc.done");
@@ -11450,9 +11492,82 @@ Some((*slot, *index_slot))
         self.assembler.label(&done);
     }
 
+    /// The guarded `heap_alloc` (ADR-754): the block carries an 8-byte magic
+    /// and its requested length before the payload and an 8-byte canary after
+    /// it, from a page-granular region (`VirtualAlloc` on Windows even though
+    /// the unguarded path uses HeapAlloc, so a whole region can be protected
+    /// later), and lands in the quarantine on free.
+    fn emit_heap_alloc_guarded(&mut self) {
+        let empty = self.fresh("heap.alloc.empty");
+        let fail = self.fresh("heap.alloc.fail");
+        let done = self.fresh("heap.alloc.done");
+        self.assembler.test("rax");
+        self.assembler.jcc("le", &empty);
+        self.assembler.add_imm("rax", 24); // 16-byte header + 8-byte canary
+        self.assembler.test("rax");
+        self.assembler.jcc("le", &empty);
+        self.assembler.push("rax"); // the unrounded total, so the length survives
+        self.depth += 8;
+        self.assembler.add_imm("rax", 4095);
+        self.assembler.shift_imm(5, "rax", 12);
+        self.assembler.shift_imm(4, "rax", 12); // region = align_up(total, 4096)
+        if self.target == crate::target::Target::Linux {
+            self.assembler.mov_reg_reg("rsi", "rax"); // length
+            self.assembler.xor_zero("rdi");
+            self.assembler.mov_imm32("rdx", 3); // PROT_READ | PROT_WRITE
+            self.assembler.mov_imm32("r10", 0x22); // MAP_PRIVATE | MAP_ANONYMOUS
+            self.assembler.mov_imm64("r8", -1);
+            self.assembler.xor_zero("r9");
+            self.assembler.mov_imm32("rax", 9); // SYS_mmap
+            self.assembler.syscall();
+            self.assembler.mov_imm64("rcx", -4096);
+            self.assembler.cmp_reg_reg("rax", "rcx");
+            self.assembler.jcc("ae", &fail);
+        } else {
+            self.need_kernel32("VirtualAlloc");
+            self.assembler.mov_reg_reg("rdx", "rax"); // region bytes
+            self.assembler.xor_zero("rcx"); // any address
+            self.assembler.mov_imm32("r8", 0x3000); // MEM_RESERVE | MEM_COMMIT
+            self.assembler.mov_imm32("r9", 4); // PAGE_READWRITE
+            let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+            let frame = 32 + pad;
+            self.assembler.sub_rsp(frame);
+            self.assembler.call_indirect_iat("VirtualAlloc");
+            self.assembler.add_rsp(frame);
+            self.assembler.test("rax");
+            self.assembler.jcc("z", &fail);
+        }
+        // rax = the page-aligned base; the stack holds the unrounded total.
+        self.assembler.pop("rdx");
+        self.depth -= 8;
+        self.assembler.sub_imm("rdx", 24); // the requested length
+        self.assembler.mov_imm64("rsi", crate::runtime::HEAP_ALLOC_MAGIC);
+        self.assembler.mov_store_reg("rax", "rsi"); // [base] = magic
+        self.assembler.lea_imm("rsi", "rax", 8);
+        self.assembler.mov_store_reg("rsi", "rdx"); // [base+8] = length
+        self.assembler.add_imm("rax", 16); // the payload pointer
+        self.assembler.lea_scale("rsi", "rax", "rdx", 0, 0); // payload + length
+        self.assembler.mov_imm64("rcx", crate::runtime::HEAP_CANARY);
+        self.assembler.mov_store_reg("rsi", "rcx"); // the trailing canary
+        self.assembler.jmp(&done);
+        self.assembler.label(&fail);
+        self.assembler.pop("rdx"); // discard the total on an OS refusal
+        self.depth -= 8;
+        self.assembler.label(&empty);
+        self.assembler.xor_zero("rax");
+        self.assembler.xor_zero("rdx");
+        self.assembler.label(&done);
+    }
+
     /// `heap_free(s) -> i64`: releases the block `heap_alloc` returned and
     /// answers 0; an empty slice (a refused allocation) is a no-op (ADR-729).
     fn emit_heap_free(&mut self, arguments: &[Expr], homes: &[(i64, &str)]) {
+        self.emit_slice_into_rax_rdx(&arguments[0], homes);
+        if self.check_heap {
+            self.emit_heap_free_guarded();
+            return;
+        }
+        let done = self.fresh("heap.free.done");
         self.emit_slice_into_rax_rdx(&arguments[0], homes);
         let done = self.fresh("heap.free.done");
         self.assembler.test("rax");
@@ -11489,6 +11604,134 @@ Some((*slot, *index_slot))
             self.assembler.add_rsp(frame);
             self.assembler.xor_zero("rax");
         }
+        self.assembler.label(&done);
+    }
+
+    /// The guarded `heap_free` (ADR-754): the block's magic must read
+    /// allocated (a freed magic is a `double free`, anything else a `heap
+    /// block corrupted`), the canary must read intact, and instead of
+    /// releasing, the region joins the quarantine protected against access,
+    /// so a later use faults into the named `heap use after free` trap. The
+    /// quarantine holds a bounded number of regions and evicts the oldest
+    /// generation by really freeing it.
+    fn emit_heap_free_guarded(&mut self) {
+        let done = self.fresh("heap.free.done");
+        let magic_ok = self.fresh("heap.free.magic.ok");
+        self.assembler.test("rax");
+        self.assembler.jcc("z", &done);
+        // The stack carries the slice across the checks and the quarantine.
+        self.assembler.push("rax");
+        self.depth += 8;
+        self.assembler.push("rdx");
+        self.depth += 8;
+        self.assembler.lea_imm("rcx", "rax", -16); // the header
+        self.assembler.mov_load("rsi", "rcx");
+        self.assembler.mov_imm64("rdi", crate::runtime::HEAP_ALLOC_MAGIC);
+        self.assembler.cmp_reg_reg("rsi", "rdi");
+        self.assembler.jcc("e", &magic_ok);
+        self.assembler.mov_imm64("rdi", crate::runtime::HEAP_FREE_MAGIC);
+        self.assembler.cmp_reg_reg("rsi", "rdi");
+        self.assembler.jcc("e", crate::runtime::HEAP_DOUBLE_FREE_LABEL);
+        self.emit_named_trap("heap block corrupted");
+        self.assembler.label(&magic_ok);
+        // The canary sits right after the payload: payload + length.
+        self.assembler.lea_scale("rcx", "rax", "rdx", 0, 0);
+        self.assembler.mov_load("rsi", "rcx");
+        self.assembler.mov_imm64("rdi", crate::runtime::HEAP_CANARY);
+        self.assembler.cmp_reg_reg("rsi", "rdi");
+        self.assembler.jcc("ne", crate::runtime::HEAP_CORRUPTED_LABEL);
+        // The region size the allocation rounded to: align_up(length + 24, 4096).
+        self.assembler.mov_reg_reg("r8", "rdx");
+        self.assembler.add_imm("r8", 24);
+        self.assembler.add_imm("r8", 4095);
+        self.assembler.shift_imm(5, "r8", 12);
+        self.assembler.shift_imm(4, "r8", 12);
+        // Bump the generation counter: the quarantine's eviction order.
+        self.assembler.mov_load_rip("rsi", crate::runtime::HEAP_GENERATION_LABEL);
+        self.assembler.add_imm("rsi", 1);
+        self.assembler.mov_store_rip("rsi", crate::runtime::HEAP_GENERATION_LABEL);
+        // The quarantine slot: the next free one, or evict the oldest. The
+        // table base loads before the branch: both paths compute the slot
+        // against it.
+        self.assembler.lea_rip("r11", crate::runtime::HEAP_QUARANTINE_LABEL);
+        self.assembler.mov_load_rip("r10", crate::runtime::HEAP_QUARANTINE_COUNT_LABEL);
+        self.assembler.cmp_imm("r10", crate::runtime::HEAP_QUARANTINE_ENTRIES);
+        let fresh = self.fresh("heap.free.quarantine.fresh");
+        self.assembler.jcc("b", &fresh);
+        // Eviction: walk all entries for the lowest generation.
+        self.assembler.mov_imm64("r9", 9223372036854775807);
+        self.assembler.mov_imm32("rcx", 0);
+        let walk = self.fresh("heap.free.quarantine.walk");
+        let walk_next = self.fresh("heap.free.quarantine.walk.next");
+        self.assembler.label(&walk);
+        self.assembler.lea_scale("rsi", "rcx", "rcx", 1, 0); // index * 3
+        self.assembler.lea_scale("rsi", "r11", "rsi", 3, 0); // table + index * 24
+        self.assembler.mov_load_disp("rdi", "rsi", 16); // the entry's generation
+        self.assembler.cmp_reg_reg("rdi", "r9");
+        self.assembler.jcc("ae", &walk_next);
+        self.assembler.mov_reg_reg("r9", "rdi");
+        self.assembler.mov_reg_reg("r10", "rcx");
+        self.assembler.label(&walk_next);
+        self.assembler.add_imm("rcx", 1);
+        self.assembler.cmp_imm("rcx", crate::runtime::HEAP_QUARANTINE_ENTRIES);
+        self.assembler.jcc("b", &walk);
+        self.assembler.lea_scale("rsi", "r10", "r10", 1, 0);
+        self.assembler.lea_scale("rsi", "r11", "rsi", 3, 0); // the evicted slot
+        // The evicted region is really freed, keeping the quarantine bounded.
+        if self.target == crate::target::Target::Linux {
+            self.assembler.mov_load("rdi", "rsi"); // the evicted base
+            self.assembler.mov_load_disp("rsi", "rsi", 8); // the evicted region size
+            self.assembler.mov_imm32("rax", 11); // SYS_munmap
+            self.assembler.syscall();
+        } else {
+            self.need_kernel32("VirtualFree");
+            self.assembler.mov_load("rcx", "rsi"); // the evicted base
+            self.assembler.xor_zero("rdx"); // MEM_RELEASE takes size 0
+            self.assembler.mov_imm32("r8", 0x8000); // MEM_RELEASE
+            let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+            let frame = 32 + pad;
+            self.assembler.sub_rsp(frame);
+            self.assembler.call_indirect_iat("VirtualFree");
+            self.assembler.add_rsp(frame);
+        }
+        let write = self.fresh("heap.free.quarantine.write");
+        self.assembler.jmp(&write);
+        self.assembler.label(&fresh);
+        // rsi = table + count * 24, then count += 1.
+        self.assembler.lea_scale("rsi", "r10", "r10", 1, 0);
+        self.assembler.lea_scale("rsi", "r11", "rsi", 3, 0);
+        self.assembler.mov_reg_reg("r9", "r10");
+        self.assembler.add_imm("r9", 1);
+        self.assembler.mov_store_rip("r9", crate::runtime::HEAP_QUARANTINE_COUNT_LABEL);
+        self.assembler.label(&write);
+        // [slot] = base, [slot+8] = region, [slot+16] = generation.
+        self.assembler.lea_imm("rcx", "rax", -16);
+        self.assembler.mov_store_reg("rsi", "rcx");
+        self.assembler.mov_store_disp("rsi", 8, "r8");
+        self.assembler.mov_load_rip("r9", crate::runtime::HEAP_GENERATION_LABEL);
+        self.assembler.mov_store_disp("rsi", 16, "r9");
+        // Quarantine = protect the whole region against every access.
+        if self.target == crate::target::Target::Linux {
+            self.assembler.mov_imm32("rax", 10); // SYS_mprotect
+            self.assembler.mov_imm32("rdx", 0); // PROT_NONE
+            self.assembler.syscall();
+        } else {
+            self.need_kernel32("VirtualProtect");
+            self.assembler.mov_imm32("r8", 1); // PAGE_NOACCESS
+            self.assembler.sub_rsp(8);
+            self.depth += 8;
+            self.assembler.mov_reg_reg("r9", "rsp"); // the old-protection scratch
+            let pad = if self.depth % 16 != 0 { 8 } else { 0 };
+            let frame = 32 + pad;
+            self.assembler.sub_rsp(frame);
+            self.assembler.call_indirect_iat("VirtualProtect");
+            self.assembler.add_rsp(frame);
+            self.assembler.add_rsp(8);
+            self.depth -= 8;
+        }
+        self.assembler.add_rsp(16); // the saved slice is dead
+        self.depth -= 16;
+        self.assembler.xor_zero("rax");
         self.assembler.label(&done);
     }
 
@@ -27059,7 +27302,7 @@ Some((*slot, *index_slot))
         }
         let needs_arena = uses_arena(program);
         emit_runtime(&mut self.assembler, &mut self.rodata, &mut self.writable, needs_arena,
-                     self.target, self.used_trap_report, self.debug_info);
+                     self.target, self.used_trap_report, self.debug_info, self.check_heap);
         // linked_size only asks whether the entry is a .text label, so on the
         // check path collecting thousands of label keys into a tree is waste.
         let text_labels = if self.size_only {

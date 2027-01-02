@@ -565,6 +565,9 @@ struct GenericTemplate {
 /// One pass over a parsed program, mutating slots and collecting diagnostics.
 pub struct Analyzer {
     diagnostics: Vec<Diagnostic>,
+    /// Warning-severity diagnostics (ADR-754): the heap_free origin lint. They
+    /// ride the program on success and are dropped when an error reports.
+    warnings: Vec<Diagnostic>,
     arities: FastMap<Cow<'static, str>, usize>,
     params: FastMap<Cow<'static, str>, Rc<ParamSignature>>,
     /// Each function's declared return type.
@@ -629,6 +632,7 @@ impl Analyzer {
     pub fn new() -> Self {
         Self {
             diagnostics: Vec::new(),
+            warnings: Vec::new(),
             arities: FastMap::default(),
             params: FastMap::default(),
             returns: FastMap::default(),
@@ -696,7 +700,13 @@ impl Analyzer {
             let mut queued = std::mem::take(&mut self.pending_instantiations);
             program.functions.append(&mut queued);
         }
+        // The heap_free origin lint (ADR-754): one pass over every concrete
+        // function, warning-severity, after all other checks.
+        for function in &program.functions {
+            self.lint_heap_frees(function, path);
+        }
         if self.diagnostics.is_empty() {
+            program.warnings = std::mem::take(&mut self.warnings);
             Ok(())
         } else {
             Err(DiagnosticError { diagnostics: self.diagnostics })
@@ -4797,4 +4807,167 @@ pub fn analyze_source(source: &str, path: &str) -> Result<Program, DiagnosticErr
     let mut program = crate::parser::parse(source, path)?;
     analyze(&mut program, path)?;
     Ok(program)
+}
+
+/// The verdict of the heap_free origin lint (ADR-754): whether a freed block
+/// provably does, provably does not, or maybe does trace to a `heap_alloc`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HeapOrigin {
+    Traced,
+    NotTraced,
+    Unknown,
+}
+
+impl Analyzer {
+    /// The heap_free origin lint (ADR-754): a `heap_free` whose block provably
+    /// cannot trace to a `heap_alloc` in the same function warns E3053. The
+    /// scope is the flat function-wide binding set; a binding through any
+    /// other call or a parameter is unknowable and never flagged.
+    fn lint_heap_frees(&mut self, function: &Function, path: &str) {
+        let mut bindings: Vec<(Cow<'static, str>, &Expr)> = Vec::new();
+        collect_heap_bindings(&function.body, &mut bindings);
+        let mut frees: Vec<&Expr> = Vec::new();
+        collect_heap_frees(&function.body, &mut frees);
+        for call in frees {
+            let Expr::Call { span, arguments, .. } = call else { continue };
+            let Some(block) = arguments.first() else { continue };
+            let mut visiting: Vec<Cow<'static, str>> = Vec::new();
+            if free_origin(block, &bindings, &mut visiting) == HeapOrigin::NotTraced {
+                self.warnings.push(Diagnostic {
+                    code: "E3053".to_string(),
+                    message: "this heap_free block provably does not trace to a heap_alloc in this function".to_string(),
+                    fix: "Free the block heap_alloc returned, or drop this heap_free.".to_string(),
+                    span: *span,
+                    path: path.to_string(),
+                    severity: "warning".to_string(),
+                });
+            }
+        }
+    }
+}
+
+fn collect_heap_bindings<'a>(block: &'a Block, bindings: &mut Vec<(Cow<'static, str>, &'a Expr)>) {
+    for statement in &block.statements {
+        match statement {
+            Stmt::Let { name, value, .. } => bindings.push((name.clone(), value)),
+            Stmt::Assign { name, value, .. } => bindings.push((name.clone(), value)),
+            Stmt::If { then_block, else_block, .. } => {
+                collect_heap_bindings(then_block, bindings);
+                if let Some(else_block) = else_block {
+                    collect_heap_bindings(else_block, bindings);
+                }
+            }
+            Stmt::While { body, .. } => collect_heap_bindings(body, bindings),
+            Stmt::For { body, .. } => collect_heap_bindings(body, bindings),
+            Stmt::Block(inner) => collect_heap_bindings(inner, bindings),
+            Stmt::Match { arms, .. } => {
+                for arm in arms {
+                    collect_heap_bindings(&arm.body, bindings);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_heap_frees<'a>(block: &'a Block, frees: &mut Vec<&'a Expr>) {
+    for statement in &block.statements {
+        match statement {
+            Stmt::Let { value, .. } => collect_free_calls(value, frees),
+            Stmt::Assign { value, .. } => collect_free_calls(value, frees),
+            Stmt::If { condition, then_block, else_block, .. } => {
+                collect_free_calls(condition, frees);
+                collect_heap_frees(then_block, frees);
+                if let Some(else_block) = else_block {
+                    collect_heap_frees(else_block, frees);
+                }
+            }
+            Stmt::While { condition, body, .. } => {
+                collect_free_calls(condition, frees);
+                collect_heap_frees(body, frees);
+            }
+            Stmt::For { start, end, body, .. } => {
+                collect_free_calls(start, frees);
+                collect_free_calls(end, frees);
+                collect_heap_frees(body, frees);
+            }
+            Stmt::Return { value, .. } => collect_free_calls(value, frees),
+            Stmt::ExprStmt { expression, .. } => collect_free_calls(expression, frees),
+            Stmt::Match { scrutinee, arms, .. } => {
+                collect_free_calls(scrutinee, frees);
+                for arm in arms {
+                    collect_heap_frees(&arm.body, frees);
+                }
+            }
+            Stmt::Block(inner) => collect_heap_frees(inner, frees),
+            _ => {}
+        }
+    }
+}
+
+fn collect_free_calls<'a>(expr: &'a Expr, frees: &mut Vec<&'a Expr>) {
+    match expr {
+        Expr::Call { name, arguments, .. } => {
+            if name.as_ref() == "heap_free" {
+                frees.push(expr);
+            }
+            for argument in arguments {
+                collect_free_calls(argument, frees);
+            }
+        }
+        Expr::Unary { operand, .. } => collect_free_calls(operand, frees),
+        Expr::Binary { children, .. } => {
+            collect_free_calls(&children.left, frees);
+            collect_free_calls(&children.right, frees);
+        }
+        Expr::Parens { inner, .. } => collect_free_calls(inner, frees),
+        Expr::Index { operand, index, .. } => {
+            collect_free_calls(operand, frees);
+            collect_free_calls(index, frees);
+        }
+        Expr::Field { operand, .. } => collect_free_calls(operand, frees),
+        _ => {}
+    }
+}
+
+fn free_origin(expr: &Expr, bindings: &[(Cow<'static, str>, &Expr)], visiting: &mut Vec<Cow<'static, str>>) -> HeapOrigin {
+    match expr {
+        Expr::Call { name, .. } if name.as_ref() == "heap_alloc" => HeapOrigin::Traced,
+        Expr::Call { name, arguments, .. }
+            if name.as_ref() == "slice_from" || name.as_ref() == "buf_view" =>
+        {
+            let Some(first) = arguments.first() else { return HeapOrigin::Unknown };
+            free_origin(first, bindings, visiting)
+        }
+        Expr::Call { name, .. }
+            if name.as_ref() == "buf_new" || name.as_ref() == "arena_alloc" =>
+        {
+            HeapOrigin::NotTraced
+        }
+        Expr::StrLiteral { .. } => HeapOrigin::NotTraced,
+        Expr::Name { name, .. } => {
+            if visiting.iter().any(|seen| seen == name) {
+                return HeapOrigin::Unknown;
+            }
+            visiting.push(name.clone());
+            let mut verdict = HeapOrigin::NotTraced;
+            let mut found = false;
+            for (bound_name, value) in bindings {
+                if bound_name.as_ref() == name.as_ref() {
+                    found = true;
+                    match free_origin(value, bindings, visiting) {
+                        HeapOrigin::Traced => {
+                            visiting.pop();
+                            return HeapOrigin::Traced;
+                        }
+                        HeapOrigin::Unknown => verdict = HeapOrigin::Unknown,
+                        HeapOrigin::NotTraced => {}
+                    }
+                }
+            }
+            visiting.pop();
+            if found { verdict } else { HeapOrigin::Unknown }
+        }
+        _ => HeapOrigin::Unknown,
+    }
 }

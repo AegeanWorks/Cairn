@@ -80,6 +80,7 @@ pub const REGISTRY: &[Code] = &[
     Code::new("E3050", "semantics", "Generic type parameter cannot be inferred or is misused"),
     Code::new("E3051", "semantics", "Declaration is private to its module"),
     Code::new("E3052", "semantics", "Module is declared twice or collides with another declaration"),
+    Code::new("E3053", "semantics", "heap_free block does not trace to a heap_alloc"),
     Code::new("E4001", "linker", "Linker could not build the image for the target"),
 
     Code::new("V0001", "verify", "DOS or PE signature is missing"),

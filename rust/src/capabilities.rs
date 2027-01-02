@@ -584,6 +584,8 @@ fn capabilities() -> Json {
             ("heap_free", Json::string("heap_free(s) -> i64; releases a block returned by heap_alloc and answers 0; an empty slice is a no-op")),
             ("failure", Json::string("null-failure convention: check slice_len(h) == 0 after heap_alloc; never a trap")),
             ("ownership", Json::string("free each block once with a slice whose data word is the pointer heap_alloc returned; freeing a sub-slice, a foreign address or an already-freed block, or reading after free, is undefined behaviour")),
+            ("check_heap", Json::string("build with --check-heap and a heap violation traps through the named-trap report instead of staying undefined: double free (freeing a quarantined block), heap block corrupted (a smashed trailing canary or a foreign block), heap use after free (a quarantined region is protected against every access); regions are page-granular under the flag (Windows VirtualAlloc), and the quarantine evicts oldest-first at 128 entries; images without the flag are byte-identical")),
+            ("origin_lint", Json::string("always on: heap_free whose block provably cannot trace to a heap_alloc in the same function warns E3053; bindings through other calls or parameters are unknowable and never flagged")),
             ("arena", Json::string("the static arena stays for compiler scratch and short-lived buffers; heap blocks are independent of arena_reset")),
         ])),
         ("atomics", object(vec![

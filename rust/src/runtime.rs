@@ -72,6 +72,31 @@ pub const BACKTRACE_FRAMES: usize = 1024;
 /// The debug-info trap backtrace printer (ADR-747): writes every recorded
 /// frame string to stderr, innermost first. Called from the trap reporter.
 pub const TRAP_BACKTRACE_LABEL: &str = "cairn.runtime.trap_backtrace";
+/// The guarded heap (ADR-754): a fixed quarantine table of freed regions, a
+/// generation counter for the eviction order, and the fault handler that
+/// names a use of a quarantined block. Reserved and emitted only for
+/// `--check-heap` images.
+pub const HEAP_QUARANTINE_LABEL: &str = "cairn.heap.quarantine";
+pub const HEAP_QUARANTINE_COUNT_LABEL: &str = "cairn.heap.quarantine.count";
+pub const HEAP_GENERATION_LABEL: &str = "cairn.heap.quarantine.generation";
+pub const HEAP_QUARANTINE_ENTRIES: i64 = 128;
+/// Each quarantine slot holds base, region size and generation (8 bytes each).
+pub const HEAP_QUARANTINE_SLOT: i64 = 24;
+/// The block states an 8-byte magic before the payload can hold, and the
+/// canary constant after the payload.
+pub const HEAP_ALLOC_MAGIC: i64 = 0x41484C4C4F434148; // "HACOLLHA" little-endian
+pub const HEAP_FREE_MAGIC: i64 = 0x4545524641484341; // "ACHAFREE" little-endian
+pub const HEAP_CANARY: i64 = 0x5952414E41435248; // "HRCANARY" little-endian
+pub const HEAP_DOUBLE_FREE_LABEL: &str = "cairn.runtime.heap_double_free";
+pub const HEAP_CORRUPTED_LABEL: &str = "cairn.runtime.heap_corrupted";
+pub const HEAP_UAF_MSG_LABEL: &str = "cairn.runtime.heap_uaf_message";
+pub const HEAP_FAULT_LABEL: &str = "cairn.runtime.heap_fault";
+pub const HEAP_SIGACTION_LABEL: &str = "cairn.heap.sigaction";
+pub const HEAP_SIGRETURN_LABEL: &str = "cairn.runtime.heap_sigreturn";
+/// The use-after-free trap message: the location names the heap because a
+/// fault carries no source line, and the shape stays `parse_trap`-compatible.
+pub const HEAP_USE_AFTER_FREE_MESSAGE: &str =
+    "cairn: runtime error at heap:0: heap use after free\n";
 pub const ARGC_LABEL: &str = "cairn.runtime.argc";
 pub const ARG_BYTE_LABEL: &str = "cairn.runtime.arg_byte";
 pub const READ_CHAR_LABEL: &str = "cairn.runtime.read_char";
@@ -978,7 +1003,7 @@ pub fn emit_print_float(asm: &mut Assembler) {
 /// Emit every helper routine and the data they reference, in a stable order.
 /// `needs_trap_report` adds the shared reporter for programs with a named trap
 /// site (ADR-743); the runtime golden (`emit_all`) leaves it out.
-pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &mut WritableData, needs_arena: bool, target: crate::target::Target, needs_trap_report: bool, needs_backtrace: bool) {
+pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &mut WritableData, needs_arena: bool, target: crate::target::Target, needs_trap_report: bool, needs_backtrace: bool, needs_heap_guard: bool) {
     rodata.add(NEWLINE_LABEL, b"\n");
     rodata.add(PRINT_FLOAT_SCALE_LABEL, &1_000_000_f64.to_bits().to_le_bytes());
     rodata.add(PRINT_FLOAT_HALF_LABEL, &0.5_f64.to_bits().to_le_bytes());
@@ -1007,6 +1032,14 @@ pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &m
     if needs_backtrace {
         writable.reserve(BACKTRACE_DEPTH_LABEL, 8);
         writable.reserve(BACKTRACE_STACK_LABEL, BACKTRACE_FRAMES * 8);
+    }
+    if needs_heap_guard {
+        writable.reserve(HEAP_QUARANTINE_COUNT_LABEL, 8);
+        writable.reserve(HEAP_GENERATION_LABEL, 8);
+        writable.reserve(HEAP_QUARANTINE_LABEL, (HEAP_QUARANTINE_ENTRIES * HEAP_QUARANTINE_SLOT) as usize);
+        if target == crate::target::Target::Linux {
+            writable.reserve(HEAP_SIGACTION_LABEL, 32);
+        }
     }
     emit_out_flush(asm);
     emit_out_append(asm);
@@ -1040,12 +1073,116 @@ pub fn emit_runtime(asm: &mut Assembler, rodata: &mut ReadOnlyData, writable: &m
         emit_arg_byte(asm);
         emit_read_char(asm);
     }
-    if needs_trap_report {
+    if needs_trap_report || needs_heap_guard {
         if needs_backtrace {
             emit_trap_backtrace(asm, target);
         }
         emit_trap_report(asm, target, needs_backtrace);
     }
+    if needs_heap_guard {
+        emit_heap_guard(asm, rodata, target);
+    }
+}
+
+/// The guarded heap's runtime side (ADR-754): the two named-trap sites the
+/// guarded free jumps to, and the fault handler that walks the quarantine
+/// table and names a use of a quarantined block. Everything else in the
+/// program's faults continues past the handler untouched.
+fn emit_heap_guard(asm: &mut Assembler, rodata: &mut ReadOnlyData, target: crate::target::Target) {
+    // The two direct trap sites of the guarded free: the message carries a
+    // numeric line so `parse_trap` keeps reading the shape (ADR-744).
+    for (site, kind) in [
+        (HEAP_DOUBLE_FREE_LABEL, "double free"),
+        (HEAP_CORRUPTED_LABEL, "heap block corrupted"),
+    ] {
+        let message = format!("{TRAP_MESSAGE_PREFIX}heap:0: {kind}\n");
+        let message_label = format!("{site}.message");
+        rodata.add(message_label.as_str(), message.as_bytes());
+        asm.label(site);
+        asm.lea_rip("rsi", message_label.as_str());
+        asm.mov_imm32("rdx", message.len() as i64);
+        asm.jmp(TRAP_REPORT_LABEL);
+    }
+    rodata.add(HEAP_UAF_MSG_LABEL, HEAP_USE_AFTER_FREE_MESSAGE.as_bytes());
+    let message_len = HEAP_USE_AFTER_FREE_MESSAGE.len() as i64;
+    if target == crate::target::Target::Linux {
+        // The SIGSEGV handler: rsi = siginfo, si_addr at +16.
+        asm.label(HEAP_FAULT_LABEL);
+        asm.mov_load_disp("rax", "rsi", 16); // the faulting address
+        emit_heap_quarantine_walk(asm);
+        asm.lea_rip("rsi", HEAP_UAF_MSG_LABEL);
+        asm.mov_imm32("rdx", message_len);
+        asm.jmp(TRAP_REPORT_LABEL);
+        // Nothing named the fault: restore the default action and re-raise,
+        // so non-heap faults keep their kernel behaviour.
+        asm.mov_imm32("rax", 13); // SYS_rt_sigaction
+        asm.mov_imm32("rdi", 11); // SIGSEGV
+        asm.xor_zero("rsi"); // SIG_DFL
+        asm.xor_zero("rdx");
+        asm.mov_imm32("r10", 8);
+        asm.syscall();
+        asm.mov_imm32("rax", 15); // SYS_rt_sigreturn
+        asm.syscall();
+        return;
+    }
+    // The handler for a quarantined access: the OS dispatches it with the
+    // exception context in rcx; the faulting address rides at
+    // ExceptionRecord + 0x28.
+    asm.label(HEAP_FAULT_LABEL);
+    asm.mov_load("rdx", "rcx"); // EXCEPTION_POINTERS -> ExceptionRecord
+    asm.mov_load32("rax", "rdx", 0); // ExceptionCode
+    asm.mov_imm64("r9", 0xC0000005); // EXCEPTION_ACCESS_VIOLATION
+    asm.cmp_reg_reg("rax", "r9");
+    let miss = format!("{HEAP_FAULT_LABEL}.miss");
+    asm.jcc("ne", miss.as_str());
+    asm.mov_load_disp("rax", "rdx", 0x28); // the faulting address
+    emit_heap_quarantine_walk(asm);
+    asm.lea_rip("rsi", HEAP_UAF_MSG_LABEL);
+    asm.mov_imm32("rdx", message_len);
+    asm.jmp(TRAP_REPORT_LABEL);
+    asm.label(&miss);
+    asm.xor_zero("rax"); // EXCEPTION_CONTINUE_SEARCH
+    asm.ret();
+}
+
+/// The quarantine walk shared by both fault handlers: the address in rax, the
+/// table base in r11, the entry count in r10. The body only touches registers
+/// the Windows vectored-handler ABI lets a handler clobber, because on Linux
+/// the same body rides the kernel's saved context. A hit jumps to the trap
+/// report (which never returns); a miss falls through to the miss label.
+fn emit_heap_quarantine_walk(asm: &mut Assembler) {
+    asm.mov_load_rip("r10", HEAP_QUARANTINE_COUNT_LABEL);
+    asm.lea_rip("r11", HEAP_QUARANTINE_LABEL);
+    asm.mov_imm32("rcx", 0);
+    let walk = format!("{HEAP_FAULT_LABEL}.walk");
+    let walk_next = format!("{HEAP_FAULT_LABEL}.walk.next");
+    let miss = format!("{HEAP_FAULT_LABEL}.miss");
+    asm.label(&walk);
+    asm.cmp_reg_reg("rcx", "r10");
+    asm.jcc("ae", &miss);
+    asm.lea_scale("r8", "rcx", "rcx", 1, 0); // index * 3
+    asm.lea_scale("r8", "r11", "r8", 3, 0); // table + index * 24
+    asm.mov_load("r9", "r8"); // the quarantined base
+    asm.cmp_reg_reg("rax", "r9");
+    asm.jcc("b", &walk_next); // below the base
+    asm.mov_load_disp("rdx", "r8", 8); // the region size
+    asm.binary(0x01, "r9", "rdx"); // the end: base + size
+    asm.cmp_reg_reg("rax", "r9");
+    asm.jcc("ae", &walk_next); // at or past the end: not this region
+    // A fault in a block's header can only be the free path re-checking a
+    // freed block: a double free. A fault in the payload is a use.
+    asm.mov_load("r9", "r8"); // the quarantined base
+    asm.binary(0x29, "rax", "r9"); // the offset: address - base
+    asm.cmp_imm("rax", 16);
+    asm.jcc("b", HEAP_DOUBLE_FREE_LABEL);
+    // Inside the region: the fault names itself and exits 3. The trap report
+    // never returns, so the handler may clobber anything from here on.
+    asm.lea_rip("rsi", HEAP_UAF_MSG_LABEL);
+    asm.mov_imm32("rdx", HEAP_USE_AFTER_FREE_MESSAGE.len() as i64);
+    asm.jmp(TRAP_REPORT_LABEL);
+    asm.label(&walk_next);
+    asm.add_imm("rcx", 1);
+    asm.jmp(&walk);
 }
 
 /// The out-of-line slow path of `buf_push` (ADR-636): rcx data, rdx len, r8 cap,
@@ -1159,6 +1296,6 @@ pub fn emit_all() -> (Assembler, ReadOnlyData, WritableData) {
     let mut asm = Assembler::new();
     let mut rodata = ReadOnlyData::default();
     let mut writable = WritableData::default();
-    emit_runtime(&mut asm, &mut rodata, &mut writable, false, crate::target::Target::Windows, false, false);
+    emit_runtime(&mut asm, &mut rodata, &mut writable, false, crate::target::Target::Windows, false, false, false);
     (asm, rodata, writable)
 }

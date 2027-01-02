@@ -46,9 +46,33 @@ fn check_parsed(parsed: Result<crate::syntax::Program, crate::diagnostics::Diagn
         Ok(size) => size,
         Err(_) => 0,
     };
+    let diagnostics_field = if program.warnings.is_empty() {
+        "[]".to_string()
+    } else {
+        let items = program
+            .warnings
+            .iter()
+            .map(|item| {
+                format!(
+                    "    {{\n      \"code\": {},\n      \"severity\": {},\n      \"path\": {},\n      \"line\": {},\n      \"column\": {},\n      \"end_line\": {},\n      \"end_column\": {},\n      \"message\": {},\n      \"fix\": {}\n    }}",
+                    json_string(&item.code),
+                    json_string(&item.severity),
+                    json_string(&item.path),
+                    item.span.line,
+                    item.span.column,
+                    item.span.end_line,
+                    item.span.end_column,
+                    json_string(&item.message),
+                    json_string(&item.fix)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",\n");
+        format!("[\n{}\n  ]", items)
+    };
     let report = format!(
-        "{{\n  \"ok\": true,\n  \"path\": {},\n  \"functions\": {},\n  \"folded\": {},\n  \"image_bytes\": {},\n  \"diagnostics\": []\n}}\n",
-        json_string(path), functions, folded, image_bytes
+        "{{\n  \"ok\": true,\n  \"path\": {},\n  \"functions\": {},\n  \"folded\": {},\n  \"image_bytes\": {},\n  \"diagnostics\": {}\n}}\n",
+        json_string(path), functions, folded, image_bytes, diagnostics_field
     );
     // 'check' is a one-shot CLI command: the process exits immediately, so
     // the OS reclaims the AST. Skipping an explicit teardown of tens of

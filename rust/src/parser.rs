@@ -563,7 +563,7 @@ impl Parser {
             _ => self.peek().span,
         };
         Ok(Program { span, functions, structs, enums, consts, externs, private, modules,
-                     uses: std::mem::take(&mut self.uses) })
+                     uses: std::mem::take(&mut self.uses), warnings: Vec::new() })
     }
 
     /// Whether the current token is a declaration keyword `pub` may introduce
@@ -923,7 +923,7 @@ impl Parser {
             (Some(first), Some(last)) => Span::join(Span::join(start.span, close.span), Span::join(first, last)),
             _ => Span::join(start.span, close.span),
         };
-        Ok(Program { span, functions, structs, enums, consts, externs, private, modules, uses: Vec::new() })
+        Ok(Program { span, functions, structs, enums, consts, externs, private, modules, uses: Vec::new(), warnings: Vec::new() })
     }
 
     /// `use path::to::member [as alias];` (ADR-740): the bound name (`alias` or

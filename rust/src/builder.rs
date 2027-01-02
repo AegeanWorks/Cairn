@@ -316,11 +316,7 @@ pub fn compile_source_for(source: &str, path: &str, optimise: bool, target: crat
 /// (ADR-747). Debug builds skip the folding pipeline so backtraces keep the
 /// source call structure.
 pub fn compile_source_for_debug(source: &str, path: &str, optimise: bool, target: crate::target::Target, debug_info: bool) -> Result<Build, DiagnosticError> {
-    if has_import_directive(source) || has_module_directive(source) {
-        let expanded = expand_imports_owned(source.to_string(), path)?;
-        return compile_program(parse_owned(expanded, path)?, path, optimise, target, debug_info);
-    }
-    compile_program(parse(source, path)?, path, optimise, target, debug_info)
+    compile_source_for_owned_debug(source.to_string(), path, optimise, target, debug_info)
 }
 
 /// Compile an owned source, transferring its buffer to the parser.
@@ -330,11 +326,18 @@ pub fn compile_source_for_owned(source: String, path: &str, optimise: bool, targ
 
 /// Compile an owned source with the opt-in debug-info shadow call stack (ADR-747).
 pub fn compile_source_for_owned_debug(source: String, path: &str, optimise: bool, target: crate::target::Target, debug_info: bool) -> Result<Build, DiagnosticError> {
-    let source = expand_imports_owned(source, path)?;
-    compile_program(parse_owned(source, path)?, path, optimise, target, debug_info)
+    compile_source_for_owned_debug_heap(source, path, optimise, target, debug_info, false)
 }
 
-fn compile_program(mut program: Program, path: &str, optimise: bool, target: crate::target::Target, debug_info: bool) -> Result<Build, DiagnosticError> {
+/// Compile an owned source with the guarded heap checks and quarantine
+/// (ADR-754): the flag changes heap lowering and the image, so builds under
+/// it must never meet the cache.
+pub fn compile_source_for_owned_debug_heap(source: String, path: &str, optimise: bool, target: crate::target::Target, debug_info: bool, check_heap: bool) -> Result<Build, DiagnosticError> {
+    let source = expand_imports_owned(source, path)?;
+    compile_program(parse_owned(source, path)?, path, optimise, target, debug_info, check_heap)
+}
+
+fn compile_program(mut program: Program, path: &str, optimise: bool, target: crate::target::Target, debug_info: bool, check_heap: bool) -> Result<Build, DiagnosticError> {
     analyze(&mut program, path)?;
     let folded = if optimise && !debug_info && !has_aggregates(&program) {
         Pipeline::new().run(&mut program, path).folded
@@ -342,7 +345,7 @@ fn compile_program(mut program: Program, path: &str, optimise: bool, target: cra
         optimize::lower_for_loops_mut(&mut program);
         0
     };
-    let artifact = CodeGenerator::new().for_target(target).with_source(path).with_debug_info(debug_info).generate(&program);
+    let artifact = CodeGenerator::new().for_target(target).with_source(path).with_debug_info(debug_info).with_check_heap(check_heap).generate(&program);
     let image = (match target {
         crate::target::Target::Windows => link(&artifact),
         crate::target::Target::Linux => crate::elf::link(&artifact),

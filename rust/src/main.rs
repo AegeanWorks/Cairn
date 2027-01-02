@@ -160,7 +160,7 @@ fn read_source(path: &str) -> String {
 // an explicit teardown of tens of thousands of nodes on the critical path.
 fn compile_or_exit(source: String, path: &str, optimise: bool)
     -> std::mem::ManuallyDrop<cairn_rs::builder::Build> {
-    compile_or_exit_for(source, path, optimise, cairn_rs::target::Target::Windows, false)
+    compile_or_exit_for(source, path, optimise, cairn_rs::target::Target::Windows, false, false)
 }
 
 fn compile_or_exit_for(
@@ -169,8 +169,9 @@ fn compile_or_exit_for(
     optimise: bool,
     target: cairn_rs::target::Target,
     debug_info: bool,
+    check_heap: bool,
 ) -> std::mem::ManuallyDrop<cairn_rs::builder::Build> {
-    match cairn_rs::builder::compile_source_for_owned_debug(source, path, optimise, target, debug_info) {
+    match cairn_rs::builder::compile_source_for_owned_debug_heap(source, path, optimise, target, debug_info, check_heap) {
         Ok(build) => std::mem::ManuallyDrop::new(build),
         Err(error) => {
             for diagnostic in &error.diagnostics {
@@ -678,6 +679,7 @@ fn cli_main() {
         let mut target = cairn_rs::target::Target::Windows;
         let mut cache_dir: Option<std::path::PathBuf> = None;
         let mut debug_info = false;
+        let mut check_heap = false;
         let mut index = 2;
         while index < arguments.len() {
             match arguments[index].as_str() {
@@ -693,6 +695,7 @@ fn cli_main() {
                 }
                 "--no-optimize" => optimise = false,
                 "--debug-info" => debug_info = true,
+                "--check-heap" => check_heap = true,
                 "--jobs" => {
                     index += 1;
                     match arguments.get(index).and_then(|value| value.parse::<usize>().ok()) {
@@ -732,10 +735,10 @@ fn cli_main() {
             }
             index += 1;
         }
-        if debug_info {
+        if debug_info || check_heap {
             // The side-car line map is written from the compiled artifact, so a
             // cached image alone cannot produce it; debug builds skip the cache
-            // (ADR-748).
+            // (ADR-748). A guarded build changes the image too (ADR-754).
             cache_dir = None;
         }
         if sources.is_empty() {
@@ -754,7 +757,7 @@ fn cli_main() {
                     .display().to_string(),
             }).collect();
             let executable = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("cairn-rs"));
-            let outcomes = cairn_rs::parallel::run(&executable, &jobs, cache_dir.as_deref(), target.name(), optimise, workers, debug_info);
+            let outcomes = cairn_rs::parallel::run(&executable, &jobs, cache_dir.as_deref(), target.name(), optimise, workers, debug_info, check_heap);
             let mut failures = 0;
             for outcome in &outcomes {
                 if outcome.ok {
@@ -792,7 +795,7 @@ fn cli_main() {
                 return;
             }
         }
-        let build = compile_or_exit_for(text, source, optimise, target, debug_info);
+        let build = compile_or_exit_for(text, source, optimise, target, debug_info, check_heap);
         if cache_dir.is_some() {
             let dir = cache_dir.as_ref().unwrap();
             if let Err(error) = cairn_rs::cache::store(dir, &cache_key, &build.image) {
@@ -827,12 +830,14 @@ fn cli_main() {
         let mut json = false;
         let mut timeout = 30u64;
         let mut debug_info = false;
+        let mut check_heap = false;
         let mut index = 2;
         while index < arguments.len() {
             match arguments[index].as_str() {
                 "--no-optimize" => optimise = false,
                 "--json" => json = true,
                 "--debug-info" => debug_info = true,
+                "--check-heap" => check_heap = true,
                 "--timeout" => {
                     index += 1;
                     match arguments.get(index).and_then(|value| value.parse().ok()) {
@@ -857,7 +862,7 @@ fn cli_main() {
         };
         let text = read_source(source);
         let display = source.replace('/', "\\");
-        let build = compile_or_exit_for(text, source, optimise, cairn_rs::target::Target::Windows, debug_info);
+        let build = compile_or_exit_for(text, source, optimise, cairn_rs::target::Target::Windows, debug_info, check_heap);
         let (mut exe, mut cached) = cached_executable(&build.image);
         if !json {
             let result = execute_inherited(&exe, timeout);

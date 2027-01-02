@@ -150,7 +150,9 @@ fn main() -> i64 {
   ops; `is_nan(f)` and `is_inf(f)` classify specials (1/0); `f64_bits` /
   `f64_from_bits` reinterpret raw bits. `arena_mark()`/`arena_reset(m)` snapshot and
   reclaim the arena; `heap_alloc(n)` returns a zeroed checked `[]u8` from the OS heap
-  (empty on refusal) and `heap_free(h)` frees it; `buf_len`/`buf_clear` and `map_len`/`map_del` inspect or reset
+  (empty on refusal) and `heap_free(h)` frees it; `--check-heap` guards every block (double free, a smashed canary
+  or a foreign block, and use after free each trap with a named kind; the always-on `E3053` lint warns when a
+  `heap_free` block provably does not trace to a `heap_alloc` in the same function); `buf_len`/`buf_clear` and `map_len`/`map_del` inspect or reset
   `Buf` and `Map` entries; `mem_set`/`mem_copy`/`mem_cmp` are checked byte-slice memory ops; `parse_i64`/`is_i64` parse and validate signed decimal `[]u8`
   slices; `parse_hex`/`is_hex` and `parse_f64`/`is_f64` parse and validate hexadecimal and decimal float `[]u8` slices; `eprint_str(s)` writes a byte slice to stderr; `stdin_read_all()`/`stdin_read_line()` read stdin into the arena; `fs_write`/`fs_append`/`fs_read`/`fs_size`/`fs_mtime`/`fs_exists`/`fs_is_dir`/`fs_is_file`/`fs_copy`/`fs_remove`/`fs_mkdir`/`fs_rmdir`/`fs_rename`/`fs_cwd`/`fs_chdir`/`fs_temp_dir`
   do file and directory I/O; `proc_run(cmd)`/`proc_pid()` run subprocesses and query PID; `env_get`/`env_set`/`env_unset` manage environment variables;
@@ -295,6 +297,7 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E3050 | Generic parameter inference or misuse |
 | E3051 | Declaration is private to its module |
 | E3052 | Module is declared twice or collides with another declaration |
+| E3053 | `heap_free` block provably does not trace to a `heap_alloc` in this function (warning) |
 | E4001 | Linker could not build the image for the target |
 
 `E1002` and `E3002` are reserved and must not be reused.
@@ -877,6 +880,7 @@ cairn/
 │   │       ├── functions.rs
 │   │       ├── generics.rs
 │   │       ├── golden_parity.rs
+│   │       ├── heap_check.rs
 │   │       ├── hoist_direct.rs
 │   │       ├── leaf_pad.rs
 │   │       ├── literals.rs
