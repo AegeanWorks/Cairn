@@ -1,18 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798877083.33425,
-    "completed_head": "19f239326eae6d21010fcb00f5a1a27a178db616",
-    "completed_tree": "a0a183b1f6a5a0a8fdf19423e464589c5d2e8091",
-    "completed_without_impact_assessment": true,
+    "completed_at": 1798879443.93732,
+    "completed_head": "d6696e5ab7c4bc3b089f7eba1c545d8e5e91ad3b",
+    "completed_tree": "6b2a3295af82b8b782d292ebab0de75f3613b60a",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798884242.1614,
+    "lease_until": 1798886604.18867,
     "owner": "mistral-vibe:cairn2",
     "started_by": "mistral-vibe:cairn2",
     "status": "completed",
-    "task_id": "cairn-guarded-index-elision",
-    "updated_at": 1798877042.1614,
+    "task_id": "cairn-literal-ergonomics",
+    "updated_at": 1798879404.18867,
     "workspaces": [
       {
         "name": "cairn",
@@ -21,188 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/4] Add image::DebugFunction and Artifact.debug_functions (empty for default builds), generator fills offset-sorted function entries for debug builds, new debug_map module renders and atomically writes OUT.cairn-debug JSON; [2/4] build --debug-info -o OUT writes the side-car after the image, skips the cache for debug builds; plain builds and run --debug-info write no side-car; V0004 unchanged (debug images verify clean); [3/4] Tests build_debug_info_writes_a_side_car_line_map and a_debug_image_still_passes_verify, docs capabilities side_car entry, SPEC bullet+row, LLM_SYSTEM, README sentence, docs test, capjson digest, ADR-748 and plan note; [4/4] Sync KB, full tests, budgets, commit, checkpoint, 9 gates and deliver",
-      "files_affected": [
-        "rust/src/debug_map.rs",
-        "rust/src/image.rs",
-        "rust/src/lib.rs",
-        "rust/src/generator.rs",
-        "rust/src/main.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/backtrace.rs",
-        "rust/tests/suite/docs.rs",
-        "SPEC.md",
-        "LLM_SYSTEM.md",
-        "README.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "00124fb0c17b2f8cd2841a846c965a3dcdd81d10",
-      "impact_assessment": {
-        "benefits": "build --debug-info -o OUT writes OUT.cairn-debug, a deterministic cairn-debug-map/1 JSON mapping each function label code offset and size to name, file and declaration line; default images and outputs are byte-identical and debug images still pass verify.",
-        "mitigation": "Keep entries empty unless debug_info && !size_only; sort by offset and clamp sizes to the next label or end of text; escape strings with json_string; verify debug images with verify; test plain build writes no side-car; run full suite, budgets and 9 gates.",
-        "risks": "contract: capjson digest moves to 7818ce92d238358fb04c60c8e7da6ee393241b9ac8b146eb3e7495f8d8866cb7; Artifact gains a debug_functions field that is empty for default builds; dependency: none, std-only; concurrency: none; state: side-car written to a temporary sibling then renamed; cache skipped for debug builds so the map always matches; map uses source path as given and base file name per entry.",
-        "why": "ADR-747 backtraces name functions only on stderr; M6b asks for debug information mapping code offsets to source. Embedding a section would break the strict V0004 image contract and golden hashes, so a side-car keeps the image untouched."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "7b56b76b91185c6194bdaf72fded717b9f8b874778b354a1fcfb30b253d2eaab",
-      "status": "in_progress",
-      "task_id": "cairn-language-m6b4",
-      "timestamp": 1798827204.08816,
-      "timestamp_str": "2027-01-01 21:13:24",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[4/4] Debug line map landed: image::DebugFunction and Artifact.debug_functions (empty for default builds, so artifact equality and goldens hold); generator fills offset-sorted entries (name, file base name, declaration line, label, offset, size up to the next function label or end of .text) only when debug_info && !size_only; new debug_map module (side_car_path OUT.cairn-debug, deterministic render cairn-debug-map/1 with source/target/functions, JSON-escaped, temp+rename write); build --debug-info -o OUT writes the side-car after the image and skips the cache so the map always matches; plain builds and run --debug-info write none; the map is never embedded so V0004 is unchanged and debug images verify with no problems; tests backtrace.rs 10 total (+ build_debug_info_writes_a_side_car_line_map, + a_debug_image_still_passes_verify); capabilities debug_backtraces side_car entry + limits wording + debug_backtraces engineering; SPEC 12 bullet and 7 Debug line map row; LLM_SYSTEM bullet; README CLI sentence (49,966 chars); docs contract test extended; capjson digest 7818ce92d238358fb04c60c8e7da6ee393241b9ac8b146eb3e7495f8d8866cb7; ADR-748 and plan note (6b complete); 723 tests pass (1 ignored), 591 golden checks, speed 56/69 ms, arena headroom 150,290 bytes, parse-stmt differential and c3_smoke pass; commit 00124fb; checklists: passed",
-      "files_affected": [
-        "rust/src/debug_map.rs",
-        "rust/src/image.rs",
-        "rust/src/lib.rs",
-        "rust/src/generator.rs",
-        "rust/src/main.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/backtrace.rs",
-        "rust/tests/suite/docs.rs",
-        "SPEC.md",
-        "LLM_SYSTEM.md",
-        "README.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "00124fb0c17b2f8cd2841a846c965a3dcdd81d10",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-language-m6b4",
-      "timestamp": 1798827220.21573,
-      "timestamp_str": "2027-01-01 21:13:40",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-language-m6b4' completed successfully.",
-      "head": "b9153543e8ffac8634e80d2b26ca5ec6638b30b6",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-language-m6b4",
-      "timestamp": 1798827798.75028,
-      "timestamp_str": "2027-01-01 21:23:18"
-    },
-    {
-      "agent": "kilo:deepseek",
-      "description": "[1/4] Add package module (new, find_manifest, describe) reusing manifest parsing/resolution; make manifest::is_identifier and PackageError::new pub(crate); [2/4] Wire cairn-rs package new NAME [--dir DIR] [--force] (scaffolds cairn.toml, NAME.crn, main.crn; refuses existing dir unless --force keeps other files) and package list [PATH] (name, version, dependency-first closure; E2007+fix exit 2 on failure); [3/4] Five packages.rs tests, capabilities commands/flags, SPEC 12 CLI lines+bullet, LLM_SYSTEM, README sentence+tree (49,979), docs contract test, capjson digest, ADR-749 and plan note; [4/4] Sync KB, full tests, budgets, commit, checkpoint, 9 gates and deliver",
-      "files_affected": [
-        "rust/src/package.rs",
-        "rust/src/lib.rs",
-        "rust/src/main.rs",
-        "rust/src/manifest.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/packages.rs",
-        "rust/tests/suite/docs.rs",
-        "SPEC.md",
-        "LLM_SYSTEM.md",
-        "README.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md"
-      ],
-      "head": "ba06f86915eca0d4d7a02098c542efea43b1bfb4",
-      "impact_assessment": {
-        "benefits": "cairn-rs package new scaffolds a buildable package (runs to 42 at once); package list prints the manifest and dependency-first closure; failures are E2007 with a fix line and exit 2.",
-        "mitigation": "Reuse manifest validation and resolve_dependencies instead of duplicating; validate name as identifier and non-keyword; exact-bytes scaffold test plus run/check; parent-dir and force-keep tests; docs contract test; full suite, budgets and 9 gates.",
-        "risks": "contract: capjson digest moves to f4f8bc1ebe140a0471cc3d3c05cb973385ead78b17fe06bf29567fe6147b2b04, CLI gains package new/list and flags --dir/--force; dependency: none, std-only; concurrency: none; state: scaffold writes only three files, --force rewrites them and keeps others, find_manifest handles file or dir targets, closure order comes from resolve_dependencies.",
-        "why": "M5b/M5c added manifests and std lib but no CLI to create or inspect packages; M6c names a package CLI as a deliverable; manifest.rs already owns parsing and E2007 reporting so the CLI is a thin layer over it."
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "e5673dc807fa5063dc4e7729c407894e4f4f1ca1a2c5e7a3a462e9775b1d7ddb",
-      "status": "in_progress",
-      "task_id": "cairn-language-m6c1",
-      "timestamp": 1798830001.6913,
-      "timestamp_str": "2027-01-01 22:00:01",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "checklists": "passed",
-      "description": "[4/4] Package CLI landed: new module rust/src/package.rs (new, find_manifest, describe) over manifest parsing and resolve_dependencies; manifest::is_identifier and PackageError::new pub(crate); main.rs adds package new NAME [--dir DIR] [--force] (writes cairn.toml [package] name/version 0.1.0, NAME.crn pub fn greeting() -> i64 { return 42; }, main.crn importing it and printing the call; an existing cairn.toml refuses with E2007 unless --force keeps non-scaffold files) and package list [PATH] (file or directory target, prints name:, version:, then dependency-first closure  base 0.2.0 / mid 0.1.0 lines or dependencies: (none)); failures print package: E2007: message and a 2-space fix: line and exit 2; five packages.rs tests (scaffold exact bytes + run 42 + check ok + second new refuses, dir/force keeps notes.txt, bad names digit/space/keyword/empty/hyphen + missing name + unknown subcommand exit 2, list order base before mid + parent target + no-manifest exit 2, broken dependency E2007); capabilities commands package + --dir/--force flags; SPEC 12 CLI lines and bullet; LLM_SYSTEM Package CLI sentence; README sentence + package.rs tree entry (49,979 chars); docs contract test capabilities_and_docs_publish_the_package_cli; capjson digest f4f8bc1ebe140a0471cc3d3c05cb973385ead78b17fe06bf29567fe6147b2b04; ADR-749 and plan note; 729 tests pass (1 ignored), 591 golden checks, speed 64/66 ms, arena headroom 150,290 bytes, parse-stmt differential and c3_smoke pass; commit ba06f86; checklists: passed",
-      "files_affected": [
-        "rust/src/package.rs",
-        "rust/src/lib.rs",
-        "rust/src/main.rs",
-        "rust/src/manifest.rs",
-        "rust/src/capabilities.rs",
-        "rust/tests/suite/packages.rs",
-        "rust/tests/suite/docs.rs",
-        "SPEC.md",
-        "LLM_SYSTEM.md",
-        "README.md",
-        "parity/golden.sha256",
-        ".aikit/decisions.md",
-        ".aikit/language-readiness-plan.md",
-        ".aikit/codebase_map.md"
-      ],
-      "head": "ba06f86915eca0d4d7a02098c542efea43b1bfb4",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-language-m6c1",
-      "timestamp": 1798830025.95033,
-      "timestamp_str": "2027-01-01 22:00:25",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "kilo:deepseek",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-language-m6c1' completed successfully.",
-      "head": "3c8614661fbff5010f0384d8955848eb11659e5a",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-language-m6c1",
-      "timestamp": 1798830362.27064,
-      "timestamp_str": "2027-01-01 22:06:02"
-    },
     {
       "agent": "mistral-vibe:cairn2",
       "description": "[1/2] Language server (M6c remainder, ADR-750): new lsp module serves JSON-RPC 2.0 over stdin/stdout Content-Length framing; initialize answers textDocumentSync full (1) and documentFormattingProvider; didOpen/didChange (full-text)/didClose track open documents; diagnostics come from the same expand/parse/analyze pipeline as check via new cli::diagnose (E-codes, fix appended to the message, 1-based spans converted to 0-based LSP ranges, severity error=1/warning=2, source cairn); textDocument/formatting answers one full-document edit when format_source changes the text and [] when canonical; shutdown/exit end the loop (exit 0 after shutdown, 1 otherwise); unknown requests get -32601, notifications get no answer; file:// URIs percent-decode and strip the Windows drive slash. Failing-first lsp.rs suite (8 tests) drives the built binary: initialize advertisement, exit-without-shutdown=1, didOpen publishes E3020 with range/fix/code, didChange republishes clean, didClose clears, formatting full edit then empty second edit, unknown method -32601, uri_to_path. main.rs gains the lsp subcommand (exit code from serve); lib.rs/suite mod.rs wiring. In-tree from the disrupted kilo run (uncommitted cli.rs/lib.rs/main.rs/mod.rs/lsp.rs/tests); this wave adds the capabilities/SPEC/README/LLM_SYSTEM/docs parity, ADR-750, plan 6c note, G-004 benchmark re-run, then gates and delivery. Milestone 2/2 closes M6 (ARM64/macOS stays deferred).\n",
@@ -488,6 +305,135 @@
       "task_id": "cairn-guarded-index-elision",
       "timestamp": 1798877083.33425,
       "timestamp_str": "2027-01-02 11:04:43"
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[1/5] explore the Rust lexer number path and the self-hosting lexer in lib/core.crn; locate literal diagnostics E3022/E3023 and existing literal tests",
+      "files_affected": [],
+      "head": "dbbd6f8167e546719fe38a219ee4c8866103d181",
+      "phase": "phase 1",
+      "phase_num": 1,
+      "status": "in_progress",
+      "task_id": "cairn-literal-ergonomics",
+      "timestamp": 1798877916.4432,
+      "timestamp_str": "2027-01-02 11:18:36",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[1/4] failing-first lexer tests: hex/octal/binary values, _ separators, E1006 on a digitless prefix, unsigned ranges on new spellings; [2/4] Rust lexer number(): base prefixes folded to the int token, _ between digits, floats stay decimal; [3/4] self-hosting token_at() in lib/core.crn mirrors the forms, malformed prefix falls back to the token split; [4/4] docs SPEC 2/13 + capabilities literals + README E1006 row + LLM_SYSTEM bullet + ADR, goldens byte-identical, gates, deliver",
+      "files_affected": [],
+      "head": "dbbd6f8167e546719fe38a219ee4c8866103d181",
+      "impact_assessment": {
+        "benefits": "readable bit patterns and long constants in source, zero axiom change, zero codegen change, both front ends stay in lockstep",
+        "mitigation": "591 goldens must stay byte-identical (no corpus change, no codegen change); differential + bootstrap gates re-run; G-004 compare against the newest saved record",
+        "risks": "contract: SPEC grammar rewrite must match the lexer exactly; dependency: bootstrap recompiles core.crn with the new lexer; concurrency: none; state: benchmark history window drift may mask or fake deltas",
+        "why": "0x0202 is E2001-class garbage today; the Winsock probe needed decimal 514 by hand; proper-language plan M1 gates every later milestone on readable literals"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "3867e6ba7d253de720392d58f230ffd06dcccf9abed086324246655dbe22c0ca",
+      "status": "in_progress",
+      "task_id": "cairn-literal-ergonomics",
+      "timestamp": 1798878017.82515,
+      "timestamp_str": "2027-01-02 11:20:17",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[3/4] implemented: Rust lexer number() takes 0x/0o/0b prefixes (E1006 on malformed, registry 70) with base-aware _ separators, floats stay decimal with separators; self-hosting token_at()/float_bits_of mirror it flag-guarded; new literals.rs suite (9 tests, failing-first) plus registry/order/pin updates; docs SPEC 2 + README + LLM_SYSTEM + capabilities literals; ADR-754; capjson golden 5b35a545->8089a5dc; in-worktree 751 passed, only the 174 known path-family golden artifacts",
+      "files_affected": [
+        "rust/src/lexer.rs",
+        "rust/src/codes.rs",
+        "rust/src/capabilities.rs",
+        "rust/tests/suite/literals.rs",
+        "rust/tests/suite/mod.rs",
+        "rust/tests/suite/front_end.rs",
+        "rust/tests/suite/bootstrap.rs",
+        "lib/core.crn",
+        "SPEC.md",
+        "README.md",
+        "LLM_SYSTEM.md",
+        "parity/golden.sha256",
+        ".aikit/decisions.md"
+      ],
+      "head": "dbbd6f8167e546719fe38a219ee4c8866103d181",
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-literal-ergonomics",
+      "timestamp": 1798879133.6017,
+      "timestamp_str": "2027-01-02 11:38:53",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[4/4] delivery prep: ADR renumbered 754->753 (the register demands consecutive IDs and the unmerged fix/remove-dead-div-zero-traps branch owns 753 upstream, but this register must be consecutive on its own); single commit 8937f05 carries feature+docs+ADR+index+map; deliver attempt 1 passed 7/8 (front-end-parity 591 goldens PASS at canonical paths, differential PASS, secrets PASS) with the guidelines gate failing on the ADR skip and a stale codebase map in projects/cairn - renumbered and re-running; checklists: pending",
+      "files_affected": [],
+      "head": "93364ccaf5988716a9f3b8296d754b738baa3014",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-literal-ergonomics",
+      "timestamp": 1798879288.15433,
+      "timestamp_str": "2027-01-02 11:41:28",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "checklists": "passed",
+      "description": "[4/4] delivered: ADR renumbered 754->753 for the consecutive register (the unmerged div-zero branch owns 753 upstream and will renumber on its rebase); single feature commit 8937f05 plus map correction d6696e5; deliver attempt 3 passed 8/8 gates (test 26s, front-end-parity 591 goldens, parse-stmt differential, arena/speed budgets, hygiene, guidelines, secrets)",
+      "files_affected": [],
+      "head": "d6696e5ab7c4bc3b089f7eba1c545d8e5e91ad3b",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-literal-ergonomics",
+      "timestamp": 1798879404.18867,
+      "timestamp_str": "2027-01-02 11:43:24",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-literal-ergonomics' completed successfully.",
+      "head": "d6696e5ab7c4bc3b089f7eba1c545d8e5e91ad3b",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-literal-ergonomics",
+      "timestamp": 1798879443.93732,
+      "timestamp_str": "2027-01-02 11:44:03"
     }
   ],
   "version": 1
