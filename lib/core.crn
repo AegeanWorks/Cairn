@@ -55,8 +55,10 @@ fn name_hash(text: []u8) -> i64 {
 
 // Decimal float slice to f64 bits by plain arithmetic (ADR-612): the
 // mantissa accumulates exactly up to 2^53 and one division rounds the
-// fraction; exponents scale by repeated tens. The Rust lexer uses a
-// correctly-rounded parser, so exotic literals can differ in the last bit.
+// fraction; exponents scale by repeated tens. `_` separators (95) are
+// skipped wherever they appear, matching the Rust lexer's stripped parse.
+// The Rust lexer uses a correctly-rounded parser, so exotic literals can
+// differ in the last bit.
 fn float_bits_of(s: []u8) -> i64 {
     var v: f64 = 0.0;
     var frac_scale: f64 = 1.0;
@@ -67,7 +69,8 @@ fn float_bits_of(s: []u8) -> i64 {
     var i: i64 = 0;
     while i < slice_len(s) {
         let c: i64 = s[i] as i64;
-        if c == 46 { in_frac = 1; }
+        if c == 95 { i = i + 1; }
+        else if c == 46 { in_frac = 1; }
         else if c == 101 || c == 69 { in_exp = 1; }
         else if in_exp == 1 && (c == 43 || c == 45) { if c == 45 { exp_neg = 1; } }
         else if in_exp == 1 { exp10 = exp10 * 10 + (c - 48); }
@@ -442,6 +445,19 @@ fn is_digit(byte: i64) -> i64 {
     return 0;
 }
 
+// The numeric value of a digit in the given base, or the base itself when
+// the byte is not a digit of that base, so number loops stop there.
+fn digit_value_in_base(byte: i64, base: i64) -> i64 {
+    var d: i64 = base;
+    if byte >= 48 && byte <= 57 { d = byte - 48; }
+    else if byte >= 97 && byte <= 102 { d = byte - 87; }
+    else if byte >= 65 && byte <= 70 { d = byte - 55; }
+    if d >= base {
+        return base;
+    }
+    return d;
+}
+
 fn is_word_tail(byte: i64) -> i64 {
     if is_word_byte(byte) == 1 {
         return 1;
@@ -492,26 +508,79 @@ fn token_at(text: []u8, start: i64) -> Token {
     let byte: i64 = text[pos] as i64;
     if is_digit(byte) == 1 {
         let start_n: i64 = pos;
+        // A lowercase base prefix after a leading zero selects the digit
+        // base. The byte after the prefix must already be a digit of that
+        // base, or the scan falls back to the decimal split: the Rust
+        // compiler diagnoses the malformed form as E1006, and both reject
+        // the program when the split cannot parse.
+        var base: i64 = 10;
+        if (text[pos] as i64) == 48 && pos + 1 < size {
+            let letter: i64 = text[pos + 1] as i64;
+            if letter == 120 || letter == 111 || letter == 98 {
+                var prefix_base: i64 = 2;
+                if letter == 120 { prefix_base = 16; }
+                if letter == 111 { prefix_base = 8; }
+                var first: i64 = 0 - 1;
+                if pos + 2 < size { first = text[pos + 2] as i64; }
+                if digit_value_in_base(first, prefix_base) < prefix_base {
+                    base = prefix_base;
+                    pos = pos + 2;
+                }
+            }
+        }
         var value: i64 = 0;
-        while pos < size && is_digit(text[pos] as i64) == 1 {
-            value = value * 10 + ((text[pos] as i64) - 48);
-            pos = pos + 1;
+        var scanning_n: i64 = 1;
+        while pos < size && scanning_n == 1 {
+            let nb: i64 = text[pos] as i64;
+            if nb == 95 && pos + 1 < size && digit_value_in_base(text[pos + 1] as i64, base) < base {
+                pos = pos + 1;
+            } else {
+                let d: i64 = digit_value_in_base(nb, base);
+                if d < base {
+                    value = value * base + d;
+                    pos = pos + 1;
+                } else {
+                    scanning_n = 0;
+                }
+            }
         }
         // A float literal: digits '.' digits (the dot must be followed by a
         // digit, so ranges still lex), or an exponent form like 1e3 (ADR-612).
+        // Prefixed literals never continue into a float; `0x10.5` splits into
+        // the integer 16 and a parse error, matching the Rust token split.
         var isfloat: i64 = 0;
-        if pos + 1 < size && (text[pos] as i64) == 46 && is_digit(text[pos + 1] as i64) == 1 { isfloat = 1; }
-        if isfloat == 0 && pos < size && ((text[pos] as i64) == 101 || (text[pos] as i64) == 69) {
+        if base == 10 && pos + 1 < size && (text[pos] as i64) == 46 && is_digit(text[pos + 1] as i64) == 1 { isfloat = 1; }
+        if isfloat == 0 && base == 10 && pos < size && ((text[pos] as i64) == 101 || (text[pos] as i64) == 69) {
             if pos + 1 < size && is_digit(text[pos + 1] as i64) == 1 { isfloat = 1; }
             if isfloat == 0 && pos + 2 < size && ((text[pos + 1] as i64) == 43 || (text[pos + 1] as i64) == 45) && is_digit(text[pos + 2] as i64) == 1 { isfloat = 1; }
         }
         if isfloat == 1 {
             pos = pos + 1;
-            while pos < size && is_digit(text[pos] as i64) == 1 { pos = pos + 1; }
+            var scanning_f: i64 = 1;
+            while pos < size && scanning_f == 1 {
+                let fb: i64 = text[pos] as i64;
+                if is_digit(fb) == 1 {
+                    pos = pos + 1;
+                } else if fb == 95 && pos + 1 < size && is_digit(text[pos + 1] as i64) == 1 {
+                    pos = pos + 1;
+                } else {
+                    scanning_f = 0;
+                }
+            }
             if pos < size && ((text[pos] as i64) == 101 || (text[pos] as i64) == 69) {
                 pos = pos + 1;
                 if pos < size && ((text[pos] as i64) == 43 || (text[pos] as i64) == 45) { pos = pos + 1; }
-                while pos < size && is_digit(text[pos] as i64) == 1 { pos = pos + 1; }
+                var scanning_e: i64 = 1;
+                while pos < size && scanning_e == 1 {
+                    let eb: i64 = text[pos] as i64;
+                    if is_digit(eb) == 1 {
+                        pos = pos + 1;
+                    } else if eb == 95 && pos + 1 < size && is_digit(text[pos + 1] as i64) == 1 {
+                        pos = pos + 1;
+                    } else {
+                        scanning_e = 0;
+                    }
+                }
             }
             let flo: Token = Float((start_n << 32) + (pos - start_n), pos);
             return flo;

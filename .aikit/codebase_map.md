@@ -15,11 +15,11 @@
 - **Total Python Source Lines**: `1932`
 - **Total Rust Types**: `55`
 - **Total Rust Public Functions**: `367`
-- **Total Rust Source Lines**: `51194`
+- **Total Rust Source Lines**: `51247`
 
 ## 🧭 Map Coverage
 - **Indexed**: python (`8` module(s)), rust (`83` module(s))
-- **Not indexed by this map**: cpp (`94` file(s)), rust test sources (`47` file(s) under `tests/`, skipped by design)
+- **Not indexed by this map**: cpp (`94` file(s)), rust test sources (`48` file(s) under `tests/`, skipped by design)
 
 > Only the languages listed under Indexed are catalogued. A language above is reported as not indexed, never as verified by this map.
 
@@ -273,7 +273,7 @@
 > Code generation helpers: the pure layer before the `CodeGenerator` class.
 - **Functions**: `function_label`, `slot_offset`, `array_element_base`, `align16`, `slot_of`, `is_leaf`, `has_lowering_call`, `shape_equal`, `rotate_count`, `is_plus_step`, `magic_division_parameters`
 
-### `rust/src/codes.rs` (146 lines)
+### `rust/src/codes.rs` (147 lines)
 > The diagnostic code registry: one record per code the compiler can emit.
 - **Types**: `Code`
 - **Functions**: `by_code`, `codes_by_stage`, `codes_in_source`
@@ -309,7 +309,7 @@
 - **Types**: `FnvHasher`, `Import`, `ReadOnlyData`, `WritableData`, `DebugFunction`, `Artifact`
 - **Functions**: `new`, `kernel32`, `iat_label`, `iat_label_for`, `label`, `add`, `align`, `len`, `is_empty`, `label`, `reserve`, `align`, `writable_file_len`, `writable_len`
 
-### `rust/src/lexer.rs` (499 lines)
+### `rust/src/lexer.rs` (577 lines)
 > Lexer: source text to a flat token list.
 - **Types**: `Token`, `Lexer`
 - **Functions**: `is_symbol`, `is_keyword`, `new`, `eof_token`, `next_token_result`, `tokenize`, `tokenize`
@@ -363,7 +363,7 @@
 - **Types**: `GroupedImport`, `ImportGroup`, `ImportLayout`
 - **Functions**: `align`, `directory_size`, `iat_bytes`, `import_blob`, `patch_imports`, `headers`, `linked_size`, `link`, `image_magic`, `image_section_count`
 
-### `rust/src/pipeline.rs` (288 lines)
+### `rust/src/pipeline.rs` (262 lines)
 > Explicit state machine for the compiler pipeline (architectural directive).
 - **Types**: `Stage`, `PipelineFacts`, `StageOutcome`, `Pipeline`
 - **Functions**: `next`, `is_terminal`, `label`, `apply`, `scan`, `new`, `advance`, `run`

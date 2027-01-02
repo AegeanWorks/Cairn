@@ -51,9 +51,15 @@ task re-verifies every claim below against those sources.
 ```
 comment      ::= "//" ~[\n]*
 ident        ::= [A-Za-z_][A-Za-z0-9_]*        (ASCII only)
-int          ::= [0-9]+                          (decimal only, must fit in i64)
-float        ::= [0-9]+ "." [0-9]+ [exponent] | [0-9]+ exponent
-exponent     ::= ("e" | "E") ["+" | "-"] [0-9]+
+int          ::= "0" ("x" hexdigits | "o" octdigits | "b" bindigits) | digits
+digits       ::= [0-9] ([0-9] | "_" [0-9])*      (an int must fit in i64)
+hexdigits    ::= hexdig (hexdig | "_" hexdig)*
+octdigits    ::= [0-7] ([0-7] | "_" [0-7])*
+bindigits    ::= [01] ([01] | "_" [01])*
+hexdig       ::= [0-9A-Fa-f]
+float        ::= digits "." digits [exponent] | digits exponent
+                                                  (decimal base only, finite)
+exponent     ::= ("e" | "E") ["+" | "-"] digits
 str          ::= "\"" { char | escape } "\""       (NUL-terminated at the boundary)
 keyword      ::= fn | let | var | if | else | while | for | in | as | return | break | continue | true | false
                | struct | enum | match | const | extern | mod | pub | use
@@ -64,7 +70,14 @@ symbol       ::= "..=" | ".." | "=>" | "->" | "==" | "!=" | "<=" | ">=" | "&&" |
 
 Whitespace separates tokens. Anything else is `E1001`. An integer above
 `9223372036854775808` is `E1003`. A malformed float, or one outside the finite `f64`
-range, is `E1005`. A float needs digits on both sides of the dot (`1.5`, not `.5` or
+range, is `E1005`. A base prefix (`0x`, `0o`, `0b`, lowercase only) must be followed by
+at least one digit of its base, or it is `E1006` (`0x`, `0x_`, `0b2`, `0o8`); a `_`
+must sit between two digits of its literal's base, and a stray one ends the literal
+(`1__0` is the integer `1` followed by a parse error). The spelling never changes
+a value: `0x10`, `0o20` and `0b10000` are the same integer, and separators fold away
+(`1_000.5` is the float `1000.5`). A prefixed integer never continues into a float
+(`0x10.5` splits into the integer `16` and a parse error). A float needs digits on
+both sides of the dot (`1.5`, not `.5` or
 `1.`); `1e3` is a float, while `2e` is the integer `2` followed by the name `e`. `9223372036854775808` itself lexes so that
 unary minus can spell `i64.min` (bare `-9223372036854775808` or parenthesised
 `-(9223372036854775808)`), and is `E1003` anywhere else. `true` is `1`,
@@ -521,8 +534,10 @@ atomic builtins, ADR-746). A program uses it with a local path dependency
 `lib/core.crn` used by the self-hosting smoke diagnostic is separate and is not part of
 package `std`.
 
-- Types: `i64`, `f64`, `usize`, `u8`, `u32` and `u64`. Literals: decimal integer
-  (including a non-negative `usize`, `u8`, `u32` or `u64`); float (`1.5`, `2.0e-2`, `1e3`, finite only);
+- Types: `i64`, `f64`, `usize`, `u8`, `u32` and `u64`. Literals: integer in decimal,
+  hex (`0xff`), octal (`0o777`) or binary (`0b1010`), with `_` separators between
+  digits, fitting the target width (including a non-negative `usize`, `u8`, `u32` or
+  `u64`); float (decimal base, `_` separators allowed, `1.5`, `2.0e-2`, `1e3`, finite only);
   `true`/`false`; read-only string literals (`"bytes"`, double-quoted, NUL-terminated,
   strengthened to an `i64` handle). Casts: `expr as i64|f64|usize|u8|u32|u64`. A `*u8` extern parameter takes a `[]u8` (its data word), a literal (a NUL-terminated copy) or an integer address; the length is a separate parameter and a slice is not automatically terminated (ADR-404).
 - Outcome (ADR-730): `Outcome` is predeclared as `enum Outcome { Ok(i64), Err(i64) }`.

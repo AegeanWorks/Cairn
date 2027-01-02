@@ -53,7 +53,7 @@ fn as_int(expression: &Expr) -> i128 {
 
 #[test]
 fn every_registered_code_has_a_stage_and_a_summary() {
-    assert_eq!(codes::REGISTRY.len(), 69);
+    assert_eq!(codes::REGISTRY.len(), 70);
     for entry in codes::REGISTRY {
         assert!(!entry.code.is_empty());
         assert!(!entry.stage.is_empty());
@@ -68,7 +68,7 @@ fn every_registered_code_has_a_stage_and_a_summary() {
 fn codes_by_stage_preserves_registry_order() {
     let grouped = codes::codes_by_stage();
     assert_eq!(grouped[0].0, "lexer");
-    assert_eq!(grouped[0].1, vec!["E1001", "E1004", "E1003", "E1005"]);
+    assert_eq!(grouped[0].1, vec!["E1001", "E1004", "E1003", "E1005", "E1006"]);
     assert_eq!(grouped[1].1[0], "E2001");
 }
 

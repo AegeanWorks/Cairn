@@ -1355,9 +1355,9 @@ fn the_cairn_compiler_compiles_a_library_function_from_the_library_file() {
     // `token_at`: the tokenizer core, composed from the proven constructs.
     let (read, tokeniser) = cairn_compiles_library_function(&library, "token_at");
     assert_eq!(read, library_text.len() as i64);
-    assert_eq!(tokeniser.len(), 11424, "token_at is 11424 bytes through the general body");
+    assert_eq!(tokeniser.len(), 14122, "token_at is 14122 bytes through the general body");
     assert_eq!(&tokeniser[..7], &[0x55, 0x48, 0x89, 0xe5, 0x48, 0x81, 0xec], "frame");
-    assert_eq!(&tokeniser[11422..11424], &[0xc9, 0xc3], "leave; ret");
+    assert_eq!(&tokeniser[14120..14122], &[0xc9, 0xc3], "leave; ret");
 
     // `record_field`: a fixed eight-byte loop whose shift amount is the counter.
     let (read, field) = cairn_compiles_library_function(&library, "record_field");

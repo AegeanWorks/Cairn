@@ -370,8 +370,45 @@ impl Lexer {
                   start.column as usize, self.line as usize, self.column as usize)
     }
 
-    /// A decimal integer literal that must fit in a signed 64-bit integer.
+    /// An integer literal in decimal, hex (`0x`), octal (`0o`) or binary
+    /// (`0b`), or a decimal float literal. `_` separates digits whenever a
+    /// digit of the current base follows, so `1_000` and `1_000.5` fold to
+    /// the same values their plain spellings produce.
     fn number(&mut self, start: Span) -> Result<Token, DiagnosticError> {
+        // A lowercase base prefix right after a leading zero. The first byte
+        // after the prefix must already be a digit of that base, so `0x`,
+        // `0x_` and `0b2` are diagnostics rather than two tokens.
+        let prefix = {
+            let bytes = self.source.as_bytes();
+            if self.offset + 1 < bytes.len()
+                && bytes[self.offset] == b'0'
+                && matches!(bytes[self.offset + 1], b'x' | b'o' | b'b')
+            {
+                Some((bytes[self.offset + 1], bytes.get(self.offset + 2).copied()))
+            } else {
+                None
+            }
+        };
+        let mut base: u32 = 10;
+        if let Some((letter, first)) = prefix {
+            let prefix_base = match letter {
+                b'x' => 16,
+                b'o' => 8,
+                _ => 2,
+            };
+            if !first.map_or(false, |d| Self::digit_value(d, prefix_base) < prefix_base) {
+                return Err(fail(
+                    "E1006",
+                    &format!("a base prefix '0{}' needs its first digit", letter as char),
+                    "Write the digits of the value right after the prefix, for example 0xff or 0b1010.",
+                    self.span_from(start),
+                    &self.path,
+                ));
+            }
+            base = prefix_base;
+            self.advance('0');
+            self.advance(letter as char);
+        }
         let mut value: u64 = 0;
         let mut overflow = false;
         {
@@ -379,12 +416,19 @@ impl Lexer {
             let begin = self.offset;
             let mut offset = begin;
             while offset < bytes.len() {
-                let d = bytes[offset].wrapping_sub(b'0');
-                if d > 9 {
+                if bytes[offset] == b'_'
+                    && offset + 1 < bytes.len()
+                    && Self::digit_value(bytes[offset + 1], base) < base
+                {
+                    offset += 1;
+                    continue;
+                }
+                let d = Self::digit_value(bytes[offset], base);
+                if d >= base {
                     break;
                 }
                 if !overflow {
-                    match value.checked_mul(10).and_then(|v| v.checked_add(d as u64)) {
+                    match value.checked_mul(base as u64).and_then(|v| v.checked_add(d as u64)) {
                         Some(v) => value = v,
                         None => overflow = true,
                     }
@@ -396,15 +440,19 @@ impl Lexer {
         }
         // A float literal: digits '.' digits, with an optional exponent.
         // The '.' must be followed by a digit so the `0..10` range syntax
-        // still lexes as one integer and a `..` symbol.
-        let fractional = self.offset + 1 < self.source.len()
+        // still lexes as one integer and a `..` symbol. Prefixed literals
+        // never continue into a float: `0x10.5` is the integer 16 and then
+        // a parse error, matching the token split.
+        let fractional = base == 10
+            && self.offset + 1 < self.source.len()
             && self.byte() == b'.'
             && self.source.as_bytes()[self.offset + 1].is_ascii_digit();
         // An exponent without a fraction (`1e3`) is also a float literal,
         // but only when the exponent really continues with digits: `2e`
         // stays the integer 2 followed by the name `e`.
         let bytes = self.source.as_bytes();
-        let exponent_only = !fractional
+        let exponent_only = base == 10
+            && !fractional
             && self.offset < self.source.len()
             && (self.byte() == b'e' || self.byte() == b'E')
             && self.offset + 1 < self.source.len()
@@ -414,14 +462,22 @@ impl Lexer {
                     && bytes[self.offset + 2].is_ascii_digit()));
         if fractional || exponent_only {
             self.advance(self.ch());
-            while self.offset < self.source.len() && self.byte().is_ascii_digit() {
-                self.advance(self.ch());
+            while self.offset < self.source.len() {
+                let b = self.byte();
+                let next = self.source.as_bytes().get(self.offset + 1).copied();
+                if b.is_ascii_digit() || (b == b'_' && next.is_some_and(|n| n.is_ascii_digit())) {
+                    self.advance(self.ch());
+                } else {
+                    break;
+                }
             }
             if self.offset < self.source.len()
-                && (self.byte() == b'e' || self.byte() == b'E') {
+                && (self.byte() == b'e' || self.byte() == b'E')
+            {
                 self.advance(self.ch());
                 if self.offset < self.source.len()
-                    && (self.byte() == b'+' || self.byte() == b'-') {
+                    && (self.byte() == b'+' || self.byte() == b'-')
+                {
                     self.advance(self.ch());
                 }
                 if self.offset >= self.source.len() || !self.byte().is_ascii_digit() {
@@ -433,12 +489,18 @@ impl Lexer {
                         &self.path,
                     ));
                 }
-                while self.offset < self.source.len() && self.byte().is_ascii_digit() {
-                    self.advance(self.ch());
+                while self.offset < self.source.len() {
+                    let b = self.byte();
+                    let next = self.source.as_bytes().get(self.offset + 1).copied();
+                    if b.is_ascii_digit() || (b == b'_' && next.is_some_and(|n| n.is_ascii_digit())) {
+                        self.advance(self.ch());
+                    } else {
+                        break;
+                    }
                 }
             }
             let text = self.text_from(start.start as usize);
-            let value: f64 = text.parse::<f64>().unwrap_or(f64::INFINITY);
+            let value: f64 = text.replace('_', "").parse::<f64>().unwrap_or(f64::INFINITY);
             if !value.is_finite() {
                 return Err(fail(
                     "E1005",
@@ -471,6 +533,22 @@ impl Lexer {
             span: self.span_from(start),
             value,
         })
+    }
+
+    /// The numeric value of a digit in the given base, or the base itself
+    /// when the byte is not a digit of that base.
+    fn digit_value(byte: u8, base: u32) -> u32 {
+        let d = match byte {
+            b'0'..=b'9' => (byte - b'0') as u32,
+            b'a'..=b'f' => (byte - b'a') as u32 + 10,
+            b'A'..=b'F' => (byte - b'A') as u32 + 10,
+            _ => return base,
+        };
+        if d < base {
+            d
+        } else {
+            base
+        }
     }
 
     /// A name, or one of the fixed keywords.

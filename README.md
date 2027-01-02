@@ -100,8 +100,11 @@ fn main() -> i64 {
   `usize as i64` are the identity. `u8` and `u32` are storage widths: arithmetic widens
   to `i64`, a cast truncates, an out-of-range literal is `E3023`, `[N]u8`/`[N]u32` use 1/4
   bytes per element; the frame span rounds up to an 8-byte slot. `u64` uses the
-  i64/bit-pattern operators; `ucmp_lt/le/gt/ge`, `udiv`, `umod` and `ushr` are the unsigned ops. Float literals take `1.5`, `2.0e-2` or `1e3`
-  form; float arithmetic and comparisons follow C precedence.
+  i64/bit-pattern operators; `ucmp_lt/le/gt/ge`, `udiv`, `umod` and `ushr` are the unsigned ops. Integer
+  literals take decimal, hex (`0xff`), octal (`0o777`) or binary (`0b1010`) form, with `_`
+  separators between digits (`1_000_000`, `0b1010_1010`); a base prefix needs its first digit or
+  the lexer reports `E1006`. Float literals take `1.5`, `2.0e-2` or `1e3` form, with `_`
+  separators between digits (`1_000.5`); float arithmetic and comparisons follow C precedence.
   The only bridge is an explicit cast: `x as f64` rounds to nearest, `f as i64` truncates
   toward zero (NaN/out-of-range gives `i64.min`); mixing without a cast is E3019.
   Floats pass in the positional xmm registers (`f(a: i64, x: f64)` takes `x` in `xmm1`).
@@ -237,6 +240,7 @@ rust/target/release/cairn-rs.exe check broken.crn --json
 | E1004 | Unterminated string literal or unknown escape sequence |
 | E1003 | Integer literal does not fit in `i64` |
 | E1005 | Float literal malformed or out of range |
+| E1006 | Integer literal base prefix without a digit of its base |
 | E2001 | Grammar expected a specific token |
 | E2002 | Unknown type |
 | E2003 | Assignment target is not a name |
@@ -875,6 +879,7 @@ cairn/
 │   │       ├── golden_parity.rs
 │   │       ├── hoist_direct.rs
 │   │       ├── leaf_pad.rs
+│   │       ├── literals.rs
 │   │       ├── lsp.rs
 │   │       ├── machine.rs
 │   │       ├── modules.rs

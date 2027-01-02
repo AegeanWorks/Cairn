@@ -39,8 +39,10 @@ return 0;
 ```
 
 ## Types and limits
-- `i64`: signed 64-bit, `-9223372036854775808..9223372036854775807`; overflow wraps.
-- `f64`: IEEE-754 double. Literals: `1.5`, `2.0e-2`, `1e3`; they must be finite (`E1005`).
+- `i64`: signed 64-bit, `-9223372036854775808..9223372036854775807`; overflow wraps. Integer
+  literals take decimal, hex (`0xff`), octal (`0o777`) or binary (`0b1010`) form, and `_`
+  separates digits (`1_000_000`, `0b1010_1010`); the spelling never changes the value or its range checks.
+- `f64`: IEEE-754 double. Literals: `1.5`, `2.0e-2`, `1e3`, with `_` separators between digits (`1_000.5`); they must be finite (`E1005`).
 - `usize`: a 64-bit non-negative index; in 0.2.0 it is backed by `i64`, so its range is
   `0..9223372036854775807` and a negative literal is `E3022`.
 - `u8`: an 8-bit unsigned byte, range `0..255`; `u32`: a 32-bit unsigned value, range

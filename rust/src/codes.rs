@@ -25,6 +25,7 @@ pub const REGISTRY: &[Code] = &[
     Code::new("E1004", "lexer", "Unterminated string or unknown escape"),
     Code::new("E1003", "lexer", "Integer literal does not fit in i64"),
     Code::new("E1005", "lexer", "Float literal malformed or out of range"),
+    Code::new("E1006", "lexer", "Malformed integer literal prefix"),
     Code::new("E2001", "parser", "Grammar expected a specific token"),
     Code::new("E2002", "parser", "Unknown type"),
     Code::new("E2003", "parser", "Assignment target is not a name"),
