@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798880868.98803,
-    "completed_head": "b2b38278e3dbe770d42f1bd3992bed98950b290a",
-    "completed_tree": "7ce3f05b62057c4a7fca61fe298832b02c593374",
+    "completed_at": 1798882988.56606,
+    "completed_head": "e697b97f8cb06455cc939ddf2020cbe4f6dd64f8",
+    "completed_tree": "3bb977b0782546466d67d38275b807f3d89b3239",
     "continuations": [],
-    "last_phase": "phase 4",
-    "lease_until": 1798888033.49682,
+    "last_phase": "phase 5",
+    "lease_until": 1798890058.85618,
     "owner": "mistral-vibe:cairn2",
     "started_by": "mistral-vibe:cairn2",
     "status": "completed",
-    "task_id": "cairn-g004-adr753-window",
-    "updated_at": 1798880833.49682,
+    "task_id": "cairn-m3-heap-guard",
+    "updated_at": 1798882858.85618,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,117 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "mistral-vibe:cairn2",
-      "checklists": "passed",
-      "description": "checklists: passed - full suite 740/0/1, benchmarks saved quiet-window pinned, strict gates 8/8",
-      "files_affected": [],
-      "head": "d49839c8bb56648bfd033c82e8e10a7f29eac1ff",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-limits-b3",
-      "timestamp": 1798850216.40067,
-      "timestamp_str": "2027-01-02 03:36:56",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "mistral-vibe:cairn2",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-limits-b3' completed successfully.",
-      "head": "d49839c8bb56648bfd033c82e8e10a7f29eac1ff",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-limits-b3",
-      "timestamp": 1798850248.3664,
-      "timestamp_str": "2027-01-02 03:37:28"
-    },
-    {
-      "agent": "mistral-vibe:cairn2",
-      "description": "Correct the ADR-746 follow-up scope in ADR-751: one-join claim disproven; real shape = ws2_32 socket() on a child thread after WSAStartup",
-      "files_affected": [
-        ".aikit/decisions.md"
-      ],
-      "head": "37217c43f2f2f3561bc8a92a5d8d7ef0a8745d24",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adr751-scope",
-      "timestamp": 1798867662.05288,
-      "timestamp_str": "2027-01-02 08:27:42",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "mistral-vibe:cairn2",
-      "checklists": "passed",
-      "description": "checklists: passed - strict gates 8/8 on committed 1a89da8",
-      "files_affected": [],
-      "head": "1a89da8735d8d7b49af11ae1782c981b7fd73ff3",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-adr751-scope",
-      "timestamp": 1798867722.7957,
-      "timestamp_str": "2027-01-02 08:28:42",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "mistral-vibe:cairn2",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-adr751-scope' completed successfully.",
-      "head": "1a89da8735d8d7b49af11ae1782c981b7fd73ff3",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-adr751-scope",
-      "timestamp": 1798868155.07312,
-      "timestamp_str": "2027-01-02 08:35:55"
-    },
-    {
-      "agent": "mistral-vibe:cairn2",
-      "checklists": "passed",
-      "description": "checklists: passed - suite 742/743 in worktree (the golden failure is the pre-existing worktree-path artifact, proven by the clean-worktree run); canonical golden gate verifies in deliver",
-      "files_affected": [],
-      "head": "5b3b97738ce463fa94bc1fe5c891c54ecd62a0cc",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-guarded-index-elision",
-      "timestamp": 1798874643.10133,
-      "timestamp_str": "2027-01-02 10:24:03",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "mistral-vibe:cairn2",
       "checklists": "passed",
@@ -418,6 +307,121 @@
       "task_id": "cairn-g004-adr753-window",
       "timestamp": 1798880868.98803,
       "timestamp_str": "2027-01-02 12:07:48"
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[1/4] explore: how heap_alloc/heap_free work today (ADR-729), the named-trap reporter's kinds (ADR-743), the --debug-info opt-in flag plumbing (ADR-747), the build cache keys and verifier contracts that must stay clean, and whether a lint channel exists in sema",
+      "files_affected": [],
+      "head": "c06c5132b878453e67833b65b07d83ff38f111f9",
+      "phase": "phase 1",
+      "phase_num": 1,
+      "status": "in_progress",
+      "task_id": "cairn-m3-heap-guard",
+      "timestamp": 1798881054.77933,
+      "timestamp_str": "2027-01-02 12:10:54",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[1/5] failing-first tests in rust/tests/suite/heap_check.rs: double free, foreign free, canary smash -> named traps 'double free'/'heap block corrupted' under --check-heap; read and write after free -> 'heap use after free' through a VectoredExceptionHandler (Windows) / SIGSEGV handler (Linux) against a fixed quarantine table; eviction churn stays clean; the sema lint E3053 (heap_free cannot trace to a heap_alloc) as a warning; [2/5] flag plumbing --check-heap on build+run (builder/generator/parallel, cache skipped per the ADR-748 precedent); [3/5] guarded heap codegen: Windows guarded alloc switches to VirtualAlloc (page-granular so per-block protection is legal), 16-byte magic+len header, trailing canary, quarantine with generation counters and 128-entry eviction; [4/5] the sema tracer lint emitting severity warning through a Program.warnings side channel surfaced in check envelopes (additive, goldens keep byte-identical empty arrays), LSP already maps warnings; [5/5] docs SPEC ownership table + capabilities + README + LLM_SYSTEM, ADR-754, KB, gates, deliver",
+      "files_affected": [],
+      "head": "c06c5132b878453e67833b65b07d83ff38f111f9",
+      "impact_assessment": {
+        "benefits": "heap bugs become named traps with file and line under --check-heap; the always-on lint catches a classic bug class (freeing a view or a literal) at compile time; both stay out of every existing program's bytes",
+        "mitigation": "failing-first tests; the unflagged byte-identity proof stays on the 591-golden corpus including 44 buildimage hashes; the guarded Windows path switches to VirtualAlloc so page protection is legal; cache skipped under the flag like --debug-info; the self-hosting compiler does not carry the flag this wave, recorded in the ADR",
+        "risks": "contract: capabilities gains a check_heap entry so capjson moves; the check envelope surfaces warnings additively (programs without warnings render the same empty array, goldens byte-identical); dependency: none, std-only; concurrency: none (the quarantine table is process-global but the flag is single-threaded debug surface - thread_spawn under --check-heap records the quarantine as not thread-safe, deferred); state: the quarantine table is fixed 128 entries with generation-counter eviction, a documented count bound",
+        "why": "ADR-729 documents double free, foreign free and use-after-free as undefined behaviour and the verifier says nothing about them; M3 makes the violations named, debuggable traps behind an opt-in flag without changing any unflagged byte"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "940a1cb314d352bd913eb8d959364689df53f0632c9b221395a75cf1a658fbe8",
+      "status": "in_progress",
+      "task_id": "cairn-m3-heap-guard",
+      "timestamp": 1798881166.79348,
+      "timestamp_str": "2027-01-02 12:12:46",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[3/5] implemented: --check-heap threaded through run/build/parallel with the cache skipped; guarded alloc (Windows VirtualAlloc, page-granular) and free (magic/canary checks, quarantine 128 slots with generation eviction, PAGE_NOACCESS/PROT_NONE); the VEH/SIGSEGV fault handler with the header-offset double-free classification; the sema origin lint E3053 warning-severity through Program.warnings and the check envelope; 12 heap_check tests + the docs (SPEC table, capabilities, README, LLM_SYSTEM) + ADR-754; in-worktree 763 passed, only the 174 path-family artifacts",
+      "files_affected": [],
+      "head": "c06c5132b878453e67833b65b07d83ff38f111f9",
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-m3-heap-guard",
+      "timestamp": 1798882788.70998,
+      "timestamp_str": "2027-01-02 12:39:48",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "checklists": "passed",
+      "description": "[4/5] verified: full cargo suite 763 passed with only golden_parity's 174 path-embedding artifacts (passes from the canonical path); commit message validated; post-flight items pass - no TODOs or stubs, no weakened tests, README updated same commit",
+      "files_affected": [],
+      "head": "c06c5132b878453e67833b65b07d83ff38f111f9",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-m3-heap-guard",
+      "timestamp": 1798882802.42628,
+      "timestamp_str": "2027-01-02 12:40:02",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[5/5] delivered: feat 4c62eeb + kb refresh 9c90817 ff-merged to main; the map line-count note resolves the M1 pipeline.rs artifact (262 excludes inline cfg(test) modules, by design)",
+      "files_affected": [],
+      "head": "9c908178317f2b8120eaa18b5edcf7002e2ffd6e",
+      "phase": "phase 5",
+      "phase_num": 5,
+      "status": "in_progress",
+      "task_id": "cairn-m3-heap-guard",
+      "timestamp": 1798882858.85618,
+      "timestamp_str": "2027-01-02 12:40:58",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-m3-heap-guard' completed successfully.",
+      "head": "e697b97f8cb06455cc939ddf2020cbe4f6dd64f8",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-m3-heap-guard",
+      "timestamp": 1798882988.56606,
+      "timestamp_str": "2027-01-02 12:43:08"
     }
   ],
   "version": 1
