@@ -1,17 +1,17 @@
 {
   "active_task": {
     "active_phase": 5,
-    "completed_at": 1798879443.93732,
-    "completed_head": "d6696e5ab7c4bc3b089f7eba1c545d8e5e91ad3b",
-    "completed_tree": "6b2a3295af82b8b782d292ebab0de75f3613b60a",
+    "completed_at": 1798880868.98803,
+    "completed_head": "b2b38278e3dbe770d42f1bd3992bed98950b290a",
+    "completed_tree": "7ce3f05b62057c4a7fca61fe298832b02c593374",
     "continuations": [],
     "last_phase": "phase 4",
-    "lease_until": 1798886604.18867,
+    "lease_until": 1798888033.49682,
     "owner": "mistral-vibe:cairn2",
     "started_by": "mistral-vibe:cairn2",
     "status": "completed",
-    "task_id": "cairn-literal-ergonomics",
-    "updated_at": 1798879404.18867,
+    "task_id": "cairn-g004-adr753-window",
+    "updated_at": 1798880833.49682,
     "workspaces": [
       {
         "name": "cairn",
@@ -20,119 +20,6 @@
     ]
   },
   "checkpoints": [
-    {
-      "agent": "mistral-vibe:cairn2",
-      "description": "[1/2] Language server (M6c remainder, ADR-750): new lsp module serves JSON-RPC 2.0 over stdin/stdout Content-Length framing; initialize answers textDocumentSync full (1) and documentFormattingProvider; didOpen/didChange (full-text)/didClose track open documents; diagnostics come from the same expand/parse/analyze pipeline as check via new cli::diagnose (E-codes, fix appended to the message, 1-based spans converted to 0-based LSP ranges, severity error=1/warning=2, source cairn); textDocument/formatting answers one full-document edit when format_source changes the text and [] when canonical; shutdown/exit end the loop (exit 0 after shutdown, 1 otherwise); unknown requests get -32601, notifications get no answer; file:// URIs percent-decode and strip the Windows drive slash. Failing-first lsp.rs suite (8 tests) drives the built binary: initialize advertisement, exit-without-shutdown=1, didOpen publishes E3020 with range/fix/code, didChange republishes clean, didClose clears, formatting full edit then empty second edit, unknown method -32601, uri_to_path. main.rs gains the lsp subcommand (exit code from serve); lib.rs/suite mod.rs wiring. In-tree from the disrupted kilo run (uncommitted cli.rs/lib.rs/main.rs/mod.rs/lsp.rs/tests); this wave adds the capabilities/SPEC/README/LLM_SYSTEM/docs parity, ADR-750, plan 6c note, G-004 benchmark re-run, then gates and delivery. Milestone 2/2 closes M6 (ARM64/macOS stays deferred).\n",
-      "files_affected": [],
-      "head": "162bed836881a976d90385e8cdc25d696e886a08",
-      "impact_assessment": {
-        "benefits": "editor-integrated feedback (diagnostics while typing, canonical formatting); one shared diagnostic pipeline; closes M6 fully",
-        "mitigation": "range assertions in lsp.rs pin the conversion; parity edits in the same change with the regenerated capjson golden; failing-first suite drives the real binary over framed stdin/stdout",
-        "risks": "contract: LSP is 0-based while cairn spans are 1-based (off-by-one); capabilities.json is a golden manifest so a new subcommand moves capjson goldens and the SPEC/README/LLM_SYSTEM/docs.rs parity contract. dependency: none (std only; the hand-rolled JSON parser in lsp.rs is new parsing surface covered by its own suite). concurrency: none (single-threaded serve loop; the documents vec is mutated only there). state: the server mirrors editor buffers in memory",
-        "why": "M6c's last open deliverable is LSP/editor integration; editors need diagnostics and formatting over the exact check pipeline instead of a second truth"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "c668eda03cd816bf8a14f642f9bde6510d872f9bd41d7ee03515fe2a574f9d8a",
-      "status": "in_progress",
-      "task_id": "cairn-language-m6c2",
-      "timestamp": 1798832331.42827,
-      "timestamp_str": "2027-01-01 22:38:51",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "mistral-vibe:cairn2",
-      "description": "[2/2] Language server landed (ADR-750): cairn-rs lsp serves JSON-RPC 2.0 over stdin/stdout Content-Length framing (16 KiB header / 64 MiB body caps); initialize answers textDocumentSync full and documentFormattingProvider; didOpen/didChange (full-text)/didClose track buffers and republish the check-pipeline diagnostics via new cli::diagnose (E-codes, fix appended, 0-based LSP ranges, severity 1/2, source cairn, other-path findings filtered); formatting answers one full-document edit; shutdown then exit ends with exit 0, exit without shutdown answers 1; unknown requests answer -32601, notifications none. Failing-first lsp.rs suite (8 tests) drives the built binary; suite fixed on the way: the body-parse loop sliced stdout with rest-relative offsets (infinite loop -> OOM abort, the crashed kilo run's real failure) and the session temp folder keyed on messages.len() collided across parallel tests (NotADirectory spawn) - now rest-relative and counter-keyed; 8/8 stable across three parallel runs. Parity: capabilities.commands lsp, SPEC 12 line+bullet, README sentence+tree (50,255 chars, ceiling 52,500), LLM_SYSTEM sentence, docs.rs capabilities_and_docs_publish_the_language_server, capjson golden 7ec84cfa..., ADR-750, plan 6c note (M6 complete). checklists: passed pending the strict gate.\n",
-      "files_affected": [],
-      "head": "162bed836881a976d90385e8cdc25d696e886a08",
-      "impact_assessment": {
-        "benefits": "auditable gate pass before the commit",
-        "mitigation": "checkpoint records the evidence; deliver re-runs check --strict and refuses on drift",
-        "risks": "contract: the strict gate re-runs update-kb --check against the staged tree. dependency: none. concurrency: none. state: ledger checkpoint only",
-        "why": "Phase 4 evidence for the LSP deliverable"
-      },
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-language-m6c2",
-      "timestamp": 1798834630.11143,
-      "timestamp_str": "2027-01-01 23:17:10",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "mistral-vibe:cairn2",
-      "delivery": {
-        "forced": false,
-        "roots": [
-          ""
-        ]
-      },
-      "description": "Task 'cairn-language-m6c2' completed successfully.",
-      "head": "f92a3f64261ab3d667af0c2d4e43228076b65d4c",
-      "phase": "completed",
-      "phase_num": 5,
-      "status": "completed",
-      "task_id": "cairn-language-m6c2",
-      "timestamp": 1798834935.96056,
-      "timestamp_str": "2027-01-01 23:22:15"
-    },
-    {
-      "agent": "mistral-vibe:cairn2",
-      "description": "[1/2] Sockets (limits plan Task B3, the last open limits item): socket helpers in the library over the two existing transport paths, no new builtin or intrinsic - the syscall builtin (ADR-607) carries Linux and DLL-qualified externs (ADR-613) carry Windows. ELF set in lib/core.crn: net_listen(port) -> fd (socket 41 + bind 49 + listen 50 over a 16-byte sockaddr_in built with buf helpers, AF_INET 2, big-endian port), net_accept(fd) -> cfd (accept 43), net_connect(ip_u32, port) -> fd (socket + connect 42), net_send(fd, data) -> n and net_recv(fd, buf) -> n over read 0 / write 1, net_close(fd) (close 3); ELF-only by construction like file_read/file_write (the syscall builtin traps on the Windows target, so a wrong-set call diagnoses, never misbehaves). Windows set over extern \"ws2_32.dll\": net_win_startup() (WSAStartup 0x0202), net_win_listen(port), net_win_accept, net_win_connect(ip_u32, port), net_win_send/recv(fd, data/buf) and net_win_close, with htons externed so the port byte order is shared. Gate (per the plan: loopback echo in both targets): a driver per target whose THREAD echoes one line (net_accept + net_recv + net_send) while main connects, sends and reads the echo back - the ADR-746 thread surface carries the server side. Failing-first: bootstrap.rs the_cairn_compiled_compiler_echoes_over_a_localhost_socket (WSL-gated, fails: core.crn has no net helpers) and a_windows_socket_echo_answers_over_winsock (fails: no Winsock helpers). Parity: SPEC runtime-I/O section, capabilities manifest library surface, README, LLM_SYSTEM, docs.rs, goldens (the self-compiled image grows so the c3 ladder hashes move), then gates and delivery. Milestone 2/2 closes the limits plan.\n",
-      "files_affected": [],
-      "head": "fb82baa6afe12a7bde4cb845bf59222c0d6007f3",
-      "impact_assessment": {
-        "benefits": "loopback echo in both targets; the limits plan closes fully; the library gains its first network surface with no new builtin, intrinsic or ABI change",
-        "mitigation": "port bytes built by hand shifts with an asserted layout; the gate rides heap_alloc/slice_from like the ADR-746 gate; distinct listen ports for the Linux-gate and Windows-gate tests; net_win_startup is explicit in the driver and idempotent-call errors surface as a connect failure; failing-first tests drive the real ELF and PE images",
-        "risks": "contract: the self-compiled image grows so every c3 ladder hash and lib-compiled golden moves; the capabilities manifest documents the library surface and SPEC's runtime-I/O section names the transport paths; sockaddr_in wants a big-endian port Cairn has no primitive for. dependency: none (ws2_32 via the landed ADR-613 qualifier path; kernel32 untouched). concurrency: the echo server runs on an ADR-746 thread over a process-global heap block; stack locals and the static arena are not synchronized across threads and the gate's handshake must ride the heap like the ADR-746 gate does. state: WSAStartup is once-per-process and a fixed listen port can collide across parallel suite tests",
-        "why": "The limits plan's last open item is sockets; its recorded blockers (syscall intrinsic ADR-607, multi-DLL externs ADR-613, threads ADR-746) have all landed, so the wave is library surface plus its gates only"
-      },
-      "phase": "phase 2",
-      "phase_num": 2,
-      "plan_digest": "78e8e4d193b6331e50a712256616bfeb5ec854293605b75265026919bb03069d",
-      "status": "in_progress",
-      "task_id": "cairn-limits-b3",
-      "timestamp": 1798835193.64776,
-      "timestamp_str": "2027-01-01 23:26:33",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
-    {
-      "agent": "mistral-vibe:cairn2",
-      "description": "Socket wave files: net helpers in core.crn, thread-free gates in bootstrap.rs, benchmark history record",
-      "files_affected": [
-        ".aikit/benchmark_history.jsonl",
-        "lib/core.crn",
-        "rust/tests/suite/bootstrap.rs"
-      ],
-      "head": "e9d3b508caf5531157fbfff754229949a007c4e0",
-      "phase": "phase 4",
-      "phase_num": 4,
-      "status": "in_progress",
-      "task_id": "cairn-limits-b3",
-      "timestamp": 1798850112.34898,
-      "timestamp_str": "2027-01-02 03:35:12",
-      "workspaces": [
-        {
-          "name": "cairn",
-          "path": "projects/cairn"
-        }
-      ]
-    },
     {
       "agent": "mistral-vibe:cairn2",
       "checklists": "passed",
@@ -434,6 +321,103 @@
       "task_id": "cairn-literal-ergonomics",
       "timestamp": 1798879443.93732,
       "timestamp_str": "2027-01-02 11:44:03"
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[1/1] record ADR-753's G-004 outcome: three compare runs against the b05fd31 baseline refused by the quiet-window guard (probe 24.8 ms unpinned, 22.3 ms pinned to core 15, 36.5 ms later, criterion 20 ms) as the host window loaded and worsened; no history record appended by design (ADR-208/215); codegen identity proven by the byte-identical 591-golden corpus including 44 buildimage PE hashes, so no benchmark delta is possible from this lexer-only wave; rerun G-004 on the next quiet window",
+      "files_affected": [],
+      "head": "b2b38278e3dbe770d42f1bd3992bed98950b290a",
+      "phase": "phase 1",
+      "phase_num": 1,
+      "status": "in_progress",
+      "task_id": "cairn-g004-adr753-window",
+      "timestamp": 1798880746.19957,
+      "timestamp_str": "2027-01-02 12:05:46",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[1/1] plan: record ADR-753's refused G-004 window in the ledger",
+      "files_affected": [],
+      "head": "b2b38278e3dbe770d42f1bd3992bed98950b290a",
+      "impact_assessment": {
+        "benefits": "the next wave sees the loaded window, the byte-identical codegen proof, and reruns G-004 on a quiet window instead of trusting a missing record",
+        "mitigation": "deliver re-runs all 8 gates before the ledger commit; the push is transactional against HEAD movement",
+        "risks": "contract: none (ledger-only); dependency: none; concurrency: the deliver gate run re-runs the full suite on the shared tree; state: ledger writes go through aikit atomically",
+        "why": "PRINCIPLE-005's benchmark rule and ADR-208/215 demand honest measurement records; three refused windows must be visible in the tracked ledger"
+      },
+      "phase": "phase 2",
+      "phase_num": 2,
+      "plan_digest": "ab2b547a64b153fce9a9bc7d45e99e5c857019b6ad53a8b8d89d9905b82d91b8",
+      "status": "in_progress",
+      "task_id": "cairn-g004-adr753-window",
+      "timestamp": 1798880829.53595,
+      "timestamp_str": "2027-01-02 12:07:09",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "description": "[1/1] the attempts recorded (phase 1 checkpoint); no code or history change",
+      "files_affected": [],
+      "head": "b2b38278e3dbe770d42f1bd3992bed98950b290a",
+      "phase": "phase 3",
+      "phase_num": 3,
+      "status": "in_progress",
+      "task_id": "cairn-g004-adr753-window",
+      "timestamp": 1798880832.69521,
+      "timestamp_str": "2027-01-02 12:07:12",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "checklists": "passed",
+      "description": "[1/1] the deliver run at d6696e5 passed 8/8 gates (74.8s wall); bookkeeping-only ledger commit follows",
+      "files_affected": [],
+      "head": "b2b38278e3dbe770d42f1bd3992bed98950b290a",
+      "phase": "phase 4",
+      "phase_num": 4,
+      "status": "in_progress",
+      "task_id": "cairn-g004-adr753-window",
+      "timestamp": 1798880833.49682,
+      "timestamp_str": "2027-01-02 12:07:13",
+      "workspaces": [
+        {
+          "name": "cairn",
+          "path": "projects/cairn"
+        }
+      ]
+    },
+    {
+      "agent": "mistral-vibe:cairn2",
+      "delivery": {
+        "forced": false,
+        "roots": [
+          ""
+        ]
+      },
+      "description": "Task 'cairn-g004-adr753-window' completed successfully.",
+      "head": "b2b38278e3dbe770d42f1bd3992bed98950b290a",
+      "phase": "completed",
+      "phase_num": 5,
+      "status": "completed",
+      "task_id": "cairn-g004-adr753-window",
+      "timestamp": 1798880868.98803,
+      "timestamp_str": "2027-01-02 12:07:48"
     }
   ],
   "version": 1
