@@ -888,6 +888,7 @@ cairn/
 │   │       ├── generics.rs
 │   │       ├── golden_parity.rs
 │   │       ├── heap_check.rs
+│   │       ├── json.rs
 │   │       ├── hoist_direct.rs
 │   │       ├── leaf_pad.rs
 │   │       ├── literals.rs
@@ -923,6 +924,7 @@ cairn/
 │   │   ├── bytes.crn
 │   │   ├── cairn.toml
 │   │   ├── num.crn
+│   │   ├── json.crn
 │   │   ├── outcome.crn
 │   │   ├── scalar.crn
 │   │   ├── std.crn
